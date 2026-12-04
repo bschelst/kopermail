@@ -177,6 +177,162 @@ pub fn graph_path(path: &str) -> Option<&str> {
         .map(|rest| &path[GRAPH.len() - 1..GRAPH.len() + rest.len()])
 }
 
+/// A path that starts like this is a teams presence question to loki (delve). Only
+/// this one path, the query is built by the mail crate and checked here again.
+pub const LOKI: &str = "https://loki.delve.office.com/api/v2/presence?";
+const LOKI_PATH: &str = "/api/v2/presence?";
+const LOKI_ORIGIN: &str = "https://loki.delve.office.com";
+/// the persona card config, asked on the host without region: it names the region
+pub const LOKI_CONFIG: &str = "https://loki.delve.office.com/api/v1/livepersonacard/configuration";
+/// the error of loki when presence goes to the host without region
+pub const LOKI_NEEDS_REGION: &str = "DisallowedPathOnTopLevelDomain";
+const LOKI_PARAMS: &[&str] = &[
+    "userPrincipalName",
+    "smtp",
+    "personaType",
+    "aadObjectId",
+    "displayName",
+    "recipientType",
+];
+const LOKI_MAX_QUERY: usize = 2048;
+
+/// only unreserved characters and %XX, so nothing can leave the query value
+fn plain_query_value(v: &str) -> bool {
+    let b = v.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            c if c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'_' | b'~') => i += 1,
+            b'%' if b
+                .get(i + 1..i + 3)
+                .is_some_and(|h| h.iter().all(u8::is_ascii_hexdigit)) =>
+            {
+                i += 3
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// The loki part of a path ("/api/v2/presence?smtp=.."), None when it is no presence
+/// path or the query has something we did not put there.
+pub fn loki_path(path: &str) -> Option<&str> {
+    // the config of the persona card, it says the regional host. Only on the host
+    // without region, check_loki makes sure of that
+    if path == LOKI_CONFIG {
+        return Some(&path[LOKI_ORIGIN.len()..]);
+    }
+    let query = path.strip_prefix(LOKI)?;
+    if query.is_empty() || query.len() > LOKI_MAX_QUERY {
+        return None;
+    }
+    let ok = query.split('&').all(|pair| {
+        pair.split_once('=')
+            .is_some_and(|(k, v)| LOKI_PARAMS.contains(&k) && plain_query_value(v))
+    });
+    ok.then(|| &path[LOKI.len() - LOKI_PATH.len()..])
+}
+
+/// "<region>.loki.delve.office.com", also behind the cloud app proxy (".mcas.ms").
+/// The region is 2 to 5 small letters (gbr, eur, nam ..), nothing else.
+pub fn valid_loki_host(host: &str) -> bool {
+    let base = host.strip_suffix(".mcas.ms").unwrap_or(host);
+    // the host without region, the one the page talks to mostly
+    base == LOKI_BASE
+        || base.strip_suffix(".loki.delve.office.com").is_some_and(|region| {
+            (2..=5).contains(&region.len()) && region.bytes().all(|b| b.is_ascii_lowercase())
+        })
+}
+
+const LOKI_BASE: &str = "loki.delve.office.com";
+
+/// "gbr.loki.delve.office.com(.mcas.ms)", not the host without region
+pub fn is_regional_loki(host: &str) -> bool {
+    valid_loki_host(host) && host.strip_suffix(".mcas.ms").unwrap_or(host) != LOKI_BASE
+}
+
+/// The regional loki host named in the answer of the persona card config, on the same
+/// side of the proxy as the page. The answer is only searched for the host name, so a
+/// other shape of it does not matter.
+pub fn regional_loki_in(answer: &str, page_host: &str) -> Option<String> {
+    const TAIL: &str = ".loki.delve.office.com";
+    let text = answer.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(i) = text[from..].find(TAIL).map(|i| i + from) {
+        from = i + TAIL.len();
+        let start = text[..i]
+            .rfind(|c: char| !c.is_ascii_lowercase())
+            .map_or(0, |j| j + 1);
+        let host = format!("{}{TAIL}", &text[start..i]);
+        let host = if page_host.ends_with(".mcas.ms") { format!("{host}.mcas.ms") } else { host };
+        if is_regional_loki(&host) {
+            return Some(host);
+        }
+    }
+    None
+}
+
+/// The loki host without region on the same side of the proxy as the page.
+pub fn loki_base_host(page_host: &str) -> String {
+    if page_host.ends_with(".mcas.ms") {
+        format!("{LOKI_BASE}.mcas.ms")
+    } else {
+        LOKI_BASE.to_owned()
+    }
+}
+
+/// The loki host may only be used from a page on the same side of the proxy.
+pub fn loki_host_fits(loki: &str, page_host: &str) -> bool {
+    valid_loki_host(loki) && loki.ends_with(".mcas.ms") == page_host.ends_with(".mcas.ms")
+}
+
+/// The hosts whose harvested tokens are loki tokens for this regional host: the host
+/// itself and the same without region (the page takes its loki token mostly there).
+pub fn loki_token_hosts(regional: &str) -> Vec<String> {
+    let mut hosts = vec![regional.to_owned()];
+    // only a regional one has a base host behind it
+    let bare = regional.strip_suffix(".mcas.ms").unwrap_or(regional);
+    if bare != LOKI_BASE
+        && let Some((_, base)) = regional.split_once('.')
+    {
+        hosts.push(base.to_owned());
+    }
+    hosts
+}
+
+/// The regional loki host the page itself used, learned from its traffic. Each
+/// browser start begins empty.
+#[derive(Clone, Default)]
+pub(crate) struct LokiHost(std::sync::Arc<std::sync::RwLock<Option<String>>>);
+
+impl LokiHost {
+    /// true when the host is new, so it gets logged once
+    pub fn learn(&self, host: &str) -> bool {
+        if !valid_loki_host(host) {
+            return false;
+        }
+        let mut cur = self.0.write().unwrap_or_else(|e| e.into_inner());
+        // the first regional one stays: a later request of the page to some other
+        // region may not move the token there. The host without region only until a
+        // regional one is known. A new browser start learns again.
+        if cur.as_deref().is_some_and(|c| is_regional_loki(c) || !is_regional_loki(host)) {
+            return false;
+        }
+        *cur = Some(host.to_owned());
+        true
+    }
+
+    /// The learned host when it fits the page, else None
+    pub fn for_page(&self, page_host: &str) -> Option<String> {
+        let cur = self.0.read().unwrap_or_else(|e| e.into_inner());
+        // no regional one seen (mostly so): the host without region, where the token is
+        cur.clone()
+            .filter(|h| loki_host_fits(h, page_host))
+            .or_else(|| Some(loki_base_host(page_host)))
+    }
+}
+
 impl FetchRequest {
     /// A GET for a file, the body of the answer is base64.
     pub fn get_binary(path: impl Into<String>) -> Self {
@@ -263,14 +419,21 @@ pub fn validate_path(path: &str) -> Result<()> {
 /// The arguments go in as one json literal, so no value can break out of the script.
 /// `host` is the outlook host the token belongs to: when the page moved on to another
 /// site meanwhile, the script stops before the token goes anywhere.
-fn script(req: &FetchRequest, bearer: &str, host: &str) -> String {
+/// `loki` is the regional loki host, only used for a presence path.
+fn script(req: &FetchRequest, bearer: &str, host: &str, loki: Option<&str>) -> String {
     // a graph request: its own host, its own path, no cookies (the token is enough)
     let graph = graph_path(&req.path).map(|p| (graph_host(host), p.to_owned()));
+    // the same for loki, but only to the host the page used itself
+    let loki = loki_path(&req.path)
+        .zip(loki)
+        .map(|(p, h)| (h.to_owned(), p.to_owned()));
+    let remote_path = graph.as_ref().or(loki.as_ref()).map(|g| g.1.clone());
     let args = json!({
         "owa": owa_action(&req.path),
         "host": host,
         "graph": graph.as_ref().map(|g| g.0.clone()),
-        "path": graph.as_ref().map_or(req.path.clone(), |g| g.1.clone()),
+        "loki": loki.as_ref().map(|l| l.0.clone()),
+        "path": remote_path.unwrap_or_else(|| req.path.clone()),
         "method": req.method.as_str(),
         "bearer": bearer,
         "body": match (&req.body, req.text_body) {
@@ -288,10 +451,11 @@ fn script(req: &FetchRequest, bearer: &str, host: &str) -> String {
     format!(
         r#"(async (a) => {{
   if (location.hostname.toLowerCase() !== a.host) return {{ status: 0, body: "", moved: true }};
-  let url = a.graph !== null ? "https://" + a.graph + a.path : a.path;
-  const credentials = a.graph !== null ? "omit" : "include";
+  const remote = a.graph ?? a.loki;
+  let url = remote !== null ? "https://" + remote + a.path : a.path;
+  const credentials = remote !== null ? "omit" : "include";
   // a personal outlook.com token is the whole header value (MSAuth1.0), the rest Bearer
-  const auth = a.bearer.startsWith("MSAuth1.0 ") ? a.bearer : "Bearer " + a.bearer;
+  const auth = a.loki === null && a.bearer.startsWith("MSAuth1.0 ") ? a.bearer : "Bearer " + a.bearer;
   let headers = {{ "Authorization": auth, "Accept": "application/json" }};
   let body = a.body ?? undefined;
   if (a.chunk !== null) {{
@@ -320,6 +484,12 @@ fn script(req: &FetchRequest, bearer: &str, host: &str) -> String {
     headers["Action"] = a.owa;
     headers["X-Req-Source"] = "Mail";
     headers["Content-Type"] = "application/json; charset=utf-8";
+  }} else if (a.loki !== null) {{
+    // presence: the same client headers the persona card of the web app sends
+    headers["X-ClientType"] = "OneOutlook";
+    headers["X-ClientFeature"] = "LivePersonaCard";
+    headers["X-ClientScenario"] = "RichPresence";
+    headers["X-ClientArchitectureVersion"] = "v2";
   }} else {{
     if (a.body !== null) headers["Content-Type"] = a.textBody ? "text/plain" : "application/json";
     if (a.prefer !== null) headers["Prefer"] = a.prefer;
@@ -327,12 +497,14 @@ fn script(req: &FetchRequest, bearer: &str, host: &str) -> String {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), a.abortMs);
   try {{
-    const r = await fetch(url, {{ method: a.method, headers, body, credentials, signal: ctl.signal }});
+    // loki never redirects: one that does is not followed, with the token or without
+    const redirect = a.loki !== null ? "error" : "follow";
+    const r = await fetch(url, {{ method: a.method, headers, body, credentials, redirect, signal: ctl.signal }});
     // graph may redirect (308, the archive does it): the browser follows, but the answer
     // only counts when it ended on https at the same graph host
-    if (a.graph !== null && r.redirected) {{
+    if (remote !== null && r.redirected) {{
       const f = new URL(r.url);
-      if (f.protocol !== "https:" || f.hostname.toLowerCase() !== a.graph) return {{ status: 0, body: "", offsite: true }};
+      if (f.protocol !== "https:" || f.hostname.toLowerCase() !== remote) return {{ status: 0, body: "", offsite: true }};
     }}
     if (a.binary) {{
       const buf = new Uint8Array(await r.arrayBuffer());
@@ -357,6 +529,7 @@ pub(crate) async fn fetch_in_page(
     req: &FetchRequest,
     bearer: &str,
     host: &str,
+    loki: Option<&str>,
 ) -> Result<FetchResponse> {
     match &req.chunk {
         // an upload address is a whole url, the page only sends it to its own host
@@ -364,6 +537,10 @@ pub(crate) async fn fetch_in_page(
             if !valid_upload_url(&req.path) || !valid_range(&c.range) || req.method != Method::Put {
                 bail!("not a valid upload piece");
             }
+        }
+        // loki: only a plain GET of presence, to the regional host the page used
+        None if req.path.starts_with(LOKI) || req.path == LOKI_CONFIG => {
+            check_loki(req, host, loki)?
         }
         // graph: only reading, and the rest of the path checked like any other
         None if req.path.starts_with("/owa/") => {
@@ -390,8 +567,10 @@ pub(crate) async fn fetch_in_page(
         bail!("a picture only goes to the photo of a contact");
     }
     validate_prefer(req.prefer.as_deref())?;
+    // a loki host goes into the script only for a presence path
+    let loki = loki.filter(|_| req.chunk.is_none() && loki_path(&req.path).is_some());
     let params = json!({
-        "expression": script(req, bearer, host),
+        "expression": script(req, bearer, host, loki),
         "awaitPromise": true,
         "returnByValue": true,
     });
@@ -399,6 +578,31 @@ pub(crate) async fn fetch_in_page(
         .call_with_timeout("Runtime.evaluate", params, Some(session), RUST_TIMEOUT)
         .await?;
     parse_result(&out)
+}
+
+/// A presence request: GET, no body or extras, a query we know and a loki host that
+/// was learned from the page and fits it.
+fn check_loki(req: &FetchRequest, page_host: &str, loki: Option<&str>) -> Result<()> {
+    if loki_path(&req.path).is_none() {
+        bail!("only the presence path goes to loki");
+    }
+    if req.method != Method::Get
+        || req.body.is_some()
+        || req.text_body
+        || req.binary
+        || req.prefer.is_some()
+        || req.image.is_some()
+    {
+        bail!("loki is only read, a plain GET");
+    }
+    // the config only on the host without region, where the page asks it too
+    if req.path == LOKI_CONFIG && loki.is_some_and(is_regional_loki) {
+        bail!("the persona card config is only asked without region");
+    }
+    match loki {
+        Some(h) if loki_host_fits(h, page_host) => Ok(()),
+        _ => bail!("presence not available yet"),
+    }
 }
 
 fn parse_result(out: &Value) -> Result<FetchResponse> {
@@ -418,7 +622,7 @@ fn parse_result(out: &Value) -> Result<FetchResponse> {
         bail!("the outlook page went to another site, nothing was sent");
     }
     if value["offsite"].as_bool() == Some(true) {
-        bail!("graph redirected to another host, the answer was dropped");
+        bail!("graph or loki redirected to another host, the answer was dropped");
     }
     if value["noCanary"].as_bool() == Some(true) {
         // the request went without it, the answer says if the server wanted it
@@ -481,7 +685,7 @@ mod tests {
     #[test]
     fn script_embeds_args_as_json() {
         let req = FetchRequest::get("/api/x\"); alert(1); (\"");
-        let s = script(&req, "tok\"en", "outlook.office.com");
+        let s = script(&req, "tok\"en", "outlook.office.com", None);
         assert!(s.contains("location.hostname.toLowerCase() !== a.host"));
         assert!(s.contains("r.redirected"));
         // the quotes are escaped inside the json literal, not raw in the code
@@ -583,11 +787,152 @@ mod tests {
         assert_eq!(graph_host("outlook.office.com"), "graph.microsoft.com");
         // the script goes to graph without cookies, and only there
         let req = FetchRequest::get("https://graph.microsoft.com/v1.0/me/drive/recent");
-        let js = script(&req, "t", "outlook.office.com");
+        let js = script(&req, "t", "outlook.office.com", None);
         assert!(js.contains("\"graph\":\"graph.microsoft.com\""));
         assert!(js.contains("\"path\":\"/v1.0/me/drive/recent\""));
         assert!(js.contains("\"omit\""));
         // any other whole url is still refused
         assert!(validate_path("https://evil.example/x").is_err());
+    }
+
+    const Q: &str = "userPrincipalName=a%40x.com&smtp=a%40x.com&personaType=User";
+
+    #[test]
+    fn the_region_comes_from_the_config_answer() {
+        let answer = r#"{"x":1,"LokiUrl":"https://GBR.loki.delve.office.com/","y":"loki.delve.office.com"}"#;
+        assert_eq!(
+            regional_loki_in(answer, "outlook.office.com").as_deref(),
+            Some("gbr.loki.delve.office.com")
+        );
+        assert_eq!(
+            regional_loki_in(answer, "outlook.office.com.mcas.ms").as_deref(),
+            Some("gbr.loki.delve.office.com.mcas.ms")
+        );
+        // no region in it, or a region that is no region
+        assert_eq!(regional_loki_in(r#"{"u":"https://loki.delve.office.com"}"#, "outlook.office.com"), None);
+        assert_eq!(regional_loki_in("toolongregion.loki.delve.office.com", "outlook.office.com"), None);
+        // the config only goes to the path we know
+        assert!(loki_path(LOKI_CONFIG).is_some());
+        assert!(loki_path(&format!("{LOKI_CONFIG}?x=1")).is_none());
+    }
+
+    #[test]
+    fn a_regional_loki_host_replaces_the_base_one() {
+        let l = LokiHost::default();
+        assert!(l.learn("loki.delve.office.com"));
+        assert!(l.learn("gbr.loki.delve.office.com"));
+        // the first regional one stays
+        assert!(!l.learn("nam.loki.delve.office.com"));
+        assert!(!l.learn("loki.delve.office.com"));
+        assert_eq!(l.for_page("outlook.office.com").as_deref(), Some("gbr.loki.delve.office.com"));
+    }
+
+    #[test]
+    fn loki_path_is_only_presence() {
+        assert!(LOKI.ends_with(LOKI_PATH));
+        let ok = format!("{LOKI}{Q}");
+        assert_eq!(loki_path(&ok), Some(format!("/api/v2/presence?{Q}").as_str()));
+        // other loki paths, other hosts
+        assert_eq!(loki_path("https://loki.delve.office.com/api/v1/files"), None);
+        assert_eq!(loki_path(&format!("https://loki.delve.office.com/api/v2/presence/x?{Q}")), None);
+        assert_eq!(loki_path(&format!("https://loki.delve.office.com.evil.example/api/v2/presence?{Q}")), None);
+        assert_eq!(loki_path(&format!("https://evil.example/api/v2/presence?{Q}")), None);
+        assert_eq!(loki_path(&format!("/api/v2/presence?{Q}")), None);
+        assert_eq!(loki_path(LOKI), None);
+        // tricks in the query
+        for bad in [
+            "smtp=a@x.com",
+            "smtp=a%40x.com#frag",
+            "smtp=//evil.example",
+            "smtp=a%2",
+            "smtp=a%zz",
+            "smtp=a b",
+            "smtp=a\r\nX: y",
+            "smtp=a%40x.com&evil=1",
+            "smtp",
+            "smtp=a/../../x",
+            "smtp=a\\b",
+            "smtp=a?b",
+        ] {
+            assert_eq!(loki_path(&format!("{LOKI}{bad}")), None, "{bad}");
+        }
+        assert_eq!(loki_path(&format!("{LOKI}smtp={}", "a".repeat(3000))), None);
+        // encoded stays encoded and is fine
+        assert!(loki_path(&format!("{LOKI}smtp=a%2F..%2Fx")).is_some());
+    }
+
+    #[test]
+    fn loki_host_is_strict() {
+        assert!(valid_loki_host("gbr.loki.delve.office.com"));
+        assert!(valid_loki_host("gbr.loki.delve.office.com.mcas.ms"));
+        assert!(valid_loki_host("eur.loki.delve.office.com"));
+        for bad in [
+            "evil.loki.delve.office.com.attacker.com",
+            "gbr.loki.delve.office.com.attacker.com",
+            "a.b.loki.delve.office.com",
+            "toolong.loki.delve.office.com",
+            "g.loki.delve.office.com",
+            "GBR.loki.delve.office.com",
+            "gb1.loki.delve.office.com",
+            "gbr.loki.delve.office.com.mcas.ms.mcas.ms",
+            "gbr-loki.delve.office.com",
+            ".loki.delve.office.com",
+            "",
+        ] {
+            assert!(!valid_loki_host(bad), "{bad}");
+        }
+        // the proxy side has to fit the page
+        assert!(loki_host_fits("gbr.loki.delve.office.com.mcas.ms", "outlook.cloud.microsoft.mcas.ms"));
+        assert!(!loki_host_fits("gbr.loki.delve.office.com", "outlook.cloud.microsoft.mcas.ms"));
+        assert!(!loki_host_fits("gbr.loki.delve.office.com.mcas.ms", "outlook.office.com"));
+        assert_eq!(
+            loki_token_hosts("gbr.loki.delve.office.com.mcas.ms"),
+            ["gbr.loki.delve.office.com.mcas.ms", "loki.delve.office.com.mcas.ms"]
+        );
+        let learned = LokiHost::default();
+        assert!(!learned.learn("evil.loki.delve.office.com.attacker.com"));
+        // nothing learned: the host without region on the side of the page
+        assert_eq!(learned.for_page("outlook.office.com").as_deref(), Some("loki.delve.office.com"));
+        assert!(learned.learn("gbr.loki.delve.office.com"));
+        assert!(!learned.learn("gbr.loki.delve.office.com"));
+        // a later other region does not move it
+        assert!(!learned.learn("zzz.loki.delve.office.com"));
+        assert_eq!(learned.for_page("outlook.office.com").as_deref(), Some("gbr.loki.delve.office.com"));
+        assert_eq!(
+            learned.for_page("outlook.cloud.microsoft.mcas.ms").as_deref(),
+            Some("loki.delve.office.com.mcas.ms")
+        );
+        assert!(valid_loki_host("loki.delve.office.com.mcas.ms"));
+        assert!(!valid_loki_host("xloki.delve.office.com"));
+        assert_eq!(loki_token_hosts("loki.delve.office.com"), ["loki.delve.office.com"]);
+    }
+
+    #[test]
+    fn loki_requests_are_checked() {
+        let path = format!("{LOKI}{Q}");
+        let page = "outlook.office.com";
+        let host = Some("gbr.loki.delve.office.com");
+        assert!(check_loki(&FetchRequest::get(&path), page, host).is_ok());
+        let e = check_loki(&FetchRequest::get(&path), page, None).unwrap_err();
+        assert!(e.to_string().contains("presence not available yet"));
+        assert!(check_loki(&FetchRequest::get(&path), page, Some("evil.example")).is_err());
+        assert!(check_loki(&FetchRequest::get(&path), "outlook.cloud.microsoft.mcas.ms", host).is_err());
+        let post = FetchRequest {
+            method: Method::Post,
+            body: Some(json!({})),
+            ..FetchRequest::get(&path)
+        };
+        assert!(check_loki(&post, page, host).is_err());
+        let other = "https://loki.delve.office.com/api/v1/livepersonacard/configuration";
+        assert!(check_loki(&FetchRequest::get(other), page, host).is_err());
+        // the script goes to the regional host, without cookies, with the client headers
+        let js = script(&FetchRequest::get(&path), "t", page, host);
+        assert!(js.contains("\"loki\":\"gbr.loki.delve.office.com\""));
+        assert!(js.contains(&format!("\"path\":\"/api/v2/presence?{Q}\"")));
+        assert!(js.contains("\"graph\":null"));
+        assert!(js.contains("X-ClientFeature"));
+        // no loki host for any other path, even when one is given
+        let js = script(&FetchRequest::get("/api/beta/me"), "t", page, host);
+        assert!(js.contains("\"loki\":null"));
     }
 }

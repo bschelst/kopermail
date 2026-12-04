@@ -689,7 +689,7 @@ impl Shell {
         )
     }
 
-    pub(super) fn cal_account_pick(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(crate) fn cal_account_pick(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let ids = self.ordered_accounts();
         let p = crate::theme::palette(cx);
         let pick: crate::account_menu::OnPick = std::rc::Rc::new(|s, id, cx| {

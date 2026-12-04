@@ -783,7 +783,8 @@ impl Shell {
                             )
                         })
                     });
-                col.child(row.child(picker).context_menu(move |menu, _, _| {
+                // on the right, where the counts of the other rows are
+                col.child(row.child(div().flex_1()).child(picker).context_menu(move |menu, _, _| {
                     picks.iter().fold(menu, |menu, (id, name)| {
                         let (t, pick) = (this.clone(), id.clone());
                         menu.item(PopupMenuItem::new(name.clone()).checked(*id == now).on_click(

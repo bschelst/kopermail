@@ -30,7 +30,7 @@ pub use launch::{
     BrowserKind, HandedOff, Launched, PipeEnds, find_browser, find_browser_kind, find_browsers,
     launch_session,
 };
-pub use page::{Chunk, FetchRequest, FetchResponse, GRAPH, ImageBody, Method, owa_path};
+pub use page::{Chunk, FetchRequest, FetchResponse, GRAPH, ImageBody, LOKI, Method, owa_path};
 pub use render::{
     LinkBox, MAX_HEIGHT, QUICK_FROM, RenderOptions, RenderedMail, Renderer, TextBox, wants_remote,
 };

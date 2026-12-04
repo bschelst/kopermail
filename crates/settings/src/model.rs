@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::gateways::Gateway;
 use crate::pgp::Pgp;
 use crate::smime::Smime;
 use crate::templates::{Template, TemplateDefault};
@@ -408,6 +409,8 @@ pub struct General {
     /// keep the browser hidden when no sign-in is needed
     pub headless: bool,
     pub start_minimized: bool,
+    /// the teams status (coloured dot) of colleagues and of yourself, work accounts only
+    pub show_presence: bool,
     /// address of the last signed in account. Only used to click that account when
     /// microsoft asks "pick an account" in the hidden browser.
     pub account: Option<String>,
@@ -444,36 +447,14 @@ pub struct General {
     pub work_days: Vec<u8>,
     /// the Statistics page in the rail; off: no item, no counting
     pub statistics: bool,
-    /// the session browser of some accounts on a other machine (kopermail-gateway)
-    pub gateway: Gateway,
-}
-
-/// kopermail-gateway: runs the session browser on a other machine, for a mail server
-/// that only lets a browser on a certain system in. The password is in the keyring
-/// (GATEWAY_SECRET), never in this file.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Gateway {
-    /// host:port, empty: no gateway
-    pub address: String,
-    /// sha-256 of the gateway certificate, as `kopermail-gateway fingerprint` shows it
-    pub fingerprint: String,
-    pub user: String,
-    /// ids of the accounts whose browser runs on the gateway ("primary", ...)
-    pub accounts: Vec<String>,
-}
-
-/// keyring name of the gateway password
-pub const GATEWAY_SECRET: &str = "gateway-password";
-
-impl Gateway {
-    /// On for this account: an address, a fingerprint and a user, and the account picked.
-    pub fn applies_to(&self, account: &str) -> bool {
-        !self.address.trim().is_empty()
-            && !self.fingerprint.trim().is_empty()
-            && !self.user.trim().is_empty()
-            && self.accounts.iter().any(|a| a == account)
-    }
+    /// the one gateway of a older file, only read: sanitized() moves it in `gateways`
+    #[serde(rename = "gateway", skip_serializing)]
+    pub legacy_gateway: Gateway,
+    /// machines that run the session browser of some accounts (kopermail-gateway),
+    /// at most MAX_GATEWAYS
+    pub gateways: Vec<Gateway>,
+    /// id of the gateway new accounts go through when that is picked
+    pub default_gateway: Option<String>,
 }
 
 /// minutes in a day, the end of the working hours can be this at most
@@ -563,6 +544,7 @@ impl Default for General {
             browser: None,
             headless: true,
             start_minimized: false,
+            show_presence: true,
             account: None,
             close_to_tray: true,
             combined_inbox: true,
@@ -580,7 +562,9 @@ impl Default for General {
             work_end: DEFAULT_WORK_END,
             work_days: vec![0, 1, 2, 3, 4],
             statistics: true,
-            gateway: Gateway::default(),
+            legacy_gateway: Gateway::default(),
+            gateways: Vec::new(),
+            default_gateway: None,
         }
     }
 }
@@ -1436,6 +1420,12 @@ impl Settings {
             .filter(AgentCommand::is_valid)
             .collect();
         commands.truncate(MAX_AGENT_COMMANDS);
+        // a older file has one `gateway`, it moves in the list here
+        let (gateways, default_gateway) = crate::gateways::clean_gateways(
+            self.general.legacy_gateway.clone(),
+            self.general.gateways.clone(),
+            self.general.default_gateway.clone(),
+        );
         let (work_start, work_end) =
             clean_work_hours(self.general.work_start, self.general.work_end);
         // the accounts a group may hold: the first one and the added ones
@@ -1499,6 +1489,9 @@ impl Settings {
                 folder_labels: crate::folder_prefs::clean_labels(
                     self.general.folder_labels.clone(),
                 ),
+                gateways,
+                default_gateway,
+                legacy_gateway: Gateway::default(),
                 ..self.general
             },
             appearance: Appearance {

@@ -328,8 +328,12 @@ pub struct Shell {
     pub account: Option<(String, String)>,
     /// profile photo of the account, None until it came (or when there is none)
     pub account_photo: Option<std::sync::Arc<crate::views::avatar::Pic>>,
+    /// the timer that asks your own teams status again is running
+    pub own_presence_timer: bool,
     /// sender photos by address, asked in the background
     pub photos: crate::views::avatar::Photos,
+    /// directory profile and out of office for the hover card, work accounts only
+    pub(crate) dir_cards: crate::hover_dir::DirCache,
     /// the picture viewer over the window, None when closed
     pub(crate) viewer: Option<gpui::Entity<crate::picviewer::PictureViewer>>,
     /// the preview of a PDF or text attachment, None when closed
@@ -620,7 +624,9 @@ impl Shell {
             main_tab: crate::views::MainTab::Home,
             account: None,
             account_photo: None,
+            own_presence_timer: false,
             photos: Default::default(),
+            dir_cards: Default::default(),
             viewer: None,
             doc_viewer: None,
             mbox_job: None,
@@ -1152,7 +1158,7 @@ impl Shell {
                 .filter(|n| !n.is_empty()),
             sign_in_window: in_view,
             label: self.active_id.clone(),
-            gateway: crate::gateway::target_for(&self.settings.general.gateway, &self.active_id),
+            gateway: crate::gateway::target_for(&self.settings.general, &self.active_id),
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let tokens = self.tokens.clone();
@@ -1195,6 +1201,8 @@ impl Shell {
         let Some(h) = self.handle.clone() else {
             return;
         };
+        // the dot of your own teams status comes with it
+        self.want_own_presence(cx);
         let task = self.rt.spawn(async move { mail::my_photo(&h).await });
         cx.spawn(async move |this, cx| {
             let bytes = match task.await {

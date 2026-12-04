@@ -250,7 +250,12 @@ impl Shell {
 
     pub(super) fn gateway_connections(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let st = &self.gateway_stats;
-        let mut out = v_flex().gap_3().pb_4().child(ui::section_title("Connections", p));
+        // with more gateways: say which one the numbers are of
+        let title = match self.stats_gateway() {
+            Some(g) if self.settings.general.gateways.len() > 1 => format!("Connections of {}", g.shown_name()),
+            _ => "Connections".to_owned(),
+        };
+        let mut out = v_flex().gap_3().pb_4().child(ui::section_title(title, p));
         let retry = "Kopermail asks again every 5 seconds while this page is open.";
         let body = match &st.view {
             StatsView::Loading => state_box("Asking the gateway…", "The open connections and the throughput come in a moment.", p.muted, p),
@@ -269,7 +274,7 @@ impl Shell {
             ),
             StatsView::Refused(e) => state_box("No statistics", e, p.warning, p),
             StatsView::Ready(s) => {
-                let addr = &self.settings.general.gateway.address;
+                let addr = self.stats_gateway().map(|g| g.address.clone()).unwrap_or_default();
                 let ago = st.fetched.map_or(0, |t| t.elapsed().as_secs());
                 let when = if ago < 2 { "just now".to_owned() } else { format!("{ago} s ago") };
                 v_flex()

@@ -262,6 +262,23 @@ pub async fn recent(api: &impl MailApi) -> Result<Vec<DriveFile>> {
     Ok(list)
 }
 
+/// What the drive page says when graph refuses a personal (outlook.com) sign-in.
+pub const PERSONAL_NO_ACCESS: &str =
+    "OneDrive for Outlook.com accounts is not reachable through this sign-in. Open it in the browser.";
+
+/// For a personal account: a 401 or 403 of graph becomes PERSONAL_NO_ACCESS.
+/// The outlook.com sign-in gives graph a MSAuth1.0 token that graph does not take
+/// for drive, and the session has no other token for the files. Raw answer goes to the log.
+pub fn personal_refused(e: anyhow::Error) -> anyhow::Error {
+    match crate::api::http_status(&e) {
+        Some(401 | 403) => {
+            tracing::info!("onedrive: graph refused the personal sign-in: {e:#}");
+            anyhow::Error::msg(PERSONAL_NO_ACCESS)
+        }
+        _ => e,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

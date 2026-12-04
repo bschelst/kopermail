@@ -150,7 +150,7 @@ pub(crate) fn with_window(shell: &gpui::Entity<Shell>, open: &str, cx: &mut gpui
                 // all contacts: the made-up stress set and the dav book
                 s.open_people(window, cx);
             } else if open == "dav-setup" {
-                s.open_section(crate::settings::Section::Account, window, cx);
+                s.open_section(crate::settings::Section::Calendar, window, cx);
                 s.open_dav_form(None, window, cx);
                 if let Some(f) = s.dav.form.as_ref() {
                     let (server, email) = (f.server.clone(), f.email.clone());

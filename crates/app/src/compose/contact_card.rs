@@ -60,7 +60,7 @@ pub(crate) fn info_from_contact(c: &mail::contacts::Contact) -> CardInfo {
 }
 
 /// The directory over what the contact had: a field it has wins.
-fn merge_org(mut info: CardInfo, v: &mail::org::OrgView) -> CardInfo {
+pub(crate) fn merge_org(mut info: CardInfo, v: &mail::org::OrgView) -> CardInfo {
     let p = &v.person;
     let take = |mine: &mut String, theirs: &str| {
         if !theirs.trim().is_empty() {

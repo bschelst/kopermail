@@ -12,7 +12,6 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use mail::todo::{ListKind, Task};
 
-use crate::account_pick::Page;
 use crate::ribbon::{self, PageGroup};
 use crate::state::Shell;
 use crate::theme::Palette;
@@ -94,22 +93,9 @@ impl Shell {
         let open_web = ribbon::sized("todo-web", IconName::ExternalLink, "To Do on the web", true)
             .on_click(cx.listener(move |_, _, _, cx| cx.open_url(web)))
             .into_any_element();
-        let picker = self.account_picker(
-            Page::Todo,
-            "todo-account",
-            &self
-                .shown_account(Page::Todo, self.todo.account.as_deref())
-                .unwrap_or_default(),
-            |s, id, cx| {
-                s.todo.account = Some(id);
-                s.load_todo(cx);
-            },
-            cx,
-        );
         vec![
             ("New", vec![new_task, new_list], vec![]),
             ("Refresh", vec![refresh], vec![]),
-            ("Account", vec![], picker.into_iter().collect()),
             ("Web", vec![open_web], vec![]),
         ]
     }

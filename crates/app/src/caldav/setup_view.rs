@@ -1,4 +1,4 @@
-//! The look of "Calendars & contacts (CalDAV / CardDAV)" on the Account page: the dav
+//! The look of "Calendars & contacts (CalDAV / CardDAV)" on the Calendar page: the dav
 //! accounts with their state, the add / edit form and the found collections.
 
 use gpui::{
@@ -39,7 +39,7 @@ fn ago(secs: i64) -> String {
 }
 
 impl Shell {
-    /// The whole section on the Account page.
+    /// The whole section on the Calendar page.
     pub(crate) fn dav_section(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         // a row like the ones above it: name, the text a step in, the add button right
         let add = div().when(self.dav.form.is_none(), |d| {

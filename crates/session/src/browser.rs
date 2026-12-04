@@ -18,7 +18,7 @@ use url::Url;
 use crate::cdp::{Cdp, CdpEvent};
 use crate::filter::{bearer_from_headers, is_login_host, is_outlook_host, redact_path};
 use crate::launch::{find_browser, launch};
-use crate::page::{FetchRequest, FetchResponse, fetch_in_page};
+use crate::page::{FetchRequest, FetchResponse, LokiHost, fetch_in_page};
 use crate::park::{Parker, page_kind};
 use crate::tokens::{Secret, TokenCache, scope_of};
 
@@ -489,6 +489,7 @@ async fn run_inner(
             Browser::start(cfg, exe.as_deref(), headless, start_url).await?;
         let (session, main_target) = attach_page(&cdp).await?;
         let (url_tx, mut url_rx) = watch::channel(String::new());
+        let loki = LokiHost::default();
         let pump = spawn_here(pump_events(
             cdp.clone(),
             cdp_events,
@@ -496,6 +497,7 @@ async fn run_inner(
             tokens.clone(),
             events.clone(),
             url_tx,
+            loki.clone(),
         ));
         // before the first page load, else the first requests still say headless
         if headless {
@@ -524,6 +526,7 @@ async fn run_inner(
             account_hint: cfg.account_hint.clone(),
             // a new browser starts awake, its quiet time counts from here
             parker: Parker::new(start_url),
+            loki,
         };
         let watch_sign_in = window_for_sign_in && !keep_window;
         let outcome = watch_page(
@@ -765,6 +768,7 @@ async fn pump_events(
     tokens: TokenCache,
     events: UnboundedSender<SessionEvent>,
     url_tx: watch::Sender<String>,
+    loki: LokiHost,
 ) {
     // the page loads its scripts and styles in bursts: counted per host and logged as
     // one line every few seconds, not a line per request
@@ -779,6 +783,7 @@ async fn pump_events(
             "Network.requestWillBeSent" => {
                 note_unused_token_host(&ev.params["request"], &mut token_hosts);
                 note_auth_scheme(&ev.params["request"], &mut schemes);
+                note_loki_host(&ev.params["request"], &loki);
                 if let Some((ep, scope, token)) = observe_request(&ev.params["request"]) {
                     if let Some(token) = token
                         && tokens.put(&ep.host, &scope, Secret::new(token))
@@ -880,6 +885,22 @@ fn note_unused_token_host(req: &Value, seen: &mut std::collections::HashSet<Stri
     }
 }
 
+/// The regional loki host the page asks presence at, kept for our own presence
+/// requests. Only a host that passes the strict check is kept, the host is logged.
+fn note_loki_host(req: &Value, loki: &LokiHost) {
+    let Some(url) = req["url"].as_str().and_then(|u| Url::parse(u).ok()) else {
+        return;
+    };
+    if url.scheme() != "https" {
+        return;
+    }
+    if let Some(host) = url.host_str().map(str::to_ascii_lowercase)
+        && loki.learn(&host)
+    {
+        tracing::info!("loki host for presence: {host}");
+    }
+}
+
 /// Endpoint without secrets, its api scope, plus the bearer token when the request carries one.
 fn observe_request(req: &Value) -> Option<(ObservedEndpoint, String, Option<String>)> {
     let url = Url::parse(req["url"].as_str()?).ok()?;
@@ -907,6 +928,8 @@ struct PageCtx {
     account_hint: Option<String>,
     /// parks the hidden tab when quiet, wakes it for requests
     parker: Parker,
+    /// the regional loki host the page used, for presence
+    loki: LokiHost,
 }
 
 async fn watch_page(
@@ -1266,6 +1289,7 @@ const RENEW_EVERY: Duration = Duration::from_secs(90);
 
 fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<String>, cmd: Command) {
     let (cdp, session, parker) = (page.cdp.clone(), page.session.clone(), page.parker.clone());
+    let loki_host = page.loki.clone();
     spawn_here(async move {
         // the tab may not park while this runs, and a parked one wakes first
         let _hold = parker.hold();
@@ -1286,26 +1310,40 @@ fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<Strin
                     .filter(|h| is_outlook_host(h))
             };
             let graph = crate::page::graph_path(&cmd.req.path).is_some();
+            // a broken presence query still only gets a loki token, fetch_in_page refuses it
+            let loki = cmd.req.path.starts_with(crate::page::LOKI);
             let ready = || {
                 let host = page_host()?;
-                // graph: a token of the graph host, the request goes from the page there
-                let bearer = if graph {
-                    tokens.get_any_fresh(&crate::page::graph_host(&host), unix_now())?
+                // graph: a token of the graph host, the request goes from the page there.
+                // loki the same: only a token harvested from a loki host, never another
+                let (bearer, loki_target) = if graph {
+                    (tokens.get_any_fresh(&crate::page::graph_host(&host), unix_now())?, None)
+                } else if loki {
+                    let target = loki_host.for_page(&host)?;
+                    let bearer = crate::page::loki_token_hosts(&target)
+                        .iter()
+                        .find_map(|h| tokens.get_any_fresh(h, unix_now()))?;
+                    (bearer, Some(target))
                 } else {
-                    tokens.get_fresh(&host, &scope, unix_now())?
+                    (tokens.get_fresh(&host, &scope, unix_now())?, None)
                 };
-                Some((host, bearer))
+                Some((host, bearer, loki_target))
             };
             // a 401: the token is over. Once more with a new one, the page gets it
             for attempt in 0..2 {
                 // at start the page is still loading: wait for it instead of failing.
                 // Only stale tokens there: the page loads again and makes new ones
                 let start = Instant::now();
-                let (host, bearer) = loop {
+                let (host, bearer, loki_target) = loop {
                     if let Some(found) = ready() {
                         break found;
                     }
+                    // presence waits for nothing: the page did not ask loki yet
+                    if loki && page_host().is_some() {
+                        bail!("presence not available yet");
+                    }
                     if !graph
+                        && !loki
                         && page_host().is_some_and(|h| tokens.get_or_sibling(&h, &scope).is_some())
                     {
                         renew_tokens(&cdp, &session, &parker, &url_rx).await;
@@ -1321,7 +1359,44 @@ fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<Strin
                     crate::filter::is_personal_host(&host),
                     std::sync::atomic::Ordering::Relaxed,
                 );
-                let resp = fetch_in_page(&cdp, &session, &cmd.req, bearer.expose(), &host).await?;
+                let resp = fetch_in_page(
+                    &cdp,
+                    &session,
+                    &cmd.req,
+                    bearer.expose(),
+                    &host,
+                    loki_target.as_deref(),
+                )
+                .await?;
+                // presence on the host without region is refused: ask the config there
+                // which region this tenant has, keep it, and once more to that host
+                if let Some(target) = &loki_target
+                    && attempt == 0
+                    && resp.status == 403
+                    && resp.body.contains(crate::page::LOKI_NEEDS_REGION)
+                    && !crate::page::is_regional_loki(target)
+                {
+                    let conf = FetchRequest::get(crate::page::LOKI_CONFIG);
+                    let got = fetch_in_page(&cdp, &session, &conf, bearer.expose(), &host, Some(target)).await;
+                    match got.map(|c| crate::page::regional_loki_in(&c.body, &host)) {
+                        Ok(Some(regional)) if loki_host.learn(&regional) => {
+                            tracing::info!("loki host for presence, from the config: {regional}");
+                            continue;
+                        }
+                        Ok(Some(_)) => continue,
+                        Ok(None) => tracing::info!("loki config named no regional host"),
+                        Err(e) => tracing::info!("loki config: {e:#}"),
+                    }
+                }
+                // a loki token that is over: away with it, no reload of the page for it
+                if let Some(target) = &loki_target {
+                    if resp.status == 401 {
+                        for h in crate::page::loki_token_hosts(target) {
+                            tokens.forget(&h, &bearer);
+                        }
+                    }
+                    return Ok(resp);
+                }
                 if resp.status != 401 || attempt == 1 || cmd.req.chunk.is_some() {
                     return Ok(resp);
                 }

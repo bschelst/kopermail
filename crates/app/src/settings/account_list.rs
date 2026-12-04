@@ -255,7 +255,9 @@ impl Shell {
         rows.sort_by_key(|(id, _)| order.iter().position(|a| a == id).unwrap_or(usize::MAX));
         let last = rows.len().saturating_sub(1);
         let mut list = div().flex().flex_col().pb_4();
+        let editing = self.account_edit.as_ref().map(|f| f.id.clone());
         for (k, (id, row)) in rows.into_iter().enumerate() {
+            let in_edit = editing.as_deref() == Some(id.as_str());
             let (up_id, down_id) = (id.clone(), id);
             list =
                 list.child(
@@ -289,6 +291,10 @@ impl Shell {
                         div().w(px(ARROW_W)).flex_none().into_any_element()
                     }),
                 );
+            // the edit form right under its account, at the end of the page it was not seen
+            if in_edit {
+                list = list.children(self.account_edit_view(p, cx));
+            }
         }
         // two normal buttons next to each other, not stretched over the page
         list.child(
@@ -340,7 +346,6 @@ impl Shell {
         )
         .child(div().pt_2().child(self.new_account_gateway_row(p, cx)))
         .children(self.imap_form_view(p, cx))
-        .children(self.account_edit_view(p, cx))
     }
 }
 

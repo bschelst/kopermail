@@ -18,14 +18,14 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 
-use crate::compose::contact_card::{CardInfo, field};
+use crate::compose::contact_card::CardInfo;
 use crate::state::Shell;
 use crate::theme::Palette;
 use crate::views::avatar::Pic;
 
 pub(crate) const OPEN_MS: u64 = 600;
 pub(crate) const CLOSE_MS: u64 = 300;
-const CARD_W: f32 = 384.;
+const CARD_W: f32 = 420.;
 const AVATAR: f32 = 56.;
 
 /// Who the card is for and where the mouse was.
@@ -49,6 +49,8 @@ struct State {
     over_card: bool,
     pinned: bool,
     more: bool,
+    /// the directory is asked for the shown person already
+    asked: bool,
 }
 
 thread_local! {
@@ -93,6 +95,7 @@ fn apply(st: &mut State, f: Fire) -> bool {
             }
             st.shown = Some(t);
             st.more = false;
+            st.asked = false;
             true
         }
         Fire::Close => {
@@ -154,7 +157,13 @@ pub(crate) fn open_now(place: &str, t: Target) {
         st.round += 1;
         st.shown = Some(t);
         st.more = false;
+        st.asked = false;
     });
+}
+
+/// Keep the card open until X or a click somewhere else.
+pub(crate) fn pin(place: &str) {
+    with(place, |st| st.pinned = true);
 }
 
 /// Also from outside: the big card of compose opens, the small one goes.
@@ -196,14 +205,21 @@ pub(crate) fn hover_name<V: 'static>(
     }))
 }
 
-/// What the host knows of a person: the photo and the fields of the contact.
+/// What the host knows of a person: the photo, the fields of the contact and of the
+/// directory, the out of office.
 #[derive(Default)]
 pub(crate) struct Known {
     pub photo: Option<Arc<Pic>>,
     pub info: CardInfo,
+    pub away: Option<crate::hover_dir::Away>,
+    /// photo and job title of the manager, when they are known allready
+    pub manager_photo: Option<Arc<Pic>>,
+    pub manager_title: String,
+    /// the teams presence, work accounts only
+    pub presence: Option<mail::presence::Presence>,
 }
 
-/// What the contacts and the demo know of an address.
+/// What the contacts, the directory (work accounts) and the demo know of an address.
 pub(crate) fn known_of(s: &Shell, addr: &str) -> Known {
     let key = addr.to_ascii_lowercase();
     let contact = s
@@ -211,12 +227,39 @@ pub(crate) fn known_of(s: &Shell, addr: &str) -> Known {
         .list
         .iter()
         .find(|c| c.emails.iter().any(|e| e.to_ascii_lowercase() == key));
-    let info = match contact {
+    let base = match contact {
         Some(c) => crate::compose::contact_card::info_from_contact(c),
         None if s.demo => crate::compose::contact_card::demo_info(),
         None => CardInfo::default(),
     };
-    Known { photo: s.photos.get(addr), info }
+    let dir = if s.demo { None } else { s.dir_card(addr) };
+    let info = match dir {
+        Some(d) => crate::hover_dir::fill_empty(base, &d.info),
+        None => base,
+    };
+    let (manager_photo, manager_title) = match &info.manager {
+        Some((_, a)) => (
+            s.photos.get(a),
+            s.dir_card(a).map(|d| d.info.title.clone()).unwrap_or_default(),
+        ),
+        None => (None, String::new()),
+    };
+    Known {
+        photo: s.photos.get(addr),
+        away: dir.and_then(|d| d.away.clone()),
+        info,
+        manager_photo,
+        manager_title,
+        presence: s.presence_of(addr).cloned(),
+    }
+}
+
+/// Ask the directory once per shown person, after this render (never in it).
+fn ask_directory<V: 'static>(addr: &str, shell: &WeakEntity<Shell>, cx: &mut Context<V>) {
+    let (s, a) = (shell.clone(), addr.to_owned());
+    cx.defer(move |cx| {
+        let _ = s.update(cx, |s, cx| s.want_dir_card(&a, cx));
+    });
 }
 
 /// The card of `place` when it is open for `mail`, None else.
@@ -229,13 +272,18 @@ pub(crate) fn layer<V: 'static>(
     p: &Palette,
     cx: &mut Context<V>,
 ) -> Option<AnyElement> {
-    let (t, pinned, more) = with(place, |st| {
+    let (t, pinned, more, ask) = with(place, |st| {
         // another mail is open: the card of the old one goes
         if st.shown.as_ref().is_some_and(|t| t.mail != mail) {
             (st.shown, st.pinned) = (None, false);
         }
-        st.shown.clone().map(|t| (t, st.pinned, st.more))
+        let ask = !st.asked;
+        st.asked = true;
+        st.shown.clone().map(|t| (t, st.pinned, st.more, ask))
     })?;
+    if ask {
+        ask_directory(&t.addr, &shell, cx);
+    }
     let k = know(&t.addr, cx);
     let card = card(SharedString::from(place.to_owned()), &t, k, pinned, more, shell, scale, p, cx);
     Some(
@@ -264,15 +312,19 @@ fn card<V: 'static>(
     let shown_name = if t.name.trim().is_empty() { t.addr.clone() } else { t.name.trim().to_owned() };
     let mut bg = p.surface;
     bg.a = 1.;
+    let sub = crate::hover_parts::subtitle(&k.info);
     let head = h_flex()
         .items_start()
         .gap_3()
         .p_4()
         .child(
+            // relative: the presence dot sits in the corner, like teams
             div()
+                .relative()
                 .flex_none()
                 .size(px(AVATAR))
-                .child(crate::views::avatar::avatar(&shown_name, k.photo, AVATAR, scale)),
+                .child(crate::views::avatar::avatar(&shown_name, k.photo.clone(), AVATAR, scale))
+                .children(k.presence.as_ref().and_then(|pr| crate::hover_parts::presence_dot(pr, p))),
         )
         .child(
             v_flex()
@@ -281,21 +333,14 @@ fn card<V: 'static>(
                 .pt_1()
                 .child(
                     div()
-                        .text_lg()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_xl()
+                        .font_weight(FontWeight::BOLD)
                         .truncate()
                         .child(SharedString::from(shown_name.clone())),
                 )
-                .when(!k.info.title.is_empty(), |d| {
-                    d.child(div().text_sm().truncate().child(SharedString::from(k.info.title.clone())))
-                })
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(p.muted)
-                        .truncate()
-                        .child(SharedString::from(t.addr.clone())),
-                ),
+                .when(!sub.is_empty(), |d| {
+                    d.child(div().text_sm().text_color(p.muted).truncate().child(SharedString::from(sub)))
+                }),
         )
         .child(
             h_flex()
@@ -329,41 +374,18 @@ fn card<V: 'static>(
                         })),
                 ),
         );
-    let actions = actions(&t.name, &t.addr, shell, p);
-    let mut contact = v_flex()
-        .px_4()
-        .py_3()
-        .gap_2()
-        .border_t_1()
-        .border_color(p.border)
-        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Contact"))
-        .child(field(IconName::Mail, "Email", &t.addr, true, p));
-    let i = &k.info;
-    let extra = !i.phones.is_empty()
-        || !i.department.is_empty()
-        || !i.company.is_empty()
-        || !i.office.is_empty()
-        || !i.location.is_empty();
-    if more {
-        for ph in &i.phones {
-            contact = contact.child(field(IconName::Phone, "Phone", ph, true, p));
-        }
-        for (icon, label, v) in [
-            (IconName::Building2, "Department", &i.department),
-            (IconName::Building2, "Company", &i.company),
-            (IconName::Building2, "Office", &i.office),
-            (IconName::MapPin, "Location", &i.location),
-        ] {
-            if !v.is_empty() {
-                contact = contact.child(field(icon, label, v, false, p));
-            }
-        }
-        if !extra {
-            contact = contact.child(
-                div().text_xs().text_color(p.muted).child("Nothing more is known about this person."),
-            );
-        }
-    }
+    let status = crate::hover_parts::status_box(&k, p);
+    let actions = actions(&t.name, &t.addr, shell.clone(), p);
+    let cells = crate::hover_parts::detail_cells(&t.addr, &k.info);
+    let contact =
+        crate::hover_parts::details(crate::hover_parts::shown_cells(&cells, more), &shell, p);
+    let org = if more {
+        crate::hover_parts::organisation(place.clone(), t, &k, scale, p, cx)
+    } else {
+        None
+    };
+    // after "Show more" with only the address known
+    let nothing = more && cells.len() <= 2 && org.is_none();
     let toggle = div()
         .id("hc-more")
         .px_4()
@@ -420,8 +442,20 @@ fn card<V: 'static>(
                 format!("The sender check failed. The mail says it is from {domain}."),
             )))
         })
+        .children(status)
         .child(actions)
         .child(contact)
+        .children(org)
+        .when(nothing, |d| {
+            d.child(
+                div()
+                    .px_4()
+                    .pb_3()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child("Nothing more is known about this person."),
+            )
+        })
         .child(toggle)
         .into_any_element()
 }

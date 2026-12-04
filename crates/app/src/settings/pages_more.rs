@@ -323,7 +323,6 @@ impl Shell {
                 p,
             ))
             .child(self.google_section_view(p, cx))
-            .child(self.dav_section(p, cx))
             // a real sub heading, the small caption looked like a lost description
             .child(ui::section_title("This account", p))
             .child(ui::row(

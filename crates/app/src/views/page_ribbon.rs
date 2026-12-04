@@ -35,6 +35,7 @@ impl Shell {
             .child(self.page_tab(MainTab::View, "View", p, cx))
             .child(self.page_tab(MainTab::Help, "Help", p, cx))
             .child(div().flex_1())
+            .children(self.page_account_pick(cx).map(|b| div().flex().mr_2().child(b)))
             .children(self.next_meeting_chip(p, cx));
         let strip = match self.main_tab {
             MainTab::Home => ribbon::page_strip(home(self, p, cx), p),

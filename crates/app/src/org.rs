@@ -266,24 +266,9 @@ impl Shell {
             .tooltip("The full Org Explorer in your browser")
             .on_click(cx.listener(|_, _, _, cx| cx.open_url(ORG_WEB)))
             .into_any_element();
-        let picker = self.account_picker(
-            Page::Org,
-            "org-account",
-            &self
-                .shown_account(Page::Org, self.org.account.as_deref())
-                .unwrap_or_default(),
-            |s, id, cx| {
-                // an other organisation: start at yourself there
-                s.org.account = Some(id);
-                s.org.history.clear();
-                s.load_org(None, false, cx);
-            },
-            cx,
-        );
         vec![
             ("Navigate", vec![me, back], vec![]),
             ("Find", vec![find], vec![]),
-            ("Account", vec![], picker.into_iter().collect()),
             ("Web", vec![web], vec![]),
         ]
     }

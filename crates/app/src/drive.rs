@@ -154,7 +154,10 @@ impl Shell {
             // the address may fail on its own, the files still show
             let web = mail::onedrive::web_url(&h).await.ok().flatten();
             if personal {
-                return anyhow::Ok((mail::onedrive::recent(&h).await?, web, None));
+                let files = mail::onedrive::recent(&h)
+                    .await
+                    .map_err(mail::onedrive::personal_refused)?;
+                return anyhow::Ok((files, web, None));
             }
             let me = mail::onedrive::search::my_address(&h).await.ok();
             let found = mail::onedrive::search::recent(
@@ -316,9 +319,13 @@ impl Shell {
         self.drive.mine.clear();
         self.drive.mine_loading = true;
         self.drive.mine_of = Some(key.clone());
+        let personal = self.drive.personal;
         let task = self.rt.spawn(async move {
             match (&site, &folder) {
                 (Some(site), None) => mail::onedrive::search::site_root(&h, site).await,
+                _ if personal => mail::onedrive::children(&h, folder.as_ref())
+                    .await
+                    .map_err(mail::onedrive::personal_refused),
                 _ => mail::onedrive::children(&h, folder.as_ref()).await,
             }
         });

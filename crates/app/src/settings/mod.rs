@@ -98,7 +98,7 @@ impl Section {
     /// Words a search in the settings finds this page by, besides its name.
     fn keywords(self) -> &'static str {
         match self {
-            Self::General => "browser hidden start tray close holidays combined inbox calendar statistics stats",
+            Self::General => "browser hidden start tray close holidays combined inbox calendar statistics stats presence teams status online dot",
             Self::Notifications => "sound bell popup desktop preview quiet mute",
             Self::Appearance => {
                 "theme dark light colour color scheme font size zoom compact ribbon picture header name title"
@@ -119,14 +119,14 @@ impl Section {
                 "storage clean cleanup compact clear cache keep period days sync delete free space"
             }
             Self::Regional => "time zone format 24 hour week start date month names numbers",
-            Self::Calendar => "calendar working hours work days work week all accounts combined",
+            Self::Calendar => "calendar working hours work days work week all accounts combined caldav carddav dav contacts address books nextcloud radicale baikal sogo icloud fastmail",
             Self::Todo => "to do tasks delete confirm starred important planned smart lists",
             Self::Shortcuts => "keyboard shortcuts keys hotkeys keymap bindings",
             Self::Lock => "lock pin code screen auto lock minutes security privacy",
             Self::Agents => "ai assistant claude codex prompt instructions summarize translate",
             Self::Mcp => "token port agents server folders",
             Self::Account => "account sign in sign out add remove imap outlook.com gmail colour",
-            Self::Gateway => "gateway vm windows remote browser edge chrome other machine",
+            Self::Gateway => "gateway gateways vm windows remote browser edge chrome other machine",
             Self::Developer => "log debug endpoints",
             Self::Help => "help shortcuts keys",
             Self::About => "version licence license",
@@ -166,7 +166,7 @@ impl Section {
             Self::Agents => "Agents",
             Self::Mcp => "Local server (MCP)",
             Self::Account => "Account",
-            Self::Gateway => "Gateway",
+            Self::Gateway => "Gateways",
             Self::Developer => "Developer",
             Self::Help => "Help",
             Self::About => "About",
@@ -604,6 +604,9 @@ mod search_tests {
         assert!(Section::Signatures.matches("Signature"));
         assert!(Section::Appearance.matches("dark"));
         assert!(!Section::Pgp.matches("dark"));
+        assert!(Section::Calendar.matches("caldav"));
+        assert!(Section::Calendar.matches("CardDAV"));
+        assert!(!Section::Account.matches("caldav"));
         assert!(Section::Pgp.matches(""), "an empty search finds all");
     }
 

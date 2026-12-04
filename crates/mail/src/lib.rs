@@ -24,6 +24,7 @@ mod owa;
 mod owa_calls;
 mod parse;
 pub mod people;
+pub mod presence;
 pub mod reactions;
 mod reactions_blob;
 pub mod receipt;

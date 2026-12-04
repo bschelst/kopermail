@@ -70,6 +70,7 @@ impl Shell {
             .child(self.toggle("start-min", "Start minimized", None, g.start_minimized, |s| s.general.start_minimized = !s.general.start_minimized, p, cx))
             .child(self.toggle("close-tray", "Close to tray", Some("The close button keeps Kopermail running in the system tray, Quit is in the tray menu"), g.close_to_tray, |s| s.general.close_to_tray = !s.general.close_to_tray, p, cx))
             .child(self.toggle("statistics", "Statistics page", Some("Statistics of your accounts and the cached mail, in the left bar. Off: no item and no counting"), g.statistics, |s| s.general.statistics = !s.general.statistics, p, cx))
+            .child(self.toggle("presence", "Teams presence", Some("A coloured dot with the Teams status of colleagues and of yourself, only for work accounts"), g.show_presence, |s| s.general.show_presence = !s.general.show_presence, p, cx))
             .child(self.file_buttons(p, cx))
             .child(ui::row(
                 "Reset all settings",
@@ -783,6 +784,8 @@ impl Shell {
                 p,
                 cx,
             ))
+            // the caldav / carddav accounts, used to be on the Account page
+            .child(self.dav_section(p, cx))
     }
 
     pub(super) fn page_regional(&self, p: &Palette, cx: &mut Context<Self>) -> Div {

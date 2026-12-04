@@ -176,10 +176,16 @@ pub(crate) fn run(s: &mut Shell, open: &str, _cx: &mut Context<Shell>) -> bool {
     };
     let kind = rest.strip_prefix('-');
     if kind != Some("notset") {
-        let g = &mut s.settings.general.gateway;
-        g.address = "gateway.example.com:9443".into();
-        g.user = "demo".into();
-        g.fingerprint = ["AB"; 32].join(":");
+        let g = settings::Gateway {
+            id: settings::LEGACY_GATEWAY_ID.into(),
+            name: "Demo gateway".into(),
+            address: "gateway.example.com:9443".into(),
+            user: "demo".into(),
+            fingerprint: ["AB"; 32].join(":"),
+            accounts: Vec::new(),
+        };
+        s.settings.general.default_gateway = Some(g.id.clone());
+        s.settings.general.gateways = vec![g];
     }
     s.gateway_stats.range = range;
     s.gateway_stats.demo_kind = kind.map(str::to_owned);

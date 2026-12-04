@@ -496,13 +496,30 @@ pub(crate) fn contact_json(c: &NewContact) -> Result<Value> {
     }))
 }
 
+/// The object without its empty texts and empty lists.
+fn without_empty(v: Value) -> Value {
+    match v {
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .filter(|(_, x)| match x {
+                    Value::String(s) => !s.is_empty(),
+                    Value::Array(a) => !a.is_empty(),
+                    _ => true,
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 /// Gives the id of the new contact.
 pub async fn create_contact(
     api: &impl MailApi,
     c: &NewContact,
     folder: Option<&str>,
 ) -> Result<String> {
-    let body = contact_json(c)?;
+    // a new one: only the fields that have something, exchange chokes on some empty ones
+    let body = without_empty(contact_json(c)?);
     let answer = api
         .request(req(Method::Post, contacts_base(folder)?, Some(body)))
         .await?;
@@ -847,6 +864,14 @@ pub fn to_csv(list: &[Contact]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_new_contact_has_no_empty_fields() {
+        let v = super::without_empty(serde_json::json!({
+            "DisplayName": "Ann", "MobilePhone1": "", "HomePhones": [], "BusinessPhones": ["1"]
+        }));
+        assert_eq!(v, serde_json::json!({"DisplayName": "Ann", "BusinessPhones": ["1"]}));
+    }
+
     use super::*;
     use crate::actions::tests::block_on;
     use crate::testkit::Routes;

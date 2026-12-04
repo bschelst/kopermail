@@ -206,11 +206,22 @@ pub async fn user_photo(api: &impl MailApi, address: &str) -> Result<Option<Vec<
     let Some(addr) = crate::compose::bare_address(address) else {
         return Ok(None);
     };
-    let path = format!(
-        "/api/beta/users/{}/photos/96x96/$value",
-        crate::sync::encode_segment(addr)
-    );
-    photo(api, path).await
+    let enc = crate::sync::encode_segment(addr);
+    let outlook = photo(api, format!("/api/beta/users/{enc}/photos/96x96/$value")).await;
+    if let Ok(Some(found)) = outlook {
+        return Ok(Some(found));
+    }
+    // the outlook route gives 404 or refuses for others on some tenants (the defender
+    // proxy), also when there is a photo. graph has the same one
+    if let Err(e) = &outlook {
+        tracing::debug!("photo over outlook failed, trying graph: {e:#}");
+    }
+    let graph = format!("{}v1.0/users/{enc}/photos/96x96/$value", session::GRAPH);
+    match photo(api, graph).await {
+        Ok(found) => Ok(found),
+        // graph refused too: the error of outlook says more when that one failed
+        Err(e) => outlook.and(Err(e)),
+    }
 }
 
 async fn photo(api: &impl MailApi, path: String) -> Result<Option<Vec<u8>>> {

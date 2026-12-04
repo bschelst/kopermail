@@ -11,6 +11,7 @@ use gpui::{AppContext as _, Context, Entity, Window};
 use gpui_kit::component::input::InputState;
 use mail::contacts::{Contact, NewContact, Phone, PhoneKind};
 
+use crate::account_pick::Page;
 use crate::state::Shell;
 
 #[derive(Default)]
@@ -37,6 +38,10 @@ pub struct PeopleState {
     pub dav: Vec<Contact>,
     /// the rows of the list, only the ones on screen are built
     pub rows: table::RowsState,
+    /// the account picked in the tab line, None: the open one
+    pub account: Option<String>,
+    /// the account the list is of, a late answer of an other one is dropped
+    pub shown: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -136,7 +141,7 @@ impl Shell {
             let id = id.clone();
             self.people.folder_list.clear();
             self.people.loading = true;
-            self.server(
+            self.people_server(
                 "Loading the contact folder",
                 move |h| async move { mail::contacts::contacts(&h, Some(&id)).await },
                 |shell, list, _| {
@@ -153,7 +158,7 @@ impl Shell {
 
     /// The folders under Contacts, for the left column. A failure only hides them.
     fn load_contact_folders(&mut self, cx: &mut Context<Self>) {
-        let Some(h) = self.handle.clone() else {
+        let Some((_, h)) = self.people_handle() else {
             return;
         };
         let task = self
@@ -216,7 +221,7 @@ impl Shell {
 
     /// Runs a folder change on the server, then reads the folders again.
     fn contact_folder_op(&mut self, op: FolderOp, cx: &mut Context<Self>) {
-        let Some(h) = self.handle.clone() else {
+        let Some((_, h)) = self.people_handle() else {
             self.notice = Some("Sign in first to change contact folders".into());
             return;
         };
@@ -297,7 +302,7 @@ impl Shell {
         };
         self.notice = Some(format!("{what}..."));
         let count = ids.len();
-        self.server(
+        self.people_server(
             "Moving contacts",
             move |h| async move {
                 // one after the other: each is a copy and a delete
@@ -377,16 +382,53 @@ impl Shell {
         cx.notify();
     }
 
+    /// The account picked in the tab line: its contacts from now on.
+    pub(crate) fn people_switch(&mut self, id: String, cx: &mut Context<Self>) {
+        self.people.account = Some(id);
+        self.people.loaded = false;
+        self.load_people(cx);
+        cx.notify();
+    }
+
+    /// The account People shows and its session, None when that one is not signed in.
+    pub(crate) fn people_handle(&self) -> Option<(String, session::SessionHandle)> {
+        let acct = self.shown_account(Page::People, self.people.account.as_deref())?;
+        let h = self.handle_for(&acct)?;
+        Some((acct, h))
+    }
+
+    /// Like `server`, but trough the account People shows.
+    fn people_server<T, Fut>(
+        &mut self,
+        what: &'static str,
+        make: impl FnOnce(session::SessionHandle) -> Fut,
+        then: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) where
+        Fut: std::future::Future<Output = anyhow::Result<T>> + Send + 'static,
+        T: Send + 'static,
+    {
+        if self.demo {
+            return;
+        }
+        let Some((_, h)) = self.people_handle() else {
+            self.notice = Some(format!("{what}: sign in to that account first"));
+            return;
+        };
+        self.server_via(h, what, make, then, cx);
+    }
+
     pub fn load_people(&mut self, cx: &mut Context<Self>) {
         self.dav_fill_people();
-        if self.handle.is_none() && self.demo {
+        let handle = self.people_handle();
+        if handle.is_none() && self.demo {
             // made-up people, enough to check scroll, search and the letters with
             self.people.list = demo::contacts(300);
             self.people.loaded = true;
             self.people.error = None;
             return;
         }
-        if self.handle.is_none()
+        if handle.is_none()
             && self.settings.dav.iter().any(|a| a.collections.iter().any(|c| c.enabled && !c.is_calendar()))
         {
             // only carddav address books: those are all there is
@@ -394,15 +436,35 @@ impl Shell {
             self.people.error = None;
             return;
         }
-        if self.handle.is_none() {
-            self.people.error = Some("Sign in to see your contacts".into());
+        let Some((acct, _)) = handle else {
+            self.people.error = Some(
+                match self.shown_account(Page::People, self.people.account.as_deref()) {
+                    Some(a) => format!("Sign in to {} to see its contacts", self.account_name(&a)),
+                    None => "Sign in to see your contacts".into(),
+                },
+            );
             return;
+        };
+        // an other account: nothing of the one before stays on screen
+        if self.people.shown.as_deref() != Some(acct.as_str()) {
+            self.people.list.clear();
+            self.people.folders.clear();
+            self.people.folder_list.clear();
+            self.people.checked.clear();
+            self.people.open = None;
+            self.people.filter = PeopleFilter::All;
         }
+        self.people.shown = Some(acct.clone());
+        self.people.error = None;
         self.people.loading = true;
-        self.server(
+        self.people_server(
             "Loading contacts",
             |h| async move { mail::contacts::contacts(&h, None).await },
-            |shell, list, cx| {
+            move |shell, list, cx| {
+                // picked an other account while this one was loading
+                if shell.people.shown.as_deref() != Some(acct.as_str()) {
+                    return;
+                }
                 shell.people.list = sorted(list);
                 shell.people.loaded = true;
                 shell.people.loading = false;
@@ -508,7 +570,7 @@ impl Shell {
             self.dav_save_contact(id, new, book, cx);
             return;
         }
-        self.server(
+        self.people_server(
             "Saving the contact",
             move |h| async move {
                 match id {
@@ -548,7 +610,7 @@ impl Shell {
                 if ids.is_empty() {
                     return;
                 }
-                s.server(
+                s.people_server(
                     "Deleting the contacts",
                     move |h| async move {
                         for id in &ids {
@@ -594,7 +656,7 @@ impl Shell {
             true,
             move |s, cx| {
                 s.people.open = None;
-                s.server(
+                s.people_server(
                     "Deleting the contact",
                     move |h| async move { mail::contacts::delete_contact(&h, &id).await },
                     |shell, _, cx| shell.load_people(cx),
@@ -666,7 +728,7 @@ impl Shell {
                     return;
                 }
                 let n = cards.len();
-                s.server(
+                s.people_server(
                     "Importing contacts",
                     move |h| async move {
                         for c in &cards {

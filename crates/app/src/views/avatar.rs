@@ -161,7 +161,13 @@ impl Shell {
                 let found = match task.await {
                     Ok(Ok(Some(bytes))) => to_pic(&bytes),
                     Ok(Err(e)) => {
-                        tracing::debug!("sender photo: {e:#}");
+                        // the first few in the log, so a refused route is seen; then quiet
+                        static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                        if SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 {
+                            tracing::info!("sender photo: {e:#}");
+                        } else {
+                            tracing::debug!("sender photo: {e:#}");
+                        }
                         None
                     }
                     _ => None,

@@ -631,7 +631,7 @@ impl Shell {
             .then(|| session::PERSONAL_START_URL.to_owned()),
             sign_in_window: fresh,
             label: rt.id.clone(),
-            gateway: crate::gateway::target_for(&self.settings.general.gateway, &rt.id),
+            gateway: crate::gateway::target_for(&self.settings.general, &rt.id),
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let tokens = rt.tokens.clone();
@@ -959,7 +959,11 @@ impl Shell {
         self.filled.clear();
         self.last_full_tree = None;
         self.cal = Default::default();
-        self.people = Default::default();
+        // the account picked on People stays picked, its list loads again
+        self.people = crate::people::PeopleState {
+            account: self.people.account.take(),
+            ..Default::default()
+        };
         self.org = Default::default();
         self.reload_from_store();
         // every tree stays as it was: the one of the account that was open keeps its
@@ -1027,6 +1031,8 @@ impl Shell {
         self.update_settings(
             move |s| {
                 s.accounts.retain(|a| a.id != id2);
+                // off its gateway too, a later account with the same id may not end up there
+                s.general.gateways = settings::with_account_on(&s.general.gateways, &id2, None);
                 // its local rules and sender choices go with it
                 s.local_mail.forget(&id2);
                 // and it leaves its group

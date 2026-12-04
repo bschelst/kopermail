@@ -65,9 +65,9 @@ impl Shell {
                     this.load_calendar(true, cx);
                 }))
                 .into_any_element();
-            let mut small = vec![self.cal_account_pick(cx)];
+            // the account button is in the tab line, like on the other pages
             // with groups: which group the combined calendar shows
-            small.extend(self.cal_group_pick(cx));
+            let small: Vec<_> = self.cal_group_pick(cx).into_iter().collect();
             groups.push(("Accounts", vec![all], small));
         }
         groups.push((

@@ -1,4 +1,4 @@
-//! Settings > Account > Calendars & contacts: add a CalDAV / CardDAV account (a server
+//! Settings > Calendar > Calendars & contacts: add a CalDAV / CardDAV account (a server
 //! url, or only the address and the app finds it), pick which calendars and address
 //! books to show, change or remove it later. An imap or pop account can lend its login.
 

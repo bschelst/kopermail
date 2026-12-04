@@ -132,24 +132,10 @@ impl Shell {
             .tooltip("Load the files again")
             .on_click(cx.listener(|this, _, _, cx| this.load_drive(cx)))
             .into_any_element();
-        let acct = self
-            .shown_account(Page::Drive, self.drive.account.as_deref())
-            .unwrap_or_default();
-        let picker = self.account_picker(
-            Page::Drive,
-            "drive-account",
-            &acct,
-            |s, id, cx| {
-                s.drive.account = Some(id);
-                s.load_drive(cx);
-            },
-            cx,
-        );
         vec![
             ("New", vec![new], vec![]),
             ("Go to", sections, vec![]),
             ("Refresh", vec![refresh], vec![]),
-            ("Account", vec![], picker.into_iter().collect()),
             ("Web", vec![open_web], vec![]),
         ]
     }

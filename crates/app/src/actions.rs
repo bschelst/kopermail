@@ -55,7 +55,10 @@ impl Shell {
             let _ = this.update(cx, |shell, cx| {
                 match outcome {
                     Ok(Ok(v)) => then(shell, v, cx),
-                    Ok(Err(e)) => shell.notice = Some(format!("{what} failed: {e:#}")),
+                    Ok(Err(e)) => {
+                        tracing::warn!("{what} failed: {e:#}");
+                        shell.notice = Some(format!("{what} failed: {e:#}"));
+                    }
                     Err(e) => shell.notice = Some(format!("{what} crashed: {e}")),
                 }
                 cx.notify();

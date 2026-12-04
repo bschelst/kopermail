@@ -8,7 +8,6 @@ use gpui::Context;
 use session::remote::stats::GatewayStats;
 use session::remote::stats_view::Range;
 use session::remote::{GatewayError, GatewayTarget};
-use settings::GATEWAY_SECRET;
 
 use super::Section;
 use crate::state::{Shell, View};
@@ -42,6 +41,8 @@ pub struct GatewayStatsState {
     generation: u64,
     /// --demo-open=gateway-stats-<kind>: which made-up state the demo shows
     pub demo_kind: Option<String>,
+    /// the gateway the section shows (the last one opened), None: the default one
+    pub gateway_id: Option<String>,
 }
 
 impl StatsView {
@@ -61,15 +62,28 @@ impl Shell {
         matches!(self.view, View::Settings(Section::Gateway))
     }
 
-    /// The saved gateway without its password (that one comes from the keyring off
-    /// the ui thread), or None when there is none.
-    fn saved_gateway(&self) -> Option<GatewayTarget> {
-        let g = &self.settings.general.gateway;
-        (!g.address.is_empty()).then(|| GatewayTarget {
-            address: g.address.clone(),
-            fingerprint: g.fingerprint.clone(),
-            user: g.user.clone(),
-            password: session::Secret::new(String::new()),
+    /// The gateway the section is about: the one picked, else the default.
+    pub(super) fn stats_gateway(&self) -> Option<&settings::Gateway> {
+        let g = &self.settings.general;
+        self.gateway_stats
+            .gateway_id
+            .as_deref()
+            .and_then(|id| g.gateways.iter().find(|x| x.id == id))
+            .or_else(|| g.default_gateway())
+    }
+
+    /// That gateway without its password (that one comes from the keyring off the ui
+    /// thread) and its id, or None when it is not filled in.
+    fn saved_gateway(&self) -> Option<(GatewayTarget, String)> {
+        let g = self.stats_gateway()?;
+        (!g.address.is_empty()).then(|| {
+            let target = GatewayTarget {
+                address: g.address.clone(),
+                fingerprint: g.fingerprint.clone(),
+                user: g.user.clone(),
+                password: session::Secret::new(String::new()),
+            };
+            (target, g.id.clone())
         })
     }
 
@@ -98,9 +112,9 @@ impl Shell {
                 };
                 let view = match target {
                     None => StatsView::NotSetUp,
-                    Some(mut t) => {
+                    Some((mut t, id)) => {
                         let task = rt.spawn(async move {
-                            let pw = tokio::task::spawn_blocking(|| vault::secret_get(GATEWAY_SECRET))
+                            let pw = tokio::task::spawn_blocking(move || crate::gateway::password_of(&id))
                                 .await
                                 .ok()
                                 .flatten()

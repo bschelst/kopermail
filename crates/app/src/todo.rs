@@ -18,6 +18,17 @@ pub(crate) const TODO_WEB_PERSONAL: &str = "https://to-do.live.com/tasks/";
 const MAX_FLAGGED: u32 = 500;
 /// at most this many lists get their tasks loaded (each list is a request)
 const MAX_LISTS_LOADED: usize = 40;
+/// how long after a lost call the second try comes: outlook loads again in that time
+const TODO_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// The call got lost because the session loaded outlook again (token over), not
+/// because to do refused: worth one more try.
+fn session_reloading(e: &anyhow::Error) -> bool {
+    let text = format!("{e:#}");
+    ["navigated or closed", "did not finish loading", "the token is over"]
+        .iter()
+        .any(|m| text.contains(m))
+}
 
 /// The lists and tasks of an account, kept in its encrypted store: to do shows at
 /// once on the next open, the server is asked again behind it.
@@ -261,6 +272,11 @@ impl Shell {
 
     /// The lists and the tasks of all of them (for the counts and the views).
     pub(crate) fn load_todo(&mut self, cx: &mut Context<Self>) {
+        self.load_todo_try(false, cx);
+    }
+
+    /// `again`: the second try after the session loaded outlook again for a new token.
+    fn load_todo_try(&mut self, again: bool, cx: &mut Context<Self>) {
         let Some((acct, h)) = self.todo_handle() else {
             // an account that has To Do but is not signed in is no "needs a account"
             self.todo.error = Some(
@@ -289,7 +305,7 @@ impl Shell {
             }
         }
         self.read_flagged(&acct);
-        self.todo.shown = Some(acct);
+        self.todo.shown = Some(acct.clone());
         self.todo.loading = true;
         self.todo.error = None;
         self.todo.unavailable = false;
@@ -331,8 +347,31 @@ impl Shell {
                         s.todo.tasks = tasks;
                         s.save_todo_cache();
                     }
+                    // the token was over and outlook loads again in the session: the
+                    // call got lost in that reload, so once more when it is back
+                    Ok(Err(e)) if !again && session_reloading(&e) => {
+                        tracing::info!("to do: the session loads again, trying once more: {e:#}");
+                        s.todo.loading = true;
+                        s.retry_todo(acct, cx);
+                    }
                     Ok(Err(e)) => s.todo_failed(e),
                     Err(e) => s.todo.error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The second try a little later, only when the same account is still shown.
+    fn retry_todo(&mut self, acct: String, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TODO_RETRY_AFTER).await;
+            let _ = this.update(cx, |s, cx| {
+                if s.todo.shown.as_deref() == Some(acct.as_str()) {
+                    s.load_todo_try(true, cx);
+                } else {
+                    s.todo.loading = false;
                 }
                 cx.notify();
             });
@@ -593,6 +632,15 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_lost_call_in_a_reload_gets_a_second_try() {
+        let lost = anyhow::anyhow!("Runtime.evaluate failed: devtools: Inspected target navigated or closed");
+        assert!(super::session_reloading(&lost));
+        let loading = anyhow::anyhow!("outlook did not finish loading in the session, no token for /x");
+        assert!(super::session_reloading(&loading));
+        assert!(!super::session_reloading(&anyhow::anyhow!("http 403 forbidden")));
+    }
+
     use super::*;
 
     fn task(id: &str, important: bool, due: bool, done: bool) -> Task {

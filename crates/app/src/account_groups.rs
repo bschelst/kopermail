@@ -165,8 +165,29 @@ impl Shell {
             },
             cx,
         );
+        // the open account is always in the calendar: when it is not in the group, take
+        // an account of the group with a calendar, else its events stay on screen
+        if let Some(next) = self.calendar_group_account() {
+            self.switch_account(&next, cx);
+            self.open_calendar(cx);
+            cx.notify();
+            return;
+        }
         self.load_calendar(true, cx);
         cx.notify();
+    }
+
+    /// An other account of the picked group to open, when the open one is not in it.
+    fn calendar_group_account(&self) -> Option<String> {
+        let g = self.groups().calendar_group()?;
+        if g.accounts.contains(&self.active_id) {
+            return None;
+        }
+        self.others
+            .iter()
+            .filter(|o| !o.kind.is_mail_server())
+            .find(|o| g.accounts.contains(&o.id))
+            .map(|o| o.id.clone())
     }
 
     /// "All inboxes" or "All inboxes · Work" when it is set to one group

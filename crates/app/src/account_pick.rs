@@ -15,6 +15,8 @@ pub(crate) enum Page {
     Drive,
     /// microsoft to do: both kinds have it
     Todo,
+    /// the contacts of the mailbox: both kinds too
+    People,
 }
 
 impl Page {
@@ -22,7 +24,9 @@ impl Page {
         use settings::AccountKind as K;
         match self {
             Page::Org => matches!(kind, K::Microsoft),
-            Page::Drive | Page::Todo => matches!(kind, K::Microsoft | K::Personal),
+            Page::Drive | Page::Todo | Page::People => {
+                matches!(kind, K::Microsoft | K::Personal)
+            }
         }
     }
 
@@ -32,6 +36,7 @@ impl Page {
             Page::Org => "Org Explorer needs a work or school (Microsoft 365) account",
             Page::Drive => "OneDrive needs a Microsoft 365 or Outlook.com account",
             Page::Todo => "To Do needs a Microsoft 365 or Outlook.com account",
+            Page::People => "Contacts need a Microsoft 365 or Outlook.com account",
         }
     }
 }
@@ -126,19 +131,52 @@ impl Shell {
             .or_else(|| list.into_iter().next().map(|(id, _)| id))
     }
 
-    /// The button in a page header to pick the account, only with more than one.
-    pub(crate) fn account_picker(
-        &self,
-        page: Page,
-        id: &'static str,
-        current: &str,
-        pick: fn(&mut Shell, String, &mut Context<Shell>),
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
+    /// The account button in the tab line of the open page (org, onedrive, to do,
+    /// people). In the tab line it stays on every tab, in the Home ribbon it was gone
+    /// as soon as View or Help was open. None: not such a page, or only one account.
+    pub(crate) fn page_account_pick(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        use crate::state::View;
+        // the calendar shows the open account, same place as the other pages
+        if self.view == View::Calendar {
+            return self.has_more_accounts().then(|| self.cal_account_pick(cx));
+        }
+        let (page, key, chosen, pick): (Page, &'static str, Option<&str>, Pick) = match self.view {
+            View::Org => (Page::Org, "org-account", self.org.account.as_deref(), pick_org),
+            View::Drive => (Page::Drive, "drive-account", self.drive.account.as_deref(), pick_drive),
+            View::Todo => (Page::Todo, "todo-account", self.todo.account.as_deref(), pick_todo),
+            View::People => {
+                (Page::People, "people-account", self.people.account.as_deref(), pick_people)
+            }
+            _ => return None,
+        };
+        let current = self.shown_account(page, chosen).unwrap_or_default();
         let ids: Vec<String> = self.accounts_for(page).into_iter().map(|(i, _)| i).collect();
         let p = crate::theme::palette(cx);
-        self.account_menu(id, &ids, current, std::rc::Rc::new(pick), &p, cx)
+        self.account_menu(key, &ids, &current, std::rc::Rc::new(pick), &p, cx)
     }
+}
+
+type Pick = fn(&mut Shell, String, &mut Context<Shell>);
+
+fn pick_org(s: &mut Shell, id: String, cx: &mut Context<Shell>) {
+    // an other organisation: start at yourself there
+    s.org.account = Some(id);
+    s.org.history.clear();
+    s.load_org(None, false, cx);
+}
+
+fn pick_drive(s: &mut Shell, id: String, cx: &mut Context<Shell>) {
+    s.drive.account = Some(id);
+    s.load_drive(cx);
+}
+
+fn pick_todo(s: &mut Shell, id: String, cx: &mut Context<Shell>) {
+    s.todo.account = Some(id);
+    s.load_todo(cx);
+}
+
+fn pick_people(s: &mut Shell, id: String, cx: &mut Context<Shell>) {
+    s.people_switch(id, cx);
 }
 
 #[cfg(test)]
@@ -165,5 +203,7 @@ mod tests {
         assert!(!Page::Drive.allows(&imap));
         assert!(Page::Todo.allows(&K::Personal));
         assert!(!Page::Todo.allows(&imap));
+        assert!(Page::People.allows(&K::Personal));
+        assert!(!Page::People.allows(&imap));
     }
 }
