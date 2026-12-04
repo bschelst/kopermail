@@ -1,0 +1,44 @@
+# every day the finished runs older than one day go, so the actions list only shows the last day.
+# Releases and their files stay, only the run and its log are removed. A running build is never touched.
+name: Cleanup
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+# nothing by default, the job asks only for the runs
+permissions: {}
+
+concurrency:
+  group: cleanup
+  cancel-in-progress: false
+
+jobs:
+  old-runs:
+    name: Old runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Delete runs older than one day
+        run: |
+          set -euo pipefail
+          cut=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)
+          echo "deleting finished runs from before $cut"
+          ids=$(gh api --paginate "repos/$GH_REPO/actions/runs?per_page=100" \
+            --jq ".workflow_runs[] | select(.status == \"completed\" and .created_at < \"$cut\") | .id")
+          n=0
+          for id in $ids; do
+            # one that fails (already gone) does not stop the rest
+            if gh api -X DELETE "repos/$GH_REPO/actions/runs/$id" >/dev/null; then
+              n=$((n + 1))
+            else
+              echo "run $id not deleted"
+            fi
+          done
+          echo "deleted $n runs"
