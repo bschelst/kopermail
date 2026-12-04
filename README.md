@@ -50,6 +50,8 @@ Kopermail never sees your password.
 - Buttons on the row under the mouse: read or unread, flag, delete, and a category square in
   the columns layout
 - Pick more mails with check boxes or Ctrl+A, drag them to a folder
+- Page Up, Page Down, Home and End move through the message list, and the list scrolls along
+  with the selected mail
 - Flag and complete, categories, pin, snooze, archive, move, sweep, report as junk
 - Quick steps on the Home ribbon (done, flag and read, read and delete) and Mark all as read
 - Rules on the server: from, sent to, to or cc contains, "I'm in" To or Cc or as the only one,
@@ -57,6 +59,7 @@ Kopermail never sees your password.
   a new rule with its sender and subject already in
 - Automatic replies, undo send
 - Favorites with All inboxes over every account, the folder tree with counts, new and renamed folders
+- The search button next to an account filters its folder tree on a name, handy with many folders
 - Search folders, kept locally: unread, flagged, important, from certain people, sent to me,
   categorized, larger than a size, older than a date, with attachments, or with certain words
 - The In-Place Archive of a Microsoft 365 account, to read (nothing is changed there)
@@ -81,7 +84,9 @@ Kopermail never sees your password.
 - The newest mails, and the ones after the mail you have open, are drawn ahead, so they open at once
 - A wide mail (a big table) scrolls sideways in place of being cut off
 - Open a mail in its own window, print it, save it as PDF or as `.eml`
-- Attachments open with their program or download. Files that can run code are only downloaded
+- Attachments open with their program or download. Files that can run code (a `.desktop`,
+  `.sh`, `.exe` and the like) are only downloaded. After the download the card says so, and
+  you open such a file yourself from its folder
 - A long attachment name is cut at the start, so the extension and the size stay in view
 - Remote pictures stay blocked until you trust the sender
 - The sender line keeps the domain of the address whole and cuts the name first, because the
@@ -159,19 +164,28 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
   emoji after a space. Ctrl+Z right after gives the text back, and a switch in Settings > Mail
   turns it off
 - To, Cc and Bcc like Outlook: a big Send button at the left, the people as tokens that wrap
-  onto more lines. Typing `;`, `,` or Enter turns the text into a token. A right click on a
-  token opens its contact card, copies, removes or moves it
+  onto more lines. Typing `;`, `,` or Enter turns the text into a token. Hover a token for
+  the contact card of that person. A right click copies, removes or moves it
 - When most people you write to are outside their work hours (as Microsoft 365 gives them), a bar above the To line offers
   to send it at the start of their next work hours (Schedule send) or to dismiss it
 - The quick access buttons of Outlook (Save, Undo, Redo and previous or next item) sit at the
   left of the compose header, and in the title bar when the mail has a window of its own
 - Write in a tab of the main window or in a window of its own
 - Drafts are kept on the server, also for imap
+- When the server can not take a draft (offline, signed out, or refused), it is kept as a
+  local draft in the encrypted cache of that account. "Local drafts (n)" in the folder pane
+  opens a panel with each one: Open puts it back in a mail window, Delete asks first. When
+  the account is online again they go to Drafts on the server by themselves, without copies
 - Mail sent while an account is offline waits in the Outbox, in the encrypted cache, and goes out
   when the account is online again, also after a restart. After a time-out the Sent Items are checked first, so a
   retry does not send it twice
 - A mail the server refuses stays in the local Outbox. A notice says why, with Open again
   (back in a mail window) and Retry. The status bar shows "Outbox (n)" while something waits
+- The Outbox also has a row in the folder pane. It and "Outbox (n)" in the status bar open a
+  panel with every mail that waits and why the server refused it. Open puts it back in a mail
+  window to send again, the bin deletes it
+- A forward brings the files of the original along, as attachment cards in the new mail like
+  Outlook does, and the pictures in the quote of a reply or forward come along too
 - The x on a mail you write always closes it. When the draft cannot be saved, you are asked
   what to do with it first
 - A reply keeps the pictures of the mail you answer. Pictures from the web come along too, but
@@ -241,6 +255,12 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
 </p>
 <p align="center">
   <img src="docs/screenshots/outbox-refused.png" width="720" alt="A notice for a mail the server refused, with Open again and Retry, and Outbox (1) in the status bar">
+</p>
+<p align="center">
+  <img src="docs/screenshots/outbox.png" width="720" alt="The Outbox panel with a waiting mail, why it was not sent, Open and Delete, and the Outbox row in the folder pane">
+</p>
+<p align="center">
+  <img src="docs/screenshots/local-drafts.png" width="720" alt="The Local drafts panel with three drafts kept on this computer, each with Open and Delete">
 </p>
 
 ### S/MIME
@@ -451,6 +471,8 @@ and a button to clean up now.
 - Desktop notifications with sound, and a notifications panel with a filter
 - New mail that comes in shortly after the last notification updates that one, so they do not
   pile up. Popups go away after a time you choose
+- A meeting reminder shows as a card under the tab row, with Snooze, and Join when the
+  meeting has a link. The bell at the top right keeps the new mail and reminders of this session
 - A tray icon, start minimised
 
 ### Keyboard shortcuts
@@ -478,7 +500,8 @@ and a button to clean up now.
 - The app grid in the top bar opens Word, Excel, PowerPoint and Teams in the browser
 - Emoji in colour or in black and white, for the whole app (picker, compose and reader). When
   the font for that style is not installed, the other style is used, and Appearance says so.
-  A skin tone for hands and people put in from the emoji picker
+  A skin tone for hands and people put in from the emoji picker. On Linux, Install next to the
+  black and white style fetches its font (Noto Emoji) into your own font folder, no root needed
 
 ### AI
 
@@ -580,6 +603,10 @@ are kept, never content. The daily totals are saved in `traffic.json` so 30 days
 restart. Kopermail reads the numbers after the normal sign-in, with the same password and
 lockout.
 
+<p align="center">
+  <img src="docs/screenshots/gateway-stats.png" width="720" alt="Settings, Gateway: the open connections, the throughput graph of the last 10 minutes and the totals">
+</p>
+
 When you add an account, the add buttons and the welcome popup have a switch "Run new
 Microsoft accounts through the gateway", or a Set up a gateway button when there is none yet.
 On Windows the firewall blocks the port at first. `init` prints the `New-NetFirewallRule`
@@ -619,7 +646,13 @@ check without an extension.
 - Tokens stay in memory. They are taken from the browser session and never written to disk.
   The Google sign-in, imap and pop3 passwords and S/MIME keys go into the system keyring.
 - The mail cache is a SQLCipher database. Its key lives in the system keyring (Secret Service,
-  Keychain or Credential Manager).
+  Keychain or Credential Manager). When the keyring holds the key but is locked at start,
+  Kopermail stops and asks you to unlock it, so it never makes a second key that can not open
+  your cache.
+- A PGP signature only shows as good when the key that made it was not revoked and not
+  expired when the mail was signed, and a subkey also needs the sign flag.
+- Pictures in mail are unpacked with a limit (16,384 pixels per side, 256 MB), so a tiny
+  file that claims to be a huge picture can not eat your memory.
 - An optional PIN of 6 to 10 digits locks the window and the mail windows, by hand, at start or
   after some idle minutes. Next to the PIN you can unlock with a pattern on 9 dots. While locked,
   notifications show no sender or subject. PIN and pattern are kept as Argon2 hashes, and the lock
@@ -628,7 +661,12 @@ check without an extension.
 
   <img src="docs/screenshots/lock.png" width="380" alt="The lock screen with the PIN field">
 - Mail is rendered with scripts off and remote content blocked until you allow it per sender.
-- The logs mask addresses and tokens, and never hold mail text.
+- The logs mask addresses and tokens, and never hold mail text. When outlook.com refuses a
+  change, the normal log only gets the error code of the server, not its answer.
+- `cargo audit` is clean, apart from three advisories in crypto crates that the `pgp` crate
+  pins and that can not be updated yet. They are listed with their reason in
+  `.cargo/audit.toml`. They do not reach Kopermail: one needs a nightly compiler, the other
+  two need an attacker who can time many decryptions, and Kopermail only decrypts locally.
 - Kopermail talks to the browser over a pipe, not a network port, so no other program can attach.
   It only shows the browser when Microsoft asks you to sign in, as a bare window with the
   sign-in page and nothing else.
