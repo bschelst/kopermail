@@ -89,7 +89,18 @@ where
                     rep.skipped += 1;
                     continue;
                 }
-                let raw = c.retr(*n).await?;
+                let raw = match c.retr(*n).await {
+                    Ok(raw) => raw,
+                    // one mail the server will not give must not stop all mail after it,
+                    // every round again. Only on a clean -ERR: after any other error the
+                    // connection is out of step and the round stops
+                    Err(e) if e.downcast_ref::<super::client::Refused>().is_some() => {
+                        tracing::warn!("pop: mail {n} not fetched, the next round tries again: {e:#}");
+                        rep.skipped += 1;
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                };
                 bytes += raw.len();
                 // saved (with its uidl) before anything is removed on the server
                 let id = local.add_fetched(u, &raw, now)?;
@@ -112,7 +123,10 @@ where
     rep.removed = remove.len();
     // QUIT went well: what got DELE is gone now, and what is no longer listed too
     let mut forget: Vec<String> = remove.into_iter().map(|(_, u)| u).collect();
-    if uidls.len() < MAX_LISTED {
+    // an empty or short list is not trusted to forget: a server that answers less once
+    // would else make every kept mail download again the round after. Only a UIDL list
+    // as long as STAT said counts
+    if count > 0 && uidls.len() >= count as usize && uidls.len() < MAX_LISTED {
         let listed: HashSet<&str> = uidls.iter().map(|(_, u)| u.as_str()).collect();
         forget.extend(local.uidls()?.into_iter().filter(|u| !listed.contains(u.as_str())));
     }

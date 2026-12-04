@@ -182,8 +182,9 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
             let login = imap.auth().login().await?;
             let sent = smtp::send_raw(&account, &login, &raw).await?;
             tracing::info!("imap: mime mail sent over {}", account.smtp_host);
-            if let Err(e) = imap.keep_sent(&sent).await {
-                tracing::warn!("imap: sent, but no copy in Sent: {e:#}");
+            // it went: what follows may fail, never make it look like the send failed
+            if after_send(imap.keep_sent(&sent), "sent, but no copy in Sent").await {
+                imap.reset();
             }
             None
         }
@@ -194,21 +195,31 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
             None
         }
         Op::Send(id) => {
-            drop_old_copy(imap, drafts, &id).await;
-            let d = drafts.take(&id).context("this draft is gone")?;
-            let message = draft::build(imap.account(), &d)?;
+            // the draft stays (here and on the server) until the mail went: a send that
+            // fails leaves it to try again, iso losing what was written
+            let (message, old_copy) = {
+                let d = drafts.draft(&id).context("this draft is gone")?;
+                (draft::build(imap.account(), d)?, d.replaces.clone())
+            };
             let account = imap.account().clone();
             let login = imap.auth().login().await?;
             smtp::send(&account, &login, &message).await?;
             tracing::info!("imap: mail sent over {}", account.smtp_host);
-            if let Err(e) = imap.keep_sent(&message.formatted()).await {
-                tracing::warn!("imap: sent, but no copy in Sent: {e:#}");
+            // it went. From here nothing may make it look failed: a "try again" would send
+            // it a second time. So the draft goes here at once, and every step after is
+            // only a warning, each with its own time limit
+            let answers = drafts.take(&id).and_then(|d| d.answers);
+            let mut stuck = false;
+            if let Some(old) = old_copy {
+                stuck |= after_send(imap.remove_message(&old), "the old copy of the draft stays").await;
             }
-            if let Some(original) = &d.answers {
-                let _ = imap.mark_answered(original).await;
+            stuck |= after_send(imap.keep_sent(&message.formatted()), "sent, but no copy in Sent").await;
+            if let Some(original) = answers {
+                stuck |= after_send(imap.mark_answered(&original), "sent, not marked as answered").await;
             }
-            if let Err(e) = imap.drop_draft(&id).await {
-                tracing::warn!("imap: sent, but the draft copy stays in Drafts: {e:#}");
+            stuck |= after_send(imap.drop_draft(&id), "sent, but the draft copy stays in Drafts").await;
+            if stuck {
+                imap.reset();
             }
             None
         }
@@ -295,6 +306,30 @@ pub async fn run(
 }
 
 /// Answer the requests of the mail code until every handle is gone.
+/// the longest one request may take, also a big file over a slow line. Not for a send:
+/// stopping that half way can leave a mail that went out but looks failed (sent twice
+/// after a retry). Smtp has its own limit per command, see smtp.rs
+const OP_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
+/// each imap step after a send (Sent copy, drop the draft) may take this long
+const AFTER_SEND_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A step after the mail went: a failure or no answer is only a warning. True when it
+/// failed or got no answer in time (then the connection is made again).
+async fn after_send<T>(step: impl std::future::Future<Output = Result<T>>, what: &str) -> bool {
+    match tokio::time::timeout(AFTER_SEND_WAIT, step).await {
+        Ok(Ok(_)) => false,
+        // the connection can be broken: made again, the next step must not use a dead one
+        Ok(Err(e)) => {
+            tracing::warn!("imap: {what}: {e:#}");
+            true
+        }
+        Err(_) => {
+            tracing::warn!("imap: {what}: no answer in time");
+            true
+        }
+    }
+}
+
 pub(crate) async fn serve<B: Backend>(imap: &mut B, mut commands: CommandReceiver) -> Result<()> {
     let mut drafts = draft::Drafts::default();
     while let Some((req, reply)) = commands.next().await {
@@ -313,13 +348,25 @@ pub(crate) async fn serve<B: Backend>(imap: &mut B, mut commands: CommandReceive
             reply.send(Ok(failed(501, "not available for this account (imap or pop)")));
             continue;
         }
-        let result = answer(imap, &mut drafts, op).await;
+        // a server that stops answering (wifi gone, laptop slept) must not hold every next
+        // request of this account forever: after OP_WAIT the connection is made again
+        let sending = matches!(op, Op::Send(_) | Op::SendMime(_));
+        let result = if sending {
+            Ok(answer(imap, &mut drafts, op).await)
+        } else {
+            tokio::time::timeout(OP_WAIT, answer(imap, &mut drafts, op)).await
+        };
         let resp = match result {
-            Ok(v) => ok(v),
-            Err(e) => {
+            Ok(Ok(v)) => ok(v),
+            Ok(Err(e)) => {
                 // a broken connection is made again at the next request
                 imap.reset();
                 failed(502, &format!("{e:#}"))
+            }
+            Err(_) => {
+                imap.reset();
+                tracing::warn!("imap: the server did not answer in {}s, connection made again", OP_WAIT.as_secs());
+                failed(504, "the mail server did not answer in time, try again")
             }
         };
         reply.send(Ok(resp));

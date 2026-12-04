@@ -108,6 +108,17 @@ pub(crate) fn secret_key(armored: &str) -> Result<SignedSecretKey> {
         bail!("that is no key, it is too big");
     }
     let (key, _) = SignedSecretKey::from_string(armored).context("not a secret PGP key")?;
+    // kopermail keeps the key in the system keyring and asks no password: a protected key
+    // would import fine and fail later at every sign or decrypt with a vague error
+    let protected = key.primary_key.secret_params().is_encrypted()
+        || key.secret_subkeys.iter().any(|s| s.key.secret_params().is_encrypted());
+    if protected {
+        bail!(
+            "this key has a password. Kopermail keeps your key in the system keyring and \
+             can not ask for it, export the key once without password (gpg --export-secret-keys \
+             after gpg --passwd with an empty one)"
+        );
+    }
     Ok(key)
 }
 
@@ -136,5 +147,17 @@ mod tests {
         assert_eq!(public_of(&secret).unwrap().1, info);
         assert!(super::info("nonsense").is_err());
         assert!(generate("x", "no address").is_err());
+    }
+
+    #[test]
+    fn a_key_with_a_password_is_refused_at_import() {
+        let (secret, _, _) = generate("Ann", "ann@example.com").unwrap();
+        let mut key = secret_key(&secret).unwrap();
+        key.primary_key
+            .set_password(rand::thread_rng(), &pgp::types::Password::from("geheim"))
+            .unwrap();
+        let armored = key.to_armored_string(ArmorOptions::default()).unwrap();
+        let e = public_of(&armored).unwrap_err().to_string();
+        assert!(e.contains("password"), "{e}");
     }
 }

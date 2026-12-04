@@ -193,6 +193,8 @@ fn decoded(parts: &mime::Parts) -> Result<Vec<u8>> {
 fn checked(c: sign::Checked, now: i64) -> Signature {
     let signer = c.signer.as_deref().and_then(|d| cert::info(d).ok());
     let untrusted = match (&c.signer, c.valid) {
+        // the hash of SHA-1 can be forged, so such a signature proves not who sent it
+        (Some(_), true) if c.weak => Some("signed with SHA-1, an old hash that can be forged".into()),
         (Some(d), true) => cert::check_chain(d, &c.others, now).err(),
         _ => Some("not checked".into()),
     };

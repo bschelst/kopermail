@@ -31,27 +31,34 @@ fn transport(account: &Account, login: &Login) -> Result<AsyncSmtpTransport<Toki
     })
 }
 
-/// The mail without its Bcc header (the Bcc people get it, nobody sees them).
+/// The mail without its Bcc header (the Bcc people get it, nobody sees them). Also for a
+/// mail with bare LF line ends, else its Bcc list would go to everybody.
 fn without_bcc(raw: &[u8]) -> Vec<u8> {
-    let end = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .map_or(raw.len(), |i| i + 2);
-    let head = String::from_utf8_lossy(&raw[..end]);
-    let mut out = String::new();
+    let crlf = raw.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 2);
+    let lf = raw.windows(2).position(|w| w == b"\n\n").map(|i| i + 1);
+    // the first empty line ends the headers, whatever its line end
+    let end = match (crlf, lf) {
+        (Some(a), Some(b)) => a.min(b),
+        (a, b) => a.or(b).unwrap_or(raw.len()),
+    };
+    // on the bytes: a header with 8 bit text stays as it is (no U+FFFD in its place)
+    let mut out = Vec::with_capacity(raw.len());
     let mut skipping = false;
-    for line in head.split_inclusive("\r\n") {
-        let cont = line.starts_with([' ', '\t']);
+    for line in raw[..end].split_inclusive(|b| *b == b'\n') {
+        let cont = matches!(line.first(), Some(b' ' | b'\t'));
         if !cont {
-            skipping = line.to_ascii_lowercase().starts_with("bcc:");
+            // "Bcc:" and also "Bcc :", which a mail reader still takes as Bcc
+            skipping = line
+                .iter()
+                .position(|b| *b == b':')
+                .is_some_and(|i| line[..i].trim_ascii().eq_ignore_ascii_case(b"bcc"));
         }
         if !skipping {
-            out.push_str(line);
+            out.extend_from_slice(line);
         }
     }
-    let mut bytes = out.into_bytes();
-    bytes.extend_from_slice(&raw[end..]);
-    bytes
+    out.extend_from_slice(&raw[end..]);
+    out
 }
 
 /// A whole mime mail as it is (a PGP mail): the people from its headers, Bcc only in the
@@ -60,17 +67,21 @@ pub async fn send_raw(account: &Account, login: &Login, raw: &[u8]) -> Result<Ve
     let m = mail_parser::MessageParser::default()
         .parse(raw)
         .context("the mail can not be read")?;
-    let addrs = |l: Option<mail_parser::AddressList<'_>>| -> Vec<lettre::Address> {
-        l.map(|l| {
-            l.mailboxes()
-                .filter_map(|x| x.address()?.parse().ok())
-                .collect()
-        })
-        .unwrap_or_default()
+    // an address that can not be used stops the send: else the mail went silently to
+    // fewer people then the user picked
+    let addrs = |l: Option<mail_parser::AddressList<'_>>| -> Result<Vec<lettre::Address>> {
+        let Some(l) = l else { return Ok(Vec::new()) };
+        l.mailboxes()
+            .filter_map(|x| x.address())
+            .map(|a| {
+                a.parse::<lettre::Address>()
+                    .with_context(|| format!("the address {a} can not be used, check it"))
+            })
+            .collect()
     };
-    let mut to = addrs(m.to());
-    to.extend(addrs(m.cc()));
-    to.extend(addrs(m.bcc()));
+    let mut to = addrs(m.to())?;
+    to.extend(addrs(m.cc())?);
+    to.extend(addrs(m.bcc())?);
     if to.is_empty() {
         bail!("add at least one recipient");
     }
@@ -106,5 +117,28 @@ mod tests {
         let out = String::from_utf8(without_bcc(raw)).unwrap();
         assert!(!out.contains("secret@") && !out.contains("other@"));
         assert!(out.contains("To: b@x.org") && out.contains("Bcc: in the body stays"));
+    }
+
+    #[test]
+    fn bcc_is_taken_out_with_bare_lf_too() {
+        let raw = b"From: a@x.org\nBCC: secret@x.org\nBcc : also@x.org\nTo: b@x.org\n\nhello\n";
+        let out = String::from_utf8(without_bcc(raw)).unwrap();
+        assert!(!out.contains("secret@") && !out.contains("also@"), "{out}");
+        assert!(out.contains("To: b@x.org\n\nhello"));
+    }
+
+    #[test]
+    fn a_pgp_or_smime_source_keeps_its_bcc_for_the_envelope() {
+        let fields = serde_json::json!({
+            "Subject": "hi",
+            "ToRecipients": [{"EmailAddress": {"Address": "to@x.org"}}],
+            "BccRecipients": [{"EmailAddress": {"Address": "hidden@x.org"}}],
+            "Body": {"ContentType": "Text", "Content": "hello"}
+        });
+        let raw = crate::draft::mime_from_fields("Me", "me@x.org", &fields, Vec::new()).unwrap();
+        let m = mail_parser::MessageParser::default().parse(&raw).unwrap();
+        let bcc: Vec<_> = m.bcc().map(|l| l.mailboxes().filter_map(|x| x.address().map(str::to_owned)).collect()).unwrap_or_default();
+        assert_eq!(bcc, ["hidden@x.org"], "the bcc must reach send_raw");
+        assert!(!String::from_utf8(without_bcc(&raw)).unwrap().contains("hidden@"));
     }
 }

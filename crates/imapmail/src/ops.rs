@@ -36,6 +36,8 @@ pub struct Imap {
     session: Option<Session>,
     /// gmail (X-GM-EXT-1): an expunge in a label only archives, so delete goes via Trash
     gmail: Option<bool>,
+    /// the capabilities of this session (upper case atoms), asked once
+    caps: Option<Vec<String>>,
     folders: Option<(std::time::Instant, Vec<Folder>)>,
     /// the last whole mail: opening it, its files and pictures ask it a few times
     /// right after each other (a uid never gets other content, so this is safe)
@@ -82,6 +84,7 @@ impl Imap {
             auth,
             session: None,
             gmail: None,
+            caps: None,
             folders: None,
             last_raw: None,
         }
@@ -106,6 +109,29 @@ impl Imap {
     pub fn reset(&mut self) {
         self.session = None;
         self.gmail = None;
+        self.caps = None;
+    }
+
+    /// The server says it has this capability (MOVE, UIDPLUS). Asked once per session.
+    async fn has(&mut self, cap: &str) -> bool {
+        if self.caps.is_none() {
+            let Ok(s) = self.session().await else {
+                return false;
+            };
+            // an error is not kept: the next call asks again iso missing MOVE all session
+            let Ok(caps) = s.capabilities().await else {
+                return false;
+            };
+            let list = caps
+                .iter()
+                .filter_map(|c| match c {
+                    async_imap::types::Capability::Atom(a) => Some(a.to_ascii_uppercase()),
+                    _ => None,
+                })
+                .collect();
+            self.caps = Some(list);
+        }
+        self.caps.as_ref().is_some_and(|l| l.iter().any(|c| c == cap))
     }
 
     pub fn account(&self) -> &Account {
@@ -270,12 +296,14 @@ impl Imap {
         let all = self.folder_list().await?;
         all.iter()
             .find(|f| f.role == Some(role))
-            .or_else(|| all.iter().find(|f| f.name.to_lowercase() == want))
+            // the names people type are the shown ones: "Envoyés", not "Envoy&AOk-s"
+            .or_else(|| all.iter().find(|f| ids::display_name(&f.name).to_lowercase() == want))
             .or_else(|| {
                 all.iter().find(|f| {
+                    let shown = ids::display_name(&f.name);
                     let last = match f.delimiter.as_deref() {
-                        Some(d) if !d.is_empty() => f.name.rsplit(d).next().unwrap_or(&f.name),
-                        _ => f.name.as_str(),
+                        Some(d) if !d.is_empty() => shown.rsplit(d).next().unwrap_or(&shown).to_owned(),
+                        _ => shown.clone(),
                     };
                     last.to_lowercase() == want
                 })
@@ -376,7 +404,8 @@ impl Imap {
     /// A sent mail into Sent (marked read). No Sent folder: nothing, the mail did go out.
     pub async fn keep_sent(&mut self, bytes: &[u8]) -> Result<()> {
         // gmail keeps a copy of what went out by itself, others need one in Sent
-        if self.account.smtp_host.ends_with("gmail.com") {
+        let host = self.account.smtp_host.to_ascii_lowercase();
+        if host == "gmail.com" || host.ends_with(".gmail.com") || host.ends_with(".googlemail.com") {
             return Ok(());
         }
         let Ok(sent) = self.mailbox("sentitems").await else {
@@ -408,6 +437,14 @@ impl Imap {
 
     /// The copies of a draft in Drafts, found by its own header (no UIDPLUS needed).
     async fn draft_copies(&mut self, token: &str) -> Result<Option<(String, Vec<u32>)>> {
+        // the token goes in a search command: only the chars an id of ours has, a quote
+        // or a line end would end the string and add own commands
+        if token.is_empty()
+            || token.len() > 200
+            || !token.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        {
+            anyhow::bail!("not a draft of this app");
+        }
         let Ok(name) = self.mailbox("drafts").await else {
             return Ok(None);
         };
@@ -546,21 +583,30 @@ impl Imap {
 
     pub async fn move_to(&mut self, id: &str, dest: &str) -> Result<()> {
         let target = self.mailbox(dest).await?;
+        // asked before the folder is opened (that borrows the session)
+        let (can_move, uidplus) = (self.has("MOVE").await, self.has("UIDPLUS").await);
         let (r, s) = self.open(id).await?;
         if r.mailbox == target {
             return Ok(());
         }
-        if s.uid_mv(r.uid.to_string(), &target).await.is_err() {
-            // no MOVE on this server: copy, mark deleted, expunge
-            s.uid_copy(r.uid.to_string(), &target).await?;
-            let _: Vec<_> = s
-                .uid_store(r.uid.to_string(), "+FLAGS.SILENT (\\Deleted)")
-                .await?
-                .try_collect()
-                .await?;
-            let _: Vec<_> = s.expunge().await?.try_collect().await?;
+        if can_move {
+            // an error here (time out, quota) is an error, no copy of it is made
+            s.uid_mv(r.uid.to_string(), &target).await?;
+            return Ok(());
         }
-        Ok(())
+        // no MOVE on this server: copy, mark deleted, expunge only this one. Without UIDPLUS
+        // that only works when no other mail there is marked: asked before the copy, else a
+        // stop after it leaves the mail in both folders and a retry copies it again
+        if !uidplus && others_marked(s, r.uid).await? {
+            anyhow::bail!(OTHERS_MARKED);
+        }
+        s.uid_copy(r.uid.to_string(), &target).await?;
+        let _: Vec<_> = s
+            .uid_store(r.uid.to_string(), "+FLAGS.SILENT (\\Deleted)")
+            .await?
+            .try_collect()
+            .await?;
+        expunge_one(s, r.uid, uidplus).await
     }
 
     /// Like outlook: to Deleted Items, and gone for good when it is there already.
@@ -570,14 +616,14 @@ impl Imap {
         match trash {
             Some(t) if t != r.mailbox => self.move_to(id, &ids::folder_id(&t)).await,
             _ => {
+                let uidplus = self.has("UIDPLUS").await;
                 let (r, s) = self.open(id).await?;
                 let _: Vec<_> = s
                     .uid_store(r.uid.to_string(), "+FLAGS.SILENT (\\Deleted)")
                     .await?
                     .try_collect()
                     .await?;
-                let _: Vec<_> = s.expunge().await?.try_collect().await?;
-                Ok(())
+                expunge_one(s, r.uid, uidplus).await
             }
         }
     }
@@ -594,7 +640,14 @@ impl Imap {
                 .filter(|c| !c.is_control() && *c != '"' && *c != '\\')
                 .take(200)
                 .collect();
-            (None, format!("TEXT \"{clean}\""))
+            // like criteria.rs: non ascii text needs the charset, else "josé" finds nothing
+            // or the server answers BADCHARSET
+            let keys = if clean.is_ascii() {
+                format!("TEXT \"{clean}\"")
+            } else {
+                format!("CHARSET UTF-8 TEXT \"{clean}\"")
+            };
+            (None, keys)
         };
         let name = match folder {
             Some(f) => self.mailbox_named(&f).await?,
@@ -642,6 +695,30 @@ impl Imap {
             .collect();
         Ok(json!({ "value": value }))
     }
+}
+
+/// Takes only the mail `uid` out of the open folder for good. A plain EXPUNGE takes every
+/// mail marked deleted, also the ones an other program marked: with UIDPLUS only this
+/// uid goes, without it only when no other mail there is marked.
+async fn expunge_one(s: &mut crate::conn::Session, uid: u32, uidplus: bool) -> Result<()> {
+    if uidplus {
+        let _: Vec<_> = s.uid_expunge(uid.to_string()).await?.try_collect().await?;
+        return Ok(());
+    }
+    if others_marked(s, uid).await? {
+        anyhow::bail!(OTHERS_MARKED);
+    }
+    let _: Vec<_> = s.expunge().await?.try_collect().await?;
+    Ok(())
+}
+
+const OTHERS_MARKED: &str = "an other mail program marked mails in this folder as deleted, and \
+     this server can not take out just one mail, so nothing was taken out";
+
+/// another mail then `uid` in the open folder is marked deleted
+async fn others_marked(s: &mut crate::conn::Session, uid: u32) -> Result<bool> {
+    let marked = s.uid_search("DELETED").await?;
+    Ok(marked.iter().any(|u| *u != uid))
 }
 
 #[cfg(test)]

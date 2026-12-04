@@ -300,3 +300,36 @@ fn remove_rules() {
     assert!(!should_remove(&k(T0, Some(1), false), &week, T0 + 7 * DAY - 1));
     assert!(should_remove(&k(T0, Some(1), false), &week, T0 + 7 * DAY));
 }
+
+#[test]
+fn a_mail_the_server_refuses_does_not_stop_the_round() {
+    rt().block_on(async {
+        let s = server(&[("u1", mail("one", "a")), ("u2", mail("two", "b"))]);
+        s.lock().unwrap().broken = Some(("RETR", b"-ERR busy, try later\r\n".to_vec()));
+        let addr = listen(s.clone()).await;
+        let mut local = Local::in_memory().unwrap();
+        let leave = Leave::default();
+        let r = round(&mut login(addr).await, &mut local, &leave, T0).await.unwrap();
+        assert_eq!((r.fetched, r.skipped), (0, 2), "both refused, the round still ends");
+        s.lock().unwrap().broken = None;
+        let r = round(&mut login(addr).await, &mut local, &leave, T0 + 60).await.unwrap();
+        assert_eq!(r.fetched, 2, "the next round gets them");
+    });
+}
+
+#[test]
+fn one_empty_answer_does_not_fetch_everything_again() {
+    rt().block_on(async {
+        let s = server(&[("u1", mail("one", "a"))]);
+        let addr = listen(s.clone()).await;
+        let mut local = Local::in_memory().unwrap();
+        let leave = Leave::default();
+        assert_eq!(round(&mut login(addr).await, &mut local, &leave, T0).await.unwrap().fetched, 1);
+        // the server says once it has nothing
+        s.lock().unwrap().broken = Some(("STAT", b"+OK 0 0\r\n".to_vec()));
+        round(&mut login(addr).await, &mut local, &leave, T0 + 60).await.unwrap();
+        s.lock().unwrap().broken = None;
+        let r = round(&mut login(addr).await, &mut local, &leave, T0 + 120).await.unwrap();
+        assert_eq!(r.fetched, 0, "the kept mail is not downloaded a second time");
+    });
+}

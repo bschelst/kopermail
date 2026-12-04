@@ -361,12 +361,13 @@ fn mailboxes(d: &Draft, key: &str) -> Vec<Mailbox> {
 
 /// The mime mail of a draft, ready for smtp and for Sent.
 pub fn build(account: &Account, d: &Draft) -> Result<Message> {
-    build_from(&account.name, &account.address, d, false)
+    build_from(&account.name, &account.address, d, false, false)
 }
 
 /// The same for Drafts on the server: no recipient yet is fine there.
 pub fn build_draft(account: &Account, d: &Draft) -> Result<Message> {
-    build_from(&account.name, &account.address, d, true)
+    // a draft keeps its Bcc, else it is gone when the draft is opened again
+    build_from(&account.name, &account.address, d, true, true)
 }
 
 /// A whole mime mail from outlook shaped fields and files, built here (for a PGP mail
@@ -390,7 +391,10 @@ pub fn mime_from_fields(
             inline_id,
         });
     }
-    Ok(build_from(name, address, &d, false)?.formatted())
+    // the Bcc stays in: a PGP or S/MIME mail is made from it and sent with send_raw,
+    // which reads the Bcc people for the envelope and takes the header out before it goes.
+    // Lettre drops it by default, then the Bcc people got nothing
+    Ok(build_from(name, address, &d, false, true)?.formatted())
 }
 
 /// Name of the property with the outbox mark, the same as mail::OUTBOX_MARK_PROP
@@ -416,7 +420,7 @@ fn outbox_mark(fields: &serde_json::Map<String, Value>) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn build_from(name: &str, address: &str, d: &Draft, as_draft: bool) -> Result<Message> {
+fn build_from(name: &str, address: &str, d: &Draft, as_draft: bool, keep_bcc: bool) -> Result<Message> {
     let me: lettre::Address = address
         .parse()
         .context("the account address is not valid")?;
@@ -448,6 +452,9 @@ fn build_from(name: &str, address: &str, d: &Draft, as_draft: bool) -> Result<Me
     }
     for m in bcc {
         b = b.bcc(m);
+    }
+    if keep_bcc {
+        b = b.keep_bcc();
     }
     for m in mailboxes(d, "ReplyTo") {
         b = b.reply_to(m);

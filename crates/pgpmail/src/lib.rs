@@ -99,6 +99,9 @@ pub struct Opened {
     pub signed: bool,
     /// the signature checked with one of the known keys: whose
     pub signer: Option<KeyInfo>,
+    /// when that signer signed it, seconds since 1970. An old signed mail can be sent
+    /// again by someone else, its date gives that away
+    pub signed_at: Option<i64>,
 }
 
 /// Is this a PGP/MIME mail (signed or encrypted)?
@@ -116,6 +119,14 @@ fn after_headers(part: &[u8]) -> &[u8] {
     part.windows(4)
         .position(|w| w == b"\r\n\r\n")
         .map_or(part, |i| &part[i + 4..])
+}
+
+/// `mail` is a multipart/signed one
+fn is_signed_layer(mail: &[u8]) -> bool {
+    mime::split(mail)
+        .ok()
+        .and_then(|p| mime::header(&p, "content-type"))
+        .is_some_and(|ct| ct.to_ascii_lowercase().starts_with("multipart/signed"))
 }
 
 /// Open a PGP/MIME mail: decrypt (with my secret key) and check the signature (with the
@@ -139,21 +150,35 @@ pub fn open(raw_mail: &[u8], my_secret: Option<&str>, known: &[String]) -> Resul
             .find(|p| p.windows(27).any(|w| w == b"-----BEGIN PGP MESSAGE-----"))
             .context("no encrypted part")?;
         let text = String::from_utf8_lossy(armored);
-        let (inner, signer) = crypto::decrypt(&text, &secret, &keys)?;
-        let signer = signer.and_then(info_of);
-        let mail = mime::with_entity(&parts, &inner);
+        let d = crypto::decrypt(&text, &secret, &keys)?;
+        let signer = d.signer.and_then(info_of);
+        let signed_at = d.signed_at.filter(|_| signer.is_some()).map(i64::from);
+        let mail = mime::with_entity(&parts, &d.data);
         // signed as a separate layer inside (some programs do that)
-        if let Ok(Some(mut deeper)) = open(&mail, None, known)
-            && !deeper.encrypted
-        {
-            deeper.encrypted = true;
-            return Ok(Some(deeper));
+        match open(&mail, None, known) {
+            Ok(Some(mut deeper)) if !deeper.encrypted => {
+                deeper.encrypted = true;
+                return Ok(Some(deeper));
+            }
+            // a signed layer that could not be read shows as a signature that could not be
+            // checked, not as "not signed"
+            Err(_) if is_signed_layer(&mail) => {
+                return Ok(Some(Opened {
+                    mail,
+                    encrypted: true,
+                    signed: true,
+                    signer: None,
+                    signed_at: None,
+                }));
+            }
+            _ => {}
         }
         return Ok(Some(Opened {
             mail,
             encrypted: true,
-            signed: signer.is_some(),
+            signed: d.signed || signer.is_some(),
             signer,
+            signed_at,
         }));
     }
     if lower.starts_with("multipart/signed") {
@@ -164,12 +189,15 @@ pub fn open(raw_mail: &[u8], my_secret: Option<&str>, known: &[String]) -> Resul
         }
         let signed_part = &pieces[0];
         let sig = String::from_utf8_lossy(after_headers(&pieces[1])).into_owned();
-        let signer = crypto::verify_detached(signed_part, &sig, &keys).and_then(info_of);
+        let found = crypto::verify_detached(signed_part, &sig, &keys);
+        let signer = found.and_then(|(k, _)| info_of(k));
+        let signed_at = found.filter(|_| signer.is_some()).map(|(_, at)| i64::from(at));
         return Ok(Some(Opened {
             mail: mime::with_entity(&parts, signed_part),
             encrypted: false,
             signed: true,
             signer,
+            signed_at,
         }));
     }
     Ok(None)

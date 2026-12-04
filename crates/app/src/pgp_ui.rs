@@ -21,6 +21,11 @@ pub struct PgpView {
     pub encrypted: bool,
     pub signed: bool,
     pub signer: Option<pgpmail::KeyInfo>,
+    /// the From address of the mail, lower case: a good signature from a key of an other
+    /// address is no proof of who sent it (a signed mail of Carol sent on as Bob)
+    pub from: String,
+    /// when the signer signed it, seconds since 1970
+    pub signed_at: Option<i64>,
     pub error: Option<String>,
 }
 
@@ -173,6 +178,10 @@ impl Shell {
                 let order = shell.pgp_own_order();
                 let secrets = order.iter().filter_map(|a| shell.pgp_secret_own(a));
                 let known = shell.pgp_known();
+                let from = shell
+                    .selected()
+                    .map(|m| m.from_address.trim().to_ascii_lowercase())
+                    .unwrap_or_default();
                 match open_with(raw.as_bytes(), secrets, &known) {
                     Ok(Some(o)) => {
                         shell.pgp_view = Some(PgpView {
@@ -180,6 +189,8 @@ impl Shell {
                             encrypted: o.encrypted,
                             signed: o.signed,
                             signer: o.signer.clone(),
+                            from,
+                            signed_at: o.signed_at,
                             error: None,
                         });
                         // the opened mail shows like any other, only in memory: the
@@ -229,20 +240,38 @@ impl Shell {
             if v.encrypted {
                 parts.push("Encrypted".to_owned());
             }
+            let for_sender = v
+                .signer
+                .as_ref()
+                .is_some_and(|k| !v.from.is_empty() && k.addresses.contains(&v.from));
             match (&v.signer, v.signed) {
+                (Some(k), _) if for_sender => parts.push(format!(
+                    "signed by {}{} (checked)",
+                    k.user_ids
+                        .iter()
+                        .find(|u| address_in(u).is_some_and(|a| a == v.from))
+                        .or(k.user_ids.first())
+                        .cloned()
+                        .unwrap_or_else(|| short_fp(&k.fingerprint)),
+                    // the date: an old signed mail sent again by someone else gives
+                    // itself away by it
+                    v.signed_at.map(signed_on).unwrap_or_default()
+                )),
+                // the signature is good, but the key is of someone else then the sender
                 (Some(k), _) => parts.push(format!(
-                    "signed by {} (checked)",
+                    "signed with the key of {}, which is not the sender {}",
                     k.user_ids
                         .first()
                         .cloned()
-                        .unwrap_or_else(|| short_fp(&k.fingerprint))
+                        .unwrap_or_else(|| short_fp(&k.fingerprint)),
+                    if v.from.is_empty() { "(unknown)" } else { v.from.as_str() }
                 )),
                 (None, true) => parts.push(
                     "signed, but the signature could not be checked (no or a wrong key)".to_owned(),
                 ),
                 (None, false) => parts.push("not signed".to_owned()),
             }
-            let good = v.signer.is_some();
+            let good = v.signer.is_some() && for_sender;
             (
                 if good {
                     gpui_kit::assets::IconName::Check
@@ -520,6 +549,20 @@ fn encode(s: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+/// the address between < and > of a user id, lower case
+fn address_in(uid: &str) -> Option<String> {
+    let start = uid.rfind('<')? + 1;
+    let end = uid[start..].find('>')? + start;
+    Some(uid[start..end].trim().to_ascii_lowercase())
+}
+
+/// " on 4 Dec 2026" for a time in seconds since 1970, in local time
+fn signed_on(at: i64) -> String {
+    chrono::DateTime::from_timestamp(at, 0)
+        .map(|d| format!(" on {}", d.with_timezone(&chrono::Local).format("%-d %b %Y")))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

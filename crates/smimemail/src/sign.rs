@@ -48,6 +48,8 @@ pub struct Checked {
     pub content: Option<Vec<u8>>,
     /// why it is not valid
     pub problem: Option<String>,
+    /// made with SHA-1: the math fits, but such a signature can be forged
+    pub weak: bool,
 }
 
 /// SMIMECapabilities: tells the other side we read AES (Outlook picks from this).
@@ -218,12 +220,16 @@ pub(crate) fn verify(cms_bytes: &[u8], detached: Option<&[u8]>) -> Result<Checke
         match check_one(si, signer, &content, sd.encap_content_info.econtent_type) {
             Ok(()) => {
                 let others = certs.iter().filter_map(|c| c.to_der().ok()).filter(|c| *c != der).collect();
+                let weak = [si.digest_alg.oid, si.signature_algorithm.oid]
+                    .iter()
+                    .any(|o| *o == SHA1 || *o == RSA_SHA1);
                 return Ok(Checked {
                     valid: true,
                     signer: Some(der),
                     others,
                     content: detached.is_none().then_some(content),
                     problem: None,
+                    weak,
                 });
             }
             Err(e) => {
@@ -238,5 +244,6 @@ pub(crate) fn verify(cms_bytes: &[u8], detached: Option<&[u8]>) -> Result<Checke
         others: Vec::new(),
         content: detached.is_none().then_some(content),
         problem: Some(problem.unwrap_or_else(|| "no signer in the signature".into())),
+        weak: false,
     })
 }

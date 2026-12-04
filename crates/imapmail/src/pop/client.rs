@@ -83,14 +83,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         }
     }
 
-    /// +OK gives the rest of the line, -ERR or anything else is an error.
+    /// +OK gives the rest of the line, -ERR (a Refused) or anything else is an error.
     async fn status(&mut self) -> Result<String> {
         let l = self.line().await?;
         if let Some(rest) = l.strip_prefix(b"+OK") {
             return Ok(shown(rest).trim().to_owned());
         }
         if let Some(rest) = l.strip_prefix(b"-ERR") {
-            bail!("the pop3 server said no: {}", shown(rest).trim());
+            return Err(Refused(shown(rest).trim().to_owned()).into());
         }
         bail!("the pop3 server gave an odd answer: {}", shown(&l));
     }
@@ -230,3 +230,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         self.command("QUIT").await.map(|_| ())
     }
 }
+
+/// The server answered -ERR: a clean no, the connection is still in step, so the next
+/// command can go. Any other error (a cut line, a time out) leaves it out of step.
+#[derive(Debug)]
+pub struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the pop3 server said no: {}", self.0)
+    }
+}
+
+impl std::error::Error for Refused {}

@@ -100,7 +100,8 @@ impl Smime {
     }
 
     /// Keep a cert for an address. A hand import always wins; a learned one only when
-    /// it is valid now and runs longer than the one we had (or that one ran out).
+    /// it is valid now and runs longer than the one we had (or that one ran out). Over a
+    /// hand import only when that one ran out: the user picked it himself.
     /// True: the list changed.
     pub fn remember(&mut self, address: &str, fingerprint: &str, not_after: i64, learned: bool, now: i64) -> bool {
         let Some(a) = clean_address(address) else {
@@ -141,7 +142,10 @@ impl Smime {
                 if old.fingerprint == fresh.fingerprint {
                     return false;
                 }
-                let wins = !learned || (not_after >= now && (old.not_after < now || not_after > old.not_after));
+                // a hand import that still runs is never replaced by a learned one
+                let wins = !learned
+                    || (not_after >= now
+                        && (old.not_after < now || (old.learned && not_after > old.not_after)));
                 if wins {
                     self.contacts[i] = fresh;
                 }
@@ -223,6 +227,15 @@ mod tests {
         s.remember("bob@x.org", A, 900, false, NOW);
         assert!(s.remember("bob@x.org", B, 1_100, true, NOW));
         assert!(!s.remember("new@x.org", C, 900, true, NOW), "no expired learned ones");
+    }
+
+    #[test]
+    fn a_learned_cert_never_replaces_a_running_hand_import() {
+        let mut s = Smime::default();
+        s.remember("bob@x.org", A, 2_000, false, NOW);
+        // a mail with a cert that runs longer does not swap the one the user picked
+        assert!(!s.remember("bob@x.org", B, 9_000, true, NOW));
+        assert_eq!(s.contact("bob@x.org").unwrap().fingerprint, A);
     }
 
     #[test]

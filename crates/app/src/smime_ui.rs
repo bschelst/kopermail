@@ -92,9 +92,13 @@ impl Shell {
                     .as_ref()
                     .and_then(|s| s.signer.as_ref())
                     .is_some_and(|c| !from.is_empty() && c.has_email(&from));
-                // a good signature from the sender: their cert, to encrypt to them later
+                // a good signature from the sender: their cert, to encrypt to them later. Only
+                // with a trusted chain: a self signed cert with the address of a contact in it
+                // would else take the place of the real one, and the next encrypted mail
+                // goes to who made it
                 if let Some(s) = &o.signature
                     && s.valid
+                    && s.untrusted.is_none()
                     && from_matches
                     && let Some(der) = &s.signer_der
                     && let Ok(list) = self.smime_add_contact_cert(der, Some(&from), true, cx)
@@ -168,8 +172,10 @@ fn smime_bar_text(v: &SmimeView, p: &Palette) -> (IconName, gpui::Hsla, String) 
         parts.push("Encrypted (S/MIME)".to_owned());
     }
     let Some(s) = &v.signature else {
-        parts.push("not signed".into());
-        let c = if v.encrypted { p.accent } else { p.warning };
+        // anyone can encrypt to your certificate: the lock says nobody read it on the way,
+        // not who sent it. So no "trusted" accent colour, that is for a checked signer
+        parts.push("not signed, the sender is not proven".into());
+        let c = if v.encrypted { p.muted } else { p.warning };
         return (IconName::Lock, c, parts.join(", "));
     };
     let who = s
