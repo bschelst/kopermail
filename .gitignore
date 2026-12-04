@@ -8,13 +8,7 @@ probe*.txt*
 # reports and notes that stay local
 review.html
 docs/feature-parity.md
-# assistant and editor files never go in the repo
-.claude/
-CLAUDE.md
-CLAUDE.local.md
-AGENTS.md
-.codex/
-.cursor/
+CL*
 .env
 *.local.json
 
