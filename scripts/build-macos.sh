@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Build an Apple Silicon (arm64) macOS binary from a crate. Needs Xcode CLT only.
 # Wraps it in a .app bundle (icon, Info.plist) and zips that for distribution.
 # The published artifact is the `.app` zip. There is no in-app Mach-O swap.

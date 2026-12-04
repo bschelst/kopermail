@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A browser left on a profile (windows starts apps again after a reboot, edge runs a
 //! update and starts itself again, or a old gateway crashed) takes over every new
 //! start on that profile, and then our start quits at once. Those get ended here,

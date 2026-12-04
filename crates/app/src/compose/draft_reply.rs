@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Draft a reply" in the AI panel of the mail window: the quoted mail of a reply
 //! and the prompt for it. The panel next to a mail had it, the reply itself not.
 

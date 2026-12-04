@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Small pieces to write a mime mail by hand: header words, addresses, base64 lines.
 //! Used for the mails the app makes itself (a read receipt, an unsubscribe mail).
 

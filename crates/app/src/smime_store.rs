@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! S/MIME in the app: my identity per account (key + cert in the system keyring), the
 //! certs of others (.pem files in the data folder, the settings say which address uses
 //! which), and building the protected mail for sending. Next to PGP, they never mix.

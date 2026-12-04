@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Made up certificates: a small CA and mail certs under it, made on the fly. For the
 //! tests and the demo mode of the app, never for real mail.
 

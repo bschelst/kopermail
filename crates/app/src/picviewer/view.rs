@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What the viewer draws: the dark backdrop, a bar with the tools on top, the
 //! picture in the middle, arrows for the other pictures of the mail.
 

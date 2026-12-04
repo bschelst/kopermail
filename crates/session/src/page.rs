@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Run an api request with fetch() inside the Outlook page. The request then has the
 //! same cookies and goes through the same proxy as the web app itself, nothing is bypassed.
 

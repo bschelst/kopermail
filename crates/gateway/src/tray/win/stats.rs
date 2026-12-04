@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Tray > Statistics…: the totals, the throughput graph with a range switch and a
 //! table of the open connections. Refreshes once a second while it is open; closed,
 //! nothing of it runs.

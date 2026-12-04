@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Edit" on an account line of Settings > Account: its own name and colour for every
 //! account, the servers and password of an imap account, the address and the owner
 //! of a shared mailbox. Microsoft 365 and Outlook.com sign in in the browser, there

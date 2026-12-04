@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The key that encrypts the local mail cache. It lives in the system keyring
 //! (Secret Service / KWallet on Linux, Keychain, Credential Manager). Only when no keyring
 //! is there it falls back to a key file with 0600, and the caller can tell the user that.

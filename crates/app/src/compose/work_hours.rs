@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Send this email during most recipients' work hours", like outlook: the work hours
 //! of the people come from the graph calendar (getSchedule), only for work accounts.
 //! Outside the hours of most of them the bar offers the next good moment.

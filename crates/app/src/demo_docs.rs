@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Demo files for the preview: the first demo mail gets a made-up PDF, a CSV and a log,
 //! kept like files of an offline folder so the preview finds them without a server.
 

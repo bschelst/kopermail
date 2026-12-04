@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The sender of an opened mail (reading pane and mail window): the name gives way
 //! first, the address keeps its domain in view (that tells a fake sender apart). A
 //! hover (or a click) opens the contact card (hover_card.rs), a right click has Copy

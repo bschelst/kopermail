@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Sign in like the app does and print which endpoints Outlook web calls.
 //! Ids are redacted and tokens are never printed. Stop with Ctrl-C.
 //!

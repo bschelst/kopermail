@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Org Explorer in the app: the managers above somebody, the person, the colleagues
 //! with the same manager and the people that report to them. When the server does not
 //! give the directory to this session, the page says so and offers the web version.

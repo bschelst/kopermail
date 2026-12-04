@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Get a spelling dictionary from within the app: the hunspell files of libreoffice,
 //! from its public dictionaries repository, into the own folder of the app. No root,
 //! no package manager, works the same on windows.

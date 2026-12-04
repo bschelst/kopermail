@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The own title bar: the top bar of the main window is also the title bar of the
 //! window (client side decorations). The setting "Use the system title bar" brings the
 //! bar of the desktop back, for a desktop where this does not work well (after a

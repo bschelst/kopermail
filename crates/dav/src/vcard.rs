@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Contacts as vCard (3.0 and 4.0). We read the fields the app shows and write a new
 //! card, or change only those fields in an existing one: a photo, the address, birthday
 //! and fields of other apps stay as they were.

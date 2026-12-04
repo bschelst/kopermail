@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Saved search folders: a template with its one value, per account. A folder that
 //! also lives on the exchange server keeps the server id, the rest runs on the cache.
 

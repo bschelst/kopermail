@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! One mail of a .pst: its parts (people, bodies, attachments) as plain values, for the
 //! reader and for the mime of a copy.
 

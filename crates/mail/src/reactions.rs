@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Outlook reactions (like, heart, ...) on a mail of a work account, read only. There is
 //! no reaction field in the api, exchange keeps them in named extended properties:
 //! the total, my own reaction and a binary summary with who reacted (reactions_blob).

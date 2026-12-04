@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Parks the hidden outlook tab on a small static page of its own origin when the
 //! session is quiet. The outlook web app holds over a gigabyte, the parked
 //! page almost nothing, and the msal cache in the storage of that origin stays

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The connection statistics the gateway gives on request: the open connections and
 //! how much went through, never what. Read by kopermail (Settings > Gateway) after a
 //! normal sign-in, so the same password and lockout as a browser connection.

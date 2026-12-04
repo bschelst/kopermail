@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The two long jobs around .pst files: export folders of an account to a new .pst, and
 //! copy folders of an opened .pst into an imap or pop account. Both run off the ui
 //! thread mail by mail, show how far they are and can be stopped.

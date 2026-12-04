@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Emoji style and skin tone: which emoji font the whole app uses (picker, compose,
 //! reader), and the tone put on hands and people from the picker.
 

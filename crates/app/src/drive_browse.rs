@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The lower part of the OneDrive pane, like the web: "browse files by" (people,
 //! meetings, media) and "quick access" (the sites you follow, with a coloured tile).
 //! The lists load when their item is opened, once per account. Shared with you comes

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What "Available offline" keeps next to the mails: the attachment list of a mail
 //! and the bytes of its pictures and files, so a mail opens whole without a server.
 //! And the cleanup that leaves those folders alone.

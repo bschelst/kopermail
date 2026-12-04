@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! S/MIME on screen: an opened signed or encrypted mail (with the bar on top), and the
 //! Settings > Encryption (S/MIME) page.
 

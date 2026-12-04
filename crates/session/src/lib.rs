@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Sign in through the real Outlook web page in a browser with its own profile,
 //! and keep the bearer tokens that page uses. Tokens stay in memory only.
 

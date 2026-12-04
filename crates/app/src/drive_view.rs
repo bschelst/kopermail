@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! How OneDrive looks, like OneDrive on the web: the sections on the left, home with
 //! cards of your latest files and the recent list, my files with its folders, shared.
 //! The browse lists and quick access are in drive_browse.rs.

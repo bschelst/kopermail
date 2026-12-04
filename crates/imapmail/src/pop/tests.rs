@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A fake pop3 server on a local socket, plain tcp (the tls part is the same as imap).
 
 use std::sync::{Arc, Mutex};

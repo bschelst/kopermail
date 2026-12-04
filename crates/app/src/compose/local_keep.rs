@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A save to Drafts that can not happen (no session, offline, the server said no):
 //! the mail is kept in the encrypted cache of its account instead, and closing just
 //! closes. A later save to the server, a send or Discard removes that copy again.

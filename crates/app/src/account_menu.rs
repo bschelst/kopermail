@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! One button to pick an account: its colour dot, its name and a chevron. The list
 //! opens under it and scrolls, with more then MENU_SEARCH_FROM accounts it gets a search
 //! field on top. With one account there is nothing to pick, then it is not shown.

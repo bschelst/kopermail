@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Html mail as styled text. Links are clickable, the address shows in the status bar on
 //! hover like a browser does, so a link text can not hide where it goes.
 

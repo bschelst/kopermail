@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The mail as a list of things to draw (boxes, borders, text, pictures) in css pixels,
 //! for the app to show with its own elements instead of one picture. The order of the
 //! list is the paint order of the document.

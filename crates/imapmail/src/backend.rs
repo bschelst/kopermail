@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What a mailbox has to answer so the request code works on it: the imap server, or
 //! the local mailbox of a pop3 account. The drafts and sending sit on top of this.
 

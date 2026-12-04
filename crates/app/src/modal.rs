@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The popups that sit over the whole app (confirm, welcome, new search folder): the one
 //! on top takes the focus, Esc cancels, Enter takes the default button (Cancel when the
 //! yes button is red), and the mail shortcuts like Delete or Backspace dont reach the list behind it.

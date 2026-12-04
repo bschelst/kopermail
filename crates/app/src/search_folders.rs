@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Search folders like outlook has them: a saved search shown as a folder. On a
 //! microsoft account it is made on the server first (outlook shows it too), when that
 //! is refused or the account is imap it runs on the cache. The definitions are kept in

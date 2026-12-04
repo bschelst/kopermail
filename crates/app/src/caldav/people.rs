@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The dav address books in People: their contacts next to the ones of the account,
 //! each book as a folder in the left column, and save / delete of a contact in it.
 

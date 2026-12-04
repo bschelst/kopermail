@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Ids the app keeps for imap folders and mails. A folder is its mailbox name, a mail
 //! is mailbox + uidvalidity + uid. Base64 so no `/` or `?` ends up in a request path.
 

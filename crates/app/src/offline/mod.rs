@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Available offline" from the ui side: the toggle in the folder menu, the question
 //! for a big folder, and the fill that runs in the background over the bulk lane.
 

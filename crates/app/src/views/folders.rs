@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Folder pane as a tree. Inbox, drafts, sent... first (rank from the sync), subfolders
 //! under their parent. Right click (or the ... button) for new, rename, delete, empty.
 

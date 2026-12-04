@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The To, Cc and Bcc lines as lists of people, like outlook shows them: one token per
 //! person. What goes in the draft is still parsed by `split_addresses`, so a list
 //! gives the same addresses as the old one line of text did.

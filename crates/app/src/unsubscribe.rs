@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The Unsubscribe link next to the sender of a newsletter, and what a click does:
 //! the one click POST of RFC 8058, a mail to the list, or the page in the browser.
 

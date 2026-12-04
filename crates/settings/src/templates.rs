@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Templates like The Bat! has them: each one is for new mail, replies or forwards,
 //! and every account can start with a default one per kind.
 

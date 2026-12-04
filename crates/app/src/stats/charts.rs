@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The bar graphs of the statistics page, plain gpui divs: a column chart with an
 //! axis and a list of horizontal bars. Every bar has its value on hover. The donuts
 //! are in pie.rs.

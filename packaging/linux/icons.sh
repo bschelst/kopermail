@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Fill the Linux hicolor theme icons in packaging/linux/hicolor from the app icons in
 # assets/icons (kopermail-<size>.png, made from assets/icons/kopermail.svg). The outputs
 # are committed, so packaging never needs this script.

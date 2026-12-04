@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Saved search folders that run on the cache: one template, over all cached folders.
 //! Only what the cache has can be found (a mail never synced is not there).
 

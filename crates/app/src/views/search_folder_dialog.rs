@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The "New search folder" popup: pick a template (grouped like outlook), fill in its
 //! one value when it needs one, pick the account, OK.
 

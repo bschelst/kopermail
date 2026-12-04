@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The contact card on hover, like outlook: rest the mouse on the sender or a name
 //! on To or Cc and after OPEN_MS the card comes. It stays while the mouse is on the
 //! name or the card and goes CLOSE_MS after both are left. The pin keeps it open, X

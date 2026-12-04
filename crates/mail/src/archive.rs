@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The in-place archive of a microsoft 365 mailbox, read only, over the graph beta.
 //! Everything goes to the main archive by its mailbox id (from /me/settings/exchange).
 //! Content in an auxiliary archive answers 308 with a Location: the fetch in the page

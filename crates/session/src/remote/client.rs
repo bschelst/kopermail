@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The kopermail side: connect to the gateway, sign in, and get a Cdp that talks to the
 //! browser on that machine as if it ran here.
 

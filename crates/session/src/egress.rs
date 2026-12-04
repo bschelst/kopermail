@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The only way out of the online renderer. Chromium gets this proxy as its proxy
 //! server and connects nowhere else. A name is resolved here once, every address is
 //! checked (public only), and the connection goes to exactly that checked address. So a

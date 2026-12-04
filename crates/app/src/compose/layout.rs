@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Improve layout" in the AI panel. The own text goes out as simple html with a token
 //! for each picture, the answer comes back through the safe html importer, the pictures
 //! go back in their place with their own cid. The words must stay the same, else the

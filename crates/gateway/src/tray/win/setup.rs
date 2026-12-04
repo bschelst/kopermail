@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The setup wizard as a window: on the first start, and from Tray > Set up…. All
 //! checks and the saving are in crate::setup, this only shows the steps.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! When an account syncs by itself: the general interval, the one of its group, and
 //! the quick look at the inbox in between. Plain functions, the timer in the app asks them.
 

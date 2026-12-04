@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Settings > Keyboard shortcuts: the commands in groups with a search, per row the
 //! keys as keycaps, Change (press the new keys), Reset, and Reset all. A key that an
 //! other command has already gives a warning with the choice to take it over.

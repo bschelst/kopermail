@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The in-place archive of a microsoft 365 account: found once per account (kept in
 //! memory), its folders loaded when opened, the mails only read. No move, delete or flag.
 

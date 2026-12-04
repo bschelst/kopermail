@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The one app entity. Owns settings, the session task and the mcp server.
 
 use std::collections::BTreeSet;

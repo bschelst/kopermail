@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What the reader wants next to the body, in one small request: the meeting of an
 //! invite mail, and the sender check of the receiving server (Authentication-Results).
 

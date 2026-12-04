@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Template variables in the mail window: a template is filled in when it is used,
 //! and "Insert variable" (or typing {{) puts the value of one in the text.
 

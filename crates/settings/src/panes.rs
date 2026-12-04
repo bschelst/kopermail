@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The widths (and the one height) of the panes the user dragged, so they come back
 //! after a restart. None: the default size of that pane.
 

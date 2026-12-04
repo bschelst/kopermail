@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Available offline": a folder kept whole in the cache. All its mails (also the old
 //! ones), every text, the pictures in the text and the attachments up to a size. It
 //! runs over the session it is given (the app gives the bulk lane), one mail at a time.

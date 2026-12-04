@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Public holidays per country, made here (no server, no network): the fixed days and
 //! the ones that move with Easter or a weekday. National days only, not the regional
 //! ones, and no "next monday" when a holiday falls in the weekend.

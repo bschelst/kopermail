@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The overview on the Help page (F1): every command with the keys it has now, also
 //! the typing keys of the editor that can not be changed.
 

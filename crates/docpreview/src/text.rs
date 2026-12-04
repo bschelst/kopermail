@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Plain text files (.txt, .log, .csv) for the preview, cut at a limit.
 
 /// at most this much of a text file is shown

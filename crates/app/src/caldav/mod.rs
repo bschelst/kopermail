@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Calendars and contacts of CalDAV / CardDAV servers in the app: the local copy, the
 //! sync (at start, every so many minutes and by hand) and what the calendar and People
 //! get from it. The protocol itself is in the dav crate.

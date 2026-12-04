@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Undo send: a sent mail waits a few seconds in the app before it really goes out.
 //! Undo opens it again in a compose window, nothing reached the server's outbox then.
 //!

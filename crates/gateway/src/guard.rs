@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What kopermail may ask the browser. Only the devtools methods the session uses go
 //! through, navigation only to outlook and microsoft sign-in pages, downloads only off.
 //! Without this a stolen gateway password gives the whole browser: any site, file://

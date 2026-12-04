@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Pure helpers that decide which requests we look at. Kept small so they are easy to test.
 
 const OUTLOOK_SUFFIXES: &[&str] = &[

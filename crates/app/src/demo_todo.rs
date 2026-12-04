@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A few made-up tasks for the demo, To Do was an empty page there.
 
 use std::collections::HashMap;

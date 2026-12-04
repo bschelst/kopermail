@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! OneDrive through microsoft graph: the files you used lately. Only read; a file opens
 //! in the browser (Word, Excel... on the web), nothing is downloaded here.
 

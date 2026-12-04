@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Tray on linux: StatusNotifierItem over d-bus (KDE, GNOME with the appindicator
 //! extension, most other desktops). ksni runs its own thread; this one sleeps until a
 //! click, a status change or the shutdown wakes it, and then pushes a new menu.

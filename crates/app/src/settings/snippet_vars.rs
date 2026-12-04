@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Template variables in the template editor of Settings: the "Insert variable"
 //! button, the autocomplete on {{, the tokens in the text and the preview.
 

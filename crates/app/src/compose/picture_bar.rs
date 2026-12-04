@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The bar over the text when a picture is selected: border, shadow, 3d frame, round
 //! corners and size. Every click is one undo step in the editor.
 

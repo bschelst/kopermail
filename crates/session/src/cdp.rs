@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Minimal DevTools protocol client. Every message stays a serde_json::Value, so a newer
 //! browser with new fields or enum values can never break the parsing (that was the
 //! problem with the typed client: whole messages got dropped).

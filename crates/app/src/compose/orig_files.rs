@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The files of the original in a reply or forward, like outlook: a forward shows the
 //! attachments of the original as files of the new mail (you can take one off), and
 //! the pictures in the quote (cid:) come in so they are no grey boxes. A reply only

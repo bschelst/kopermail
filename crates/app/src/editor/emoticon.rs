@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! :) to an emoji while typing. Only a whole word that is exactly a known emoticon,
 //! followed by a space or punctuation, so "http://", "a:b", "10:30" and the inside of
 //! a {{variable}} stay as they are.

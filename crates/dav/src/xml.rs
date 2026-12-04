@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The xml of webdav: the request bodies we send and the multistatus that comes back.
 //! Parsed with namespaces, no DTD: a DOCTYPE is refused, so no entity tricks (billion
 //! laughs, external files) can happen. Only the five xml entities and &#..; are known.

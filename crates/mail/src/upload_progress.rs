@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! How far the upload of a file to a draft is, for the progress bar on its chip.
 //! Keyed by file name and size (what the compose window knows of a file), kept only
 //! while the upload goes on.

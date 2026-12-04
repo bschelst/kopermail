@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! S/MIME for mail (RFC 8551): sign (multipart/signed, application/pkcs7-signature,
 //! SHA-256) and encrypt (application/pkcs7-mime enveloped-data, AES-256-CBC, RSA key
 //! transport), open both, read .p12 files. Pure Rust, no OpenSSL.

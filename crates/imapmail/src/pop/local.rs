@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The local mailbox of a pop3 account. For pop the mails exist only here, so this is
 //! no cache: an encrypted sqlite file next to the cache (same key) that nothing ever
 //! prunes. Folders are fixed: Inbox, Sent, Drafts, Deleted Items, Junk.

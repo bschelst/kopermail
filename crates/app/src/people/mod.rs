@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! People: the contacts of the account in the app, like outlook web. Search, details,
 //! new / edit / delete, export as vCard or CSV and import vCards.
 

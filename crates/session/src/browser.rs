@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The session flow: start the browser, attach to its page, listen to the network,
 //! and relaunch with a window when Microsoft asks to sign in.
 

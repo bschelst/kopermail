@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A mail back from the Outbox (or a saved draft): its pictures in the text can be on
 //! the server draft only (an autosave sent them up). Those cids are asked from the
 //! draft, else they stayed grey boxes.

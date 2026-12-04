@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Logging that keeps people's data out: the level can change while running, the file
 //! log masks mail addresses and tokens, and the sent log only keeps counts and domains.
 

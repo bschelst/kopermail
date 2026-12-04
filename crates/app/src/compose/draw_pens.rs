@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The pens of the Draw tab: each pen in its own colour on the button, the chosen one
 //! pressed, and an arrow with colour and thickness for each pen, like outlook.
 

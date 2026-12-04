@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The setup wizard: the steps, their checks and their texts. The window on windows
 //! (tray/win) and `kopermail-gateway setup` in a terminal both drive this one model,
 //! and the end goes through the same init and user add as the cli.

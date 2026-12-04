@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The size of the mailbox: GETQUOTAROOT INBOX (rfc 2087). Only the STORAGE resource
 //! counts, in units of 1024 bytes. A server without QUOTA gives no size.
 

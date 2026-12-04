@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The self signed certificate of the gateway. kopermail pins its sha-256, so no CA and
 //! no host name is needed; a new certificate means a new fingerprint in kopermail.
 

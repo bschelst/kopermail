@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Highlight and Font colour like outlook: a split button. The icon has a bar under it in
 //! the colour it puts on, a click there puts that colour on, the arrow picks another
 //! one. The last picked colour stays for the next click (in every editor of the app).

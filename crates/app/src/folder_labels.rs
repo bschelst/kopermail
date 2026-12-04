@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Relabel...": a name of your own for a folder. Only here, it never goes to the
 //! server. The label goes over the name where the folders are loaded, so every place
 //! that shows a folder name (pane, favorites, move to, list header, rules, search

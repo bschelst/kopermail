@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The changes of a personal outlook.com account through owa service.svc, see owa.rs
 //! for the json. Each call logs its shape and, when it fails, the whole answer, so one
 //! try shows what the server wants.

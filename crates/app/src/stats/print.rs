@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Print the statistics: a light html page with the same numbers and the charts as
 //! inline svg, written where the mail print writes its page (the cache folder of the
 //! app, the next print replaces it). The browser opens it with its print dialog. Every

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! An opened .pst read only: its name, its folder tree, the rows of a folder, a search.
 //! The file is opened again for each call, that is cheap (the header and a few pages) and
 //! keeps nothing of it in memory between calls.

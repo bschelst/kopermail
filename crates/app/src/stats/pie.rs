@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Donut charts on a gpui canvas, with a legend. The part under the mouse (on the ring
 //! or on its legend line) shows its value and share in the hole of the ring.
 

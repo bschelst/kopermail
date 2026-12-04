@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The tray icon: shows if the gateway runs and its connections, and holds the settings
 //! (browser, minimized sign-in window, start at login). One menu model, drawn by ksni on
 //! linux and by tray-icon on windows and mac.

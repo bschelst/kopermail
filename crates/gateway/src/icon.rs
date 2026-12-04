@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The tray icon, the gateway logo (Kg on the tile), in three looks: grey (no
 //! connections), the normal logo (a browser is in use) and the logo with a red dot
 //! (something is wrong).

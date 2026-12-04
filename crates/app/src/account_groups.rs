@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Account groups in the app: which accounts the folder pane shows, the switcher,
 //! the edits from settings and the pane. The rules themselves are in
 //! settings::AccountGroups (pure, with tests).

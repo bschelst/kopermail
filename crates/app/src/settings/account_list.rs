@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The account lines of Settings > Account: who, its state, edit, sign in or out,
 //! remove, up and down, and the add buttons under them.
 

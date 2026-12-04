@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 use std::collections::{HashMap, HashSet};
 
 /// What agents may see, per account: the folders the user allowed one by one. Empty =

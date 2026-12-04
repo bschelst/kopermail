@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! PGP keys in the app: my keys (one per account, see pgp_mine) and the public keys
 //! of others (files in the data folder, shared by all accounts). The Settings > PGP page.
 

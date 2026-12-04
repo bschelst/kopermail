@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! CMS SignedData: sign detached (RSA, SHA-256) and check a signature, detached or with
 //! the content inside (opaque, what Outlook puts inside an encrypted mail).
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Puts the app icon in the windows exe. On linux the desktop entry carries the icon
 //! (packaging/linux), on macos the app bundle does.
 

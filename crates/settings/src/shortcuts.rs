@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The own keyboard shortcuts: per command id the keys the user gave it. A command
 //! that is not in the map keeps its default keys, an empty list means no key at all.
 //! Here only the shape is checked, the app knows the ids and which keys are allowed.

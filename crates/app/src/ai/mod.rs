@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The AI panel: summarize a mail, draft a reply, list what to do, or ask anything about
 //! it. It uses the assistant chosen in Settings > Agents: a chat api (the key comes
 //! from the keyring, only for that one call) or a command line agent. Nothing leaves

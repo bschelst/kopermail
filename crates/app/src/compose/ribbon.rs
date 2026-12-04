@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The compose window laid out like outlook: ribbon tabs Message, Insert, Format text,
 //! Options; then Send and Discard; then To with Cc and Bcc at its end, and the subject.
 

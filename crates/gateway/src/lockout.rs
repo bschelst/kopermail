@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Failed sign-ins. Per client address and user name: 5 in 10 minutes locks that pair
 //! out for 15 minutes, a next lock the same day takes twice as long (max 4 hours). The
 //! same wrong password again (an old one kopermail keeps retrying) counts once, so it

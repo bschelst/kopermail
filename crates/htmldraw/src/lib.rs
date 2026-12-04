@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The new way to draw an html mail: laid out and painted in this process, no browser.
 //! It gives the same as the browser renderer (a picture plus the boxes of the links and
 //! the lines of text), so the reader does not see a difference in how to use it.

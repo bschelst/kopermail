@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! PGP/MIME (RFC 3156) around a whole mail. The content of a mail (its Content-*
 //! headers and body) is lifted out, signed or encrypted, and put back as
 //! multipart/signed or multipart/encrypted; From, To, Subject and the rest stay.

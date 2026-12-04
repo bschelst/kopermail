@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The events inside one day column: blocks side by side, the "+N" block with its
 //! list, and the long events as a thin strip on the left. Where they go: layout.rs.
 

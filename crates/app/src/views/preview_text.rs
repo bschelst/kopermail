@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The preview line of the mail list without the marks of the text version: "## ",
 //! "**", "[hero]" of a picture, "[text](url)" of a link. Mails from any server get
 //! their preview from that text, so the marks showed up in the list.

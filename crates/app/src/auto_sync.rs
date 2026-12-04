@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The sync by itself, once a minute: per account its full interval (general or of its
 //! group) and the quick inbox check in between. Never two syncs of one account at once.
 

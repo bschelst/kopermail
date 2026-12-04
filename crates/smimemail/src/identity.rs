@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! My own S/MIME identity: the private key with its certificate (and the chain up),
 //! read from a .p12/.pfx file. For keeping it goes to one PEM text (the app puts that
 //! in the system keyring, never on disk).

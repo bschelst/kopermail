@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A mail in its own window, opened with a double click like in outlook. The window has
 //! its own copy of the mail, so selecting another one in the main window changes nothing.
 

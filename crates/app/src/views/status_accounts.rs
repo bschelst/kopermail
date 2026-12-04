@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The left of the status bar with more accounts: how many are connected, a dot that is
 //! green when all are, and an arrow that opens the list of them with a dot each.
 

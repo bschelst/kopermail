@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Document to mail html, in the shape outlook web writes it: a div per paragraph,
 //! h1-h3, ul/ol for lists, spans with inline styles. Every value that goes in is checked
 //! here, so the html is safe without a sanitizer after it.

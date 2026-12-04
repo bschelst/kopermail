@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Keep a local copy of one collection up to date.
 //!
 //! With a sync token (RFC 6578) we ask only what changed. Without one, or when the

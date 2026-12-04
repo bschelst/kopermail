@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Read receipts (RFC 8098): does a mail ask one, may it go, and the receipt itself as a
 //! multipart/report with a message/disposition-notification part.
 

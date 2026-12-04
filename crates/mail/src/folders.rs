@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Folder work and work on many messages at once: create, rename, delete and empty
 //! folders, mark all read, sweep a sender, and the server side search.
 

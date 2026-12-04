@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The pin of the screen lock: kept as an argon2 hash with its own salt, never as text.
 //! It guards the open screen, not the files: those are guarded by the cache key in the
 //! system keyring.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! kopermail-gateway: up to five other machines that run the session browser of some
 //! accounts, for a mail server that only lets a browser on a certain system in. The
 //! password of each one is in the keyring (gateway_secret(id)), never in settings.json.

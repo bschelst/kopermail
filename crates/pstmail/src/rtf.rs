@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The rtf body some mails only have (PR_RTF_COMPRESSED): unpacked (MS-OXRTFCP), then the
 //! html taken out when the rtf wraps html (MS-OXRTFEX, `\fromhtml1`), else its plain text.
 //! No real rtf layout, only what is needed to read the mail.

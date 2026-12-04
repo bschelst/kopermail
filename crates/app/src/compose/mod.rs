@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The compose window: new mail, reply, reply all, forward and drafts, each in its own
 //! window. Html (markdown) or plain text, signatures, templates, address suggestions,
 //! scheduled send, autosave to Drafts and undo send through the shell.

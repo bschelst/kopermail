@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! OneDrive in the app, like OneDrive on the web: home (cards and the recent files),
 //! my files with its folders, shared with you. The state, the loading and the
 //! downloads; how it looks is in drive_view.rs. Through microsoft graph. The "browse

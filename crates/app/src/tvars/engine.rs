@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Reads a template and fills in the variables, see the module above.
 
 use chrono::{Datelike as _, Timelike as _};

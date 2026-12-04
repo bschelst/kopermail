@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Local drafts: a mail being written that the server could not take (offline, signed
 //! out, refused) is kept in the encrypted cache of its account, never in the outbox.
 //! When the account is online again it goes to the server Drafts and the row goes.

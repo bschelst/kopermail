@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! How big a mailbox is on the server, for the statistics page.
 //!
 //! Microsoft: there is no size field on a folder, but the extended property

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Day columns that stay readable: a minimum width (the grid scrolls sideways when
 //! there is no room) and short day names when a column gets narrow.
 

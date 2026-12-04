@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! S/MIME while writing: Sign and Encrypt in the Options tab, a lock per recipient
 //! (can encrypt to them or not) and the question before an encrypted Send when
 //! someone has no certificate.

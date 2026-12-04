@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The document behind the mail editor: blocks (paragraph, heading, list item, quote)
 //! made of runs of styled text, the edit operations on it, and html in and out.
 //! No ui code here, so all of it is tested on its own and works the same on every os.

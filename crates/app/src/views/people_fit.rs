@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The To and Cc lines of an opened mail, like outlook: each line as wide as the
 //! header, as many names as fit (measured with the real font), "+N more" for the rest.
 //! Used by the reading pane and the mail window.

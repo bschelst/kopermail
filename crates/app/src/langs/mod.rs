@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The languages Translate knows, each with its own name and a small flag. The flags
 //! are the 4x3 svgs of the flag-icons project (MIT, assets/flags/LICENSE), built in:
 //! nothing is fetched while the app runs. A language without a country has no flag.

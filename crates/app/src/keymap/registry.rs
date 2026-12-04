@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! All commands that have a key: a fixed id (that one goes in the settings file), a
 //! name for people, a group and the keys it has out of the box. The defaults here are
 //! the keys the app always had, a test holds them to that.

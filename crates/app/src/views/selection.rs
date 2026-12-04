@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Selecting text on a drawn mail. The mail is a picture, the renderer gives the text
 //! pieces with their place on it; a drag selects the pieces between start and end, cut
 //! at the character under the mouse. Copy joins them back with line breaks.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The words of the search box, with operators like `from:ana is:unread -subject:"x y"`.
 //! Pure: no clock, no io. The caller gives today for `today`/`yesterday`.
 //!

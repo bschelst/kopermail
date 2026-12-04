@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The look of an inline picture: border, shadow, 3d frame, round corners and size. It
 //! lives in the style of the picture run, so it goes along with undo, copy and paste, and
 //! it goes in and out of html as one `data-kfx` attribute (a draft opens again with it).

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The imap side of each request: folders, the list of a folder, one mail, flags,
 //! move and delete. One connection, made again when it broke.
 

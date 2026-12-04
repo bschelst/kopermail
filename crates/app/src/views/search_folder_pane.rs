@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The "Search Folders" node under each account in the folder pane, with a + for a new
 //! one and the saved ones under it. Right click on one to delete it.
 

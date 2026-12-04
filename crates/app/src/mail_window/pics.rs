@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The pictures and files of a mail window: the attachment cards, the picture viewer
 //! over the window, and a double click on a picture of the mail. The window shows the
 //! mail as one picture, so where its pictures are comes from a layout of the same html

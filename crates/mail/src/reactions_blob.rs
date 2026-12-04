@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The ReactionsSummary property of exchange: a small binary blob with the count per
 //! kind and who reacted. The format is not documented, this follows the reader of the
 //! MSGReader project (MIT, Outlook/Reaction.cs):

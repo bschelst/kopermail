@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Signatures and templates made and changed in Settings, with the same rich editor
 //! as the mail window (bold, lists, links, pictures...).
 

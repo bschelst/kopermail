@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The context of the variables from what the app knows: the mail that is answered,
 //! the account, the address book, the settings.
 

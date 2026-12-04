@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A made-up address book for the demo: 300 people to check scroll, search and the
 //! A-Z groups with. All names are invented, all addresses on example.com.
 

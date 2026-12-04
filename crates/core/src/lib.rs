@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Domain types shared by the store, the session and the ui.
 
 use serde::{Deserialize, Serialize};

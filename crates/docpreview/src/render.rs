@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The PDF itself, only used on the render thread (the parsed file is not Send).
 
 use hayro::hayro_interpret::InterpreterSettings;

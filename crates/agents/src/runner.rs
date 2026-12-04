@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::Stdio;

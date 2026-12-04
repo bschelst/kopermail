@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Html (a draft, a signature, a template, pasted mail) into the document model. Only
 //! what the editor can show is kept: block kinds, alignment, indent and the inline styles.
 //! A data table becomes a table of cells (see `grid_ok`), a layout table of a

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The calendar in the encrypted store, per account: its calendars and the events of
 //! the last weeks or months looked at. They show at once, the server answer follows.
 //! An other account that does not answer in time keeps its events from here.

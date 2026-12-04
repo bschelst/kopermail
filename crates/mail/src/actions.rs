@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Actions on one message: open the full text, read/unread, flag, move, delete.
 //! Paths follow the Graph message resource, under the /api/beta the web app uses.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! AI in the mail window: make the text better, shorter, more formal, translate it or
 //! write it out from bullet points. It uses the assistant chosen in Settings > Agents,
 //! and only after "Allow for this session" (the same yes as the panel next to a mail).

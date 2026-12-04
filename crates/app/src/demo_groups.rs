@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Demo of account groups: the demo accounts in "Work" and "Home", the pop one in no
 //! group. --demo-open=groups, groups-folded, groups-work (only Work, All inboxes) and
 //! groups-settings. Each account gets a small cache so the pane has something to show.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Rules and Focused/Other for imap, pop and gmail accounts. They run here, after a
 //! sync, on the new mail of the Inbox, once per mail (the cache keeps a mark). The
 //! actions go the normal way (cache first, then the server or the waiting queue).

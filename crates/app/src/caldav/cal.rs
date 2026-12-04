@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The dav calendars in the calendar view: their events for the range on screen (series
 //! unfolded), their rows under "Other calendars" with colour and on/off, and the pick of
 //! the calendar a new event goes in.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The statistics made ready to draw, the same for the gateway window and for
 //! Settings > Gateway in kopermail: the graph points per range, texts and rows.
 

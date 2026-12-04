@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The panel of the local drafts: "Local drafts  n" in the folder pane opens it, with
 //! each draft that only lives on this computer. Open puts it back in a compose (the
 //! row stays until a save to the server or Discard), Delete asks first.

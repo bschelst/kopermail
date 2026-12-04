@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The line format that icalendar and vcard share: folded lines, NAME;PARAM=x:value,
 //! backslash escapes. Used to write and to change single properties in place, so the
 //! rest of an object (alarms, photos, fields we do not know) stays as the server had it.

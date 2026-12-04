@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Working hours" on the Regional page: from, to and the days. The calendar shades
 //! the time outside it.
 

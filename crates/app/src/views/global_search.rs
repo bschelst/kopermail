@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Search over everything, like the search box of outlook: mail stays in the list as it
 //! was, people, meetings, tasks and files show in a panel under the box. All from what
 //! is in memory and the cache, so it answers while typing and asks no server.

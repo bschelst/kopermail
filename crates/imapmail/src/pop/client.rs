@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A small pop3 client (RFC 1939, STLS from RFC 2595). Every answer of the server is
 //! treated as hostile: lines and mails have a size cap, lists a length cap, and every
 //! read has a timeout. The password never goes over a plain connection.

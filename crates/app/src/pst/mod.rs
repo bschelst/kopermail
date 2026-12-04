@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Opened Outlook data files (.pst): each one a read only store in the folder pane
 //! ("PST: <name>"), its folders, mails and attachments read from the file when asked.
 //! The copy into an account and the export to a new .pst are in `jobs`.

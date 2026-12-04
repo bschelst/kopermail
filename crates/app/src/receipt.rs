@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A mail that asks a read receipt: the bar with Send receipt / Don't send, the
 //! setting that answers by itself, and the receipt (RFC 8098) sent for every account.
 //! What was answered is kept in the store, so a mail does not ask twice.

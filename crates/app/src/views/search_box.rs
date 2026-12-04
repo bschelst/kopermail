@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The search box of the top bar, like outlook: the scope list at the left inside the
 //! box, the AI sparkle and the clear x at the right.
 

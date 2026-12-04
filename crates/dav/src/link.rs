@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Addresses: https only (plain http just for the own pc), hrefs of the server made
 //! absolute, and only followed when they stay on the site of the server.
 

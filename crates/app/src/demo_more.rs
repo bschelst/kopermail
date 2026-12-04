@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! More --demo-open values, for the offline folders, folder labels, template
 //! variables and the languages of Translate. Made-up data, never a real cache.
 

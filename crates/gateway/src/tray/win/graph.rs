@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The throughput graph of the statistics window: a child window that paints the
 //! bars with gdi, in (blue) and out (orange) stacked, a axis top and three labels.
 //! Painted in a memory bitmap first, a refresh every second does not flicker.

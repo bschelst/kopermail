@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Export to a .pst and read it back: same folders, mail count, subjects, attachments,
 //! read and flag state. And damaged files: they error, never panic or hang.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The local copy of the dav collections in an encrypted store of its own (dav.db next
 //! to the mail cache, same key). One collection can be bigger than one kv value (an
 //! address book with photos), so its objects go in pieces of a few MB.

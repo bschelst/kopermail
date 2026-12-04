@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Bookkeeping of the baked previews in the editor. Only one job per picture runs at a
 //! time: dragging the window edge asks a new size every frame, those wishes wait and only
 //! the last one is baked when the running job is done.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The quick access buttons of outlook: Save, Undo, Redo and the previous / next item.
 //! In a window of its own they sit in the title bar, in a tab of the main window at
 //! the left of the compose header.

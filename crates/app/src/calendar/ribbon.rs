@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The ribbon of the calendar, the same tabs and big ribbon as the other pages: the
 //! views as big buttons, the rest in groups.
 

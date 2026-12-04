@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 /// How one run of a command line agent starts: the folder it works in and the
 /// switches that come after the command of its profile.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The server must refuse every request without the right token, and only listen on loopback.
 
 use std::sync::{Arc, Mutex, RwLock};

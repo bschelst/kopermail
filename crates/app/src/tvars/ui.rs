@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The glue the template editor and the compose window share: the "Insert variable"
 //! list, the autocomplete while typing {{, and the keys that go to that list.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Outlook data files (.pst) for the app: open one read only (folders, mails, attachments,
 //! search), turn its mails into mime for a copy into an account, and write a new .pst from
 //! the mime of mails. The file format itself is the `pst` crate.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The spelling language of one mail, like "Language" in outlook: a small chip with a
 //! flag under the text. "All languages" is how it always was. The pick is kept per
 //! person (first To address), the next mail to them starts with it.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The actions next to the basic ones: pins, snooze, categories, focused inbox, sweep,
 //! mark all read, empty folder, attachments, .eml export, server search, drafts.
 

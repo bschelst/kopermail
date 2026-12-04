@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Wait longer after each failed start of something (the render browser), so a broken
 //! setup does not start a browser again on every click.
 

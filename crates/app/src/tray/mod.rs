@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The icon in the system tray: open the window, new mail, sync, quit. Closing the
 //! window keeps the app in the tray when that is on. Linux talks StatusNotifierItem
 //! over d-bus (kde has it, gnome with the appindicator extension), windows and mac use

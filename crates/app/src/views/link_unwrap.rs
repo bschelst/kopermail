@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The real target of a "protected" link, like outlook shows it on hover: Safe Links
 //! of Microsoft, urldefense of Proofpoint (v2 and v3) and the redirect of Google. A
 //! click still opens the wrapped link, so the check at click time stays.

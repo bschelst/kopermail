@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Archived. Undo": a small card for a few seconds after something that is easy to do
 //! by accident (Backspace archives, one click clears the notifications).
 

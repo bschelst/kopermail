@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Right click on a picture in a drawn mail: view, copy or save it. A double click
 //! shows it in the viewer. Only the native drawn mail knows where its pictures are,
 //! the one big picture of the old engine not.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The account groups in the folder pane: the switcher on top ("All accounts", "Work"
 //! ...) and the group headings that fold. Nothing of this shows without groups.
 

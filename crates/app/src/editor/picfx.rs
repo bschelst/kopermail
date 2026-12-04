@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Border, shadow, 3d frame and round corners of a picture, drawn into its pixels. Many
 //! mail programs (outlook on the desktop, gmail in places) skip box-shadow and
 //! border-radius, a picture with the effect in it looks the same everywhere. The editor

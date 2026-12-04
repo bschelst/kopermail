@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The app rail on the left like outlook web: mail, calendar and the other microsoft 365
 //! apps. The ones without an api here open in the browser.
 

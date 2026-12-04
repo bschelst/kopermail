@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Log to logs/gateway.log (kept small) and, when started from a terminal, to stderr.
 //! No passwords and no mail data ever reach the log. Mail does pass through the relay
 //! (the browser here fetches it), but the relay only forwards those bytes and never logs

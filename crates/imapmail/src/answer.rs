@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A reply or forward made from the original mail, like outlook does it: RE:/FW: in
 //! front of the subject, the right people in To and Cc, and the original quoted under
 //! a short From/Sent/To/Subject block.

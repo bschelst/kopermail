@@ -1,4 +1,7 @@
 #!/bin/sh
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Installs Kopermail for the current user: binary, desktop entry and icons.
 # Run from the repo root after `cargo build --release -p app`.
 set -eu

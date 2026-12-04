@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Local sqlite cache: folders, message summaries and drafts proposed by agents.
 
 use std::path::{Path, PathBuf};

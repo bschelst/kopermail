@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! CalDAV and CardDAV: find the calendars and address books of a server, keep a local
 //! copy in sync (sync-collection when the server can, else ctag and etags) and write
 //! events and contacts back with If-Match so a change on the server is never overwritten.

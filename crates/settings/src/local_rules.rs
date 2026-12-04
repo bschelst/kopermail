@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Rules that run in this app for imap, pop and gmail accounts, and the own Focused or
 //! Other choice per sender. The server of such an account knows nothing of them.
 

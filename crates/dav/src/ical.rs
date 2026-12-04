@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Reading events from icalendar text. The parsing, time zones (VTIMEZONE and TZID)
 //! and the series (RRULE, RDATE, EXDATE, RECURRENCE-ID) come from the calcard crate;
 //! here we turn that into simple occurrences in unix seconds.

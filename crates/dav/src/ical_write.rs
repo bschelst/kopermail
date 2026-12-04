@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Writing events: a new VCALENDAR, or a change of the fields the app edits in an
 //! existing one. A change only touches those lines of the master event, so alarms,
 //! attendees and fields of other programs stay. Times with a zone get the VTIMEZONE

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Build and package Kopermail for Linux (<arch> is x86_64 or aarch64):
 #
 #   $DIST/kopermail-<version>-linux-<arch>.AppImage        any distro with glibc >= the build host's

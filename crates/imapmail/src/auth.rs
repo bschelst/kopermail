@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! How an account proves who it is: a password from the keyring, or a google sign-in
 //! where only the refresh token is kept and a short access token is asked when needed.
 //! The access token goes over XOAUTH2 to imap and smtp.

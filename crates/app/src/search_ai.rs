@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! AI in the search box: plain words in, one search line with operators out. The line
 //! is checked (only operators we know, short, one line) and goes in the box as text
 //! and chips, Enter runs it. Also the found mails as context for the AI panel.

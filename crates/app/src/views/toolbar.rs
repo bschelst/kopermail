@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The ribbon of the main window: Home (mail actions), View (panes, conversations,
 //! focused inbox, density) and Help, laid out like the new outlook.
 

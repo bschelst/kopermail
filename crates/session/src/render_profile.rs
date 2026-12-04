@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The throw-away profile dirs of the render browsers. They live in the temp dir with
 //! the pid of the app in the name (`kopermail-render-p<pid>-<random>`), are removed when
 //! the renderer stops, and dirs left by a dead app (crash, kill) are swept at start.

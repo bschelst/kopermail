@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Sending over smtp, with a password or a google token (XOAUTH2).
 
 use anyhow::{Context, Result, bail};

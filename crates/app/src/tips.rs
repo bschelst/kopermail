@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The short help that shows when the mouse rests on a button. All texts in one table:
 //! a translation later swaps this table, the buttons keep their key (the label).
 

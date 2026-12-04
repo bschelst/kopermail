@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The notifications panel of the bell, like outlook: a popup under the bell, a
 //! filter, clear and settings on top, the cards per day, "all caught up" when empty.
 

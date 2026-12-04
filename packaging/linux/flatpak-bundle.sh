@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Repackage a Kopermail Linux tarball as a single-file Flatpak bundle:
 #
 #   $DIST/kopermail-<version>-linux-<arch>.flatpak

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The search box with operators as imap UID SEARCH keys (rfc 3501 6.4.4). Values go
 //! as quoted strings with \ and " escaped and no line breaks, so a typed value can
 //! never end the string and add own keys. Non ascii text asks for CHARSET UTF-8.

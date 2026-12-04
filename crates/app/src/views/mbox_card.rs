@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The small card of a running .mbox export, bottom right: how far, Stop, Close.
 
 use std::sync::atomic::Ordering::Relaxed;

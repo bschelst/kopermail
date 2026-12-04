@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Did a mail go out already? After a send that broke on the way (a timeout, a 5xx) the
 //! server may have sent it anyway. Each outbox mail carries a mark: a named property
 //! on the server draft (exchange keeps it on the item when it moves to Sent Items) and

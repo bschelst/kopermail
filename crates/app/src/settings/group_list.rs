@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Settings > Account: the account groups ("Work", "Home"). Make, rename, order and
 //! delete them, if their new mail notifies, and per account the group it is in.
 

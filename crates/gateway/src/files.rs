@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Files only the user of the gateway may read (key, password hashes), written so a
 //! crash half way never leaves a broken one behind.
 

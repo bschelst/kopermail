@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! When a meeting reminder shows, and how many times it comes back when nobody
 //! answers it. Only plain logic here, the bell does the showing.
 

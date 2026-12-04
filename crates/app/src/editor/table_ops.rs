@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Tables in the editor: insert one, Tab from cell to cell, the right click menu with
 //! rows and columns. The doc does the work (richtext table.rs), this is the keys and
 //! the caret around it.

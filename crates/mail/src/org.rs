@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Org chart: the managers above someone, the peers and the direct reports.
 //! Not sure the outlook api has the directory at all, when it says 403 / 404 we give
 //! OrgUnavailable and the ui can open the web Org Explorer instead.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Made-up gateway statistics for --demo, and the --demo-open=gateway-stats-* values
 //! that force every state of the section (empty, offline, auth failed, 50 rows, a
 //! spike, no traffic). Addresses are documentation ranges, names example ones.

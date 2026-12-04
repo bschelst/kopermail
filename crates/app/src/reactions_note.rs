@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Ann reacted 👍 to your message ...": like outlook, a notification when a mail I sent
 //! gets a new reaction. The Sent Items sync asks the reaction count of each mail, the
 //! last seen count is kept in the store; when it went up the summary of that mail

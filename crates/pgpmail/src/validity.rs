@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Is a key still good: not revoked, not expired at the given time, and for a subkey a
 //! real binding with the right flag. A subkey is never better then its primary: a
 //! revoked or expired primary makes all its subkeys useless too, like GnuPG does.

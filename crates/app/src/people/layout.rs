@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The shape of the contact list: the A-Z groups and the column widths for the room
 //! there is. Plain functions, so the tests can check them without a window.
 

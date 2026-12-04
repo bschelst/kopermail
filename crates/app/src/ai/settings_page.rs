@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Settings > Agents: the AI assistants. Command line agents that are installed, and
 //! chat apis (Ollama, OpenAI, OpenRouter, Grok, Gemini, any OpenAI-compatible server, Anthropic).
 //! An api key goes to the system keyring, never in settings.json.

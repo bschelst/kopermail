@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! PGP for mail: keys, and PGP/MIME (RFC 3156) around a whole mail, so it reads in
 //! Thunderbird, GnuPG/mutt, Proton and every other PGP mail program.
 

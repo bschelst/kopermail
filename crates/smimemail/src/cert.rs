@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Certificates: read them (DER or PEM), what is in them, and the check against the
 //! trusted roots of the system (plus the Mozilla list when the system has none).
 

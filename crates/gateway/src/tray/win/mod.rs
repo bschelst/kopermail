@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The two windows of the tray on windows, the statistics and the setup wizard, in
 //! plain win32 (windows-sys was there already for the tray). They live on the main
 //! thread, the message pump of the tray drives them.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Small building blocks: rows, buttons, toggles. 1px borders, no heavy shadows.
 //!
 //! Button roles, the same on every page (gpui_kit variants):

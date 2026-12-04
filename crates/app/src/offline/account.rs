@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A whole account (or shared mailbox) "Available offline": every folder, also the
 //! ones that come later. Stored as the account id, not as a copied folder list.
 

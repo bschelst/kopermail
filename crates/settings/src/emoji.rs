@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! How emoji look: colour or black and white, and the skin tone for the ones that
 //! have one (hands, people).
 

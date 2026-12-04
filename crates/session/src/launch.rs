@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Find a browser and start it with devtools over a pipe (no network port).
 
 use std::ffi::OsString;

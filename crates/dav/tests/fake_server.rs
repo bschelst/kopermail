@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A small fake dav server on a local socket: discovery, sync (with and without sync
 //! tokens), multiget, writes with If-Match and the conflicts they give.
 

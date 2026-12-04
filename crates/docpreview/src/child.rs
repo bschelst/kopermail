@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The PDF worker process: the app starts its own binary again with WORKER_ARG, this
 //! runs in there. It reads requests on stdin and answers on stdout, one PDF per
 //! process. Limits on memory and cpu time are set first, so a hostile file that

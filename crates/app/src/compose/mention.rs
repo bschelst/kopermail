@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! @mentions in the text, like outlook: "@" at the start of a word opens a list of
 //! people under the cursor (the recipients first, then contacts, recent addresses and
 //! the directory). A pick puts the name in as a mailto link and the person on To.

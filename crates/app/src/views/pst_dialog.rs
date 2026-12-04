@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The popup of the .pst jobs: pick the folders to export, or the folders of an opened
 //! .pst and the folder of the account to copy them into. While the job runs it shows how
 //! far it is, with Stop.

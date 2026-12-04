@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Own keyboard shortcuts. The commands with their default keys are in `registry`,
 //! the rules in `keys`, the settings page in `page`. Here the keys go into gpui: at the
 //! start and after every change all bindings are cleared and made again.

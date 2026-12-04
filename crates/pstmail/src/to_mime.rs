@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A mail of a .pst as a mime mail (.eml), for a copy into an account and for an attached
 //! mail saved as a file. The headers it came with are kept when the file has them, the
 //! body and attachments are always made new (all base64, so no line can break the mime).

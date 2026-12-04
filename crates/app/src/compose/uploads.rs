@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Files dropped on a mail or picked with Attach file: the chip is there at once with
 //! name and size, a thin bar fills while the file is read (and in demo mode while it
 //! "goes up"), an x stops it, a failed one says why and has Retry. A file over the

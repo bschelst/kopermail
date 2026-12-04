@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The sums of the page column: which pages are in view, the zoom that fits.
 
 use std::ops::Range;

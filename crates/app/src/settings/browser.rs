@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The browser of the session on the General page: a list of the ones found, or a
 //! file of your own. A picked file must exist and be a program.
 

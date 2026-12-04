@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Settings > Gateways: run the session browser of some accounts on a other machine
 //! (kopermail-gateway), for a mail server that only lets a browser on that system in.
 //! Up to five gateways, each one folds open. The passwords go to the system keyring,

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The meeting card on top of an invite mail: when, where, who, and the answer buttons.
 //! The event is asked once per mail (cached here), an ordinary mail gives None.
 

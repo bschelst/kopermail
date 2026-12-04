@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The part of a mail that a template wrote. A default template fills it when the
 //! window opens, picking another one in the Templates menu swaps that part, the rest
 //! (what was typed around it, the quoted mail) stays.

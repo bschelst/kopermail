@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Demo values for Settings > Account with more kinds of accounts (an imap one and a
 //! shared mailbox) and their Edit form, and the quotes of {{KM_Cookie}}.
 //! Nothing here connects: the accounts get a cache, no session.

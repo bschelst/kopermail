@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Teams bits of the calendar: the on/off button on top of the event form, the
 //! description editor, and the join block in the event panel (like outlook has it).
 

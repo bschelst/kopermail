@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Round person pictures like outlook: the profile photo when microsoft has one, else
 //! the initials on a colour that is always the same for the same person.
 

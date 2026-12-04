@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The opened mail as outlook shows it: drawn by the render browser (session::Renderer),
 //! shown as a picture with the links on top. Pictures from the internet stay blocked
 //! until the user clicks Show pictures, or turned that on in the settings.

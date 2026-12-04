@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The users that may connect: a name and a Argon2id hash per user in users.toml. The
 //! password itself is never stored.
 

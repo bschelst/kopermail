@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Small text helpers of the template variables: names, subjects, dates, greetings.
 
 use chrono::{Datelike as _, NaiveDateTime, Timelike as _};

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The throughput history in fixed rings: per second for 10 minutes, per minute for
 //! 24 hours, per day for 30 days. Only byte counts, never what went through.
 

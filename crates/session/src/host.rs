@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Inside a Flatpak the host's browsers are neither visible nor startable from the sandbox,
 //! so lookups and the start go to the host through `flatpak-spawn --host`.
 //! The devtools pipe goes along with `--forward-fd`, so there is still

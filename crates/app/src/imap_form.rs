@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Add another mail account": imap or pop3 for reading, smtp for sending, with the
 //! servers of the big providers filled in from the address. The password goes to the
 //! system keyring, never to the settings file. A gmail address can sign in with google

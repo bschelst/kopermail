@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The panel of "N changes waiting": each waiting change on its own line, what it is,
 //! the mail, the account, when it was made and why it failed, with Retry and Drop.
 

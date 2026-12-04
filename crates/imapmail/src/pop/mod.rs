@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A pop3 account: the server is only a drop box. New mails come into the local
 //! mailbox (Inbox), every other folder is local only, like the pop accounts of
 //! outlook. Sending goes over smtp like an imap account. The requests of the mail code

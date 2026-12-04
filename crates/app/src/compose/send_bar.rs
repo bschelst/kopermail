@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The bar under Send when something looks forgotten, and the dark page switch.
 
 use gpui::{AnyElement, Context, Div, IntoElement as _, ParentElement, SharedString, Styled, div};

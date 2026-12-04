@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Settings > Gateway > Connections: the statistics of the gateway, read over the
 //! same signed-in connection as Test connection. Polled every few seconds, only
 //! while the page is open; the demo shows made-up numbers.

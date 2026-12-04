@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Demo of an imap account with Focused and Other decided here and two local rules:
 //! --demo-open=imap-focus, imap-other, imap-rules and imap-rule-edit.
 //! The mails go through the real classification and rule pass, nothing connects.

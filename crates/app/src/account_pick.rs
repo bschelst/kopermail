@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Pages that belong to one Microsoft account (Org Explorer, OneDrive): which accounts
 //! can, the session of each, and the button to pick one in the page header.
 

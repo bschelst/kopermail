@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Local MCP server so coding agents can read allowed folders and propose replies.
 //! Off by default, binds 127.0.0.1 only, every request needs the bearer token.
 

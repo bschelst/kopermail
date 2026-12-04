@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What the mail code needs from the session. The real session in the app, a fake in tests.
 
 use anyhow::{Result, bail};

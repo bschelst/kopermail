@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Account groups like "Work" and "Home": a name, the accounts in it and if new mail
 //! of it may notify. An account is in one group or in none. The folder pane shows the
 //! accounts under their group, or only the group that is picked in its switcher.

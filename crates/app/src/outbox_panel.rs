@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The local Outbox: a click on "Outbox (n)" in the status bar shows what waits,
 //! with why, and lets you open it again, send it now or delete it. Before there was
 //! only the count and no place to see the mails behind it.

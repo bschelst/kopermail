@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A popup for a new meeting invite that came in by mail, like the meeting reminder:
 //! the subject, when, who invites, and Accept / Tentative / Decline / Open right on it.
 //! Every invite pops up once, the ids seen are kept in memory (bounded).

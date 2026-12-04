@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The "In-Place Archive" node under a microsoft 365 account in the folder pane. Its
 //! folders come when it is opened, sub folders when their arrow is clicked.
 

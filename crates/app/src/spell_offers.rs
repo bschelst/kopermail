@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Every hunspell dictionary of the libreoffice dictionaries repository, at one pinned
 //! commit: what "Add a dictionary..." offers. The code is also the file name in the own
 //! folder, so the old codes (en_US, nl_NL, de_DE ...) must never change.

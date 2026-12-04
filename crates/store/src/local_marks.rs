@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Marks of mails of an imap or pop account that only this app knows: Focused or Other
 //! was decided here, and the local rules had their go at it. A row means the cache keeps
 //! its own focused and categories over what a sync says (the server has no such thing).

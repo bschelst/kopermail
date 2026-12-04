@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Help for the search operators: the list of operators under the box while one is
 //! typed, the question mark with the whole syntax, and the active filters as chips
 //! above the results, a click on the x takes one out.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Mail over imap for accounts that are not microsoft 365. The rest of the app talks
 //! to a session with outlook rest requests; this answers those same requests over
 //! imap, so the list, the reader and the rest work the same for these accounts.

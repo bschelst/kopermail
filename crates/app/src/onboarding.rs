@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The welcome popup at the very first start: logo, name, and which account to begin
 //! with. Not everyone has a work account, so nothing signs in before a choice is made.
 

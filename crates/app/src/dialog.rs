@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A confirmation dialog over the main window, for actions that are hard to undo
 //! (many mails at once, empty a folder, delete a rule).
 

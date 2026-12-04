@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Settings > Mail, under Sync by itself: the interval per account group (only with
 //! groups) and the quick inbox check.
 

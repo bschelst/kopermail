@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The filter of the folder tree: a search button in the account header opens a
 //! quiet box, a folder stays when its name has the text and so do the folders
 //! above it, so you still see where it is. With a filter the closed folders open,

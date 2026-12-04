@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A busy made-up week for --demo-open=calendar-busy: many meetings at once on one
 //! day, a long block, a chain of overlaps and some recurring ones. Names are made up.
 

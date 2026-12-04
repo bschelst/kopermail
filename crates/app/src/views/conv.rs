@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Opened conversations in the list, like outlook: the other mails of a thread
 //! (also the ones in Sent or other folders) right under its row, newest first.
 

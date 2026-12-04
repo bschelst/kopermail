@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The title bar of a mail in its own window: like the main window and the compose
 //! window, our own bar with the app icon, the subject and min/max/close. It moves the
 //! window, a double click maximizes. With "Use the system title bar": nothing here.

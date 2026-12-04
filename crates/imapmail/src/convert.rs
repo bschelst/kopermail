@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! An imap mail as the json the mail code reads (the outlook rest shape): the summary
 //! for the list, the whole mail when it is opened.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Html in and out. Received html is turned into styled text lines, nothing of it runs
 //! and no remote image is loaded. Written mail is markdown that becomes html on send.
 

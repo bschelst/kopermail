@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The imap connection: tls from the first byte (port 993) or STARTTLS on any other port
 //! (143), the certificate checked by the system like a browser does, then the login.
 //! When STARTTLS is refused the connection stops: the password never goes plain.

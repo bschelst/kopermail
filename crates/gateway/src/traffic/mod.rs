@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Connection statistics: bytes per open connection and the history of the whole
 //! gateway. The relay only adds counts to a Meter, a tick every second moves them
 //! into the history. Content is never looked at here.

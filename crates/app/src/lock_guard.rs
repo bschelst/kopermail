@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The lock settings (pin, pattern, lock on start, auto lock) have a copy in the system
 //! keyring. The settings file alone is not trusted for them: setting "pin_hash" to null
 //! in the file took the lock away. At start the keyring copy wins over the file.

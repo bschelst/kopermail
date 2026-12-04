@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The quick jump list of Ctrl+K, like teams has it: one field, the hits in groups
 //! (folders, accounts, people, mails, events, settings, commands). This part is only
 //! the list itself, what is shown and in which order, the view is in jump_view.rs.

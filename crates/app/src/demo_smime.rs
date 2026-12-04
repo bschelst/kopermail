@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! --demo-open=smime-settings | compose-smime | smime-mail: S/MIME with made up
 //! certificates (a demo CA that no system trusts), nothing goes in the keyring.
 

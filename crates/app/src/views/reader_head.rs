@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The header of an opened mail in the reading pane, like outlook: the picture, then
 //! row 1 the sender with the action buttons at the right (what does not fit goes into
 //! "..." from the right, never a second row), row 2 the To and Cc lines over the whole

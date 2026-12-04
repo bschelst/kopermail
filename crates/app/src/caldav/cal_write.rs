@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Changes to dav events: save from the form, move by dragging, remove one or the
 //! whole series. Every write carries If-Match (or If-None-Match for a new one); when the
 //! server copy changed in the mean time we fetch it again and tell the user.

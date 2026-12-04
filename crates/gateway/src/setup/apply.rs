@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What `init` and `user add` do, without the printing: the cli and the setup wizard
 //! both go through here, so there is one way the files are made.
 

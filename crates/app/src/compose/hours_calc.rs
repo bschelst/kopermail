@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The math of "send during most recipients' work hours": the work hours that graph
 //! gives per person (days, start, end, a windows time zone), is now inside them for
 //! most of them, and when is the next moment it is.

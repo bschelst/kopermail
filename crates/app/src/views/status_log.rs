@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The status bar keeps one line: the latest message. The arrow next to it opens a panel
 //! right above the bar with the messages of late (cleanup, sync, errors), newest on top.
 

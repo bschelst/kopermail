@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Pane sizes the user drags: kept in the settings so they come back after a restart.
 //! The split panes (folders, list) use the resizable group of the kit, the side panels
 //! (AI, calendar) get a grip band on their edge from here.

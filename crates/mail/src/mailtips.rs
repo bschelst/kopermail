@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Out-of-office of a recipient, from the getMailTips action. Outlook shows this as the
 //! "Automatic reply" mailtip next to a name; we use it on the sender card. Work accounts
 //! only, the signed-in user already has the Mail.Read the action asks for.

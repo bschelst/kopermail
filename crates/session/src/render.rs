@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Html mail drawn by a headless Edge/Chrome of its own, like outlook shows it. The mail
 //! comes back as a picture plus the boxes of its links, so nothing of it runs in the app.
 //! That browser has an empty throw-away profile and no scripts. The offline one has no

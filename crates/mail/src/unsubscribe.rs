@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Unsubscribe from a mailing list in one click: the List-Unsubscribe header (RFC 2369)
 //! and List-Unsubscribe-Post (RFC 8058). Only reading the headers and the mail for a
 //! mailto: here, the web request is made by the app.

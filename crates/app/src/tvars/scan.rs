@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A small scanner for {{KM_Name}}, {{KM_Name="arg"}} and {{KM_If:"a":"b":"c"}}.
 //! Arguments can hold variables of their own ({{...}} inside the quotes), those are
 //! skipped as a whole so their quotes do not end the argument. No regex: nesting.

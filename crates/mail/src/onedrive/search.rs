@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The parts of OneDrive that /me/drive/recent and /me/drive/sharedWithMe gave, through
 //! the microsoft search api now (those two stop giving data after november 2026).
 //! Also the "browse by" lists (people, meetings, media) and the followed sites.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Changes of mails made without a connection (or when the connection broke on the way).
 //! The cache has them at once, the change itself waits in the `pending_ops` table of the
 //! cache of its account. When the account is online again they go to the server, oldest

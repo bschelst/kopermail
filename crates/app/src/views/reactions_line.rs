@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The outlook reactions of the open mail, under the date like outlook ("👍 2 ❤️ 1").
 //! A hover on one shows who, "Like reaction" and the names. Read only: setting a
 //! reaction has no api yet. The emoji are plain text, so they come in the emoji font

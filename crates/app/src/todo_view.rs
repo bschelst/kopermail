@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! How To Do looks, like to do on the web: important and planned on top of the lists
 //! with their count, "New list", then a card to add a task and the tasks as a table
 //! (title, due date, importance) with the done ones folded away.

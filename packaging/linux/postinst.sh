@@ -1,4 +1,7 @@
 #!/bin/sh
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # deb/rpm post-install and post-remove: refresh the desktop and icon caches.
 # Every tool is optional; missing ones are skipped.
 if command -v update-desktop-database >/dev/null 2>&1; then

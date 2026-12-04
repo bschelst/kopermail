@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The formatting ribbon of the compose window, on top of the rich editor: styles
 //! (Normal, Heading 1-3, Quote), font, size, bold, italic, underline, strikethrough,
 //! colours, lists, indent, alignment, links, and signatures and templates.

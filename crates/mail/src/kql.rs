@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The search box with operators on the server. Outlook gets KQL in $search for what
 //! KQL knows (from, to, cc, subject, body, attachments, dates, size). Read, flagged,
 //! pinned, category and folder are checked here on the hits, because $search does

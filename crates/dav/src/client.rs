@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The http side: PROPFIND, REPORT, GET, PUT and DELETE on reqwest.
 //!
 //! The password is only sent to a host that asked for it with a 401 (basic), over https

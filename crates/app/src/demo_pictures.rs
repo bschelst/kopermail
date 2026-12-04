@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! --demo-open=pictures[-light|-dark][-window|-viewer] and
 //! attachments-cards[-light|-dark][-window]: a made-up mail with pictures in the text
 //! (a wide console screenshot, a photo) and picture files, and one with a file of every

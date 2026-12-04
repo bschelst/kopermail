@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Tokens of the google sign-in: trade the code, refresh the access token when it ran
 //! out, and keep a rotated refresh token. The answers of google are checked before use.
 

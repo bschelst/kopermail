@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Scroll along while a text selection is dragged above or below the view, like every
 //! app does: the further out the mouse, the faster. Used by the reading pane and the
 //! mail window. The mouse is followed on window level, so moves outside the mail

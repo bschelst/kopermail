@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The Statistics window of a folder or an account: a header with icon, name and
 //! address, then "On the server" and "On this computer" apart, so "Unread 1731" next
 //! to "Unread in the cache 63" no longer reads like a contradiction. A bar shows how

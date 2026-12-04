@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! kopermail-gateway: runs the session browser of kopermail on this machine, for a
 //! kopermail on a other one. kopermail connects over TLS (pinned certificate), signs in
 //! with a user and password, and then drives the browser here over its devtools pipe.

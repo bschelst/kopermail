@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The session of an account on an own mail server: imap (a password or "Sign in with
 //! Google") or pop3. The engine answers the same requests the browser session does, so
 //! the rest of the app works the same. Secrets come from the keyring.

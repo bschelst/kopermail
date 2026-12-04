@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A bar under the top bar while an account waits for its sign-in in the browser
 //! window. With more accounts the window alone did not say for which one. A Sign in
 //! button per account brings its sign-in window (back) in view.

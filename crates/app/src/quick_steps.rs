@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Quick steps on the Home ribbon, like outlook web: more actions on the picked mails in
 //! one click. A fixed set for now, the ones outlook starts with.
 

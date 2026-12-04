@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Drafts kept on this computer when the server could not take them (offline, signed
 //! out, refused). Own table, never the outbox, so a draft can not be send by accident.
 //! It lives only in the encrypted cache, the row is a opaque blob the app encodes.

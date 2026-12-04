@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Start the gateway at login, per user, in the desktop session: the sign-in window and
 //! the tray need a desktop, so no system service (windows services run without one).
 //! Linux: a XDG autostart entry. Mac: a LaunchAgent. Windows: the Run key of the user.

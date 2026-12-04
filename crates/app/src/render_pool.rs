@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The render browsers, each started the first time a mail needs it: the offline one
 //! for every mail, the online one only after Show pictures. Nothing starts them at app
 //! start. A browser no mail was opened with for IDLE_CLOSE is closed again (it costs

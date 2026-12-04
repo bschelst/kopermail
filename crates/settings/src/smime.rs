@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! S/MIME settings: my own certificate per account and the certificates of others.
 //!
 //! Like PGP: the private key (with its cert) is in the system keyring under a name per

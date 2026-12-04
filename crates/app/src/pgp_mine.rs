@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! My own PGP key, one per account: a key belongs to an address, so signing mail of
 //! one account with the key of an other makes the receiver warn. The secret is in the
 //! system keyring under a name per account, the settings keep id -> fingerprint.

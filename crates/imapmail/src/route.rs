@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What a request of the mail code asks, read from its path. The mail code speaks the
 //! outlook rest api; for an imap account those requests come here and are answered
 //! over imap. Only what the mail code really sends is known, the rest is "not here".

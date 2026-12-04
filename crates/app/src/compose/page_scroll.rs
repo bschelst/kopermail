@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The page of the mail text: a drag selection that goes above or below it scrolls
 //! the page along (like the reading pane), and the link under the mouse shows its
 //! real address at the bottom, a protected (safe links) one unwrapped.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What the template variables need of the editor: the {{ word that is typed now,
 //! the cursor mark of {{KM_Cursor}}, and the variables shown as coloured tokens.
 

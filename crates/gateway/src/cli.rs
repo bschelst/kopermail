@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The commands of kopermail-gateway. Small hand made parsing, no extra crate.
 
 use std::io::BufRead as _;

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Previews of attachments inside the app: PDF pages drawn by a pure rust renderer in
 //! a worker process of their own, and plain text files. Everything has a limit (size,
 //! pages, pixels, time, and memory and cpu of the worker), so a hostile file can not

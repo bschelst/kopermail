@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The leave-on-server options of a pop3 account, the same in the add and the edit
 //! form: keep a copy, remove after some days, remove when deleted here.
 

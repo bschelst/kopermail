@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The wrapped lines of every block from the layout before. Typing in a long mail laid
 //! out and shaped the whole text on every key, now only the changed block is new.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The Emoji button of the ribbon: a picker with a search on the english names, the
 //! groups of unicode, and the ones used last on top. A click puts it at the cursor.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! --demo-open=pst-open (a made up .pst opened in the folder pane, a mail of it shown) and
 //! pst-export (the export popup halfway). Made up mails in a file in the cache folder.
 

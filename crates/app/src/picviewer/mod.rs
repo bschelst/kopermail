@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The picture viewer, like outlook: a double click on a picture of a mail (or a
 //! picture attachment) shows it big over a dark backdrop, with zoom, turn, save and
 //! copy. The pictures of the same mail are one row: Left and Right go through them.

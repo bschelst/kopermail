@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Made-up CalDAV / CardDAV data for --demo: an account with two calendars and an
 //! address book, and what "Find" gives in the setup form. Never on disk.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The html a user types or pastes in the compose editor, cleaned before it goes in a
 //! mail. Layout tags and safe styles stay (indent, alignment, font, size, colours,
 //! tables), everything else goes: scripts, event handlers, and css that can load

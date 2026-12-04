@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Document model and edit operations. Positions are a block index plus a byte offset in
 //! the text of that block. Every operation leaves the document valid: at least one block,
 //! offsets on char boundaries, no empty runs except the one of an empty block.

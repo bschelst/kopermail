@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Local mail search while typing: waits a moment until the typing stops and runs the
 //! query on the tokio side, so a big cache does not stall the window per key. An answer
 //! of an older query (the user typed on) is thrown away.

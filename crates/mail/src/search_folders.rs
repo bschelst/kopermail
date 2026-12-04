@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Search folders on the exchange server, made through graph under the well-known
 //! "searchfolders" folder, so outlook for windows shows them too. Their mails are read
 //! with the same list call as a normal folder.

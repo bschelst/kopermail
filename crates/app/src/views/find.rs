@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Find in the open mail (F4, or the Find button), like the find of outlook: a bar with
 //! the count and arrows. On a drawn mail the hits get a box over the picture and the
 //! reader scrolls to the current one; in the text of a mail they get a colour.

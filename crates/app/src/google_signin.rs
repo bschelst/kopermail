@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Sign in with Google" for gmail. The user brings an own Google Cloud OAuth client
 //! (type Desktop app): its id is in the settings, its secret in the keyring, or both
 //! come from KOPERMAIL_GOOGLE_CLIENT_ID / KOPERMAIL_GOOGLE_CLIENT_SECRET. The sign-in

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The rules for keys, without a window: parse and check a key for a command, the keys
 //! a command has now, and who else has a key already. The page and the binding both
 //! go through here, so the tests cover what the app does.

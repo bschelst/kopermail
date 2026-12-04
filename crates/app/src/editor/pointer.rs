@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The mouse over the text: the link under it (for the status line, with the real
 //! address of a protected link), and the selection that goes on while the page
 //! scrolls under a drag (see views/drag_scroll.rs).

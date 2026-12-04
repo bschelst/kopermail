@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Mails to an .mbox file (mboxrd): a "From " line before every mail, line ends as LF,
 //! and every line that starts with ">*From " gets one more '>' so a reader can undo it.
 //! Only bytes in and bytes out, the export job feeds it one mail at a time.

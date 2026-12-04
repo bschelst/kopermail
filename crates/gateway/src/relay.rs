@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Copy the devtools messages between the TLS connection and the browser pipes. What
 //! kopermail sends is checked one message at a time (guard.rs); what the browser sends
 //! goes back as it is, never parsed (screenshots of many MB).

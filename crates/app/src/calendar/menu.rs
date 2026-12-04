@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Right click on an event, the menu of outlook web as far as there is an api.
 
 use gpui::{ClipboardItem, Context, WeakEntity, Window, prelude::FluentBuilder as _};

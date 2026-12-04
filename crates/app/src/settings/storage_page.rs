@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The Storage group of the settings: Disk usage, Kept offline and Clean up, each page
 //! in small blocks with a title and one line that says what the block is for.
 

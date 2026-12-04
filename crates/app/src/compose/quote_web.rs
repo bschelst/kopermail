@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Pictures from the web in the quote of a reply or forward. Like outlook they come
 //! along as inline pictures: each https picture gets a content id when the quote is
 //! made, the file is fetched in the background and goes with the mail. Only when the

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Message list: sender and date, subject with flag and attachment marks, one preview line.
 
 use std::rc::Rc;

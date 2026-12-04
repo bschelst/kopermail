@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Install" next to the black and white emoji style: Noto Emoji (SIL Open Font
 //! License) from the google fonts repository, pinned on one commit and checked on
 //! its sha256, into the own font folder of the user. No root, no package manager.

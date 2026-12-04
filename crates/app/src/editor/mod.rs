@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The mail editor: what you see is what is sent, like the editor in outlook. Headings,
 //! fonts, sizes, colours, lists, indent, alignment, links and pictures. The document is
 //! a richtext::Doc, this part does the editing, the keys, the mouse and the ime.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A small made-up PDF (A4 pages, a coloured bar, some lines of text), for the tests
 //! and the demo. Written by hand so no file has to come from somewhere else.
 

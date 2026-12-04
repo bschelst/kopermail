@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Settings > Developer: how much is logged, the log file and the sent log. Mail
 //! addresses and tokens are masked in the file, the sent log has no mail text.
 

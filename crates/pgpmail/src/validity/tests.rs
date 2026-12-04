@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Keys made here with rpgp, then revoked, expired or bound without a flag by hand, to
 //! see that the checks of validity.rs and the verify and encrypt of crypto.rs follow.
 

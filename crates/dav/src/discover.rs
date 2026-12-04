@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Finding the calendars and address books (RFC 6764, 4791, 6352): from the url the
 //! user typed, or from the mail address (known providers, then /.well-known/ on the
 //! domain and on the mail server), to current-user-principal, the home set and the

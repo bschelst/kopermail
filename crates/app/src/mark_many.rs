@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Read/unread and flag for a ctrl/shift selection. The cache changes at once, the
 //! server calls go one after the other in the bulk lane, so the normal requests
 //! (opening a mail) do not wait behind them.

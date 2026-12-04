@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! More Microsoft 365 accounts. One account is active: it fills the folder pane, the
 //! list and the reader like before. The others run beside it, each with its own browser
 //! profile, session and encrypted cache under accounts/<id>, and sync in the background.

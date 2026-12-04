@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Paints the editor: white page, selection, text, list markers, quote bars, pictures and
 //! the caret. The height follows the text, the window around it scrolls.
 

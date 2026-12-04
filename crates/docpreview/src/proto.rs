@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The talk between the app and the PDF worker process over its stdin and stdout:
 //! frames of one tag byte, a length (u32, little endian) and the payload. Every read
 //! is checked, a broken or too long frame is an error, never a panic or a huge buffer.

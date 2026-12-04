@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A fake server for the tests: answers by path prefix and keeps every request.
 
 use std::sync::Mutex;

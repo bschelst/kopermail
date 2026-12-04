@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The spelling language of one text: "All languages" (every loaded dictionary, like
 //! before) or one of them. The right click menu of a wrong word can change it too.
 

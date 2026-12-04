@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 use gpui::{Context, Div, ParentElement, SharedString, Stateful, Styled, div, prelude::*};
 use settings::{
     DateStyle, MAX_FONT_SIZE, MAX_MARK_READ_SECS, MIN_FONT_SIZE, ReadingPane, Settings, Shade,

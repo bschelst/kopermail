@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The search box with operators (`from:ana is:unread before:2026-11-01`) on the cache.
 //! Every term becomes a piece of WHERE with its values as parameters, never pasted in
 //! the sql. Words use LIKE like the plain search: the body only matches for mails

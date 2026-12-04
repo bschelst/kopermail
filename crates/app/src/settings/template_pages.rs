@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The templates part of Settings > Signatures & templates: the list per kind (new
 //! mail, reply, forward), the default ones per account, and the kind and signature
 //! pickers of the template editor.

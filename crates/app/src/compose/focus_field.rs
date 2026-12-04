@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Where an emoji or a variable goes: the field that had the cursor before the picker
 //! or menu took the focus (subject, the To/Cc/Bcc line or the text), not always the text.
 

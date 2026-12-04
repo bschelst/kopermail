@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The opened .pst files in the folder pane, under the accounts: "PST: <name>" with its
 //! folder tree, a button to copy folders into the account and one to close the file.
 

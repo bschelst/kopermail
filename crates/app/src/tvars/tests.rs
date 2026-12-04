@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The engine with a full context: every variable, If, Clear, Cursor, Template.
 
 use chrono::NaiveDate;

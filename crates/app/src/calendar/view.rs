@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Drawing the calendar: the ribbon, the small month on the left, the time grid or the
 //! month, and the panel on the right with an event or the new-event form.
 

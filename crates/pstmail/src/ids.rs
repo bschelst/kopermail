@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The ids the app knows pst folders and mails by: "pst:<slot>:f<node>" and
 //! "pst:<slot>:m<node>". The slot is which opened file, the node is the one in the file.
 

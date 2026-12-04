@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The contact card of a token (double click, or "Open contact card"), like outlook:
 //! a big avatar, the name, Send email and Copy address, then Overview and Contact
 //! with what the contacts and the directory know. X or Esc closes it.

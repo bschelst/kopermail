@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The top of the other pages (people, to do, org, onedrive): the same tab line and
 //! ribbon as the mail page, so every page looks the same.
 

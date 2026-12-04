@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Mails being written as tabs in the main window, like outlook on the web: the mail
 //! list is the first tab at the bottom, every new mail or reply gets a tab next to it.
 //! The x saves and closes, the pop-out button in the mail moves it to its own window.

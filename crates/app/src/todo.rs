@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Microsoft To Do in the app, like to do on the web: important and planned over all
 //! lists, the lists with their count, a line to add a task, a circle to tick it off, a
 //! star. The state and the loading; how it looks is in todo_view.rs. Through graph, or

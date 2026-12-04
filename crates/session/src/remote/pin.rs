@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The gateway has a self signed certificate. The client trusts exactly that one
 //! certificate: the sha-256 of it must match the fingerprint in the settings. No CA, no
 //! host name check, but the TLS signatures are checked as normal, so only the holder of

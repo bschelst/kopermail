@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Preview of a PDF or plain text attachment over the window, in the style of the
 //! picture viewer. PDF pages are drawn in a worker process (docpreview), only the
 //! ones in view, one at a time, and the textures of far pages go back to the gpu.

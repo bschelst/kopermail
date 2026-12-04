@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The To, Cc and Bcc lines like outlook: a big Send at the left, the To / Cc buttons,
 //! then the people as tokens (a circle, the name underlined, a ;) that wrap onto more
 //! lines. Typing at the end adds somebody, ; , or Enter makes the text a token.

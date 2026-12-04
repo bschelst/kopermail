@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Picking languages: "Translate into" on Settings > Agents (up to five ticked) and the
 //! small search popup behind "Other language..." in the Translate menus.
 

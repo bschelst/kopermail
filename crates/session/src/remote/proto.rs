@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The handshake between kopermail and kopermail-gateway. After TLS the client sends one
 //! json line (Hello), the gateway answers one json line (Reply). With Reply::Ok the
 //! connection turns into the raw devtools pipe of the browser on the gateway: json

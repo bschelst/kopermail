@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The body of the hover card, like the people card of the new outlook: a status box,
 //! the contact details in two columns and the organisation (the manager).
 

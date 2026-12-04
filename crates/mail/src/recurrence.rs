@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Repeating events: the choices of the outlook form (every day, every workday, every
 //! week, month or year) and the json the outlook api wants for them.
 //!

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! `kopermail-gateway setup`: the wizard in a terminal, for machines without the
 //! window (linux, mac) or over ssh. Same steps and checks as the window.
 

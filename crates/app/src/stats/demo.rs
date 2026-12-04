@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Made-up statistics for --demo: a few accounts with believable numbers, one without
 //! a server count and one new one with an empty cache. Never reads a real cache.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Theme: gpui-kit light/dark as the base, our accent and high contrast on top.
 //! Views read a small Palette so they stay independent from the kit's color names.
 

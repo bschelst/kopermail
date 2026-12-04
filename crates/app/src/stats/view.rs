@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The layout of the statistics page: one big number on top with the smaller ones
 //! next to it, the donuts over all accounts, a part per account and the graphs over
 //! the cached mail. Few boxes: space and type sizes make the order. Everything wraps,

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "People" in the event form, like the To line of a mail: the attendees as tokens
 //! (circle, name underlined, ;) that wrap, typing after them, and the suggestions with
 //! avatar, name and address: the own cache at once, the address book after a pause.

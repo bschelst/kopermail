@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The app side of the PDF worker: a child process (the app binary again, with
 //! WORKER_ARG) owns the parsed PDF. Each call waits with a time limit; a page that
 //! takes too long or a worker that dies is killed, the next preview starts a new one.

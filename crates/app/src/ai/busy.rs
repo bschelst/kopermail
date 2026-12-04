@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Find a free slot": what the assistant gets, the working hours, now and the busy
 //! times of the coming week. Only times, no titles or people.
 

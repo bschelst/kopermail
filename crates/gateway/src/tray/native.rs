@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Tray on windows and mac with tray-icon. It needs the event loop of the main thread:
 //! a small message pump here, it sleeps in the OS between events (no busy loop).
 

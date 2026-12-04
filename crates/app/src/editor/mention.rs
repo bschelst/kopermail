@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What the @mention of the compose window needs of the editor: the @word that is
 //! typed now, where the caret is on screen, the mention put in as a mailto link, and
 //! undo / redo for the buttons at the top.

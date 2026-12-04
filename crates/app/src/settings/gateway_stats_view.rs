@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The Connections section of Settings > Gateway: totals, the throughput graph with
 //! its range switch, and the table of open connections. Plain gpui divs, as the
 //! graphs of the statistics page.

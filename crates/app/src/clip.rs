@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Rich text and pictures on the clipboard. The html goes as a real html entry (other
 //! programs paste it with formatting) and also as metadata of the text, so a paste
 //! inside the app gets it back even where the platform has no html (mac for now).

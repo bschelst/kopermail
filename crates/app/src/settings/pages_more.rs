@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 use gpui::{ClipboardItem, Context, Div, ParentElement, SharedString, Styled, div, prelude::*};
 
 use crate::state::Shell;

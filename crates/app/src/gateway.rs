@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Which accounts run their session browser on kopermail-gateway, on which one, and
 //! with what. Each gateway has its password in the keyring under its own id.
 

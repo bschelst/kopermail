@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Export to .mbox: one folder to one file, or a whole account to a tree of files.
 //! The mails come one by one from the server as raw MIME (the cache only has the
 //! parsed text), go straight into a temp file next to the target, and that file is

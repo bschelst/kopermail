@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Counts for the statistics page: per folder what the cache has, when the mail came
 //! in and who sends the most. All of it is about the cached mails only, the app says
 //! so on the page. Sent items and drafts are no received mail, they are left out of

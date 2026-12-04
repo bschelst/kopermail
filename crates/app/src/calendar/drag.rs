@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The time grid under and over the events: half hour slots you click (once selects,
 //! twice makes a new event there), and dragging an event to an other time or day.
 //!

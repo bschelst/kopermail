@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Reading pane: header with recipients and categories, attachments to save, the body as
 //! rich text (html) or plain text, the rest of the conversation, agent proposals.
 

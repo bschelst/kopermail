@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The offline outbox: mails that wait for their account to be online. They live here,
 //! in the encrypted cache, so a restart does not lose them and no mail text lands on
 //! disk in the clear. The row is an opaque blob, the app does the encoding.

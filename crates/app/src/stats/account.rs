@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! One account on the statistics page: its numbers as a short list, a donut of its
 //! folders and the bars of its biggest folders. A line between the accounts, no box.
 

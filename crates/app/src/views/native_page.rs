@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A mail of the new engine as own elements: boxes, borders, text and pictures, each
 //! absolute on the page in css px. Selection, links and find lay on top like with the
 //! picture, they use the same places.

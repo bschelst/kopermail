@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Where the timed events of one day column go, like outlook: side by side when they
 //! overlap, a "+N" block when there is no room for more, and the long ones (a whole
 //! working day) as a thin strip on the left so they dont eat a column.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The screen lock: a pin that hides the whole app (and its mail and compose windows),
 //! by hand or after some minutes without mouse or keyboard. It guards the open screen,
 //! not the files: those are guarded by the cache key in the system keyring.

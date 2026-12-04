@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What the directory knows of a person for the hover card: the profile and the out
 //! of office, per address. Asked once, kept a while. Only for work accounts, like the
 //! people card of teams and outlook.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The hours outside work, a bit darker in the day and week grid. Under the slots and
 //! the events, so clicking still works the same.
 

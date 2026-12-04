@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! State behind the Automatic replies and Rules pages: the input fields and the calls.
 
 use chrono::{Local, NaiveDateTime, TimeZone as _};

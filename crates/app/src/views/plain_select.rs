@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Show as plain text": the text as a view you can select and copy. The plain
 //! StyledText before could not be selected at all.
 //! It goes in as escaped html: every line its own <div> and leading spaces stay.

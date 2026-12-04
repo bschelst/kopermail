@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The contact table: A-Z letter groups like outlook, columns that fit the room, and
 //! only the rows on screen are built (smooth with thousands of contacts).
 

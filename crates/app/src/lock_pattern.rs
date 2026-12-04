@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Unlock with a pattern on a 3 by 3 grid of dots, next to the pin (the pin stays the way
 //! back in). Press on a dot, move over the others, let go: like on a phone. The pattern is
 //! kept as an argon2 hash, the same as the pin.

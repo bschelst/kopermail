@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Settings > Mail, under "Check spelling": the dictionaries there are, each with its
 //! flag, and "Add a dictionary..." with a search over all languages of libreoffice.
 

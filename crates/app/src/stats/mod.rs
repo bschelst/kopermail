@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The Statistics page: per account what the server says (folders, mails, unread) and
 //! what the local cache has, with a few graphs over the cached mail. The counting runs
 //! on a worker thread with an own read-only connection per cache, like the search.

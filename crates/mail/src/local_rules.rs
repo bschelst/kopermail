@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Rules that run in this app for imap and pop accounts: does a rule match a mail, and
 //! what do the matching rules do together. Pure, the app does the actions.
 

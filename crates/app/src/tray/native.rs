@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Tray on windows and mac with the tray-icon crate. It needs the message loop of the
 //! main thread, gpui runs that one.
 

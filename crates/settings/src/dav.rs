@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Calendars and contacts from a CalDAV / CardDAV server (Nextcloud, Radicale, iCloud...),
 //! alone or next to a mail account. The password is in the keyring, never here: under
 //! its own name, or the one of the linked imap account when it uses the same login.

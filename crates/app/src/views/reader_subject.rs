@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The subject on top of the reader. Its text view clamps at 2 lines but draws
 //! no "..." itself, so we keep the state and look if the last frame was cut.
 

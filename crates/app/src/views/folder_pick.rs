@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Which folder row shows as picked. A folder can be in the pane twice (Favorites and
 //! the tree of its account), like outlook only the row that was clicked is lit. When
 //! something else picks the folder (start, search exit, keys, move-to jump) the tree.

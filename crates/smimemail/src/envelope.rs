@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! CMS EnvelopedData: encrypt to RSA certificates (AES-256-CBC, key transport with
 //! RSA PKCS#1 v1.5, what every Outlook reads) and decrypt with my key (also OAEP and
 //! AES-128/192 or 3DES from older programs).

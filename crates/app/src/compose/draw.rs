@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Draw in a mail, like the Draw tab of outlook: pens and a highlighter on a canvas,
 //! the eraser takes a whole line away. "Insert drawing" makes a png of it and puts that
 //! in the text as a picture, so it goes out like any other picture in the mail.

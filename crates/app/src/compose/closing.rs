@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Closing a compose when something is in the way: a send that still draws its
 //! pictures, or a save to Drafts that failed. The x (and Discard) must always work,
 //! so these ask and then close, they never leave the window stuck.

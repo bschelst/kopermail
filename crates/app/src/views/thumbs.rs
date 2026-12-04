@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A small picture under a row of the mail list when the mail has a picture attached,
 //! like outlook shows it. Only for rows on screen, two requests at a time (microsoft
 //! throttles), and kept in the encrypted store: every mail is asked once.

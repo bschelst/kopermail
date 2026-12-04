@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Mail actions from the ui. The local cache changes first so the screen reacts at once,
 //! then the server call runs. When that fails the user sees why, the next sync repairs it.
 

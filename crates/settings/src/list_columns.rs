@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The column view of the message list, like the classic table of outlook desktop:
 //! which columns show, how wide they are, and if the day groups stay.
 

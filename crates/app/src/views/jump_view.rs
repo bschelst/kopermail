@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Ctrl+K: the quick jump list in the middle of the window. The field filters at once
 //! on what is in memory, the mails and seen addresses come from the cache a moment
 //! later (off the ui thread, after a short pause in the typing).

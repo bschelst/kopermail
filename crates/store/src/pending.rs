@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Changes made without a connection (read, flag, move, delete...). The cache has them
 //! already, here they wait until the account is online again and the server gets them.
 //! Oldest first, one account per cache. Sending mail is not here, that is the outbox.

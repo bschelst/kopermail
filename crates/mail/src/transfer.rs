@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Whole mails in and out of a folder, for the .pst export and the copy out of a .pst:
 //! the mails of a folder page by page, and a mime mail put into a folder as it is.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The card of a mail the server refused: it waits in the Local outbox, the card has
 //! Open again (back in a compose) and Retry (send it once more as it is).
 

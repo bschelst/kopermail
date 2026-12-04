@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! New event: the fields outlook asks first. Title, day, from and to, people, place
 //! and a teams meeting or not.
 

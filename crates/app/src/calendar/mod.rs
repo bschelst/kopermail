@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The calendar of the account: day, work week, week and month like outlook web, events
 //! from the server, answering invites and a simple new-event form.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A hover card and a right click menu on the same spot: the card stays away while
 //! the menu is open, else it was drawn over the menu.
 

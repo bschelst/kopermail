@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Tables in the flat document. There is no tree: a block knows its table, row and
 //! column. Blocks next to each other with the same table id make one table, one cell
 //! can have more blocks (paragraphs). After `fix_tables` every table is a full grid in

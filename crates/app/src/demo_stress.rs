@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! --demo-open=stress-<name>[-light|-dark][-reply|-replyall|-forward|-window]: heavy
 //! made-up mails to check the reader, the mail window and the compose with. All
 //! people and addresses are made up (example.com).

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! One round with the pop3 server: take the new mails (by uidl, each one once), then
 //! remove from the server what the leave-on-server rules say. The mail is saved here
 //! before it gets DELE, and a uidl is only forgotten after QUIT went well.

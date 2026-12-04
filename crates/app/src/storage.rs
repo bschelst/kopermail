@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Cache maintenance: stats, cleanup, compact, clear. Runs on a blocking thread, a
 //! VACUUM on a big cache takes a moment and must not freeze the window.
 

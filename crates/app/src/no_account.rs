@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! No account at all yet (onboarding closed with Later): one clear page in the mail
 //! list with the logo and a big button to add an account, not a row of loose hints.
 

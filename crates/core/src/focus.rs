@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Focused or Other for accounts whose server has no such thing (imap, pop, gmail).
 //! Decided on this computer from a few headers and the people you know, nothing leaves it.
 

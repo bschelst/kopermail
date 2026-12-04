@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The AI writing help of the signature and template editor: a small box with what the
 //! user wants and Write it, Improve, Shorter, More formal. Html goes out and comes back
 //! through the same path as "Improve layout" of the mail window, the answer goes in

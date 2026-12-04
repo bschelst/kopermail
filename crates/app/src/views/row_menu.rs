@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Right click on a mail in the list, the same menu outlook web has as far as there is
 //! an api for it. It works on the picked mails, or on the one that was clicked.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Google sign-in for gmail over imap and smtp. The user makes an own "Desktop app"
 //! OAuth client in the Google Cloud console, we ship no client id. The flow is the one
 //! for installed apps: the system browser, a redirect to a one-shot listener on

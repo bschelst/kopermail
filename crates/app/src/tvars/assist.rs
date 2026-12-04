@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What the writing help of the signature and template editor gets to know: the
 //! variables (from the same list as "Insert variable"), and a check of the answer for
 //! variables that do not exist.

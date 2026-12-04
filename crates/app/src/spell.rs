@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Spelling, like Editor in outlook: hunspell dictionaries (the ones libreoffice and
 //! firefox use too, of the system or downloaded in the app), checked in pure rust. A word is right when one of
 //! the loaded languages knows it. Loaded once in the background at start.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! File names for an .mbox export: a folder name made safe for Linux, Windows and
 //! macOS, and the tree of an account as relative paths (Inbox.mbox, Inbox/Sub.mbox).
 

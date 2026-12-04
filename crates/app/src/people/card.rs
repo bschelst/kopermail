@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The details card at the right of the People page, like the contact card of
 //! outlook: big picture, name, title, the actions, then Contact, Organization and the
 //! last mails of this person.

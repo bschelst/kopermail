@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The second time zone of the calendar: a short list to pick from, and the hour
 //! labels of a day in that zone (summer time of that zone is taken in account).
 

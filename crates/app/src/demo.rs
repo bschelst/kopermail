@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Made-up mailbox for --demo, used to check the layout without a real account.
 
 use outlook_core::{Folder, MessageBody, MessageSummary};

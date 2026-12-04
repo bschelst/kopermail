@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Writing mail. Every mail goes through a draft on the server, like outlook web does:
 //! create (or createReply/createReplyAll/createForward), patch, add attachments, send.
 //! That gives html with the quoted thread, scheduled send and attachments of any count.

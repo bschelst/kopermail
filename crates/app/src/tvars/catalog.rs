@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Every variable with its group and a short meaning, for the "Insert variable" list
 //! and the autocomplete.
 

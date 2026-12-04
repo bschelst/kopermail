@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Timing of what the user sees: from the input (a key, a click, a page switch) to the
 //! frame that shows it. Logged under the "perf" target, `RUST_LOG=perf=debug` shows all.
 

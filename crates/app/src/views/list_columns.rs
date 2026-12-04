@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The column view of the message list, like the classic table of outlook desktop:
 //! ! | icon | clip | From | Subject | Received | Size | Categories | flag, with the
 //! preview in grey under From and Subject.

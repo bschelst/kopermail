@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The header row of the column view, like outlook desktop: a click sorts on the
 //! column (again turns it around), a drag on a border resizes, right click has
 //! Arrange By, Field Chooser and the rest.

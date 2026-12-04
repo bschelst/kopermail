@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Line layout of the document: every block wraps on its own, pieces of one style are
 //! shaped by gpui, different fonts and sizes can sit on one line with a shared baseline.
 //! The same layout answers where the caret is and which position a click hits.

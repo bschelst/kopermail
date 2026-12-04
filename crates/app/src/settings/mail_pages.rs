@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Settings pages for signatures and templates, automatic replies and inbox rules.
 
 use gpui::{Context, Div, ParentElement, SharedString, Styled, div, prelude::*};

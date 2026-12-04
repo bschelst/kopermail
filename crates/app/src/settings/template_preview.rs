@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The big preview of a template in Settings: subject and body filled in with the open
 //! mail (or the example one), with its signature, drawn like the mail window draws it.
 

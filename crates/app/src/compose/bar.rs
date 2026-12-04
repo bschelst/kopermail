@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Compose toolbars: text format buttons, the options menus (importance, sensitivity,
 //! categories, send later, signatures, templates) and the send later field.
 

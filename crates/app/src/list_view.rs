@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Filter and sort of the message list, like the Filter and "By date" menus of outlook
 //! on the web. Works on the mails the list has loaded (Load older mail gives more).
 

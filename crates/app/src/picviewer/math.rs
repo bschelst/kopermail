@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The sums of the picture viewer: fit, zoom steps, zoom around the mouse, pan limits
 //! and quarter turns. All in screen px, the picture centre is the origin.
 

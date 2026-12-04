@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! OpenPGP keys: make one, read one (armored), the facts the app shows. Keys are made
 //! as ed25519 (signing) with a curve25519 subkey (encryption), the kind Thunderbird and
 //! GnuPG make too, so every PGP mail program can use them.

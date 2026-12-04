@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The menu of an attachment card: Preview, Quick print, Save as, Save all, Copy.
 //! The bytes come from the offline cache first, else from the server.
 

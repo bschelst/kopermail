@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Personal contacts: list, folders, create / change / delete, and vCard and csv for
 //! import and export.
 

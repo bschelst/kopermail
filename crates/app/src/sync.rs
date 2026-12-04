@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Mail sync from the ui side: run it on the tokio runtime, show the outcome.
 
 use std::time::Duration;

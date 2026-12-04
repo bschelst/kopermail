@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The json of the owa routes (/owa/service.svc?action=...) for a personal outlook.com
 //! account: its rest api reads, but every change there answers 403 ErrorAccessDenied.
 //! The web app of outlook.live.com changes mail through service.svc, in the json form of

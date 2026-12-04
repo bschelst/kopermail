@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! JSON from /api/beta into our types. Outlook REST answers PascalCase, Graph camelCase,
 //! so every key is looked up case-insensitive. Missing or odd fields never panic.
 

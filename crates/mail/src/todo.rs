@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Microsoft To Do through graph: the lists, their tasks, a new task, done or not,
 //! important or not, gone. Only the title, the due day and the star, no notes or steps.
 

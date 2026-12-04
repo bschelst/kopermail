@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The bell at the top right, like outlook: new mail and meeting reminders of this
 //! session, newest first. Meetings get a reminder before they start, see Settings > Notifications.
 

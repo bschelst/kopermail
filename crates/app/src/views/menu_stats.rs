@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The small block of numbers on top of the menu (and hover card) of an account or a
 //! folder: two columns of label and value, and one clear line with what it takes on
 //! this computer.

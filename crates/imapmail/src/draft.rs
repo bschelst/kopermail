@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Mail being written on an imap account. The compose code makes a draft, changes it,
 //! adds files and sends it, all with outlook requests; here the draft lives in memory
 //! and Send makes a real mime mail that goes out over smtp, with a copy in Sent.

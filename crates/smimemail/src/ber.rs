@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! BER to DER. The der crate only reads DER, but mail programs write S/MIME in BER
 //! a lot: open lengths (ended by two zero bytes) and the content cut in OCTET STRING
 //! pieces. Here every length gets written out and the pieces are put together again.

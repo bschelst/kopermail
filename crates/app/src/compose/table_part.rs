@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The Table button of the ribbon: a grid to pick the size with the mouse, like
 //! outlook, and "Insert table..." for a size typed in.
 

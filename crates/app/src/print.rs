@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Print and Save as PDF, of a mail and of the statistics. The html of a mail never goes
 //! to a browser: the app draws the mail itself (the same way as the reader) and the
 //! print page only has an escaped header with that picture under it. Print opens the

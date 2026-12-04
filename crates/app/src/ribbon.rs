@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Ribbon like the new Outlook: tabs on top, one line of grouped buttons below, groups
 //! split by a thin line. Used by the main window and the compose window.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The look of "Calendars & contacts (CalDAV / CardDAV)" on the Calendar page: the dav
 //! accounts with their state, the add / edit form and the found collections.
 

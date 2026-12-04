@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Template variables like The Bat! has them, written {{KM_Name}} (case does not
 //! matter): {{KM_Date}}, {{KM_OFromName}}, {{KM_DateFormat="dd-MM-yyyy"}},
 //! {{KM_If:"{{KM_ToFName}}":"Hello {{KM_ToFName}},":"Hello,"}}... They are filled in

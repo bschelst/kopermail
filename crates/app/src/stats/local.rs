@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The local size of every account at the top of the statistics page: the cache file,
 //! with the part of it that are kept full texts and offline files, as one bar per
 //! account and a total. Biggest first, the page scrolls with many accounts.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A new .pst made from the mime of mails: folders, people, bodies, attachments, read and
 //! flag state, dates. Written in batches to `<file>.part`, renamed when all is in: a stop
 //! or a crash halfway never leaves a half file under the real name.

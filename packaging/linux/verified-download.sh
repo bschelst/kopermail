@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Source after packaging/env.sh, which supplies sha256(). Keep the verified cache usable when
 # an official asset was pre-seeded by a tool that created it without an execute bit.
 

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Decode a picture once, in the background: never bigger than MAX_SIDE so the
 //! texture stays small, turned with the quarter turns, in the BGRA of gpui.
 

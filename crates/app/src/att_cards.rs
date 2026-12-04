@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Attachment cards like outlook: a tile in the colour of the program (Word blue,
 //! Excel green, ...), the name cut in the middle so the extension stays, the size
 //! under it, and a chevron with the menu. A click selects, a double click previews.

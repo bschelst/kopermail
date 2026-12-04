@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Calendar through the Outlook REST api: the calendars, the events in a time window,
 //! answer an invite, create / change / delete / cancel a meeting.
 //! All times are unix seconds utc, the server is asked to answer in utc too.

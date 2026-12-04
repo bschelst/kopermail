@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The assistants of the mail client: command line agents that are started as a
 //! process, and chat apis that are asked over http.
 

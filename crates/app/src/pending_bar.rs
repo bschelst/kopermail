@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "3 changes waiting" in the status bar: what waits for the server, a click opens
 //! the list of them (pending_panel).
 

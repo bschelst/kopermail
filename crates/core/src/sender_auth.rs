@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The sender check as the receiving mail server wrote it down in the topmost
 //! Authentication-Results header. Shared by the reader (Graph and imap) and the imap
 //! sync, so the local rules know it too.

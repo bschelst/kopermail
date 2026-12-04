@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! An event as an .ics file (RFC 5545), for "Save as .ics".
 
 use chrono::DateTime;

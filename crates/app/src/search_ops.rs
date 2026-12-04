@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The search box with operators (from:, is:unread, before:...) in the app: parse with
 //! the local day, run on the cache, and the server search for it. Plain words keep the
 //! search they always had.

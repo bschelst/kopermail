@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! "Insert variable": a searchable list in groups, each with what it means and what it
 //! gives now. The same list pops up while typing {{ in the editor (then the editor
 //! keeps the focus and the owner passes the keys on).

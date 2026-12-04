@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Per folder choices of the user: "Available offline" and a name of your own (a
 //! label, only here, never on the server). Plus the few lists that go with templates
 //! and translate.

@@ -1,3 +1,7 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Teams presence of a colleague, read from loki (delve) like the persona card of
 //! outlook web does it. Work accounts only, the session sends it to the regional
 //! loki host the page itself used.
