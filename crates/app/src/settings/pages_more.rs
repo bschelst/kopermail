@@ -1,0 +1,493 @@
+use gpui::{ClipboardItem, Context, Div, ParentElement, SharedString, Styled, div, prelude::*};
+
+use crate::state::Shell;
+use crate::theme::Palette;
+use crate::ui;
+
+impl Shell {
+    pub(super) fn page_mcp(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let m = &self.settings.mcp;
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .child(ui::heading("Local server (MCP)", p))
+            .child(div().text_color(p.muted).pb_4().child("A local server for coding agents. Only on 127.0.0.1, only with a token, only the folders you allow. Agents can propose replies but never send."))
+            .child(self.toggle("mcp-on", "Enable MCP server", None, m.enabled, |s| s.mcp.enabled = !s.mcp.enabled, p, cx))
+            .child(self.toggle("mcp-drafts", "Allow reply proposals", Some("They show up above the message, you discard or use them"), m.allow_draft_proposals, |s| s.mcp.allow_draft_proposals = !s.mcp.allow_draft_proposals, p, cx));
+        let address = match &self.mcp {
+            Some(h) => h.url(),
+            None if m.enabled => "starting (or the port is in use)".into(),
+            None => "off".into(),
+        };
+        page = page
+            .child(ui::row(
+                "Email address",
+                None,
+                div().text_color(p.text).child(address),
+                p,
+            ))
+            .child(ui::row(
+                "Port",
+                Some("When an other program uses it, pick another; agent configs need the new address then"),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().text_color(p.text).child(m.port.to_string()))
+                    .child(ui::button("mcp-port", "Change", p, false).on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.ask_text(
+                                "MCP port",
+                                "A number from 1024 to 65535, on 127.0.0.1 only.",
+                                "8765",
+                                "Use this port",
+                                |s, text, cx| s.set_mcp_port(text.trim().parse().ok(), cx),
+                                window,
+                                cx,
+                            );
+                        },
+                    )))
+                    .child(ui::button("mcp-free-port", "Free port", p, false).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            // the system gives a port nobody uses right now
+                            let free = std::net::TcpListener::bind(("127.0.0.1", 0))
+                                .and_then(|l| l.local_addr())
+                                .map(|a| a.port())
+                                .ok();
+                            this.set_mcp_port(free, cx);
+                        }),
+                    )),
+                p,
+            ));
+        page =
+            page.child(div().pt_6().pb_2().child(ui::caption("Access tokens", p)))
+                .child(div().text_sm().text_color(p.muted).pb_2().child(
+                    "One per agent, with a name, so you can take one away without the others.",
+                ));
+        let url = self.mcp.as_ref().map(|h| h.url());
+        for (i, t) in self.mcp_tokens.iter().enumerate() {
+            let made = if t.created > 0 {
+                chrono::DateTime::from_timestamp(t.created, 0)
+                    .map(|d| {
+                        format!(
+                            "made {}",
+                            d.with_timezone(&chrono::Local).format("%-d %b %Y")
+                        )
+                    })
+                    .unwrap_or_default()
+            } else {
+                "from before".into()
+            };
+            let config = url.as_ref().map(|u| {
+                format!(
+                    r#"{{"type":"http","url":"{u}","headers":{{"Authorization":"Bearer {}"}}}}"#,
+                    t.token.as_str()
+                )
+            });
+            let (name, created) = (t.name.clone(), t.created);
+            page = page.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(p.border)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_color(p.text).child(t.name.clone()))
+                            .child(div().text_xs().text_color(p.muted).child(made)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .children(config.map(|c| {
+                                ui::button(("mcp-copy", i), "Copy config", p, false).on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(c.clone()));
+                                        this.notice =
+                                            Some("Config copied, it has the token in it".into());
+                                        cx.notify();
+                                    }),
+                                )
+                            }))
+                            .child(ui::danger_button(("mcp-del", i), "Delete", p).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    let name = name.clone();
+                                    this.ask(
+                                        format!("Delete the token \"{name}\"?"),
+                                        "The agent that uses it gets no access anymore.",
+                                        "Delete",
+                                        true,
+                                        move |s, cx| s.delete_mcp_token(&name, created, cx),
+                                        cx,
+                                    );
+                                    cx.notify();
+                                }),
+                            )),
+                    ),
+            );
+        }
+        page = page.child(div().pt_2().child(
+            ui::button("mcp-new-token", "New token", p, true).on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.ask_text(
+                        "New MCP token",
+                        "A name, so you know later which agent has it (claude code, laptop...).",
+                        "Name of the agent",
+                        "Make token",
+                        |s, name, cx| {
+                            if s.add_mcp_token(name).is_some() {
+                                s.notice = Some("Token made: copy its config below".into());
+                            }
+                            cx.notify();
+                        },
+                        window,
+                        cx,
+                    );
+                },
+            )),
+        ));
+        page = page
+            .child(
+                div()
+                    .pt_6()
+                    .pb_2()
+                    .child(ui::caption("Folders agents may read", p)),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .pb_2()
+                    .child("Per account. An account without allowed folders stays out of sight."),
+            );
+        for (acct, label, folders) in self.mcp_account_folders() {
+            page = page.child(self.mcp_folder_list(&acct, &label, &folders, p, cx));
+        }
+        page
+    }
+
+    /// Every account with its folders: the open one and the others.
+    fn mcp_account_folders(&self) -> Vec<(String, String, Vec<outlook_core::Folder>)> {
+        let mine = self
+            .account
+            .as_ref()
+            .map(|a| a.1.clone())
+            .unwrap_or_else(|| self.mailbox_title());
+        let mut out = vec![(self.active_id.clone(), mine, self.folders.clone())];
+        out.extend(
+            self.others
+                .iter()
+                .map(|o| (o.id.clone(), o.label(), o.folders.clone())),
+        );
+        out
+    }
+
+    /// The folders of one account to allow one by one, in pages of 15.
+    fn mcp_folder_list(
+        &self,
+        acct: &str,
+        label: &str,
+        folders: &[outlook_core::Folder],
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        const PER_PAGE: usize = 15;
+        let allowed = self.settings.mcp.folders_of(acct).to_vec();
+        let pages = folders.len().div_ceil(PER_PAGE).max(1);
+        let page_no = self
+            .mcp_folder_page
+            .get(acct)
+            .copied()
+            .unwrap_or(0)
+            .min(pages - 1);
+        let key = SharedString::from(format!("mcp-{acct}"));
+        let mut col = div().flex().flex_col().pb_4().child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .py_2()
+                .child(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(label.to_owned()),
+                )
+                .child(ui::caption(
+                    format!("{} allowed, page {} of {pages}", allowed.len(), page_no + 1),
+                    p,
+                )),
+        );
+        if folders.is_empty() {
+            return col.child(
+                div()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .child("No folders cached yet. They appear after the first sync."),
+            );
+        }
+        for (i, f) in folders
+            .iter()
+            .enumerate()
+            .skip(page_no * PER_PAGE)
+            .take(PER_PAGE)
+        {
+            let (a, id) = (acct.to_owned(), f.id.clone());
+            col = col.child(
+                ui::toggle_row(
+                    (SharedString::from(format!("{key}-f")), i),
+                    &crate::views::path_in(folders, &f.id),
+                    None,
+                    allowed.contains(&f.id),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let (a, id) = (a.clone(), id.clone());
+                    this.update_settings(move |s| s.mcp.toggle_folder(&a, &id), cx)
+                })),
+            );
+        }
+        if pages > 1 {
+            let (a1, a2) = (acct.to_owned(), acct.to_owned());
+            col = col.child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .py_2()
+                    .child(
+                        ui::button(
+                            (SharedString::from(format!("{key}-prev")), 0usize),
+                            "Previous",
+                            p,
+                            false,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.mcp_folder_page
+                                .insert(a1.clone(), page_no.saturating_sub(1));
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        ui::button(
+                            (SharedString::from(format!("{key}-next")), 1usize),
+                            "Next",
+                            p,
+                            false,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.mcp_folder_page
+                                .insert(a2.clone(), (page_no + 1).min(pages - 1));
+                            cx.notify();
+                        })),
+                    ),
+            );
+        }
+        col
+    }
+
+    pub(super) fn page_account(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        use gpui_kit::component::button::ButtonVariants as _;
+        div()
+            .flex()
+            .flex_col()
+            .child(ui::heading("Account", p))
+            .child(self.accounts_list(p, cx))
+            .child(self.toggle(
+                "combined-inbox",
+                "Combined inbox",
+                Some("With more accounts: All inboxes in the folder pane, the mail of every account in one list"),
+                self.settings.general.combined_inbox,
+                |s| s.general.combined_inbox = !s.general.combined_inbox,
+                p,
+                cx,
+            ))
+            // the setting itself lives on the calendar page, here only the way to it
+            .child(ui::row(
+                "Combined calendar",
+                Some("The meetings of all accounts in one calendar"),
+                gpui_kit::component::button::Button::new("goto-calendar-settings")
+                    .label("Calendar settings")
+                    .link()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_section(super::Section::Calendar, window, cx);
+                        cx.notify();
+                    })),
+                p,
+            ))
+            .child(self.google_section_view(p, cx))
+            .child(self.dav_section(p, cx))
+            // a real sub heading, the small caption looked like a lost description
+            .child(ui::section_title("This account", p))
+            .child(ui::row(
+                "Browser profile",
+                Some("Cookies of the sign-in live here, tokens are only kept in memory"),
+                // a long path squeezed the label to a word per line, now cut in the middle
+                ui::path_text("profile-path", &self.paths.profile.display().to_string(), 44, p),
+                p,
+            ))
+            .child(ui::row(
+                "Sign out",
+                Some("Stops the session and removes the browser profile, it asks first"),
+                ui::danger_button("sign-out", "Sign out", p).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.sign_out();
+                        cx.notify();
+                    },
+                )),
+                p,
+            ))
+    }
+
+    /// What the web client calls. Ids are redacted, used to build the mail client.
+    pub(super) fn endpoint_list(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        use gpui_kit::assets::IconName;
+        use gpui_kit::component::button::{Button, ButtonVariants as _};
+        use gpui_kit::component::{Disableable as _, Sizable as _};
+        const PER_PAGE: usize = 20;
+        let mut list = div().flex().flex_col().text_xs();
+        let total = self.endpoints.len();
+        if total == 0 {
+            return list.child(
+                div()
+                    .text_color(p.muted)
+                    .child("Sign in to see which server endpoints are used."),
+            );
+        }
+        let pages = total.div_ceil(PER_PAGE);
+        // the list can shrink after a switch of account: stay on a page that exists
+        let page = self.endpoint_page.min(pages - 1);
+        let from = page * PER_PAGE;
+        for ep in self.endpoints.iter().skip(from).take(PER_PAGE) {
+            list = list.child(div().text_color(p.muted).child(SharedString::from(format!(
+                "{} {}{}",
+                ep.method, ep.host, ep.path
+            ))));
+        }
+        let pager = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .pt_2()
+            .child(
+                Button::new("ep-prev")
+                    .icon(IconName::ChevronLeft)
+                    .xsmall()
+                    .ghost()
+                    .disabled(page == 0)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.endpoint_page = page.saturating_sub(1);
+                        cx.notify();
+                    })),
+            )
+            .child(div().text_color(p.muted).child(format!(
+                "{}-{} of {total}",
+                from + 1,
+                (from + PER_PAGE).min(total)
+            )))
+            .child(
+                Button::new("ep-next")
+                    .icon(IconName::ChevronRight)
+                    .xsmall()
+                    .ghost()
+                    .disabled(page + 1 >= pages)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.endpoint_page = (page + 1).min(pages - 1);
+                        cx.notify();
+                    })),
+            );
+        list.child(pager)
+    }
+
+    pub(super) fn page_help(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .child(ui::heading("Help", p))
+            .child(self.shortcuts_overview(p, cx))
+            .child(ui::row("Sign-in does not start", Some("Check Settings > General for a browser. Turn Hidden browser off to see what happens."), div(), p))
+            .child(ui::row("Company blocks the session", Some("Some tenants use Conditional Access that blocks a session outside a managed browser. Nothing to do here, ask your admin."), div(), p))
+            .child(ui::row("Settings file", Some(&self.paths.settings.display().to_string()), div(), p))
+            .child(self.file_buttons(p, cx))
+    }
+
+    pub(super) fn page_about(&self, p: &Palette) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .child(ui::heading("About", p))
+            .child(
+                gpui_kit::component::h_flex()
+                    .gap_4()
+                    .items_center()
+                    .pb_6()
+                    .child(gpui::img(crate::views::logo()).size(gpui::px(64.)))
+                    .child(
+                        gpui_kit::component::v_flex()
+                            .child(
+                                div()
+                                    .text_2xl()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child(::settings::DISPLAY_NAME),
+                            )
+                            .child(
+                                div()
+                                    .text_color(p.muted)
+                                    .child(format!("Version {}", env!("CARGO_PKG_VERSION"))),
+                            ),
+                    ),
+            )
+            .child(ui::row(
+                ::settings::DISPLAY_NAME,
+                Some("A native mail client for Microsoft 365, personal Microsoft accounts (outlook.com, hotmail.com, live.com) and imap"),
+                div().text_color(p.muted).child(env!("CARGO_PKG_VERSION")),
+                p,
+            ))
+            // from Cargo.toml, so the page can not say another license than the code has
+            .child(ui::row(
+                "License",
+                Some("Free software, see the LICENSE file"),
+                div().text_color(p.muted).child(license_name(env!("CARGO_PKG_LICENSE"))),
+                p,
+            ))
+            .child(ui::row(
+                "Source code",
+                None,
+                div()
+                    .id("about-repo")
+                    .text_color(p.accent)
+                    .cursor_pointer()
+                    .hover(|s| s.underline())
+                    .child(env!("CARGO_PKG_REPOSITORY").trim_start_matches("https://"))
+                    .on_click(|_, _, cx| cx.open_url(env!("CARGO_PKG_REPOSITORY"))),
+                p,
+            ))
+    }
+
+}
+
+
+/// The license id of Cargo.toml as people know it, the id itself when it is another one.
+fn license_name(id: &str) -> &str {
+    match id {
+        "GPL-3.0-only" => "GNU GPL v3.0",
+        "GPL-3.0-or-later" => "GNU GPL v3.0 or later",
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod license_tests {
+    #[test]
+    fn the_license_of_cargo_toml_is_shown() {
+        assert_eq!(env!("CARGO_PKG_LICENSE"), "GPL-3.0-only");
+        assert_eq!(super::license_name(env!("CARGO_PKG_LICENSE")), "GNU GPL v3.0");
+        assert!(env!("CARGO_PKG_REPOSITORY").starts_with("https://github.com/"));
+    }
+}

@@ -1,0 +1,521 @@
+//! Pull folders and the newest messages into the local cache.
+
+use std::sync::Mutex;
+
+use anyhow::{Context, Result, anyhow};
+use store::Store;
+
+use crate::api::MailApi;
+use crate::parse::{parse_folder_tree, parse_messages};
+
+pub(crate) const API: &str = "/api/beta/me";
+/// outlook well-known folder names, in the order they show in the folder list
+const WELL_KNOWN: [&str; 6] = [
+    "inbox",
+    "drafts",
+    "sentitems",
+    "deleteditems",
+    "junkemail",
+    "archive",
+];
+
+/// Small on purpose, this runs through the company proxy and we do not want to hammer it.
+#[derive(Debug, Clone, Copy)]
+pub struct SyncLimits {
+    /// all folders, subfolders included
+    pub folders: usize,
+    /// how many of them get their messages pulled, well-known ones first
+    pub message_folders: usize,
+    pub messages_per_folder: u32,
+    /// subfolder levels below the top
+    pub depth: u32,
+    /// walk the whole folder tree. Without it the cached tree is used, a big mailbox
+    /// has hundreds of folders and that is one request per folder with subfolders.
+    pub full_tree: bool,
+}
+
+impl Default for SyncLimits {
+    fn default() -> Self {
+        Self {
+            // a folder list is cheap, big mailboxes have hundreds of folders
+            folders: 5000,
+            message_folders: 30,
+            messages_per_folder: 50,
+            depth: 6,
+            full_tree: true,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SyncReport {
+    pub folders: usize,
+    pub messages: usize,
+    /// folders whose message list failed, the rest still synced
+    pub failed_folders: usize,
+    pub first_error: Option<String>,
+}
+
+/// Folder ids are base64 with / + =, so they must be escaped in the path.
+pub(crate) fn encode_segment(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// the fields of a list row, shared with the server search
+pub(crate) const SUMMARY_FIELDS: &str = "Subject,BodyPreview,ReceivedDateTime,IsRead,From,Flag,HasAttachments,ConversationId,Categories,InferenceClassification,IsDraft,Importance,ParentFolderId,ToRecipients,MentionsPreview";
+
+/// MentionsPreview is a beta field: a server that does not know it gets the list
+/// without it from then on (it would fail the whole list otherwise)
+const MENTIONS: &str = ",MentionsPreview";
+static MENTIONS_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A list of mails from the server, without @mentions when the server refuses those.
+pub(crate) async fn list_json(api: &impl MailApi, path: &str) -> Result<serde_json::Value> {
+    use std::sync::atomic::Ordering::Relaxed;
+    if MENTIONS_OFF.load(Relaxed) {
+        return api.get_json(&plain(path)).await;
+    }
+    match api.get_json(path).await {
+        Err(e)
+            if plain(path) != path
+                && (format!("{e:#}").contains("MentionsPreview")
+                    || crate::api::http_status(&e) == Some(400)) =>
+        {
+            // only off when it works without: a 400 for an other reason stays an error
+            let again = api.get_json(&plain(path)).await?;
+            tracing::info!("the server has no @mentions or sizes in lists, asked without them");
+            MENTIONS_OFF.store(true, Relaxed);
+            Ok(again)
+        }
+        other => other,
+    }
+}
+
+/// the size of each mail comes as an extended property (there is no Size field)
+const SIZE_EXPAND: &str = "&$expand=SingleValueExtendedProperties($filter=PropertyId%20eq%20'Integer%200x0E08'%20or%20PropertyId%20eq%20'Integer%200x1081')";
+
+pub(crate) fn messages_path(folder_id: &str, top: u32) -> String {
+    format!(
+        "{API}/mailfolders/{}/messages?$top={top}&$select={SUMMARY_FIELDS}{SIZE_EXPAND}&$orderby=ReceivedDateTime%20desc",
+        encode_segment(folder_id)
+    )
+}
+
+/// The list without the extra parts a server may not know (mentions, size).
+fn plain(path: &str) -> String {
+    path.replace(MENTIONS, "").replace(SIZE_EXPAND, "")
+}
+
+const FOLDER_FIELDS: &str =
+    "$top=100&$select=Id,DisplayName,UnreadItemCount,ChildFolderCount,TotalItemCount";
+
+/// The server gives a list in pages, even with a big $top: Sent Items and the rest
+/// of the top level were on the second page. Follows the next links, a few at most.
+pub(crate) async fn all_pages(api: &impl MailApi, first: &str) -> Result<serde_json::Value> {
+    const MAX_PAGES: usize = 20;
+    let mut all = Vec::new();
+    let mut path = first.to_owned();
+    for _ in 0..MAX_PAGES {
+        let body = api.get_json(&path).await?;
+        let n = crate::parse::field(&body, "value")
+            .and_then(|v| v.as_array())
+            .map_or(0, |list| {
+                all.extend(list.iter().cloned());
+                list.len()
+            });
+        let raw_next = crate::parse::field(&body, "@odata.nextLink").and_then(|v| v.as_str());
+        let next = raw_next.and_then(next_path);
+        // the path only, the query has no personal data but is long
+        tracing::debug!(
+            "list page {}: {n} items, next {:?}",
+            path.split('?').next().unwrap_or_default(),
+            raw_next.map(|l| l.split('?').next().unwrap_or_default())
+        );
+        match next {
+            Some(n) => path = n,
+            None => return Ok(serde_json::json!({ "value": all })),
+        }
+    }
+    tracing::warn!("list still had more pages after {MAX_PAGES}, the rest is left out");
+    Ok(serde_json::json!({ "value": all }))
+}
+
+/// Like all_pages but with a Prefer header (the calendar wants its times in utc) and a
+/// cap on the rows, so a huge contact list or calendar can not eat all memory.
+pub(crate) async fn pages(
+    api: &impl MailApi,
+    first: &str,
+    prefer: Option<&str>,
+    max_items: usize,
+) -> Result<Vec<serde_json::Value>> {
+    const MAX_PAGES: usize = 50;
+    let mut all = Vec::new();
+    let mut path = first.to_owned();
+    for _ in 0..MAX_PAGES {
+        let req = session::FetchRequest {
+            prefer: prefer.map(str::to_owned),
+            ..session::FetchRequest::get(path)
+        };
+        let body = api
+            .request(req)
+            .await?
+            .context("empty answer where a list was expected")?;
+        let list = crate::parse::field(&body, "value")
+            .and_then(|v| v.as_array())
+            .context("answer has no value list")?;
+        for row in list {
+            if all.len() >= max_items {
+                tracing::warn!("list cut at {max_items} rows");
+                return Ok(all);
+            }
+            all.push(row.clone());
+        }
+        let next = crate::parse::field(&body, "@odata.nextLink")
+            .and_then(|v| v.as_str())
+            .and_then(next_path);
+        match next {
+            Some(n) => path = n,
+            None => return Ok(all),
+        }
+    }
+    tracing::warn!("list still had more pages after {MAX_PAGES}, the rest is left out");
+    Ok(all)
+}
+
+/// The path of a next link, only when it points to the same api.
+fn next_path(link: &str) -> Option<String> {
+    let start = link.find("/api/")?;
+    let (origin, path) = link.split_at(start);
+    // behind the company proxy the host has .mcas.ms at the end
+    let origin = origin.to_ascii_lowercase();
+    let origin = origin.strip_suffix(".mcas.ms").unwrap_or(&origin);
+    let host_ok = origin.is_empty()
+        || [
+            "https://outlook.office.com",
+            "https://outlook.office365.com",
+            "https://outlook.cloud.microsoft",
+        ]
+        .contains(&origin);
+    (host_ok && path.starts_with(API)).then(|| path.to_owned())
+}
+
+/// All folders breadth first, children right after the walk reaches them. The bool is
+/// false when some child list failed, then nothing may be dropped from the cache.
+async fn folder_tree(
+    api: &impl MailApi,
+    limits: SyncLimits,
+) -> Result<(Vec<outlook_core::Folder>, bool)> {
+    let top = all_pages(api, &format!("{API}/mailfolders?{FOLDER_FIELDS}"))
+        .await
+        .context("cannot list mail folders")?;
+    let mut queue: std::collections::VecDeque<(outlook_core::Folder, u32, u32)> =
+        parse_folder_tree(&top, None)?
+            .into_iter()
+            .map(|(f, n)| (f, n, 0))
+            .collect();
+    let mut out = Vec::new();
+    let mut complete = true;
+    while let Some((folder, children, level)) = queue.pop_front() {
+        if out.len() >= limits.folders {
+            complete = false;
+            break;
+        }
+        if children > 0 && level < limits.depth {
+            let path = format!(
+                "{API}/mailfolders/{}/childfolders?{FOLDER_FIELDS}",
+                encode_segment(&folder.id)
+            );
+            match all_pages(api, &path)
+                .await
+                .and_then(|b| parse_folder_tree(&b, Some(&folder.id)))
+            {
+                Ok(kids) => queue.extend(kids.into_iter().map(|(f, n)| (f, n, level + 1))),
+                Err(e) => {
+                    tracing::debug!("child folders failed: {e:#}");
+                    complete = false;
+                }
+            }
+        } else if children > 0 {
+            complete = false;
+        }
+        out.push(folder);
+    }
+    Ok((out, complete))
+}
+
+/// Older mail of one folder from the server: the page before `before` (unix seconds,
+/// the oldest one shown now). Goes in the cache, returns how many came.
+pub async fn fetch_older(
+    api: &impl MailApi,
+    store: &Mutex<Store>,
+    folder_id: &str,
+    before: i64,
+    top: u32,
+) -> Result<usize> {
+    let mut path = messages_path(folder_id, top.clamp(1, store::MAX_PAGE));
+    if before > 0 {
+        let t = chrono::DateTime::from_timestamp(before, 0).context("bad date")?;
+        let filter = format!("ReceivedDateTime lt {}", t.format("%Y-%m-%dT%H:%M:%SZ"));
+        path.push_str("&$filter=");
+        path.push_str(&encode_segment(&filter));
+    }
+    let body = list_json(api, &path).await?;
+    let msgs = parse_messages(&body, folder_id)?;
+    lock(store)?.upsert_messages(&msgs)?;
+    Ok(msgs.len())
+}
+
+fn lock(store: &Mutex<Store>) -> Result<std::sync::MutexGuard<'_, Store>> {
+    store
+        .lock()
+        .map_err(|_| anyhow!("mail cache is unavailable"))
+}
+
+/// Ask the id of each well-known folder. A failure only costs the nice order, never the sync.
+async fn well_known_ranks(api: &impl MailApi) -> Vec<(String, u32)> {
+    let mut ranks = Vec::new();
+    for (rank, name) in (0u32..).zip(WELL_KNOWN) {
+        match api
+            .get_json(&format!("{API}/mailfolders/{name}?$select=Id"))
+            .await
+        {
+            Ok(body) => {
+                let id = body
+                    .as_object()
+                    .and_then(|o| o.iter().find(|(k, _)| k.eq_ignore_ascii_case("id")))
+                    .and_then(|(_, v)| v.as_str());
+                if let Some(id) = id {
+                    ranks.push((id.to_owned(), rank));
+                }
+            }
+            Err(e) => tracing::debug!("well-known folder {name}: {e:#}"),
+        }
+    }
+    ranks
+}
+
+pub async fn sync(
+    api: &impl MailApi,
+    store: &Mutex<Store>,
+    limits: SyncLimits,
+) -> Result<SyncReport> {
+    let cached = if limits.full_tree {
+        Vec::new()
+    } else {
+        lock(store)?.folders()?
+    };
+    if !cached.is_empty() {
+        // only the top level fresh (one request), its unread counts are what people see
+        match all_pages(api, &format!("{API}/mailfolders?{FOLDER_FIELDS}"))
+            .await
+            .and_then(|b| parse_folder_tree(&b, None))
+        {
+            Ok(top) => {
+                // counts only: the tree itself changes on a full walk, never here
+                let top: Vec<outlook_core::Folder> = top.into_iter().map(|(f, _)| f).collect();
+                lock(store)?.update_unread(&top)?;
+            }
+            Err(e) => tracing::debug!("top folders: {e:#}"),
+        }
+        let folders = lock(store)?.folders()?;
+        return sync_messages(api, store, limits, folders).await;
+    }
+    let (folders, complete) = folder_tree(api, limits).await?;
+    if !complete {
+        tracing::warn!("folder tree not complete, {} folders read", folders.len());
+    }
+    let ranks = well_known_ranks(api).await;
+    let top_count = folders.iter().filter(|f| f.parent_id.is_none()).count();
+    tracing::info!(
+        "folder tree: {} folders, {top_count} on the top level",
+        folders.len()
+    );
+    // the inbox hangs at the top level, always. A walk without it there read something
+    // wrong, then the cached tree stays as it is instead of being broken up.
+    let inbox_ok = ranks
+        .iter()
+        .find(|(_, r)| *r == 0)
+        .is_none_or(|(id, _)| folders.iter().any(|f| &f.id == id && f.parent_id.is_none()));
+    if !inbox_ok {
+        tracing::error!("folder tree has no inbox on the top level, the cached tree is kept");
+        let cached = lock(store)?.folders()?;
+        return sync_messages(api, store, limits, cached).await;
+    }
+    lock(store)?.upsert_folders(&folders)?;
+    // the top level list is always whole: a "top level" row it does not have is left
+    // over from an older sync (before parents were kept) and goes
+    let top: Vec<String> = folders
+        .iter()
+        .filter(|f| f.parent_id.is_none())
+        .map(|f| f.id.clone())
+        .collect();
+    lock(store)?.drop_stale_top_level(&top)?;
+    if complete {
+        let ids: Vec<String> = folders.iter().map(|f| f.id.clone()).collect();
+        lock(store)?.retain_folders(&ids)?;
+    }
+
+    lock(store)?.set_folder_ranks(&ranks)?;
+    sync_messages(api, store, limits, folders).await
+}
+
+/// The messages of the folders, well-known ones first.
+async fn sync_messages(
+    api: &impl MailApi,
+    store: &Mutex<Store>,
+    limits: SyncLimits,
+    folders: Vec<outlook_core::Folder>,
+) -> Result<SyncReport> {
+    let ranks = lock(store)?.folder_ranks()?;
+    // well-known folders get their mail first, the rest in list order
+    let rank_of = |id: &str| {
+        ranks
+            .iter()
+            .find(|(r, _)| r == id)
+            .map_or(u32::MAX, |(_, n)| *n)
+    };
+    let mut order: Vec<&outlook_core::Folder> = folders.iter().collect();
+    order.sort_by_key(|f| rank_of(&f.id));
+    order.truncate(limits.message_folders);
+
+    let mut report = SyncReport {
+        folders: folders.len(),
+        ..SyncReport::default()
+    };
+    let top = limits.messages_per_folder.clamp(1, store::MAX_PAGE);
+    for folder in order {
+        // the inbox gets a full page, that is where people look first
+        let top = if rank_of(&folder.id) == 0 {
+            store::MAX_PAGE
+        } else {
+            top
+        };
+        let listed = list_json(api, &messages_path(&folder.id, top)).await;
+        let parsed = listed.and_then(|b| parse_messages(&b, &folder.id));
+        match parsed {
+            Ok(msgs) => {
+                lock(store)?.upsert_messages(&msgs)?;
+                report.messages += msgs.len();
+            }
+            Err(e) => {
+                // no session means every next folder fails the same, stop here
+                if format!("{e:#}").contains("session is not running") {
+                    return Err(e);
+                }
+                tracing::warn!("folder sync failed: {e:#}");
+                report.failed_folders += 1;
+                report.first_error.get_or_insert_with(|| format!("{e:#}"));
+            }
+        }
+    }
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    struct Fake;
+
+    impl MailApi for Fake {
+        async fn get_json(&self, path: &str) -> Result<Value> {
+            if path.starts_with("/api/beta/me/mailfolders?") {
+                return Ok(json!({"value": [
+                    {"Id": "in/box=", "DisplayName": "Inbox", "UnreadItemCount": 1},
+                    {"Id": "broken", "DisplayName": "Broken"}
+                ]}));
+            }
+            if path.starts_with("/api/beta/me/mailfolders/inbox?") {
+                return Ok(json!({"Id": "in/box="}));
+            }
+            if path.contains("/mailfolders/in%2Fbox%3D/messages") {
+                return Ok(
+                    json!({"value": [{"Id": "m1", "Subject": "Hi", "ReceivedDateTime": "2026-11-27T10:00:00Z"}]}),
+                );
+            }
+            Err(anyhow!("http 403"))
+        }
+    }
+
+    fn block_on<F: Future>(f: F) -> F::Output {
+        // tiny executor, the fake never really waits
+        let waker = std::task::Waker::noop();
+        let mut cx = std::task::Context::from_waker(waker);
+        let mut f = std::pin::pin!(f);
+        loop {
+            if let std::task::Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+                return v;
+            }
+        }
+    }
+
+    #[test]
+    fn sync_keeps_going_when_one_folder_fails() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let report = block_on(sync(&Fake, &store, SyncLimits::default())).unwrap();
+        assert_eq!(
+            (report.folders, report.messages, report.failed_folders),
+            (2, 1, 1)
+        );
+        assert!(report.first_error.unwrap().contains("403"));
+        let s = store.lock().unwrap();
+        // inbox first through its well-known rank, even though "Broken" sorts before it
+        let names: Vec<_> = s.folders().unwrap().into_iter().map(|f| f.name).collect();
+        assert_eq!(names, ["Inbox", "Broken"]);
+        assert_eq!(s.messages("in/box=", 10).unwrap()[0].subject, "Hi");
+    }
+
+    #[test]
+    fn ids_are_escaped_and_paths_pass_validation() {
+        assert_eq!(encode_segment("a/b+c="), "a%2Fb%2Bc%3D");
+        let p = messages_path("AAMk/x+y=", 50);
+        assert!(p.starts_with("/api/beta/me/mailfolders/AAMk%2Fx%2By%3D/messages?$top=50"));
+        assert!(!p.contains(' '));
+    }
+
+    #[test]
+    fn next_links_stay_on_the_api() {
+        let api_path = format!("{API}/mailfolders?$skip=100");
+        assert_eq!(
+            next_path(&format!("https://outlook.office.com{api_path}")),
+            Some(api_path.clone())
+        );
+        assert_eq!(
+            next_path(&format!("https://outlook.office.com.mcas.ms{api_path}")),
+            Some(api_path.clone())
+        );
+        assert_eq!(next_path(&format!("https://evil.example{api_path}")), None);
+        assert_eq!(next_path("https://outlook.office.com/api/v2.0/x"), None);
+    }
+
+    struct NoMentions;
+
+    impl MailApi for NoMentions {
+        async fn get_json(&self, path: &str) -> Result<Value> {
+            if path.contains("MentionsPreview") {
+                anyhow::bail!(
+                    "/x gave http 400: Could not find a property named 'MentionsPreview'"
+                );
+            }
+            Ok(json!({"value": [{"Id": "1", "MentionsPreview": {"IsMentioned": true}}]}))
+        }
+    }
+
+    #[test]
+    fn a_server_without_mentions_still_gives_the_list() {
+        let path = messages_path("inbox", 5);
+        assert!(path.contains(MENTIONS));
+        let v = crate::actions::tests::block_on(list_json(&NoMentions, &path)).unwrap();
+        assert_eq!(v["value"][0]["Id"], "1");
+        let msgs = parse_messages(&v, "inbox").unwrap();
+        assert!(msgs[0].mentioned);
+    }
+}

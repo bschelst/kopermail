@@ -1,0 +1,20 @@
+# Taken from MailCraft (MIT), see LICENSE-MIT
+[package]
+name = "pst"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+publish.workspace = true
+description = "Outlook data files (.pst, MS-PST): read them, add to them and write new ones"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+[dependencies]
+tracing.workspace = true

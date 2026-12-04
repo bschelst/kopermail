@@ -1,0 +1,16 @@
+name: Set up the Linux build
+description: >-
+  Build dependencies of Kopermail on Linux: the headers gpui needs (fonts,
+  keyboard, Wayland and X11) and pkg-config. The bundled SQLCipher, OpenSSL and
+  aws-lc build with the compiler and perl that the runner already has.
+runs:
+  using: composite
+  steps:
+    - name: Install build dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install --no-install-recommends -y \
+          pkg-config libfontconfig-dev libfreetype-dev \
+          libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+          libx11-dev libxcb1-dev

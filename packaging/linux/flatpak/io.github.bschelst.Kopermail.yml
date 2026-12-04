@@ -1,0 +1,56 @@
+# Flatpak manifest for Kopermail, attached to releases (packaging/linux/flatpak-bundle.sh).
+#
+# It repackages the prebuilt binary from package.sh's tarball, so the Flatpak is the same
+# binary as the deb, rpm and AppImage.
+#
+# The Microsoft session runs in a Chromium based browser on the host (Edge, Chrome or
+# Chromium). The app finds and starts it through `flatpak-spawn --host`
+# (crates/session/src/host.rs, needs --talk-name=org.freedesktop.Flatpak below); the
+# devtools pipe goes along with --forward-fd, so there is no network port, and the browser
+# profile under ~/.var/app is the same path on the host.
+#
+# The app id must be reverse-DNS, so the desktop file and icon are renamed to it; the window's
+# Wayland app id stays kopermail (StartupWMClass in the desktop file pairs them on X11).
+id: io.github.bschelst.Kopermail
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: kopermail
+rename-desktop-file: kopermail.desktop
+rename-icon: kopermail
+finish-args:
+  # Display: Wayland first; X11 only when no Wayland compositor is running.
+  - --socket=wayland
+  - --socket=fallback-x11
+  # X11 shared memory (MIT-SHM).
+  - --share=ipc
+  # Microsoft 365, Outlook.com, imap/smtp, and the MCP server on 127.0.0.1.
+  - --share=network
+  # GPU for wgpu (Vulkan, or GL as a fallback). No camera or microphone: a mail client.
+  - --device=dri
+  # Desktop notifications and the StatusNotifierItem tray icon.
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Finding, starting and stopping the host's browser through flatpak-spawn --host.
+  - --talk-name=org.freedesktop.Flatpak
+  # The key of the encrypted mail cache and imap passwords in the desktop keyring.
+  - --talk-name=org.freedesktop.secrets
+  # Downloaded attachments and OneDrive files.
+  - --filesystem=xdg-download
+build-options:
+  no-debuginfo: true
+modules:
+  - name: kopermail
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 bin/kopermail /app/bin/kopermail
+      - install -Dm644 share/applications/kopermail.desktop /app/share/applications/kopermail.desktop
+      # rename-desktop-file and rename-icon do not touch the metainfo: point it at the new names.
+      - >-
+        sed -e 's|<launchable type="desktop-id">kopermail.desktop<|<launchable type="desktop-id">io.github.bschelst.Kopermail.desktop<|'
+        share/metainfo/io.github.bschelst.Kopermail.metainfo.xml
+        | install -Dm644 /dev/stdin /app/share/metainfo/io.github.bschelst.Kopermail.metainfo.xml
+      - mkdir -p /app/share/icons /app/share/doc && cp -R share/icons/hicolor /app/share/icons/ && cp -R share/doc/kopermail /app/share/doc/
+    sources:
+      - type: dir
+        path: stage

@@ -1,0 +1,55 @@
+# Quick static checks for the Linux packaging (seconds, no Rust build): the packaging shell
+# scripts, the desktop entry and AppStream metadata, AppRun's desktop integration and the
+# verified AppImage tool downloads. The packages themselves are built in build.yml.
+name: Packaging lint
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/packaging-lint.yml", "packaging/**"]
+  pull_request:
+    paths: [".github/workflows/packaging-lint.yml", "packaging/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Linux packaging
+    # Same Ubuntu as the package build in build.yml, so the validators match.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # no git token left on disk for the steps after it
+          persist-credentials: false
+
+      # versions pinned to the ubuntu 22.04 release pocket, the same as build.yml
+      - name: Install validators
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install --no-install-recommends -y \
+            shellcheck=0.8.0-2 desktop-file-utils=0.26-1ubuntu3 appstream=0.15.2-2
+
+      - name: shellcheck
+        run: shellcheck packaging/env.sh packaging/linux/*.sh packaging/linux/AppRun
+
+      - name: Desktop entry and AppStream metadata
+        run: |
+          desktop-file-validate packaging/linux/kopermail.desktop
+          metainfo="$RUNNER_TEMP/io.github.bschelst.Kopermail.metainfo.xml"
+          sed -e 's/@VERSION@/0.0.0/' -e "s/@DATE@/$(date -u +%Y-%m-%d)/" \
+            packaging/linux/kopermail.metainfo.xml.in >"$metainfo"
+          appstreamcli validate --no-net --explain "$metainfo"
+
+      - name: AppRun desktop integration
+        run: bash packaging/linux/apprun-test.sh
+
+      - name: Verified AppImage inputs
+        run: bash packaging/linux/verified-download-test.sh

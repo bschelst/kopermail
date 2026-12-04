@@ -1,0 +1,55 @@
+[package]
+name = "gateway"
+description = "Runs the kopermail session browser for a kopermail on a other machine"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "kopermail-gateway"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+directories.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+session.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+toml = "0.8"
+# TLS server, same crypto as the client in session
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "logging", "std"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "logging"] }
+rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"] }
+argon2 = "0.5"
+password-hash = { version = "0.5", features = ["getrandom"] }
+rpassword = "7"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", features = ["blocking"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tray-icon = { version = "0.21", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+# the statistics and setup windows are plain win32 too, no ui toolkit
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Registry", "Win32_UI_Controls", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDate", "NSRunLoop", "NSString"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSRunningApplication"] }
+
+# the exe icon on windows, the resource compiler only runs when building there
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

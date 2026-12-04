@@ -1,0 +1,349 @@
+//! Local mail search while typing: waits a moment until the typing stops and runs the
+//! query on the tokio side, so a big cache does not stall the window per key. An answer
+//! of an older query (the user typed on) is thrown away.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use gpui::Context;
+use outlook_core::MessageSummary;
+use settings::SearchScope;
+use store::{ReaderSpec, Store};
+
+use crate::state::Shell;
+
+/// quiet time after the last key before the cache is searched
+const DEBOUNCE: Duration = Duration::from_millis(180);
+
+/// Numbers the searches; only the newest one may show its result.
+#[derive(Debug, Default)]
+pub struct SearchTicket {
+    newest: u64,
+}
+
+impl SearchTicket {
+    /// A new search, every older one is stale from now on.
+    pub fn next(&mut self) -> u64 {
+        self.newest = self.newest.wrapping_add(1);
+        self.newest
+    }
+
+    pub fn is_current(&self, ticket: u64) -> bool {
+        ticket == self.newest
+    }
+}
+
+/// The own read-only connection of the search, kept between searches so its page
+/// cache stays warm. Made new when the cache file changed (other account active).
+#[derive(Default, Clone)]
+pub struct SearchReader(Arc<Mutex<Option<(PathBuf, Store)>>>);
+
+impl SearchReader {
+    /// None when the reader cannot open, the caller falls back to the shared store.
+    fn search(
+        &self,
+        spec: &ReaderSpec,
+        text: &str,
+        folder: Option<&str>,
+    ) -> Option<Vec<MessageSummary>> {
+        let mut slot = self.0.lock().ok()?;
+        let fresh = slot.as_ref().map(|(p, _)| p.as_path()) != Some(spec.path());
+        if fresh {
+            match spec.open() {
+                Ok(reader) => *slot = Some((spec.path().to_path_buf(), reader)),
+                Err(e) => {
+                    tracing::warn!("search reader: {e}");
+                    *slot = None;
+                    return None;
+                }
+            }
+        }
+        crate::search_ops::run_local(&slot.as_ref()?.1, text, folder).ok()
+    }
+}
+
+/// One local search, on a worker thread. The shared store is locked only for a
+/// moment to see which cache file is active (or for the in-memory demo cache).
+fn search_cache(
+    shared: &Arc<Mutex<Store>>,
+    reader: &SearchReader,
+    text: &str,
+    folder: Option<&str>,
+) -> Option<Vec<MessageSummary>> {
+    let t = std::time::Instant::now();
+    let spec = shared.lock().ok()?.reader_spec();
+    let hits = spec
+        .and_then(|spec| reader.search(&spec, text, folder))
+        .or_else(|| {
+            let s = shared.lock().ok()?;
+            Some(crate::search_ops::run_local(&s, text, folder).unwrap_or_default())
+        });
+    tracing::debug!("local search in {} ms", t.elapsed().as_millis());
+    hits
+}
+
+/// The hits of the other accounts (scope All mailboxes), each with its account.
+fn search_others(
+    others: &[(String, Arc<Mutex<Store>>)],
+    text: &str,
+) -> Vec<(String, MessageSummary)> {
+    let mut out = Vec::new();
+    for (id, store) in others {
+        let Ok(s) = store.lock() else {
+            continue;
+        };
+        let hits = crate::search_ops::run_local(&s, text, None).unwrap_or_default();
+        out.extend(hits.into_iter().map(|m| (id.clone(), m)));
+    }
+    out
+}
+
+/// The own hits and the ones of other accounts in one list, newest first, at most
+/// one page. A mail id that is there already is not taken twice.
+pub(crate) fn merge_hits(
+    own: Vec<MessageSummary>,
+    others: Vec<(String, MessageSummary)>,
+) -> (Vec<MessageSummary>, Vec<(String, String)>) {
+    let mut seen: HashSet<String> = own.iter().map(|m| m.id.clone()).collect();
+    let mut owners = Vec::new();
+    let mut all = own;
+    for (owner, m) in others {
+        if seen.insert(m.id.clone()) {
+            owners.push((m.id.clone(), owner));
+            all.push(m);
+        }
+    }
+    all.sort_by_key(|m| std::cmp::Reverse(m.received));
+    all.truncate(store::MAX_PAGE as usize);
+    (all, owners)
+}
+
+impl Shell {
+    /// The scope the box really uses: All with one account is the mailbox, Current
+    /// folder without a real folder open (all inboxes, a search folder) too.
+    pub(crate) fn search_scope(&self) -> SearchScope {
+        match self.settings.mail.search_scope {
+            SearchScope::All if self.others.is_empty() => SearchScope::Mailbox,
+            SearchScope::Folder if self.scope_folder().is_none() => SearchScope::Mailbox,
+            s => s,
+        }
+    }
+
+    /// The open folder when it is a real folder of this account.
+    pub(crate) fn scope_folder(&self) -> Option<String> {
+        let id = self.selected_folder.as_ref()?;
+        self.folders.iter().any(|f| &f.id == id).then(|| id.clone())
+    }
+
+    /// A new scope from the list in the box: kept in the settings, the search runs again.
+    pub(crate) fn set_search_scope(&mut self, scope: SearchScope, cx: &mut Context<Self>) {
+        self.update_settings(move |s| s.mail.search_scope = scope, cx);
+        let text = self.search.read(cx).value().trim().to_owned();
+        if !text.is_empty() {
+            self.server_search = false;
+            self.search_in_background(text, None, cx);
+        }
+        cx.notify();
+    }
+
+    /// What a server answer shows with the scope: only the open folder, or with the
+    /// hits of the other accounts that the local search found already.
+    pub(crate) fn scoped_server_hits(&self, hits: Vec<MessageSummary>) -> Vec<MessageSummary> {
+        match (self.search_scope(), self.scope_folder()) {
+            (SearchScope::Folder, Some(f)) => hits.into_iter().filter(|m| m.folder_id == f).collect(),
+            (SearchScope::All, _) => {
+                let active = &self.active_id;
+                let others: Vec<(String, MessageSummary)> = self
+                    .search_results
+                    .iter()
+                    .flatten()
+                    .filter_map(|m| {
+                        let owner = self.mail_owner.get(&m.id)?;
+                        (owner != active).then(|| (owner.clone(), m.clone()))
+                    })
+                    .collect();
+                merge_hits(hits, others).0
+            }
+            _ => hits,
+        }
+    }
+
+    /// The text while the server looks, it says where.
+    pub(crate) fn server_search_notice(&self) -> String {
+        match self.search_scope() {
+            SearchScope::Folder => "Searching this folder on the server...".into(),
+            _ => "Searching the whole mailbox...".into(),
+        }
+    }
+
+    /// A hit of another account (scope All mailboxes) opens in its account, the
+    /// results stay. False when the mail is of the open account.
+    pub(crate) fn open_hit_of_other(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        if self.search_results.is_none() {
+            return false;
+        }
+        let Some(owner) = self.mail_owner.get(id).cloned() else {
+            return false;
+        };
+        if owner == self.active_id || !self.others.iter().any(|o| o.id == owner) {
+            return false;
+        }
+        let (results, server) = (self.search_results.take(), self.server_search);
+        self.switch_account(&owner, cx);
+        self.search_results = results;
+        self.server_search = server;
+        self.open_message(id.to_owned(), cx);
+        true
+    }
+
+    /// Out of search, the box itself as it is: the results, the server flag, the AI
+    /// line and the found mails of the AI panel go.
+    pub(crate) fn leave_search_state(&mut self) {
+        self.search_ticket.next();
+        self.search_results = None;
+        self.server_search = false;
+        self.search_ai.pending = None;
+        self.ai.results = None;
+    }
+
+    /// Exit search like outlook: the box empty, the folder back in the list.
+    pub(crate) fn exit_search(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        if self.search_ai.busy {
+            self.search_ai_stop(cx);
+        }
+        self.search.update(cx, |s, cx| s.set_value("", window, cx));
+        self.global = None;
+        self.leave_search_state();
+        cx.notify();
+    }
+
+    /// The search box changed: the global hits (in memory) at once, the mail search
+    /// after DEBOUNCE off the ui thread.
+    pub(crate) fn search_typed(&mut self, text: &str, cx: &mut Context<Self>) {
+        let text = text.trim().to_owned();
+        // the panel of people and meetings gets only the plain words
+        self.global_search(&crate::search_ops::plain_words(&text));
+        self.server_search = false;
+        // an edit makes the AI line a normal search again
+        self.search_ai.drop_pending_unless(&text);
+        if text.is_empty() {
+            self.leave_search_state();
+            return;
+        }
+        self.search_in_background(text, Some(DEBOUNCE), cx);
+    }
+
+    /// Search the box text again after the cache changed (sync, delete, move), off the
+    /// ui thread too. The old hits stay on screen until the new ones are there.
+    pub(crate) fn search_again(&mut self, cx: &mut Context<Self>) {
+        let text = self.search.read(cx).value().trim().to_owned();
+        if text.is_empty() || self.server_search {
+            return;
+        }
+        self.search_in_background(text, None, cx);
+    }
+
+    fn search_in_background(
+        &mut self,
+        text: String,
+        wait: Option<Duration>,
+        cx: &mut Context<Self>,
+    ) {
+        let ticket = self.search_ticket.next();
+        // in an opened .pst the file is searched, not the cache
+        if self.in_pst() {
+            self.pst_search(text, ticket, cx);
+            return;
+        }
+        let (store, reader, rt) = (
+            self.store.clone(),
+            self.search_reader.clone(),
+            self.rt.clone(),
+        );
+        let scope = self.search_scope();
+        let folder = (scope == SearchScope::Folder)
+            .then(|| self.scope_folder())
+            .flatten();
+        let others: Vec<(String, Arc<Mutex<Store>>)> = if scope == SearchScope::All {
+            self.others
+                .iter()
+                .map(|o| (o.id.clone(), o.store.clone()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        cx.spawn(async move |this, cx| {
+            if let Some(wait) = wait {
+                cx.background_executor().timer(wait).await;
+                let still = this.update(cx, |s, _| s.search_ticket.is_current(ticket));
+                if !matches!(still, Ok(true)) {
+                    return;
+                }
+            }
+            let asked = text.clone();
+            let job = rt.spawn_blocking(move || {
+                let own = search_cache(&store, &reader, &text, folder.as_deref())?;
+                Some(merge_hits(own, search_others(&others, &text)))
+            });
+            let Ok(Some((hits, owners))) = job.await else {
+                return;
+            };
+            let _ = this.update(cx, |s, cx| {
+                // typed on, cleared or a server search came in meanwhile: not ours anymore
+                let same = s.search.read(cx).value().trim() == asked;
+                if s.search_ticket.is_current(ticket) && !s.server_search && same {
+                    s.mail_owner.extend(owners);
+                    s.search_results = Some(hits);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MessageSummary, SearchTicket, merge_hits};
+
+    fn mail(id: &str, received: i64) -> MessageSummary {
+        MessageSummary {
+            id: id.into(),
+            received,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn hits_of_other_accounts_merge_newest_first() {
+        let own = vec![mail("a", 10), mail("b", 30)];
+        let others = vec![
+            ("acc2".into(), mail("c", 20)),
+            ("acc2".into(), mail("a", 99)),
+        ];
+        let (all, owners) = merge_hits(own, others);
+        let ids: Vec<&str> = all.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["b", "c", "a"]);
+        assert_eq!(owners, [("c".to_owned(), "acc2".to_owned())]);
+    }
+
+    #[test]
+    fn only_the_newest_search_counts() {
+        let mut t = SearchTicket::default();
+        let a = t.next();
+        assert!(t.is_current(a));
+        let b = t.next();
+        assert!(!t.is_current(a));
+        assert!(t.is_current(b));
+    }
+
+    #[test]
+    fn wraps_without_panic() {
+        let mut t = SearchTicket { newest: u64::MAX };
+        let a = t.next();
+        assert_eq!(a, 0);
+        assert!(t.is_current(a));
+    }
+}

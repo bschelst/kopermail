@@ -1,0 +1,354 @@
+//! A confirmation dialog over the main window, for actions that are hard to undo
+//! (many mails at once, empty a folder, delete a rule).
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AppContext as _, Context, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, px,
+};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{h_flex, v_flex};
+
+use crate::state::Shell;
+use crate::theme::Palette;
+
+/// gets the text of the field, empty when the dialog has none
+type OnYes = Box<dyn FnOnce(&mut Shell, String, &mut Context<Shell>)>;
+
+pub struct Confirm {
+    pub title: String,
+    pub text: String,
+    pub yes: String,
+    /// red button, for deleting
+    pub danger: bool,
+    /// a dialog that asks a name has a text field
+    input: Option<gpui::Entity<gpui_kit::component::input::InputState>>,
+    /// only something to read: one Close button, no Cancel
+    info: bool,
+    on_yes: OnYes,
+    /// a second choice next to the yes button, like "This event" next to "All events"
+    alt: Option<(String, OnYes)>,
+    /// a password field: dots on screen and the text as typed, not trimmed
+    secret: bool,
+    /// a Statistics window: its own body instead of the text
+    card: Option<crate::views::stats_card::StatsCard>,
+}
+
+impl Confirm {
+    pub(crate) fn has_input(&self) -> bool {
+        self.input.is_some()
+    }
+}
+
+impl Shell {
+    /// Ask first, `f` runs only on the yes button.
+    pub fn ask(
+        &mut self,
+        title: impl Into<String>,
+        text: impl Into<String>,
+        yes: impl Into<String>,
+        danger: bool,
+        f: impl FnOnce(&mut Shell, &mut Context<Shell>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.dialog = Some(Confirm {
+            title: title.into(),
+            text: text.into(),
+            yes: yes.into(),
+            danger,
+            input: None,
+            info: false,
+            on_yes: Box::new(move |s, _, cx| f(s, cx)),
+            alt: None,
+            secret: false,
+            card: None,
+        });
+        cx.notify();
+    }
+
+    /// Ask with two choices, the yes button on the right gets `second` (true), the
+    /// other one `first` (false). Cancel does nothing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ask_choice(
+        &mut self,
+        title: impl Into<String>,
+        text: impl Into<String>,
+        first: impl Into<String>,
+        second: impl Into<String>,
+        danger: bool,
+        f: impl Fn(&mut Shell, bool, &mut Context<Shell>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let f = std::rc::Rc::new(f);
+        let g = f.clone();
+        self.dialog = Some(Confirm {
+            title: title.into(),
+            text: text.into(),
+            yes: second.into(),
+            danger,
+            input: None,
+            info: false,
+            on_yes: Box::new(move |s, _, cx| f(s, true, cx)),
+            alt: Some((first.into(), Box::new(move |s, _, cx| g(s, false, cx)))),
+            secret: false,
+            card: None,
+        });
+        cx.notify();
+    }
+
+    /// The other choice of `ask_choice` was clicked.
+    pub(crate) fn answer_alt(&mut self, cx: &mut Context<Self>) {
+        if let Some(Confirm {
+            alt: Some((_, f)), ..
+        }) = self.dialog.take()
+        {
+            f(self, String::new(), cx);
+        }
+        cx.notify();
+    }
+
+    /// A Statistics window: header, the two groups, Open Statistics page and Close.
+    pub(crate) fn inform_card(&mut self, card: crate::views::stats_card::StatsCard, cx: &mut Context<Self>) {
+        self.dialog = Some(Confirm {
+            title: String::new(),
+            text: String::new(),
+            yes: "Close".into(),
+            danger: false,
+            input: None,
+            info: true,
+            on_yes: Box::new(|_, _, _| {}),
+            alt: Some(("Open Statistics page".into(), Box::new(|s, _, cx| s.open_stats(cx)))),
+            secret: false,
+            card: Some(card),
+        });
+        cx.notify();
+    }
+
+    /// Ask for a short text (a name), `f` gets it trimmed and only when not empty.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ask_text(
+        &mut self,
+        title: impl Into<String>,
+        text: impl Into<String>,
+        placeholder: &str,
+        yes: impl Into<String>,
+        f: impl FnOnce(&mut Shell, String, &mut Context<Shell>) + 'static,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let placeholder = placeholder.to_owned();
+        let input = cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(window, cx).placeholder(placeholder)
+        });
+        input.update(cx, |s, cx| s.focus(window, cx));
+        // once more after this frame: a right click menu that opened the dialog gives
+        // the focus back to the folder tree when it closes, and then typing went nowhere
+        let again = input.clone();
+        window.defer(cx, move |window, cx| {
+            again.update(cx, |s, cx| s.focus(window, cx));
+        });
+        self.dialog = Some(Confirm {
+            title: title.into(),
+            text: text.into(),
+            yes: yes.into(),
+            danger: false,
+            input: Some(input),
+            info: false,
+            on_yes: Box::new(f),
+            alt: None,
+            secret: false,
+            card: None,
+        });
+        cx.notify();
+    }
+
+    /// Ask for a password: a field with dots, `f` gets it as typed (not empty).
+    pub fn ask_secret(
+        &mut self,
+        title: impl Into<String>,
+        text: impl Into<String>,
+        yes: impl Into<String>,
+        f: impl FnOnce(&mut Shell, String, &mut Context<Shell>) + 'static,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(window, cx)
+                .masked(true)
+                .placeholder("Password")
+        });
+        input.update(cx, |s, cx| s.focus(window, cx));
+        self.dialog = Some(Confirm {
+            title: title.into(),
+            text: text.into(),
+            yes: yes.into(),
+            danger: false,
+            input: Some(input),
+            info: false,
+            on_yes: Box::new(f),
+            alt: None,
+            secret: true,
+            card: None,
+        });
+        cx.notify();
+    }
+
+    /// The text field of the open dialog starts with this (a rename shows the name).
+    pub(crate) fn prefill_dialog(
+        &mut self,
+        text: String,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(input) = self.dialog.as_ref().and_then(|d| d.input.clone()) {
+            input.update(cx, |s, cx| s.set_value(text, window, cx));
+        }
+    }
+
+    pub(crate) fn answer(&mut self, yes: bool, cx: &mut Context<Self>) {
+        if let Some(d) = self.dialog.take()
+            && yes
+        {
+            let text = d
+                .input
+                .as_ref()
+                .map(|i| {
+                    let v = i.read(cx).value();
+                    if d.secret { v.to_string() } else { v.trim().to_owned() }
+                })
+                .unwrap_or_default();
+            if d.input.is_some() && text.is_empty() {
+                return;
+            }
+            (d.on_yes)(self, text, cx);
+        }
+        cx.notify();
+    }
+
+    /// The dim layer with the dialog, None when nothing is asked.
+    pub fn dialog_layer(&self, p: &Palette, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let d = self.dialog.as_ref()?;
+        let card_body = d.card.as_ref().map(|c| crate::views::stats_card::body(c, p));
+        // the sign on the left: a warning for what can not be undone, else a question
+        let (sign, tint) = if d.danger {
+            (gpui_kit::assets::IconName::TriangleAlert, p.danger)
+        } else {
+            (gpui_kit::assets::IconName::Info, p.accent)
+        };
+        let body = h_flex()
+            .items_start()
+            .gap_4()
+            .p_6()
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(40.))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(tint.opacity(0.12))
+                    .text_color(tint)
+                    .child(gpui_kit::component::Icon::new(sign).size(px(20.))),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(d.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .line_height(gpui::relative(1.5))
+                            .text_color(p.muted)
+                            .child(d.text.clone()),
+                    )
+                    .children(d.input.as_ref().map(|i| {
+                        div()
+                            .pt_1()
+                            .child(gpui_kit::component::input::Input::new(i))
+                    })),
+            );
+        let footer = h_flex()
+            .px_6()
+            .py_3()
+            .gap_2()
+            .justify_end()
+            .bg(p.raised)
+            .border_t_1()
+            .border_color(p.border)
+            .when(d.danger && !d.info, |f| {
+                // the red one is never the default, tell it so Enter is no surprise
+                f.child(
+                    div()
+                        .flex_1()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child("Enter = Cancel"),
+                )
+            })
+            .when(!d.info, |f| {
+                f.child(
+                    Button::new("confirm-no")
+                        .outline()
+                        .label("Cancel")
+                        .min_w(px(96.))
+                        // the default on a red question: a accent border like a focused button
+                        .when(d.danger, |b| b.border_color(p.accent))
+                        .on_click(cx.listener(|this, _, _, cx| this.answer(false, cx))),
+                )
+            })
+            .children(d.alt.as_ref().map(|(label, _)| {
+                Button::new("confirm-alt")
+                    .outline()
+                    .label(label.clone())
+                    .min_w(px(96.))
+                    .on_click(cx.listener(|this, _, _, cx| this.answer_alt(cx)))
+            }))
+            .child({
+                let b = Button::new("confirm-yes")
+                    .label(d.yes.clone())
+                    .min_w(px(96.))
+                    .on_click(cx.listener(|this, _, _, cx| this.answer(true, cx)));
+                // only something to read: Close is a plain button, not the big accent one
+                if d.danger { b.danger() } else if d.info { b.outline() } else { b.primary() }
+            });
+        let card = v_flex()
+            .id("confirm-card")
+            .w(px(480.))
+            .overflow_hidden()
+            .bg(p.surface)
+            .border_1()
+            .border_color(p.border)
+            .rounded_lg()
+            .shadow_xl()
+            // a click in the card is no click on the dim layer
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .map(|c| match card_body {
+                Some(b) => c.child(b),
+                None => c.child(body),
+            })
+            .child(footer);
+        let layer = div()
+            .id("confirm-layer")
+            .absolute()
+            .inset_0()
+            .bg(gpui::hsla(0., 0., 0., 0.35))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_click(cx.listener(|this, _, _, cx| this.answer(false, cx)))
+            .child(card);
+        // Esc is Cancel, Enter the button on the right, when that is red Enter is Cancel too
+        Some(
+            self.modal_keys(layer, crate::modal::Modal::Confirm, cx)
+                .into_any_element(),
+        )
+    }
+}

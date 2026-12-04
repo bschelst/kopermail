@@ -1,0 +1,268 @@
+//! The search box of the top bar, like outlook: the scope list at the left inside the
+//! box, the AI sparkle and the clear x at the right.
+
+use gpui::{
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Input;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::{Disableable as _, Sizable as _, h_flex};
+use settings::SearchScope;
+
+use crate::state::Shell;
+use crate::theme::Palette;
+
+impl Shell {
+    /// The scopes the list offers: All mailboxes only with more than one account.
+    pub(crate) fn search_scopes(&self) -> Vec<SearchScope> {
+        let mut all = vec![SearchScope::Folder, SearchScope::Mailbox];
+        if !self.others.is_empty() {
+            all.push(SearchScope::All);
+        }
+        all
+    }
+
+    /// The box with its scope, sparkle and x.
+    pub(crate) fn search_box(&self, p: &Palette, window: &gpui::Window, cx: &mut Context<Self>) -> AnyElement {
+        let has_text = !self.search.read(cx).value().is_empty();
+        let focused = gpui::Focusable::focus_handle(self.search.read(cx), cx).is_focused(window);
+        let suffix = h_flex()
+            .gap_0p5()
+            .items_center()
+            // the key that jumps here, like teams; gone while typing
+            .children((!has_text && !focused).then(|| self.search_key_chip(p, cx)).flatten())
+            .children(self.ai_on().then(|| self.search_sparkle(cx)))
+            .children(has_text.then(|| {
+                Button::new("search-clear")
+                    .icon(IconName::Close)
+                    .xsmall()
+                    .ghost()
+                    .tooltip("Clear and exit search (Esc)")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.exit_search(window, cx);
+                        this.search.update(cx, |s, cx| s.focus(window, cx));
+                    }))
+            }));
+        Input::new(&self.search)
+            .small()
+            .prefix(self.search_scope_button(p, cx))
+            .suffix(suffix)
+            .into_any_element()
+    }
+
+    /// "Ctrl K": the key of the jump list as it is set now (⌘K on a mac), a click opens it.
+    fn search_key_chip(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let cmd = crate::keymap::registry::find("app.jump")?;
+        let keys = crate::keymap::keys::keys_of(&self.settings.shortcuts, cmd);
+        let key = keys.first()?;
+        let text = crate::keymap::keys::label(key).replace('+', " ");
+        let hover = p.raised;
+        Some(
+            div()
+                .id("search-jump-chip")
+                .flex_none()
+                .px_1()
+                .mr_1()
+                .border_1()
+                .rounded_sm()
+                .border_color(p.border)
+                .text_xs()
+                .text_color(p.muted)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Jump to a mail, folder, person or setting").build(window, cx))
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|this, _, window, cx| this.open_jump(window, cx)))
+                .child(text)
+                .into_any_element(),
+        )
+    }
+
+    /// Ctrl+K or Ctrl+E: the search box gets the cursor with its text selected.
+    pub(crate) fn jump_to_search(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |s, cx| s.focus(window, cx));
+        window.dispatch_action(Box::new(gpui_kit::component::input::SelectAll), cx);
+    }
+
+    /// The scope at the left, a small list: current folder, mailbox, all mailboxes.
+    fn search_scope_button(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let current = self.search_scope();
+        let scopes = self.search_scopes();
+        let this = cx.entity().downgrade();
+        h_flex()
+            .gap_1()
+            .items_center()
+            .child(div().text_color(p.muted).child(IconName::Search))
+            .child(
+                Button::new("search-scope")
+                    .label(current.label())
+                    .dropdown_caret(true)
+                    .xsmall()
+                    .ghost()
+                    .tooltip("Where to search")
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for scope in scopes.iter().copied() {
+                            let t = this.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(scope.label())
+                                    .checked(scope == current)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = t.update(cx, |s, cx| s.set_search_scope(scope, cx));
+                                    }),
+                            );
+                        }
+                        menu
+                    }),
+            )
+            .child(div().w(px(1.)).h(px(16.)).bg(p.border))
+            .into_any_element()
+    }
+
+    /// The sparkle: words to a search line. A stop while it works, grey without an
+    /// assistant.
+    fn search_sparkle(&self, cx: &mut Context<Self>) -> Button {
+        if self.search_ai.busy {
+            return Button::new("search-ai-stop")
+                .icon(IconName::CircleStop)
+                .xsmall()
+                .ghost()
+                .tooltip("Stop the AI")
+                .on_click(cx.listener(|this, _, _, cx| this.search_ai_stop(cx)));
+        }
+        let ready = self.ai_ready();
+        Button::new("search-ai")
+            .icon(IconName::Sparkles)
+            .xsmall()
+            .ghost()
+            .disabled(!ready)
+            .tooltip(if ready {
+                "AI: turn your words into a search"
+            } else {
+                "AI: pick an assistant first in Settings > Agents"
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.search_ai_build(cx)))
+    }
+
+    /// The muted line under the title in search: where it looked and what Enter does.
+    pub(crate) fn list_subtitle(&self) -> Option<String> {
+        self.search_results.as_ref()?;
+        let scope = self.search_scope();
+        let where_ = match scope {
+            SearchScope::Folder => self
+                .scope_folder()
+                .and_then(|id| self.folders.iter().find(|f| f.id == id))
+                .map(|f| format!("In {}", f.name))
+                .unwrap_or_else(|| scope.label().into()),
+            s => s.label().into(),
+        };
+        Some(if self.server_search {
+            format!("{where_}, found on the server")
+        } else if self.handle.is_some() {
+            format!("{where_}, Enter searches the server")
+        } else {
+            format!("{where_}, on this computer")
+        })
+    }
+
+    /// The row under the title while results show: exit search, and the found mails to
+    /// the AI panel.
+    pub(crate) fn search_actions(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let hits = self.search_results.as_ref()?;
+        let exit = Button::new("search-exit")
+            .icon(IconName::Close)
+            .label("Exit search")
+            .xsmall()
+            .outline()
+            .tooltip("Back to the folder (Esc in the search box)")
+            .on_click(cx.listener(|this, _, window, cx| this.exit_search(window, cx)));
+        let ask = self.ai_on().then(|| {
+            let ready = self.ai_ready();
+            Button::new("search-ask-ai")
+                .icon(IconName::Sparkles)
+                .label("Ask AI about these results")
+                .xsmall()
+                .ghost()
+                .disabled(!ready || hits.is_empty())
+                .tooltip(if !ready {
+                    "Pick an assistant first in Settings > Agents"
+                } else if hits.is_empty() {
+                    "Nothing found to ask about"
+                } else {
+                    "Open the AI panel with the first 30 found mails, then type your question"
+                })
+                .on_click(cx.listener(|this, _, window, cx| this.ask_ai_about_results(window, cx)))
+        });
+        Some(
+            h_flex()
+                .flex_wrap()
+                .gap_2()
+                .px_4()
+                .py_1()
+                .items_center()
+                .border_b_1()
+                .border_color(p.border)
+                .child(exit)
+                .children(ask)
+                .into_any_element(),
+        )
+    }
+
+    /// The last row of the hint and global panels: the words to the AI. None with AI off
+    /// or an empty box.
+    pub(crate) fn search_ai_row(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.ai_on() || self.search_ai.busy {
+            return None;
+        }
+        let text = self.search.read(cx).value().trim().to_owned();
+        if text.is_empty() {
+            return None;
+        }
+        let ready = self.ai_ready();
+        let hover = p.raised;
+        let words: String = text.chars().take(60).collect();
+        let row = h_flex()
+            .id("search-ai-row")
+            .gap_3()
+            .px_3()
+            .py_1p5()
+            .items_center()
+            .border_t_1()
+            .border_color(p.border)
+            .child(div().flex_none().text_color(p.accent).child(IconName::Sparkles))
+            .child(
+                div()
+                    .flex_none()
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child("AI: turn into a search"),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child(if ready {
+                        format!("\"{words}\"")
+                    } else {
+                        "pick an assistant first in Settings > Agents".to_owned()
+                    }),
+            );
+        let row = if ready {
+            row.cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                // on mouse down: on click the box lost its focus and the panel is gone
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| this.search_ai_build(cx)),
+                )
+        } else {
+            row.opacity(0.6)
+        };
+        Some(row.into_any_element())
+    }
+}

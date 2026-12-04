@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Kopermail
+GenericName=Mail client
+Comment=A fast, native mail client for Microsoft 365 and Outlook.com
+Exec=kopermail %u
+TryExec=kopermail
+Icon=kopermail
+# Matches the window's app id (settings::APP_NAME), so docks pair the window with this entry.
+StartupWMClass=kopermail
+Terminal=false
+Categories=Network;Email;
+Keywords=Mail;Outlook;Microsoft;Calendar;
+# AppRun registers the desktop entry and icons itself; tell external AppImage
+# integrators (AppImageLauncher, appimaged) not to add a duplicate.
+X-AppImage-Integrate=false

@@ -1,0 +1,102 @@
+//! Mail sync from the ui side: run it on the tokio runtime, show the outcome.
+
+use std::time::Duration;
+
+use gpui::Context;
+use mail::SyncLimits;
+
+const FULL_TREE_EVERY: Duration = Duration::from_secs(30 * 60);
+
+use crate::state::Shell;
+
+/// the web app needs a moment after sign-in before every api got a token
+pub const AUTO_SYNC_DELAY: Duration = Duration::from_secs(8);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SyncStatus {
+    Idle,
+    Running,
+    Done(String),
+    Failed(String),
+}
+
+impl Shell {
+    /// A sync asked by the user (no delay) reads the whole folder tree too.
+    pub fn start_sync(&mut self, delay: Duration, cx: &mut Context<Self>) {
+        self.start_sync_with(delay, delay.is_zero(), cx);
+    }
+
+    /// `manual`: the user asked it, the folder tree is read again.
+    pub fn start_sync_with(&mut self, delay: Duration, manual: bool, cx: &mut Context<Self>) {
+        if self.sync == SyncStatus::Running {
+            return;
+        }
+        let Some(handle) = self.handle.clone() else {
+            self.sync = SyncStatus::Failed("Sign in first".into());
+            return;
+        };
+        self.sync = SyncStatus::Running;
+        let since = self
+            .inbox_id
+            .as_ref()
+            .and_then(|id| self.store.lock().ok().and_then(|s| s.newest(id).ok()))
+            .unwrap_or(0);
+        let store = self.store.clone();
+        // the whole folder tree on the first sync, on the Sync button and every half hour
+        let full_tree = manual
+            || self
+                .last_full_tree
+                .is_none_or(|t| t.elapsed() > FULL_TREE_EVERY);
+        if full_tree {
+            self.last_full_tree = Some(std::time::Instant::now());
+        }
+        let limits = SyncLimits {
+            messages_per_folder: 50,
+            full_tree,
+            ..SyncLimits::default()
+        };
+        let task = self.rt.spawn(async move {
+            tokio::time::sleep(delay).await;
+            mail::sync(&handle, &store, limits).await
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.sync = match outcome {
+                    Ok(Ok(r)) if r.failed_folders == 0 => {
+                        // the newest mails of the busiest folders are checked, a folder that is opened
+                        // gets the rest; "messages" read like the whole mailbox
+                        SyncStatus::Done(format!(
+                            "{} folders, newest {} mails checked",
+                            r.folders, r.messages
+                        ))
+                    }
+                    Ok(Ok(r)) => SyncStatus::Done(format!(
+                        "{} folders, {} messages, {} folders failed",
+                        r.folders, r.messages, r.failed_folders
+                    )),
+                    Ok(Err(e)) => SyncStatus::Failed(format!("{e:#}")),
+                    Err(e) => SyncStatus::Failed(format!("sync crashed: {e}")),
+                };
+                shell.reload_from_store();
+                if matches!(shell.sync, SyncStatus::Done(_)) {
+                    shell.fill_short_list(cx);
+                    shell.notify_new_mail(since, cx);
+                    shell.auto_cleanup(cx);
+                    // offline folders: what came new is fetched whole
+                    let active = shell.active_id.clone();
+                    shell.fill_offline_folders(&active, cx);
+                    // the numbers in the mailbox menu stay fresh
+                    shell.refresh_storage_stats_async(cx);
+                    // the newest mails ready to show at once
+                    shell.predraw_recent(cx);
+                    if shell.categories.is_empty() {
+                        shell.load_categories(cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}

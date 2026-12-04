@@ -1,0 +1,209 @@
+//! Right click on a mail in the list, the same menu outlook web has as far as there is
+//! an api for it. It works on the picked mails, or on the one that was clicked.
+
+use gpui::{Context, WeakEntity, Window};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use mail::folders::BulkAction;
+use mail::{ComposeKind, MoveTarget};
+
+use crate::state::Shell;
+
+/// folders in the Move submenu, the top level ones are enough there
+const MOVE_FOLDERS: usize = 25;
+
+fn item(
+    this: &WeakEntity<Shell>,
+    label: &'static str,
+    icon: Option<IconName>,
+    f: impl Fn(&mut Shell, &mut Context<Shell>) + 'static,
+) -> PopupMenuItem {
+    let this = this.clone();
+    let it = PopupMenuItem::new(label).on_click(move |_, _, cx| {
+        let _ = this.update(cx, |s, cx| {
+            f(s, cx);
+            cx.notify();
+        });
+    });
+    match icon {
+        Some(i) => it.icon(i),
+        None => it,
+    }
+}
+
+pub(super) fn row_menu(
+    menu: PopupMenu,
+    this: &WeakEntity<Shell>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let Some(shell) = this.upgrade() else {
+        return menu;
+    };
+    let (many, unread, flagged, pinned, folders, cats, chosen) = {
+        let s = shell.read(cx);
+        let m = s.selected();
+        let folders: Vec<(String, String)> = s
+            .folders
+            .iter()
+            .filter(|f| f.parent_id.is_none())
+            .take(MOVE_FOLDERS)
+            .map(|f| (f.id.clone(), f.name.clone()))
+            .collect();
+        (
+            s.selection.len() > 1,
+            m.is_some_and(|m| !m.is_read),
+            m.is_some_and(|m| m.flagged),
+            m.is_some_and(|m| m.pinned),
+            folders,
+            s.categories.clone(),
+            m.map(|m| m.categories.clone()).unwrap_or_default(),
+        )
+    };
+    let reply_kind = |make: fn(String) -> ComposeKind| {
+        move |s: &mut Shell, cx: &mut Context<Shell>| {
+            if let Some(id) = s.selected_message.clone() {
+                s.open_compose(make(id), cx);
+            }
+        }
+    };
+    let mut menu = menu;
+    // answering is about one mail
+    if !many {
+        menu = menu
+            .item(item(
+                this,
+                "Reply",
+                Some(IconName::Reply),
+                reply_kind(ComposeKind::Reply),
+            ))
+            .item(item(
+                this,
+                "Reply all",
+                Some(IconName::ReplyAll),
+                reply_kind(ComposeKind::ReplyAll),
+            ))
+            .item(item(
+                this,
+                "Forward",
+                Some(IconName::Forward),
+                reply_kind(ComposeKind::Forward),
+            ))
+            .separator();
+    }
+    let move_this = this.clone();
+    menu = menu
+        .item(item(this, "Delete", Some(IconName::Trash), |s, cx| {
+            s.delete_targets(false, cx)
+        }))
+        .item(item(this, "Archive", Some(IconName::Archive), |s, cx| {
+            s.move_targets(MoveTarget::Archive, cx)
+        }))
+        .submenu("Move", window, cx, move |m, _, _| {
+            folders.iter().fold(crate::ui::long_menu(m), |m, (id, name)| {
+                let (t, id) = (move_this.clone(), id.clone());
+                m.item(PopupMenuItem::new(name.clone()).icon(IconName::Folder).on_click(move |_, _, cx| {
+                    let target = MoveTarget::Folder(id.clone());
+                    let _ = t.update(cx, |s, cx| s.move_targets(target, cx));
+                }))
+            })
+        })
+        .separator()
+        .item(item(
+            this,
+            if unread {
+                "Mark as read"
+            } else {
+                "Mark as unread"
+            },
+            Some(IconName::MailOpen),
+            |s, cx| s.toggle_read(cx),
+        ))
+        .item(item(
+            this,
+            if pinned { "Unpin" } else { "Pin" },
+            Some(IconName::Pin),
+            |s, cx| s.toggle_pin(cx),
+        ));
+    let cat_this = this.clone();
+    menu = menu
+        .submenu("Categorize", window, cx, move |m, _, _| {
+            category_items(m, &cat_this, &cats, &chosen)
+        })
+        .item(item(
+            this,
+            if flagged { "Clear flag" } else { "Flag" },
+            Some(IconName::Flag),
+            |s, cx| s.toggle_flag(cx),
+        ))
+        .separator()
+        .item(item(
+            this,
+            "Report junk",
+            Some(IconName::ShieldAlert),
+            |s, cx| s.move_targets(MoveTarget::Junk, cx),
+        ))
+        .item(item(
+            this,
+            "Move all from this sender to Junk",
+            Some(IconName::ShieldBan),
+            |s, cx| s.sweep(BulkAction::Move(MoveTarget::Junk), cx),
+        ));
+    if !many {
+        menu = menu
+            .separator()
+            .item(item(
+                this,
+                "Download (.eml)",
+                Some(IconName::Download),
+                |s, cx| s.save_as_eml(cx),
+            ))
+            .item({
+                let t = this.clone();
+                PopupMenuItem::new("Create rule...")
+                    .icon(IconName::ListFilter)
+                    .on_click(move |_, window, cx| {
+                        let _ = t.update(cx, |s, cx| s.create_rule_from_selected(window, cx));
+                    })
+            })
+            .item(item(
+                this,
+                "Open in new window",
+                Some(IconName::ExternalLink),
+                |s, cx| {
+                    if let Some(id) = s.selected_message.clone() {
+                        s.open_mail_window(id, cx);
+                    }
+                },
+            ));
+    }
+    menu
+}
+
+/// The categories to switch on and off for the open mail, and New category. In the
+/// right click menu and behind the square of the Categories column.
+pub(super) fn category_items(
+    m: PopupMenu,
+    this: &WeakEntity<Shell>,
+    cats: &[mail::mailbox::Category],
+    chosen: &[String],
+) -> PopupMenu {
+    let m = cats.iter().fold(crate::ui::long_menu(m), |m, c| {
+        let (t, name) = (this.clone(), c.name.clone());
+        let on = chosen.contains(&name);
+        m.item(
+            PopupMenuItem::new(name.clone())
+                .checked(on)
+                .on_click(move |_, _, cx| {
+                    let name = name.clone();
+                    let _ = t.update(cx, |s, cx| s.toggle_category(name, cx));
+                }),
+        )
+    });
+    let t = this.clone();
+    m.separator().item(
+        PopupMenuItem::new("New category...").icon(IconName::Plus).on_click(move |_, window, cx| {
+            let _ = t.update(cx, |s, cx| s.new_category(window, cx));
+        }),
+    )
+}

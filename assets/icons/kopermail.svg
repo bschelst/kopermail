@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- kopermail app icon: copper shapes, a letter tile in front -->
+  <defs>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d9773f"/>
+      <stop offset="1" stop-color="#9c4a22"/>
+    </linearGradient>
+    <linearGradient id="flap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e8915a"/>
+      <stop offset="1" stop-color="#c0612e"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c4632f"/>
+      <stop offset="1" stop-color="#5a3326"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b8582a"/>
+      <stop offset="1" stop-color="#4a2a20"/>
+    </linearGradient>
+  </defs>
+  <!-- the page sticking out of the envelope -->
+  <rect x="76" y="34" width="150" height="120" rx="14" fill="url(#back)"/>
+  <rect x="96" y="58" width="110" height="12" rx="6" fill="#f2c9a8" opacity="0.85"/>
+  <rect x="96" y="82" width="80" height="12" rx="6" fill="#f2c9a8" opacity="0.6"/>
+  <!-- envelope -->
+  <path d="M56 112 L228 112 L228 214 Q228 228 214 228 L70 228 Q56 228 56 214 Z" fill="url(#body)"/>
+  <path d="M56 112 L142 172 L228 112 L228 124 L142 186 L56 124 Z" fill="url(#flap)"/>
+  <path d="M56 214 L120 166 L142 182 L164 166 L228 214" fill="none" stroke="#e8915a" stroke-width="6" stroke-linejoin="round" opacity="0.55"/>
+  <!-- the letter tile -->
+  <rect x="10" y="96" width="112" height="112" rx="18" fill="url(#tile)"/>
+  <!-- K of Kopermail: the stem, the arm up, the leg down -->
+  <path d="M46 120 V184 M88 120 L54 154 M65 143 L90 184" fill="none" stroke="#ffffff" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

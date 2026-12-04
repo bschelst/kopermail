@@ -1,0 +1,23 @@
+[package]
+name = "mcp"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+outlook-core.workspace = true
+rand = "0.9"
+rmcp = { version = "=3.12.0", features = ["server", "macros", "transport-streamable-http-server"] }
+serde.workspace = true
+serde_json.workspace = true
+store.workspace = true
+subtle = "2"
+tokio.workspace = true
+tokio-util = "0.7"
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

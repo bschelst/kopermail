@@ -1,0 +1,456 @@
+//! The templates part of Settings > Signatures & templates: the list per kind (new
+//! mail, reply, forward), the default ones per account, and the kind and signature
+//! pickers of the template editor.
+
+use gpui::{Context, Div, ParentElement, SharedString, Styled, div, prelude::*};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use settings::TemplateKind;
+
+use super::mail_pages::snippet_preview;
+use crate::state::Shell;
+use crate::theme::Palette;
+use crate::ui;
+
+/// The quote list as it is kept: one trimmed quote per line, no empty lines.
+fn tidy_quotes(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// shown for None in the dropdowns
+const NO_TEMPLATE: &str = "No template";
+const LIKE_ALL: &str = "Same as all";
+/// the columns of the default templates table
+const ACCOUNT_COL_W: f32 = 170.;
+const PICK_COL_W: f32 = 158.;
+/// the dropdowns with templates or signatures scroll above this
+const MENU_MAX_H: f32 = 320.;
+
+fn kind_title(k: TemplateKind) -> &'static str {
+    match k {
+        TemplateKind::New => "Templates for new mail",
+        TemplateKind::Reply => "Templates for replies (and reply all)",
+        TemplateKind::Forward => "Templates for forwards",
+    }
+}
+
+/// The text of the default box in the editor, after the kind.
+pub(super) fn start_every(k: TemplateKind) -> &'static str {
+    match k {
+        TemplateKind::New => "Start every new mail with it",
+        TemplateKind::Reply => "Start every reply with it",
+        TemplateKind::Forward => "Start every forward with it",
+    }
+}
+
+/// Set (or clear with None) the default template of one account ("" = all accounts).
+fn set_account_template(
+    st: &mut settings::Settings,
+    account: String,
+    kind: TemplateKind,
+    name: Option<String>,
+) {
+    st.mail.set_template_default(&account, kind, name);
+}
+
+impl Shell {
+    /// The quotes field of {{KM_Cookie}}, filled with what is saved.
+    pub(crate) fn open_quotes(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let saved = self.settings.mail.cookies.clone();
+        let area = cx.new(|cx| {
+            gpui_kit::component::input::TextareaState::new(window, cx)
+                .auto_grow(3, 10)
+                .placeholder("One quote per line, {{KM_Cookie}} picks one at random")
+        });
+        area.update(cx, |st, cx| st.set_value(saved, window, cx));
+        self.quotes_area = Some(area);
+    }
+
+    pub(crate) fn save_quotes(&mut self, cx: &mut Context<Self>) {
+        let Some(area) = &self.quotes_area else {
+            return;
+        };
+        // empty lines and spaces around a quote count not, the list stays tidy
+        let text = tidy_quotes(&area.read(cx).value());
+        let n = text.lines().count();
+        self.update_settings(move |st| st.mail.cookies = text, cx);
+        self.notice = Some(match n {
+            0 => "Quotes cleared".into(),
+            1 => "1 quote saved".into(),
+            n => format!("{n} quotes saved"),
+        });
+        cx.notify();
+    }
+
+    /// "Your quotes" for {{KM_Cookie}}, one per line.
+    pub(super) fn quotes_section(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let Some(area) = &self.quotes_area else {
+            return div();
+        };
+        v_flex()
+            .gap_2()
+            .child(div().pt_4().text_sm().text_color(p.muted).child("Your quotes"))
+            .child(ui::caption(
+                "One quote per line. {{KM_Cookie}} in a template or signature puts a random \
+                 one of them in.",
+                p,
+            ))
+            .child(gpui_kit::component::input::Textarea::new(area))
+            .child(
+                h_flex().justify_end().child(
+                    Button::new("quotes-save")
+                        .label("Save quotes")
+                        .small()
+                        .primary()
+                        .on_click(cx.listener(|this, _, _, cx| this.save_quotes(cx))),
+                ),
+            )
+    }
+
+    pub(super) fn templates_section(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let m = &self.settings.mail;
+        let mut out = v_flex().gap_2().child(
+            div()
+                .pt_4()
+                .text_sm()
+                .text_color(p.muted)
+                .child("Templates"),
+        );
+        if m.templates.is_empty() {
+            return out.child(ui::caption("None yet.", p));
+        }
+        for kind in TemplateKind::ALL {
+            out = out.child(
+                div()
+                    .pt_2()
+                    .text_xs()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(p.muted)
+                    .child(kind_title(kind)),
+            );
+            let mut any = false;
+            for (i, t) in m.templates.iter().enumerate().filter(|(_, t)| t.kind == kind) {
+                any = true;
+                out = out.child(self.template_row(i, t, p, cx));
+            }
+            if !any {
+                out = out.child(ui::caption("None of this kind.", p));
+            }
+        }
+        out.child(self.template_defaults(p, cx))
+    }
+
+    fn template_row(
+        &self,
+        i: usize,
+        t: &settings::Template,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let name = t.name.clone();
+        let sig = match &t.signature {
+            Some(s) => format!("Signature: {s}"),
+            None => "Signature of the account".to_owned(),
+        };
+        h_flex()
+            .gap_3()
+            .p_3()
+            .border_1()
+            .border_color(p.border)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(SharedString::from(name.clone())),
+                    )
+                    .child(ui::caption(snippet_preview(&t.body), p))
+                    .child(ui::caption(
+                        format!("{}. {sig}", self.snippet_for_text(&t.accounts)),
+                        p,
+                    )),
+            )
+            .child({
+                let n = name.clone();
+                ui::button(("tpl-edit", i), "Edit", p, false).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        this.edit_snippet(
+                            super::SnippetKind::Template,
+                            Some(n.clone()),
+                            window,
+                            cx,
+                        )
+                    },
+                ))
+            })
+            .child(
+                ui::danger_button(("tpl-del", i), "Delete", p).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        let n = name.clone();
+                        this.update_settings(move |st| st.mail.templates.retain(|t| t.name != n), cx)
+                    },
+                )),
+            )
+    }
+
+    /// The template each kind of mail starts with: for all accounts, and per account
+    /// when there are more of them.
+    fn template_defaults(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let mut ids = vec![String::new()];
+        let accounts = self.ordered_accounts();
+        if accounts.len() > 1 {
+            ids.extend(accounts);
+        }
+        // a table: one line per account, a column per kind, the kind only in the head
+        // (before it was "New mail: ..." on every button and the rows wrapped)
+        let head = |text: &'static str, w: f32| {
+            div()
+                .w(gpui::px(w))
+                .flex_none()
+                .text_xs()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(p.muted)
+                .child(text)
+        };
+        let mut head_row = h_flex()
+            .gap_3()
+            .py_1()
+            .border_b_1()
+            .border_color(p.border)
+            .child(head("Account", ACCOUNT_COL_W));
+        for kind in TemplateKind::ALL {
+            head_row = head_row.child(head(kind.label(), PICK_COL_W));
+        }
+        let mut table = v_flex()
+            .border_1()
+            .border_color(p.border)
+            .px_3()
+            .child(head_row);
+        for (i, id) in ids.into_iter().enumerate() {
+            let all = id.is_empty();
+            let shown = if all {
+                "All accounts".to_owned()
+            } else {
+                self.account_name(&id)
+            };
+            let mut row = h_flex()
+                .gap_3()
+                .py_1p5()
+                .items_center()
+                .when(i > 0, |r| r.border_t_1().border_color(p.border))
+                .child(
+                    div()
+                        .w(gpui::px(ACCOUNT_COL_W))
+                        .flex_none()
+                        .truncate()
+                        .when(all, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                        .child(shown),
+                );
+            for (k, kind) in TemplateKind::ALL.into_iter().enumerate() {
+                row = row.child(
+                    div()
+                        .w(gpui::px(PICK_COL_W))
+                        .flex_none()
+                        .overflow_hidden()
+                        .child(self.default_pick(i * 3 + k, &id, kind, cx)),
+                );
+            }
+            table = table.child(row);
+        }
+        v_flex()
+            .gap_2()
+            .child(
+                div()
+                    .pt_4()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .child("Default templates"),
+            )
+            .child(table)
+            .child(ui::caption(
+            "A new mail, reply or forward starts with it, filled in. In the mail window the \
+             Templates menu swaps it for another one. An account without its own choice \
+             uses the one of all accounts.",
+            p,
+        ))
+    }
+
+    fn default_pick(
+        &self,
+        ix: usize,
+        account: &str,
+        kind: TemplateKind,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let m = &self.settings.mail;
+        let all = account.is_empty();
+        let current = m
+            .template_defaults
+            .iter()
+            .find(|d| d.account == account)
+            .and_then(|d| d.get(kind).cloned());
+        let shown = match current.as_deref() {
+            None if all => NO_TEMPLATE,
+            None => LIKE_ALL,
+            Some("") => NO_TEMPLATE,
+            Some(n) => n,
+        };
+        let names: Vec<String> = m
+            .templates
+            .iter()
+            .filter(|t| t.kind == kind && (all || settings::snippet_for(&t.accounts, account)))
+            .map(|t| t.name.clone())
+            .collect();
+        // all accounts: None is "no template". One account: None follows all accounts
+        let mut options: Vec<(String, Option<String>)> = Vec::new();
+        if all {
+            options.push((NO_TEMPLATE.into(), None));
+        } else {
+            options.push((LIKE_ALL.into(), None));
+            options.push((NO_TEMPLATE.into(), Some(String::new())));
+        }
+        options.extend(names.into_iter().map(|n| (n.clone(), Some(n))));
+        let this = cx.entity().downgrade();
+        let acct = account.to_owned();
+        Button::new(("tpl-default", ix))
+            .outline()
+            .label(shown.to_owned())
+            .small()
+            .w_full()
+            .tooltip(shown.to_owned())
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                // many templates: the list gets a max height and scrolls
+                let mut menu = menu.max_h(gpui::px(MENU_MAX_H)).scrollable(true);
+                for (label, value) in options.iter().cloned() {
+                    let (t, acct) = (this.clone(), acct.clone());
+                    let on = value == current;
+                    menu = menu.item(PopupMenuItem::new(label).checked(on).on_click(
+                        move |_, _, cx| {
+                            let (acct, value) = (acct.clone(), value.clone());
+                            let _ = t.update(cx, |s, cx| {
+                                s.update_settings(
+                                    move |st| set_account_template(st, acct, kind, value),
+                                    cx,
+                                )
+                            });
+                        },
+                    ));
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
+    /// Kind and signature of the template that is being edited.
+    pub(super) fn template_options(&self, cx: &mut Context<Self>) -> Div {
+        let Some(e) = self.snippet_edit.as_ref() else {
+            return div();
+        };
+        let this = cx.entity().downgrade();
+        let kind_now = e.tkind;
+        let kind_pick = {
+            let this = this.clone();
+            Button::new("tpl-kind")
+                .outline()
+                .small()
+                .label(format!("Used for: {}", kind_now.label()))
+                .dropdown_caret(true)
+                .dropdown_menu(move |mut menu, _, _| {
+                    for k in TemplateKind::ALL {
+                        let t = this.clone();
+                        menu = menu.item(PopupMenuItem::new(k.label()).checked(k == kind_now).on_click(
+                            move |_, _, cx| {
+                                let _ = t.update(cx, |s, cx| {
+                                    let has = s.settings.mail.kind_has_default(k);
+                                    if let Some(e) = s.snippet_edit.as_mut() {
+                                        e.tkind = k;
+                                        // a new one not clicked yet: on when that kind has none
+                                        if e.original.is_none() && !e.tdefault_touched {
+                                            e.tdefault = !has;
+                                        }
+                                    }
+                                    cx.notify();
+                                });
+                            },
+                        ));
+                    }
+                    menu
+                })
+        };
+        let sig_now = e.tsig.clone();
+        let sigs: Vec<String> = self
+            .settings
+            .mail
+            .signatures
+            .iter()
+            .map(|s| s.name.clone())
+            .collect();
+        let sig_label = format!("Signature: {}", sig_now.as_deref().unwrap_or("of the account"));
+        let sig_pick = Button::new("tpl-sig")
+            .outline()
+            .small()
+            .max_w(gpui::px(260.))
+            .label(sig_label)
+            .tooltip("Its signature goes in place of the one of the account")
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                let mut menu = menu.max_h(gpui::px(MENU_MAX_H)).scrollable(true);
+                let options =
+                    std::iter::once(None).chain(sigs.iter().cloned().map(Some));
+                for name in options {
+                    let t = this.clone();
+                    let label = name.clone().unwrap_or_else(|| "The one of the account".into());
+                    let on = name == sig_now;
+                    menu = menu.item(PopupMenuItem::new(label).checked(on).on_click(
+                        move |_, _, cx| {
+                            let name = name.clone();
+                            let _ = t.update(cx, |s, cx| {
+                                if let Some(e) = s.snippet_edit.as_mut() {
+                                    e.tsig = name;
+                                }
+                                cx.notify();
+                            });
+                        },
+                    ));
+                }
+                menu
+            });
+        let default_box = gpui_kit::component::checkbox::Checkbox::new("tpl-default-box")
+            .label(start_every(kind_now))
+            .checked(e.tdefault)
+            .tooltip("Then it is the default in the table below, for the accounts it is for")
+            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                if let Some(e) = this.snippet_edit.as_mut() {
+                    e.tdefault = *on;
+                    e.tdefault_touched = true;
+                }
+                cx.notify();
+            }));
+        h_flex()
+            .gap_3()
+            .items_center()
+            .flex_wrap()
+            .child(kind_pick)
+            .child(default_box)
+            .child(sig_pick)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tidy_quotes;
+
+    #[test]
+    fn quotes_lose_empty_lines_and_spaces() {
+        assert_eq!(tidy_quotes("  Carpe diem \n\n\r\nLess is more\n"), "Carpe diem\nLess is more");
+        assert_eq!(tidy_quotes(" \n "), "");
+    }
+}

@@ -1,0 +1,261 @@
+//! User settings, stored as json in the config dir.
+
+mod dav;
+mod emoji;
+mod folder_prefs;
+mod list_columns;
+mod model;
+mod panes;
+mod pgp;
+mod search_folders;
+mod shortcuts;
+mod smime;
+mod templates;
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+pub use dav::*;
+pub use emoji::*;
+pub use folder_prefs::*;
+pub use list_columns::*;
+pub use model::*;
+pub use panes::*;
+pub use pgp::*;
+pub use search_folders::*;
+pub use shortcuts::*;
+pub use smime::*;
+pub use templates::*;
+
+const FILE_NAME: &str = "settings.json";
+
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    #[error("no config directory found for this user")]
+    NoConfigDir,
+    #[error("settings io: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("settings json: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+/// used for folders, the window app id and the keyring
+pub const APP_NAME: &str = "kopermail";
+/// the name people see
+pub const DISPLAY_NAME: &str = "Kopermail";
+/// earlier names, newest first. The folders of the first one that has them move once
+const OLD_APP_NAMES: [&str; 2] = ["rust-outlook", "rusty-outlook"];
+
+pub fn project_dirs() -> Result<directories::ProjectDirs, SettingsError> {
+    directories::ProjectDirs::from("", "", APP_NAME).ok_or(SettingsError::NoConfigDir)
+}
+
+/// Move config and data folders from the old app name, only when the new ones do not
+/// exist yet. Never merges and never overwrites.
+pub fn migrate_old_dirs() {
+    let Ok(new) = project_dirs() else {
+        return;
+    };
+    for name in OLD_APP_NAMES {
+        if let Some(old) = directories::ProjectDirs::from("", "", name) {
+            move_dirs(&old, &new);
+        }
+    }
+}
+
+fn move_dirs(old: &directories::ProjectDirs, new: &directories::ProjectDirs) {
+    for (from, to) in [
+        (old.config_dir(), new.config_dir()),
+        (old.data_dir(), new.data_dir()),
+    ] {
+        // on windows and mac config and data can be the same folder, moved once is enough
+        if from.exists() && !to.exists() {
+            if let Some(parent) = to.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            match fs::rename(from, to) {
+                Ok(()) => tracing::info!("moved {} to {}", from.display(), to.display()),
+                Err(e) => tracing::warn!("cannot move {}: {e}", from.display()),
+            }
+        }
+    }
+}
+
+pub fn default_path() -> Result<PathBuf, SettingsError> {
+    Ok(project_dirs()?.config_dir().join(FILE_NAME))
+}
+
+/// Missing file gives defaults. A broken file also gives defaults but is logged, the app must still start.
+pub fn load(path: &Path) -> Settings {
+    match fs::read_to_string(path) {
+        Ok(text) => match serde_json::from_str::<Settings>(&text) {
+            Ok(s) => s.sanitized(),
+            Err(e) => {
+                tracing::warn!(
+                    "settings file {} is invalid, using defaults: {e}",
+                    path.display()
+                );
+                Settings::default()
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+        Err(e) => {
+            tracing::warn!("cannot read {}: {e}", path.display());
+            Settings::default()
+        }
+    }
+}
+
+/// Write to a temp file first and rename, so a crash never leaves half a file.
+pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
+    let json = serde_json::to_vec_pretty(settings)?;
+    write_atomic(path, &json)
+}
+
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
+    let dir = path.parent().ok_or(SettingsError::NoConfigDir)?;
+    fs::create_dir_all(dir)?;
+    let tmp = path.with_extension("tmp");
+    {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_file_gives_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(load(&dir.path().join("nope.json")), Settings::default());
+    }
+
+    #[test]
+    fn roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub").join(FILE_NAME);
+        let mut s = Settings::default();
+        s.appearance.shade = Shade::HighContrast;
+        s.mail.reading_pane = ReadingPane::Bottom;
+        s.agents.commands.push(AgentCommand {
+            name: "claude".into(),
+            program: "claude".into(),
+            args: vec![],
+        });
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path), s);
+    }
+
+    #[test]
+    fn broken_json_gives_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        fs::write(&path, "{ not json").unwrap();
+        assert_eq!(load(&path), Settings::default());
+    }
+
+    #[test]
+    fn partial_file_keeps_other_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        fs::write(&path, r#"{"appearance":{"shade":"light"}}"#).unwrap();
+        let s = load(&path);
+        assert_eq!(s.appearance.shade, Shade::Light);
+        assert_eq!(s.appearance.font_size, 14.0);
+        assert!(!s.mcp.enabled);
+    }
+
+    #[test]
+    fn sanitize_clamps_bad_values() {
+        let mut s = Settings::default();
+        s.appearance.font_size = f32::NAN;
+        s.appearance.scheme = " ".into();
+        s.general.browser = Some("relative/chrome".into());
+        s.mail.sync_days = 0;
+        s.mail.mark_read_after_secs = 9999;
+        s.mcp.port = 80;
+        s.storage.max_cached_bodies = 1;
+        s.agents.commands = vec![
+            AgentCommand {
+                name: "".into(),
+                program: "x".into(),
+                args: vec![],
+            },
+            AgentCommand {
+                name: "ok".into(),
+                program: "codex".into(),
+                args: vec!["--x".into()],
+            },
+        ];
+        let s = s.sanitized();
+        assert_eq!(s.appearance.font_size, 14.0);
+        assert_eq!(s.appearance.scheme, "rusty");
+        assert_eq!(s.general.browser, None);
+        assert_eq!(s.mail.sync_days, MIN_SYNC_DAYS);
+        assert_eq!(s.mail.mark_read_after_secs, MAX_MARK_READ_SECS);
+        assert_eq!(s.mcp.port, DEFAULT_MCP_PORT);
+        assert_eq!(s.storage.max_cached_bodies, MIN_CACHED_BODIES);
+        assert_eq!(s.agents.commands.len(), 1);
+    }
+
+    #[test]
+    fn old_mcp_folders_go_to_the_first_account() {
+        let mut s = Settings::default();
+        s.mcp.allowed_folders = vec!["inbox".into()];
+        let s = s.sanitized();
+        assert!(s.mcp.allowed_folders.is_empty());
+        assert_eq!(s.mcp.folders_of("primary"), ["inbox".to_string()]);
+        let mut m = s.mcp.clone();
+        m.toggle_folder("a2", "x");
+        assert_eq!(m.folders_of("a2"), ["x".to_string()]);
+        m.toggle_folder("a2", "x");
+        assert!(m.folders_of("a2").is_empty());
+        assert_eq!(
+            m.allowed.len(),
+            1,
+            "an account without folders goes from the list"
+        );
+    }
+
+    #[test]
+    fn own_title_is_short_and_clean() {
+        assert_eq!(
+            clean_title("  Mail\n of Bart "),
+            Some("Mail of Bart".into())
+        );
+        assert_eq!(clean_title("   "), None);
+        assert_eq!(
+            clean_title(&"x".repeat(80)).map(|t| t.len()),
+            Some(MAX_TITLE)
+        );
+    }
+
+    #[test]
+    fn muted_accounts() {
+        let g = General {
+            muted: vec![
+                AccountMute {
+                    account: "a".into(),
+                    until: 0,
+                },
+                AccountMute {
+                    account: "b".into(),
+                    until: 100,
+                },
+            ],
+            ..General::default()
+        };
+        assert!(g.is_muted("a", 5_000), "for good");
+        assert!(
+            g.is_muted("b", 50) && !g.is_muted("b", 150),
+            "until its time"
+        );
+        assert!(!g.is_muted("c", 0));
+    }
+}

@@ -1,0 +1,363 @@
+//! Received attachments: list them and save one to disk.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use base64::Engine as _;
+use serde_json::Value;
+use session::FetchRequest;
+
+use crate::actions::message_path;
+use crate::api::MailApi;
+use crate::parse::field;
+use crate::sync::encode_segment;
+
+/// the page hands back 8 MB of text at most, base64 makes that ~6 MB of file
+pub const MAX_DOWNLOAD_BYTES: u64 = 6 * 1024 * 1024;
+const MAX_LIST: usize = 250;
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AttachmentInfo {
+    pub id: String,
+    pub name: String,
+    pub content_type: String,
+    pub size: u64,
+    /// pictures in the body, outlook hides them from the attachment list
+    pub inline: bool,
+    /// an attached mail or calendar item, that has no file bytes
+    pub is_item: bool,
+    /// the cid an inline picture is known by in the html
+    pub content_id: Option<String>,
+    /// a cloud attachment (OneDrive, SharePoint): the link instead of a file
+    pub link: Option<String>,
+}
+
+fn s(v: &Value, k: &str) -> String {
+    field(v, k)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .chars()
+        .take(300)
+        .collect()
+}
+
+pub(crate) fn parse_list(v: &Value) -> Vec<AttachmentInfo> {
+    let Some(items) = field(v, "value").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|a| {
+            let id = s(a, "Id");
+            if id.is_empty() {
+                return None;
+            }
+            let kind = s(a, "@odata.type").to_ascii_lowercase();
+            Some(AttachmentInfo {
+                id,
+                name: s(a, "Name"),
+                content_type: s(a, "ContentType"),
+                size: field(a, "Size").and_then(Value::as_u64).unwrap_or(0),
+                inline: field(a, "IsInline")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                is_item: kind.contains("itemattachment"),
+                content_id: Some(s(a, "ContentId"))
+                    .map(|c| c.trim_matches(['<', '>']).to_owned())
+                    .filter(|c| !c.is_empty()),
+                link: kind
+                    .contains("referenceattachment")
+                    .then(|| s(a, "SourceUrl"))
+                    .and_then(|u| crate::format::safe_link(&u)),
+            })
+        })
+        .take(MAX_LIST)
+        .collect()
+}
+
+pub async fn list(api: &impl MailApi, message_id: &str) -> Result<Vec<AttachmentInfo>> {
+    // no $select: ContentBytes is not in a list answer anyway, and @odata.type must stay
+    let path = format!("{}/attachments", message_path(message_id));
+    let v = api
+        .request(FetchRequest::get(path))
+        .await?
+        .context("no attachment list")?;
+    Ok(parse_list(&v))
+}
+
+/// The bytes of one file attachment.
+pub async fn download(
+    api: &impl MailApi,
+    message_id: &str,
+    info: &AttachmentInfo,
+) -> Result<Vec<u8>> {
+    if info.link.is_some() {
+        bail!("{} is a link, open it instead", info.name);
+    }
+    if info.is_item {
+        bail!("{} is an attached item, open it in outlook web", info.name);
+    }
+    if info.size > MAX_DOWNLOAD_BYTES {
+        bail!(
+            "{} is {} KB, files over {} KB can not be saved yet",
+            info.name,
+            info.size / 1024,
+            MAX_DOWNLOAD_BYTES / 1024
+        );
+    }
+    let path = format!(
+        "{}/attachments/{}",
+        message_path(message_id),
+        encode_segment(&info.id)
+    );
+    let v = api
+        .request(FetchRequest::get(path))
+        .await?
+        .context("the attachment came back empty")?;
+    let b64 = field(&v, "ContentBytes")
+        .and_then(Value::as_str)
+        .context("the attachment has no content")?;
+    base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .context("the attachment content is broken")
+}
+
+/// Inline pictures of a mail as (cid, data url), for the html renderer. Pictures that
+/// fail or are too big are left out, the mail then shows an empty box there.
+pub async fn inline_images(
+    api: &impl MailApi,
+    message_id: &str,
+    list: &[AttachmentInfo],
+) -> Vec<(String, String)> {
+    inline_files(api, message_id, list)
+        .await
+        .into_iter()
+        .map(|f| {
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&f.bytes);
+            (f.cid, format!("data:{};base64,{b64}", f.content_type))
+        })
+        .collect()
+}
+
+/// A picture in the body of a mail, with its bytes (for a reply: shown in the quote and
+/// sent along, else the quote had grey boxes).
+pub struct InlineFile {
+    pub cid: String,
+    pub name: String,
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
+/// The pictures of the body (those with a content id), at most 30, only real pictures.
+pub async fn inline_files(
+    api: &impl MailApi,
+    message_id: &str,
+    list: &[AttachmentInfo],
+) -> Vec<InlineFile> {
+    const MAX_INLINE: usize = 30;
+    let mut out = Vec::new();
+    for a in list
+        .iter()
+        .filter(|a| a.content_id.is_some())
+        .take(MAX_INLINE)
+    {
+        let Some(cid) = a.content_id.clone() else {
+            continue;
+        };
+        // a logo comes often as octet-stream or without type, the bytes tell more
+        let named = a.content_type.to_ascii_lowercase();
+        let maybe_image = named.starts_with("image/")
+            || named.is_empty()
+            || named.starts_with("application/octet-stream");
+        if !maybe_image {
+            continue;
+        }
+        match download(api, message_id, a).await {
+            Ok(bytes) => {
+                let Some(ct) = image_type(&bytes) else {
+                    tracing::debug!("inline part is no picture we know");
+                    continue;
+                };
+                out.push(InlineFile {
+                    cid,
+                    name: a.name.clone(),
+                    content_type: ct.to_owned(),
+                    bytes,
+                });
+            }
+            Err(e) => tracing::debug!("inline picture: {e:#}"),
+        }
+    }
+    out
+}
+
+/// The picture type from the first bytes, the content type of the mail lies often.
+/// Svg is left out on purpose, it can carry script.
+pub fn image_type(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some("image/png")
+    } else if b.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if b.len() >= 12 && b.starts_with(b"RIFF") && &b[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if b.starts_with(b"BM") {
+        Some("image/bmp")
+    } else if b.starts_with(&[0, 0, 1, 0]) {
+        Some("image/x-icon")
+    } else {
+        None
+    }
+}
+
+/// linux and windows both allow 255 bytes for one name, keep room for " (99)"
+const MAX_NAME_BYTES: usize = 200;
+
+/// Cut to `max` bytes on a char boundary, the extension stays when it is short.
+fn shorten(name: &str, max: usize) -> String {
+    if name.len() <= max {
+        return name.to_owned();
+    }
+    let ext = name
+        .rfind('.')
+        .map(|i| &name[i..])
+        .filter(|e| e.len() <= 16)
+        .unwrap_or("");
+    let mut cut = max - ext.len();
+    while !name.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}{ext}", &name[..cut])
+}
+
+/// A name that is safe on linux and windows: no path, no reserved characters or names.
+pub fn safe_file_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let mut out: String = base
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    out = shorten(out.trim().trim_end_matches(['.', ' ']), MAX_NAME_BYTES);
+    // windows ignores spaces and dots after a device name: "con .txt" is CON too
+    let stem = out
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit());
+    if out.is_empty() || out == "." || out == ".." {
+        "attachment".into()
+    } else if reserved {
+        format!("_{out}")
+    } else {
+        out
+    }
+}
+
+/// `dir/name`, or `dir/name (2)` and so on when it exists. Never overwrites.
+pub fn free_path(dir: &Path, name: &str) -> PathBuf {
+    let name = safe_file_name(name);
+    let first = dir.join(&name);
+    if !first.exists() {
+        return first;
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name.as_str(), ""),
+    };
+    (2..10_000)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
+}
+
+/// Write without following an existing file, create_new fails when the name got taken.
+pub fn save_to(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot make {}", dir.display()))?;
+    let path = free_path(dir, name);
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .with_context(|| format!("cannot write {}", path.display()))?;
+    f.write_all(bytes)?;
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn picture_type_from_bytes() {
+        use super::image_type;
+        assert_eq!(image_type(b"\x89PNG\r\n\x1a\n...."), Some("image/png"));
+        assert_eq!(image_type(&[0xff, 0xd8, 0xff, 0xe0]), Some("image/jpeg"));
+        assert_eq!(image_type(b"GIF89a.."), Some("image/gif"));
+        assert_eq!(image_type(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(image_type(b"<svg onload=x>"), None);
+        assert_eq!(image_type(b""), None);
+    }
+
+    use super::*;
+    use crate::actions::tests::{Recorder, block_on};
+    use serde_json::json;
+
+    #[test]
+    fn list_and_download() {
+        let v = json!({"value": [
+            {"@odata.type": "#Microsoft.OutlookServices.FileAttachment", "Id": "a1", "Name": "r.pdf", "Size": 10, "IsInline": false},
+            {"@odata.type": "#Microsoft.OutlookServices.ItemAttachment", "Id": "a2", "Name": "fw"},
+            {"Name": "no id"}
+        ]});
+        let l = parse_list(&v);
+        assert_eq!(l.len(), 2);
+        assert!(!l[0].is_item && l[1].is_item);
+
+        let api = Recorder {
+            answer: Some(json!({"ContentBytes": "aGk="})),
+            ..Default::default()
+        };
+        assert_eq!(block_on(download(&api, "m", &l[0])).unwrap(), b"hi");
+        assert!(block_on(download(&api, "m", &l[1])).is_err());
+        let big = AttachmentInfo {
+            size: MAX_DOWNLOAD_BYTES + 1,
+            ..l[0].clone()
+        };
+        assert!(block_on(download(&api, "m", &big)).is_err());
+    }
+
+    #[test]
+    fn names_are_safe() {
+        assert_eq!(safe_file_name("../../etc/passwd"), "passwd");
+        assert_eq!(safe_file_name("a:b?.txt"), "a_b_.txt");
+        assert_eq!(safe_file_name("CON.txt"), "_CON.txt");
+        assert_eq!(safe_file_name("com1"), "_com1");
+        assert_eq!(safe_file_name(".."), "attachment");
+        assert_eq!(safe_file_name("x. "), "x");
+        assert_eq!(safe_file_name("con .txt"), "_con .txt");
+        let long = format!("{}.pdf", "é".repeat(300));
+        let s = safe_file_name(&long);
+        assert!(s.len() <= MAX_NAME_BYTES && s.ends_with(".pdf"));
+    }
+
+    #[test]
+    fn save_never_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = save_to(dir.path(), "r.txt", b"1").unwrap();
+        let b = save_to(dir.path(), "r.txt", b"2").unwrap();
+        assert_ne!(a, b);
+        assert!(b.ends_with("r (2).txt"));
+        assert_eq!(std::fs::read(&a).unwrap(), b"1");
+    }
+}

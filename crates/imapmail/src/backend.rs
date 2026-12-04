@@ -1,0 +1,101 @@
+//! What a mailbox has to answer so the request code works on it: the imap server, or
+//! the local mailbox of a pop3 account. The drafts and sending sit on top of this.
+
+use anyhow::Result;
+use serde_json::Value;
+
+use crate::auth::Auth;
+use crate::conn::Account;
+use crate::ops::Imap;
+
+pub(crate) trait Backend {
+    fn account(&self) -> &Account;
+    fn auth(&self) -> &Auth;
+    fn me(&self) -> Value;
+    /// after an error: the connection (if any) is made again next time
+    fn reset(&mut self);
+    async fn raw(&mut self, id: &str) -> Result<Vec<u8>>;
+    async fn message(&mut self, id: &str) -> Result<Value>;
+    async fn keep_sent(&mut self, bytes: &[u8]) -> Result<()>;
+    /// a whole mail put into a folder as it is (a copy out of a .pst)
+    async fn import(&mut self, folder: &str, bytes: &[u8], seen: bool, flagged: bool) -> Result<()>;
+    async fn mark_answered(&mut self, id: &str) -> Result<()>;
+    async fn save_draft(&mut self, token: &str, bytes: &[u8]) -> Result<()>;
+    async fn drop_draft(&mut self, token: &str) -> Result<()>;
+    async fn remove_message(&mut self, id: &str) -> Result<()>;
+    async fn in_drafts(&mut self, id: &str) -> bool;
+    async fn quota(&mut self) -> Result<Value>;
+    async fn folders(&mut self, parent: Option<&str>) -> Result<Value>;
+    async fn folder(&mut self, id: &str) -> Result<Value>;
+    async fn messages(&mut self, folder: &str, top: u32, skip: u32) -> Result<Value>;
+    async fn search(&mut self, text: &str, top: u32, operators: bool) -> Result<Value>;
+    async fn patch(&mut self, id: &str, body: &Value) -> Result<()>;
+    async fn move_to(&mut self, id: &str, dest: &str) -> Result<()>;
+    async fn delete(&mut self, id: &str) -> Result<()>;
+}
+
+impl Backend for Imap {
+    fn account(&self) -> &Account {
+        Imap::account(self)
+    }
+    fn auth(&self) -> &Auth {
+        Imap::auth(self)
+    }
+    fn me(&self) -> Value {
+        Imap::me(self)
+    }
+    fn reset(&mut self) {
+        Imap::reset(self)
+    }
+    async fn raw(&mut self, id: &str) -> Result<Vec<u8>> {
+        Imap::raw(self, id).await
+    }
+    async fn message(&mut self, id: &str) -> Result<Value> {
+        Imap::message(self, id).await
+    }
+    async fn keep_sent(&mut self, bytes: &[u8]) -> Result<()> {
+        Imap::keep_sent(self, bytes).await
+    }
+    async fn import(&mut self, folder: &str, bytes: &[u8], seen: bool, flagged: bool) -> Result<()> {
+        Imap::import(self, folder, bytes, seen, flagged).await
+    }
+    async fn mark_answered(&mut self, id: &str) -> Result<()> {
+        Imap::mark_answered(self, id).await
+    }
+    async fn save_draft(&mut self, token: &str, bytes: &[u8]) -> Result<()> {
+        Imap::save_draft(self, token, bytes).await
+    }
+    async fn drop_draft(&mut self, token: &str) -> Result<()> {
+        Imap::drop_draft(self, token).await
+    }
+    async fn remove_message(&mut self, id: &str) -> Result<()> {
+        Imap::remove_message(self, id).await
+    }
+    async fn in_drafts(&mut self, id: &str) -> bool {
+        Imap::in_drafts(self, id).await
+    }
+    async fn quota(&mut self) -> Result<Value> {
+        Imap::quota(self).await
+    }
+    async fn folders(&mut self, parent: Option<&str>) -> Result<Value> {
+        Imap::folders(self, parent).await
+    }
+    async fn folder(&mut self, id: &str) -> Result<Value> {
+        Imap::folder(self, id).await
+    }
+    async fn messages(&mut self, folder: &str, top: u32, skip: u32) -> Result<Value> {
+        Imap::messages(self, folder, top, skip).await
+    }
+    async fn search(&mut self, text: &str, top: u32, operators: bool) -> Result<Value> {
+        Imap::search(self, text, top, operators).await
+    }
+    async fn patch(&mut self, id: &str, body: &Value) -> Result<()> {
+        Imap::patch(self, id, body).await
+    }
+    async fn move_to(&mut self, id: &str, dest: &str) -> Result<()> {
+        Imap::move_to(self, id, dest).await
+    }
+    async fn delete(&mut self, id: &str) -> Result<()> {
+        Imap::delete(self, id).await
+    }
+}

@@ -1,0 +1,522 @@
+//! Changes of mails made without a connection (or when the connection broke on the way).
+//! The cache has them at once, the change itself waits in the `pending_ops` table of the
+//! cache of its account. When the account is online again they go to the server, oldest
+//! first. A broken connection stops that and keeps the rest, a "no" of the server is tried
+//! once more and then dropped (the server wins, a sync shows its state again).
+//! Sending mail is not here, the outbox does that.
+
+use std::future::Future;
+use std::sync::Mutex;
+
+use gpui::Context;
+use mail::{FlagState, MoveTarget};
+use session::SessionHandle;
+use store::{Added, PendingOp, Place, Store};
+
+use crate::outbox::{Failure, classify};
+use crate::state::Shell;
+
+/// try again every few minutes while changes wait
+const RETRY_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// One change of one mail, for the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Change {
+    pub id: String,
+    pub op: PendingOp,
+}
+
+impl Change {
+    pub fn new(id: impl Into<String>, op: PendingOp) -> Self {
+        Self { id: id.into(), op }
+    }
+}
+
+/// What came of a batch of changes.
+#[derive(Debug, Default)]
+pub(crate) struct Sent {
+    /// the new ids of moved mails, when the server told them
+    pub moved: Vec<String>,
+    /// the server said no: (mail id, why). The cache has the change still
+    pub refused: Vec<(String, String)>,
+    /// kept for later, no connection
+    pub queued: usize,
+}
+
+pub(crate) fn place_of(t: &MoveTarget) -> Place {
+    match t {
+        MoveTarget::Folder(id) => Place::Folder(id.clone()),
+        MoveTarget::Inbox => Place::Inbox,
+        MoveTarget::Archive => Place::Archive,
+        MoveTarget::Junk => Place::Junk,
+        MoveTarget::DeletedItems => Place::DeletedItems,
+    }
+}
+
+fn target_of(p: &Place) -> MoveTarget {
+    match p {
+        Place::Folder(id) => MoveTarget::Folder(id.clone()),
+        Place::Inbox => MoveTarget::Inbox,
+        Place::Archive => MoveTarget::Archive,
+        Place::Junk => MoveTarget::Junk,
+        Place::DeletedItems => MoveTarget::DeletedItems,
+    }
+}
+
+/// Does one change at the server. The session in the app, a fake in the tests.
+pub(crate) trait Runner: Sync {
+    fn run(
+        &self,
+        id: &str,
+        op: &PendingOp,
+    ) -> impl Future<Output = anyhow::Result<Option<String>>> + Send;
+}
+
+impl Runner for SessionHandle {
+    // same shape as the trait, an async fn would hide the Send bound
+    #[allow(clippy::manual_async_fn)]
+    fn run(
+        &self,
+        id: &str,
+        op: &PendingOp,
+    ) -> impl Future<Output = anyhow::Result<Option<String>>> + Send {
+        let (id, op) = (id.to_owned(), op.clone());
+        async move {
+            match op {
+                PendingOp::Read(read) => mail::set_read(self, &id, read).await.map(|_| None),
+                PendingOp::Flag(on) => {
+                    let state = if on {
+                        FlagState::Flagged
+                    } else {
+                        FlagState::NotFlagged
+                    };
+                    mail::set_flag(self, &id, state).await.map(|_| None)
+                }
+                PendingOp::Categories(list) => {
+                    mail::set_categories(self, &id, &list).await.map(|_| None)
+                }
+                PendingOp::Focused(on) => mail::set_focused(self, &id, on).await.map(|_| None),
+                PendingOp::Move(place) => mail::move_to(self, &id, &target_of(&place)).await,
+                PendingOp::Delete { permanent } => {
+                    mail::delete(self, &id, permanent).await.map(|_| None)
+                }
+            }
+        }
+    }
+}
+
+/// How one failure goes on: wait for the connection, or the server said no.
+fn waits(e: &anyhow::Error) -> bool {
+    matches!(classify(e), Failure::NotSent | Failure::Transient)
+}
+
+/// A move or delete of a mail the server has not anymore: done already (a replay that
+/// stopped half way, or it was deleted in an other app).
+fn gone_already(op: &PendingOp, e: &anyhow::Error) -> bool {
+    op.removes() && format!("{e:#}").contains("http 404")
+}
+
+/// What one replay did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Replayed {
+    pub done: usize,
+    /// refused twice, dropped: (what, why)
+    pub dropped: Vec<(String, String)>,
+    /// stopped on a connection or sign-in error, the rest waits
+    pub stopped: Option<String>,
+}
+
+/// Send the waiting changes of `account`, oldest first, one at a time. A row only
+/// leaves the cache after the server took it, so a crash half way sends it again at
+/// most (read, flag and categories are the same twice, a moved mail gives 404).
+pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: &str) -> Replayed {
+    let mut out = Replayed::default();
+    let lock = || store.lock().map_err(|_| "the cache is locked".to_owned());
+    for _ in 0..store::MAX_PENDING {
+        let row = match lock().and_then(|s| s.pending_first(account).map_err(|e| e.to_string())) {
+            Ok(Some(row)) => row,
+            Ok(None) => break,
+            Err(e) => {
+                out.stopped = Some(e);
+                break;
+            }
+        };
+        let Ok(op) = row.op() else {
+            // from an other version of the app, this one can not send it
+            tracing::warn!("waiting change {} of kind {} dropped", row.id, row.kind);
+            let _ = lock().map(|mut s| s.pending_remove(row.id));
+            out.dropped
+                .push((row.kind.clone(), "this version does not know it".into()));
+            continue;
+        };
+        let result = runner.run(&row.target, &op).await;
+        let mut s = match lock() {
+            Ok(s) => s,
+            Err(e) => {
+                out.stopped = Some(e);
+                break;
+            }
+        };
+        let saved = match result {
+            Ok(_) => {
+                out.done += 1;
+                s.pending_remove(row.id).map(|_| ())
+            }
+            Err(e) if gone_already(&op, &e) => {
+                out.done += 1;
+                s.pending_remove(row.id).map(|_| ())
+            }
+            Err(e) if waits(&e) => {
+                let why = format!("{e:#}");
+                let _ = s.pending_failed(row.id, &why, false);
+                out.stopped = Some(why);
+                break;
+            }
+            Err(e) => {
+                let why = format!("{e:#}");
+                match s.pending_failed(row.id, &why, true) {
+                    // the second no: the server wins
+                    Ok(n) if n >= 2 => {
+                        tracing::warn!("waiting change {} refused twice: {why}", row.id);
+                        out.dropped.push((op.label().to_owned(), why));
+                        s.pending_remove(row.id).map(|_| ())
+                    }
+                    // the first no: once more, it is the oldest still
+                    other => other.map(|_| ()),
+                }
+            }
+        };
+        if let Err(e) = saved {
+            out.stopped = Some(format!("cache: {e}"));
+            break;
+        }
+    }
+    out
+}
+
+/// Run a batch now, in pairs on the bulk lane for more than one: (change, result).
+async fn run_all(
+    h: SessionHandle,
+    changes: Vec<Change>,
+) -> Vec<(Change, anyhow::Result<Option<String>>)> {
+    let h = if changes.len() > 1 { h.bulk() } else { h };
+    let mut out = Vec::with_capacity(changes.len());
+    for pair in changes.chunks(2) {
+        match pair {
+            [a, b] => {
+                let (ra, rb) = tokio::join!(h.run(&a.id, &a.op), h.run(&b.id, &b.op));
+                out.push((a.clone(), ra));
+                out.push((b.clone(), rb));
+            }
+            [a] => {
+                let r = h.run(&a.id, &a.op).await;
+                out.push((a.clone(), r));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+impl Shell {
+    /// The cache has the changes already. They go to the server now, or wait in the
+    /// cache when the account is offline (or other changes wait before them). `then`
+    /// gets the new ids of moved mails and what the server refused.
+    pub(crate) fn send_changes(
+        &mut self,
+        what: &'static str,
+        changes: Vec<Change>,
+        then: impl FnOnce(&mut Self, Sent, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        if self.demo || changes.is_empty() {
+            return;
+        }
+        let account = self.active_id.clone();
+        let waiting = self.pending_count_of(&account) > 0;
+        let handle = self.ready_handle(&account);
+        let Some(h) = handle.filter(|_| !waiting) else {
+            let n = self.keep_changes(&account, &changes, cx);
+            if n > 0 {
+                self.notice = Some(format!(
+                    "{what}: offline, the change is kept and goes to the server when you are online"
+                ));
+            }
+            self.replay_pending(&account, cx);
+            then(
+                self,
+                Sent {
+                    queued: n,
+                    ..Sent::default()
+                },
+                cx,
+            );
+            return;
+        };
+        let task = self.rt.spawn(run_all(h, changes));
+        cx.spawn(async move |this, cx| {
+            let results = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                let results = match results {
+                    Ok(r) => r,
+                    Err(e) => {
+                        shell.notice = Some(format!("{what} crashed: {e}"));
+                        return;
+                    }
+                };
+                let sent = shell.sort_results(&account, what, results, cx);
+                then(shell, sent, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Done, kept for later or refused, per change.
+    fn sort_results(
+        &mut self,
+        account: &str,
+        what: &str,
+        results: Vec<(Change, anyhow::Result<Option<String>>)>,
+        cx: &mut Context<Self>,
+    ) -> Sent {
+        let mut sent = Sent::default();
+        let mut later = Vec::new();
+        for (change, r) in results {
+            match r {
+                Ok(new_id) => sent.moved.extend(new_id),
+                Err(e) if waits(&e) => {
+                    tracing::info!("{what}: no connection, kept for later: {e:#}");
+                    later.push(change);
+                }
+                Err(e) => sent.refused.push((change.id, format!("{e:#}"))),
+            }
+        }
+        if !later.is_empty() {
+            sent.queued = self.keep_changes(account, &later, cx);
+            self.notice = Some(format!(
+                "{what}: the connection broke, the change is kept and goes later"
+            ));
+        }
+        if let Some((_, why)) = sent.refused.first() {
+            self.notice = Some(if sent.refused.len() == 1 {
+                format!("{what} failed: {why}")
+            } else {
+                format!("{what}: {} mails failed: {why}", sent.refused.len())
+            });
+        }
+        sent
+    }
+
+    /// Into the queue of the account, returns how many rows wait now for these.
+    fn keep_changes(
+        &mut self,
+        account: &str,
+        changes: &[Change],
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let Some(store) = self.store_for(account) else {
+            self.notice = Some("No cache for this account, the change is only local".into());
+            return 0;
+        };
+        let mut kept = 0;
+        if let Ok(mut s) = store.lock() {
+            for c in changes {
+                match s.pending_add(account, &c.id, &c.op) {
+                    Ok(Added::Row(_) | Added::Merged(_)) => kept += 1,
+                    Ok(Added::Cancelled) => {}
+                    Err(e) => {
+                        tracing::warn!("change not kept: {e}");
+                        self.notice = Some(format!("Cache: {e}"));
+                    }
+                }
+            }
+        }
+        self.refresh_pending();
+        self.ensure_pending_timer(cx);
+        kept
+    }
+
+    pub(crate) fn pending_count_of(&self, account: &str) -> usize {
+        self.store_for(account)
+            .and_then(|s| s.lock().ok().and_then(|s| s.pending_count(account).ok()))
+            .unwrap_or(0)
+    }
+
+    /// Every account with its store, the open one first.
+    fn account_stores(&self) -> Vec<(String, std::sync::Arc<Mutex<Store>>)> {
+        std::iter::once((self.active_id.clone(), self.store.clone()))
+            .chain(self.others.iter().map(|o| (o.id.clone(), o.store.clone())))
+            .collect()
+    }
+
+    /// The status bar line: what waits, read again from the caches.
+    pub(crate) fn refresh_pending(&mut self) {
+        let mut all = Vec::new();
+        for (account, store) in self.account_stores() {
+            if let Ok(s) = store.lock()
+                && let Ok(rows) = s.pending(&account)
+            {
+                all.extend(rows);
+            }
+        }
+        self.pending_ops = all;
+    }
+
+    /// The account is online (Ready, switched to, or the timer): what waited goes now.
+    pub(crate) fn replay_pending(&mut self, account: &str, cx: &mut Context<Self>) {
+        if self.demo || self.pending_replaying.contains(account) {
+            return;
+        }
+        let (Some(h), Some(store)) = (self.ready_handle(account), self.store_for(account)) else {
+            return;
+        };
+        if self.pending_count_of(account) == 0 {
+            return;
+        }
+        self.pending_replaying.insert(account.to_owned());
+        let acc = account.to_owned();
+        let task = self.rt.spawn(async move {
+            let h = h.bulk();
+            replay(&h, &store, &acc).await
+        });
+        let account = account.to_owned();
+        cx.spawn(async move |this, cx| {
+            let outcome = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.pending_replaying.remove(&account);
+                match outcome {
+                    Ok(r) => shell.replayed(&account, r, cx),
+                    Err(e) => shell.notice = Some(format!("Sending the waiting changes crashed: {e}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn replayed(&mut self, account: &str, r: Replayed, cx: &mut Context<Self>) {
+        tracing::info!(
+            "waiting changes of {account}: {} done, {} dropped, stopped: {:?}",
+            r.done,
+            r.dropped.len(),
+            r.stopped
+        );
+        self.refresh_pending();
+        if let Some((what, why)) = r.dropped.first() {
+            let n = r.dropped.len();
+            self.notice = Some(if n == 1 {
+                format!("The server refused a waiting change ({what}): {why}. It shows its own state again.")
+            } else {
+                format!("The server refused {n} waiting changes ({what}: {why}). It shows its own state again.")
+            });
+        }
+        if r.done > 0 || !r.dropped.is_empty() {
+            // the server has them now: counts and new places of moved mails from there
+            self.resync_account(account, cx);
+        }
+        // changes made while this ran: those go too
+        if r.stopped.is_none() && self.pending_count_of(account) > 0 {
+            self.replay_pending(account, cx);
+        }
+    }
+
+    pub(crate) fn resync_account(&mut self, account: &str, cx: &mut Context<Self>) {
+        if account == self.active_id {
+            self.refresh_lists(cx);
+            self.start_sync_with(std::time::Duration::ZERO, false, cx);
+        } else if let Some(i) = self.others.iter().position(|o| o.id == account) {
+            self.sync_other(i, cx);
+        }
+    }
+
+    /// The "Send now" of the status bar.
+    pub(crate) fn retry_pending(&mut self, cx: &mut Context<Self>) {
+        let accounts: Vec<String> = self.account_stores().into_iter().map(|a| a.0).collect();
+        let mut offline = 0;
+        for account in accounts {
+            if self.pending_count_of(&account) == 0 {
+                continue;
+            }
+            if self.ready_handle(&account).is_none() {
+                offline += 1;
+            }
+            self.replay_pending(&account, cx);
+        }
+        if offline > 0 {
+            self.notice = Some("Not online: sign in first, the changes keep waiting".into());
+        }
+    }
+
+    /// The "Discard" of the status bar: the server keeps what it has, a sync shows it.
+    pub(crate) fn discard_pending(&mut self, cx: &mut Context<Self>) {
+        let mut gone = 0;
+        let mut touched = Vec::new();
+        for (account, store) in self.account_stores() {
+            if self.pending_replaying.contains(&account) {
+                continue;
+            }
+            if let Ok(mut s) = store.lock()
+                && let Ok(n) = s.pending_clear(&account)
+                && n > 0
+            {
+                gone += n;
+                touched.push(account);
+            }
+        }
+        self.refresh_pending();
+        self.notice = Some(format!(
+            "{gone} waiting change(s) thrown away, the next sync shows the server again"
+        ));
+        for account in touched {
+            if self.ready_handle(&account).is_some() {
+                self.resync_account(&account, cx);
+            }
+        }
+    }
+
+    /// At start, or a new account: what waited in its cache from before.
+    pub(crate) fn load_pending(&mut self, account: &str, cx: &mut Context<Self>) {
+        self.refresh_pending();
+        if self.demo {
+            return;
+        }
+        if self.pending_count_of(account) > 0 {
+            self.ensure_pending_timer(cx);
+            self.replay_pending(account, cx);
+        }
+    }
+
+    /// Every few minutes while changes wait: each account tries again.
+    pub(crate) fn ensure_pending_timer(&mut self, cx: &mut Context<Self>) {
+        if self.pending_timer.is_some() || self.demo {
+            return;
+        }
+        self.pending_timer = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(RETRY_EVERY).await;
+                let go_on = this.update(cx, |shell, cx| {
+                    shell.refresh_pending();
+                    if shell.pending_ops.is_empty() {
+                        shell.pending_timer = None;
+                        return false;
+                    }
+                    let accounts: Vec<String> =
+                        shell.account_stores().into_iter().map(|a| a.0).collect();
+                    for account in accounts {
+                        shell.replay_pending(&account, cx);
+                    }
+                    cx.notify();
+                    true
+                });
+                if !matches!(go_on, Ok(true)) {
+                    return;
+                }
+            }
+        }));
+    }
+}
+
+#[cfg(test)]
+#[path = "pending_tests.rs"]
+mod tests;

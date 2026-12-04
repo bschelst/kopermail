@@ -1,0 +1,809 @@
+extern crate gpui_kit as gpui;
+
+mod account_edit;
+mod att_actions;
+mod att_cards;
+mod hover_card;
+mod picviewer;
+mod demo_pictures;
+mod account_menu;
+mod account_pick;
+mod accounts;
+mod perf;
+mod gateway;
+mod lock_guard;
+mod keymap;
+mod actions;
+mod ai;
+mod archive;
+mod pst;
+mod bell;
+mod bell_panel;
+mod caldav;
+mod calendar;
+mod chrome;
+mod clip;
+mod compose;
+mod compose_tabs;
+mod demo;
+mod demo_accounts;
+mod demo_cal;
+mod demo_more;
+mod devlog;
+mod emoji_font_get;
+mod emoji_look;
+mod dialog;
+mod drive;
+mod drive_browse;
+mod drive_view;
+mod editor;
+mod folder_labels;
+mod imap_form;
+mod google_signin;
+mod pop_fields;
+mod server_session;
+mod invite;
+mod invite_popup;
+mod langs;
+mod list_view;
+mod lock;
+mod lock_pattern;
+mod mail_ops;
+mod mark_many;
+mod no_account;
+mod mail_view;
+mod render_pool;
+mod mail_window;
+mod mail_window_bar;
+mod modal;
+mod onboarding;
+mod search_ai;
+mod search_folders;
+mod search_ops;
+mod search_run;
+mod mailbox_ui;
+mod org;
+mod outbox;
+mod outbox_panel;
+mod local_drafts;
+mod local_drafts_panel;
+mod outbox_notice;
+mod pending;
+mod pending_bar;
+mod pending_panel;
+mod people;
+mod pgp_mine;
+mod pgp_ui;
+mod demo_smime;
+mod demo_stress;
+mod demo_todo;
+mod smime_store;
+mod smime_ui;
+mod print;
+mod quick_steps;
+mod remind;
+mod ribbon;
+mod settings;
+mod spell;
+mod spell_get;
+mod spell_offers;
+mod spell_ui;
+mod state;
+mod stats;
+mod offline;
+mod storage;
+mod sync;
+mod theme;
+mod tips;
+mod tvars;
+mod todo;
+mod todo_view;
+mod tray;
+mod ui;
+mod undo;
+mod views;
+
+use std::sync::Arc;
+
+use anyhow::{Context as _, Result};
+use gpui::{
+    App, AppContext as _, Application, Bounds, WindowBounds, WindowOptions, px,
+    size,
+};
+
+use crate::state::{CacheInfo, Paths, Shell};
+
+const WINDOW: (f32, f32) = (1440.0, 900.0);
+const WINDOW_MIN: (f32, f32) = (900.0, 560.0);
+
+fn paths() -> Result<Paths> {
+    let dirs = ::settings::project_dirs()?;
+    let data = dirs.data_dir();
+    std::fs::create_dir_all(data).context("cannot create data dir")?;
+    Ok(Paths {
+        settings: ::settings::default_path()?,
+        profile: data.join("browser-profile"),
+        database: data.join("mail.db"),
+        mcp_token: dirs.config_dir().join("mcp-token"),
+        cache_key: dirs.config_dir().join("cache.key"),
+    })
+}
+
+/// --demo: in-memory made-up mailbox, no session, the real cache is not touched.
+/// Otherwise the encrypted cache, with the key from the system keyring.
+fn open_store(paths: &Paths, demo: bool) -> Result<(store::Store, CacheInfo)> {
+    if demo {
+        let mut s = store::Store::open_in_memory()?;
+        demo::seed(&mut s, chrono::Utc::now().timestamp())?;
+        let info = CacheInfo {
+            encrypted: false,
+            key_in_file: false,
+            note: "Demo: in memory, nothing on disk".into(),
+        };
+        return Ok((s, info));
+    }
+    // before the tokio runtime exists, the keyring backend blocks
+    let (key, source) = vault::cache_key(&paths.cache_key).context("cannot get the cache key")?;
+    let (store, replaced) = store::Store::open_encrypted(&paths.database, key.hex())
+        .context("cannot open the encrypted mail cache")?;
+    if replaced {
+        tracing::info!("the old unencrypted cache was removed, the next sync fills the new one");
+    }
+    let info = CacheInfo {
+        encrypted: true,
+        key_in_file: source == vault::KeySource::KeyFile,
+        note: format!("Encrypted with SQLCipher, key in the {}", source.label()),
+    };
+    Ok((store, info))
+}
+
+/// --demo-open=reader|compose|settings, to look at one screen without clicking.
+fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
+    let open = std::env::args().find_map(|a| a.strip_prefix("--demo-open=").map(str::to_owned));
+    let Some(open) = open else { return };
+    shell.update(cx, |s, cx| match open.as_str() {
+        "reader" | "compose" | "compose-draw" => {
+            if let Some(first) = s.visible_messages().first().map(|m| m.id.clone()) {
+                s.open_message(first, cx);
+            }
+            if open.starts_with("compose") {
+                s.open_compose(mail::ComposeKind::New, cx);
+            }
+        }
+        // through open_section below, it makes the search box of the settings too
+        "settings" | "storage" | "storage-kept" | "storage-cleanup" | "about" => {}
+        "compose-rich" | "compose-preview" => {
+            let body = "<h1>Sprint plan</h1><div>Hi team,</div><div><br></div>\
+                <div>Here is the <span style=\"color:#c50f1f\"><b>updated</b></span> plan, see the \
+                <span style=\"background-color:#ffff00\">highlighted</span> dates.</div>\
+                <h2>Open points</h2><ul><li>Scope freeze on <b>Thursday</b></li>\
+                <li>Estimates in the <a href=\"https://example.com/sheet\">sheet</a></li></ul>\
+                <div style=\"margin-left:40px\"><i>Indented note: please review before Thursday.</i></div>\
+                <ol><li>First</li><li>Second</li></ol>\
+                <div style=\"text-align:center\"><span style=\"font-size:16pt;font-family:Georgia\">Thanks!</span></div>";
+            let draft = mail::Draft {
+                to: vec!["Ann <ann@example.com>".into()],
+                subject: "Sprint plan".into(),
+                body: body.into(),
+                html: true,
+                ..mail::Draft::default()
+            };
+            s.open_compose_with(mail::ComposeKind::New, Some((draft, None)), cx);
+        }
+        // a mail with a table, the Insert tab open
+        "compose-table" => {
+            let body = "<div>Hi Ann,</div><div><br></div><div>The plan for next week:</div>\
+                <table style=\"border-collapse:collapse\"><tr><th>Day</th><th>Who</th><th>What</th></tr>\
+                <tr><td>Monday</td><td>Ann</td><td>Scope freeze</td></tr>\
+                <tr><td>Wednesday</td><td>Bart</td><td>Estimates in the <b>sheet</b></td></tr>\
+                <tr><td>Friday</td><td>Team</td><td><ul><li>Demo</li><li>Retro</li></ul></td></tr></table>\
+                <div>Greetings</div>";
+            let draft = mail::Draft {
+                to: vec!["Ann <ann@example.com>".into()],
+                subject: "Plan".into(),
+                body: body.into(),
+                html: true,
+                ..mail::Draft::default()
+            };
+            s.open_compose_with(mail::ComposeKind::New, Some((draft, None)), cx);
+        }
+        // a reply with many people on To and Cc, made-up names, the tokens wrap
+        "compose-many" | "compose-many-window" => {
+            if open == "compose-many-window" {
+                s.settings.mail.compose_in_window = true;
+            }
+            let (to, cc) = crate::demo::many_recipients();
+            let draft = mail::Draft {
+                to,
+                cc,
+                subject: "RE: Container shipment for order 4711 / harbour planning".into(),
+                body: "<div><br></div><div>Kind regards</div>".into(),
+                html: true,
+                ..mail::Draft::default()
+            };
+            s.open_compose_with(mail::ComposeKind::New, Some((draft, None)), cx);
+        }
+        // a picture in the text, --demo-picfx=b3;c0f6cbd;s;3d;r;z75 gives it a format
+        "compose-picture" => {
+            let fx = std::env::args()
+                .find_map(|a| a.strip_prefix("--demo-picfx=").map(str::to_owned))
+                .and_then(|v| richtext::ImageFx::from_attr(&v))
+                .map(|f| format!(" data-kfx=\"{}\"", f.to_attr()))
+                .unwrap_or_default();
+            let body = format!(
+                "<div>Hi Ann,</div><div><br></div><div>The view from the office today:</div>\
+                 <div><img src=\"cid:demo-photo@kopermail\"{fx}></div><div><br></div>\
+                 <div>Greetings</div>"
+            );
+            let draft = mail::Draft {
+                to: vec!["Ann <ann@example.com>".into()],
+                subject: "Picture".into(),
+                body,
+                html: true,
+                attachments: vec![mail::Attachment {
+                    name: "view.png".into(),
+                    content_type: "image/png".into(),
+                    bytes: crate::demo::sample_picture(),
+                    inline_id: Some("demo-photo@kopermail".into()),
+                }],
+                ..mail::Draft::default()
+            };
+            s.open_compose_with(mail::ComposeKind::New, Some((draft, None)), cx);
+        }
+        // messy text with a picture and a quote under it, for the AI layout task
+        "compose-layout" => {
+            let body = "<div>Planning for the move</div><div>Hi team,</div>\
+                <div>Next week we move to the new office. Please read this before Friday. \
+                What you need to do: - pack your desk on Thursday - label every box with your \
+                name - take your laptop home</div>\
+                <div>The new office <img src=\"cid:demo-photo@kopermail\"> It is on the second \
+                floor, next to the station.</div><div>Thanks, Sam</div>\
+                <div><br></div><div>________________________________</div>\
+                <div><b>From:</b> Ann</div><div><b>Subject:</b> Moving</div><div><br></div>\
+                <div>When do we move? The quote stays as it is.</div>";
+            let draft = mail::Draft {
+                to: vec!["Team <team@example.com>".into()],
+                subject: "RE: Moving".into(),
+                body: body.into(),
+                html: true,
+                attachments: vec![mail::Attachment {
+                    name: "office.png".into(),
+                    content_type: "image/png".into(),
+                    bytes: crate::demo::sample_picture(),
+                    inline_id: Some("demo-photo@kopermail".into()),
+                }],
+                ..mail::Draft::default()
+            };
+            s.open_compose_with(mail::ComposeKind::New, Some((draft, None)), cx);
+        }
+        "multi" => {
+            let ids: Vec<String> = s
+                .visible_messages()
+                .iter()
+                .take(2)
+                .map(|m| m.id.clone())
+                .collect();
+            for id in ids {
+                s.click_message(id, true, false, cx);
+            }
+        }
+        "autoreplies" | "signatures" | "mail-settings" => {}
+        // Settings > Agents, with the AI switch on or off
+        "agents" | "agents-off" => {
+            s.settings.agents.enabled = open == "agents";
+            crate::demo_more::run(s, &open, cx);
+        }
+        // a rule with the recipient conditions, to see it back in the list
+        "rules" => {
+            use mail::mailbox::{Rule, SentMe};
+            s.forms.rules = Some(crate::mailbox_ui::RulesForm {
+                list: vec![Rule {
+                    id: "demo-rule".into(),
+                    name: "Team mail".into(),
+                    enabled: true,
+                    sequence: 1,
+                    sent_to: vec!["team@contoso.com".into()],
+                    recipient_contains: vec!["contoso.com".into()],
+                    me: SentMe::ToOrCc,
+                    mark_read: true,
+                    stop: true,
+                    ..Rule::default()
+                }],
+                loaded: true,
+                edit: None,
+            });
+        }
+        // the lock screen, to look at it (no real pin: nothing unlocks it in the demo)
+        "lock" => {
+            s.settings.lock.pin_hash = Some("demo".into());
+            s.lock_now(cx);
+        }
+        // the demo thread opened in the list, in the normal and in the column view
+        "thread" | "columns-thread" => {
+            if open == "columns-thread" {
+                s.settings.list_columns.layout = ::settings::ListLayout::Columns;
+                s.settings.mail.reading_pane = ::settings::ReadingPane::Bottom;
+            }
+            s.toggle_conversation("demo-thread", cx);
+            if let Some(child) = s.conv_children.keys().find(|k| k.starts_with("demo-sent")) {
+                s.open_message(child.clone(), cx);
+            }
+        }
+        // the column view with the reading pane at the bottom, like outlook desktop
+        "columns" | "columns-light" => {
+            s.settings.list_columns.layout = ::settings::ListLayout::Columns;
+            s.settings.mail.reading_pane = ::settings::ReadingPane::Bottom;
+            if open == "columns-light" {
+                s.update_settings(|st| st.appearance.shade = ::settings::Shade::Light, cx);
+            }
+            cx.notify();
+        }
+        // the floating ai card with an answer in it, to check its question field
+        "ai-answer" => {
+            if let Some(first) = s.visible_messages().first().map(|m| m.id.clone()) {
+                s.open_message(first, cx);
+            }
+            s.settings.agents.panel = "floating".into();
+            s.ai.open = true;
+            s.ai.answer = Some(
+                "**Summary**\n\nThe plan is ready. Add your estimates before Thursday.\n\n\
+                 **Asked of you:** your estimate for the scope."
+                    .into(),
+            );
+            cx.notify();
+        }
+        // a reply to a newsletter with a picture from the web: it comes along in the
+        // quote (the demo makes the picture up, it never goes on the internet)
+        "compose-web" => {
+            if let Some(m) = s.visible_messages().first().cloned() {
+                let body = outlook_core::MessageBody {
+                    html: Some(
+                        "<div><h2>Weekly deals</h2><p>Fresh this week:</p>\
+                         <p><img src=\"https://news.example/banner.png\" width=\"480\"></p>\
+                         <p>Only 17<sup>99</sup> euro, see you soon.</p>\
+                         <img src=\"https://news.example/open.gif\" width=\"1\" height=\"1\"></div>"
+                            .into(),
+                    ),
+                    ..crate::demo::body_for(&m)
+                };
+                if let Ok(mut st) = s.store.lock()
+                    && let Err(e) = st.put_body(&body)
+                {
+                    tracing::warn!("demo body: {e}");
+                }
+                s.settings.mail.load_remote_images = true;
+                s.open_message(m.id.clone(), cx);
+                s.open_compose(mail::ComposeKind::Reply(m.id), cx);
+            }
+        }
+        // the AI button in the status bar and the state dot: the panel closed, open, or
+        // small with busy / an answer / an error; ai-off is the reader with AI switched off
+        "ai-closed" | "ai-open" | "ai-busy" | "ai-done" | "ai-error" | "ai-off" => {
+            if let Some(first) = s.visible_messages().first().map(|m| m.id.clone()) {
+                s.open_message(first, cx);
+            }
+            // a made up assistant, never started in the demo
+            s.settings.agents.profiles = vec![agents::AgentProfile {
+                id: "demo".into(),
+                name: "Helper".into(),
+                command: "helper".into(),
+                ..Default::default()
+            }];
+            s.settings.agents.chosen = Some("demo".into());
+            s.settings.agents.panel = "button".into();
+            s.settings.agents.enabled = open != "ai-off";
+            s.ai.open = open != "ai-closed";
+            s.settings.agents.panel_small = matches!(open.as_str(), "ai-busy" | "ai-done" | "ai-error");
+            match open.as_str() {
+                "ai-busy" => {
+                    s.ai.busy = true;
+                    s.ai.started = Some(std::time::Instant::now());
+                }
+                "ai-done" => s.ai.answer = Some("**Summary**\n\nThe plan is ready.".into()),
+                "ai-error" => s.ai.error = Some("The assistant did not answer".into()),
+                _ => {}
+            }
+            cx.notify();
+        }
+        // the ai panel at the side of a mail, as "Always right" does it
+        "ai-right" | "ai-float" | "ai-pill" => {
+            if let Some(first) = s.visible_messages().first().map(|m| m.id.clone()) {
+                s.open_message(first, cx);
+            }
+            s.settings.agents.panel = match open.as_str() {
+                "ai-right" => "right",
+                _ => "floating",
+            }
+            .into();
+            s.settings.agents.panel_small = open == "ai-pill";
+            // "right" shows without the button, as a fresh start has it
+            s.ai.open = open != "ai-right";
+            cx.notify();
+        }
+        // the calendar with the ai only on the button, with or without an open event
+        "calendar" | "calendar-event" => {
+            s.settings.agents.panel = "button".into();
+            s.open_calendar(cx);
+            if open == "calendar-event" {
+                s.cal.open = s.cal.all.first().map(|e| e.id.clone());
+            }
+            cx.notify();
+        }
+        // a busy made-up week, in the week, work week or day view
+        "calendar-busy" | "calendar-busy-ww" | "calendar-busy-day" => {
+            s.settings.agents.panel = "button".into();
+            s.cal.mode_restored = true;
+            s.cal.mode = match open.as_str() {
+                "calendar-busy-ww" => crate::calendar::CalMode::WorkWeek,
+                "calendar-busy-day" => crate::calendar::CalMode::Day,
+                _ => crate::calendar::CalMode::Week,
+            };
+            s.cal.all = crate::demo_cal::busy_week(chrono::Local::now().date_naive());
+            s.open_calendar(cx);
+            cx.notify();
+        }
+        // the statistics page, made-up numbers (stats-light in the light theme)
+        "stats" | "stats-light" => {
+            if open == "stats-light" {
+                s.update_settings(|st| st.appearance.shade = ::settings::Shade::Light, cx);
+            }
+            s.open_stats(cx);
+        }
+        // the empty, new and busy states of that page
+        "stats-empty" | "stats-new" | "stats-loading" => {
+            s.open_stats(cx);
+            s.stats_demo_state(&open);
+            cx.notify();
+        }
+        // the keyboard shortcuts page, opened with the window in demo_more
+        o if o.starts_with("shortcuts") => {}
+        other if crate::caldav::demo::run(s, other, cx) => {}
+        other if crate::pst::demo::run(s, other, cx) => {}
+        other if crate::demo_more::run(s, other, cx) => {}
+        other if crate::demo_stress::run(s, other, cx) => {}
+        other if crate::demo_pictures::run(s, other, cx) => {}
+        other if crate::settings::gateway_demo::run(s, other, cx) => {}
+        // a mail the server refused, its card with Open again and Retry
+        "outbox-refused" => s.demo_refused(cx),
+        "outbox-drawing" => s.demo_outbox_drawing(cx),
+        // drafts kept on this computer, the row in the folder pane and its panel open
+        "local-drafts" => s.demo_local_drafts(3, cx),
+        "local-drafts-1" => s.demo_local_drafts(1, cx),
+        "local-drafts-12" => s.demo_local_drafts(12, cx),
+        // the welcome popup of a new install, which account first
+        "onboarding" => s.onboarding = true,
+        _ => tracing::warn!("unknown --demo-open value"),
+    });
+    crate::demo_more::with_window(shell, &open, cx);
+    crate::caldav::demo::with_window(shell, &open, cx);
+    crate::settings::gateway_demo::with_window(shell, &open, cx);
+    let section = match open.as_str() {
+        "settings" => settings::Section::Appearance,
+        "storage" => settings::Section::Storage,
+        "storage-kept" => settings::Section::StorageOffline,
+        "storage-cleanup" => settings::Section::StorageCleanup,
+        "about" => settings::Section::About,
+        "rules" => settings::Section::Rules,
+        "autoreplies" => settings::Section::AutoReplies,
+        "signatures" => settings::Section::Signatures,
+        "mail-settings" | "dict-picker" => settings::Section::Mail,
+        "agents" | "agents-off" | "agents-langs" => settings::Section::Agents,
+        "smime-settings" => settings::Section::Smime,
+        _ => return,
+    };
+    let handle = shell.read(cx).main_window;
+    let shell = shell.clone();
+    let _ = handle.update(cx, |_, window, cx| {
+        shell.update(cx, |s, cx| {
+            s.open_section(section, window, cx);
+            if section == settings::Section::Rules {
+                s.edit_rule(None, window, cx);
+            }
+            if open == "dict-picker" {
+                s.open_dict_picker(window, cx);
+            }
+        });
+    });
+}
+
+/// Closed to the tray: the main window is gone, the app keeps running (the tray holds
+/// the main state). Then the last window closing is no reason to quit.
+static IN_TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The tray icon is there: only then a close can go to the tray.
+static TRAY_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn main_window_options(cx: &App, system_bar: bool) -> WindowOptions {
+    let bounds = Bounds::centered(None, size(px(WINDOW.0), px(WINDOW.1)), cx);
+    chrome::window_options(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(WINDOW_MIN.0), px(WINDOW_MIN.1))),
+            app_id: Some(::settings::APP_NAME.into()),
+            ..Default::default()
+        },
+        ::settings::DISPLAY_NAME.into(),
+        system_bar,
+    )
+}
+
+/// The close button of our own title bar (linux), does what the close of the window
+/// manager does: to the tray when that is set.
+pub(crate) fn close_main_window(close_to_tray: bool, window: &mut gpui::Window) {
+    let to_tray = close_to_tray && TRAY_UP.load(std::sync::atomic::Ordering::Relaxed);
+    IN_TRAY.store(to_tray, std::sync::atomic::Ordering::Relaxed);
+    if to_tray {
+        tracing::info!("main window closed to the tray");
+    }
+    window.remove_window();
+}
+
+/// The close button of the main window: with "close to tray" the window really
+/// closes (gone from the taskbar too), the app goes on in the tray.
+fn watch_close(shell: &gpui::Entity<Shell>, cx: &mut App) {
+    let handle = shell.read(cx).main_window;
+    let keep = shell.clone();
+    let _ = handle.update(cx, |_, window, cx| {
+        window.on_window_should_close(cx, move |_, cx| {
+            let to_tray = keep.read(cx).settings.general.close_to_tray;
+            IN_TRAY.store(to_tray, std::sync::atomic::Ordering::Relaxed);
+            if to_tray {
+                tracing::info!("main window closed to the tray");
+            }
+            true
+        });
+    });
+}
+
+/// The tray icon and the loop that answers its menu.
+fn start_tray(shell: &gpui::Entity<Shell>, cx: &mut App) {
+    let Some(tray) = tray::Tray::new() else {
+        return;
+    };
+    TRAY_UP.store(true, std::sync::atomic::Ordering::Relaxed);
+    watch_close(shell, cx);
+    listen_tray(tray, shell.clone(), cx);
+}
+
+/// Linux: a own thread waits blocking on the tray, the ui wakes only when a command
+/// comes in. No timer that ticks for nothing anymore.
+#[cfg(target_os = "linux")]
+fn listen_tray(tray: tray::Tray, shell: gpui::Entity<Shell>, cx: &mut App) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let started = std::thread::Builder::new()
+        .name("tray".into())
+        .spawn(move || {
+            // the tray lives in this thread, dropping it would remove the icon
+            while let Some(command) = tray.next() {
+                if tx.send(command).is_err() {
+                    break;
+                }
+            }
+        });
+    if let Err(e) = started {
+        tracing::warn!("no tray thread: {e}");
+        return;
+    }
+    cx.spawn(async move |cx| {
+        while let Some(command) = rx.recv().await {
+            cx.update(|cx| tray_command(&shell, command, cx));
+        }
+    })
+    .detach();
+}
+
+/// Windows/mac: the tray-icon crate needs the main thread loop, so a slow poll there.
+#[cfg(not(target_os = "linux"))]
+fn listen_tray(tray: tray::Tray, shell: gpui::Entity<Shell>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(250))
+                .await;
+            for command in tray.poll() {
+                cx.update(|cx| tray_command(&shell, command, cx));
+            }
+        }
+    })
+    .detach();
+}
+
+/// The main window back: brought forward when it is there, made anew around the same
+/// main state (accounts, open mail, tabs) when it was closed to the tray.
+fn show_main_window(shell: &gpui::Entity<Shell>, cx: &mut App) {
+    let handle = shell.read(cx).main_window;
+    if handle
+        .update(cx, |_, window, _| window.activate_window())
+        .is_ok()
+    {
+        return;
+    }
+    let view = shell.clone();
+    let system_bar = shell.read(cx).settings.appearance.system_title_bar;
+    match gpui_kit::open_window(main_window_options(cx, system_bar), cx, move |_, _| view) {
+        Ok((new_handle, _)) => {
+            IN_TRAY.store(false, std::sync::atomic::Ordering::Relaxed);
+            shell.update(cx, |s, cx| {
+                s.main_window = new_handle;
+                cx.notify();
+            });
+            watch_close(shell, cx);
+        }
+        Err(e) => tracing::warn!("cannot open the main window again: {e:#}"),
+    }
+}
+
+fn tray_command(shell: &gpui::Entity<Shell>, command: tray::TrayCommand, cx: &mut App) {
+    match command {
+        tray::TrayCommand::Open => show_main_window(shell, cx),
+        tray::TrayCommand::NewMail => {
+            show_main_window(shell, cx);
+            shell.update(cx, |s, cx| s.open_compose(mail::ComposeKind::New, cx));
+        }
+        tray::TrayCommand::Sync => {
+            shell.update(cx, |s, cx| s.start_sync(std::time::Duration::ZERO, cx));
+        }
+        tray::TrayCommand::Quit => cx.quit(),
+    }
+}
+
+/// The vulkan layer of Lossless Scaling (lsfg-vk) loads itself into every vulkan program
+/// and wakes a thread 10 times a second; a mail window has nothing to gain from frame
+/// generation. Only that one layer is left out, by name, and only when the user did not
+/// set the loader variable himself. Runs first in main, before any thread exists.
+fn skip_frame_generation_layer() {
+    #[cfg(target_os = "linux")]
+    {
+        const VAR: &str = "VK_LOADER_LAYERS_DISABLE";
+        if std::env::var_os(VAR).is_none() {
+            // SAFETY: called at the very start of main, the process has one thread yet,
+            // nobody reads the environment at the same time
+            unsafe { std::env::set_var(VAR, "VK_LAYER_LS_frame_generation") };
+        }
+    }
+}
+
+fn main() -> Result<()> {
+    perf::start();
+    // only print, no window and no second browser on the profile of the running one
+    if std::env::args().any(|a| a == "--version" || a == "-V") {
+        println!("kopermail {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    skip_frame_generation_layer();
+    let demo = std::env::args().any(|a| a == "--demo");
+    ::settings::migrate_old_dirs();
+    let paths = paths()?;
+    // the demo never reads or writes the real settings: no real pin, name or accounts
+    let mut settings = if demo {
+        let mut s = ::settings::Settings::default();
+        // a made-up address, else the labels read "your account" in lower case
+        s.general.account = Some("you@example.com".into());
+        // --demo-light: the light look, to check screens without the system theme
+        if std::env::args().any(|a| a == "--demo-light") {
+            s.appearance.shade = ::settings::Shade::Light;
+        }
+        // --demo-system-bar: the title bar of the desktop, the fallback setting
+        if std::env::args().any(|a| a == "--demo-system-bar") {
+            s.appearance.system_title_bar = true;
+        }
+        // --demo-emoji-mono: the black and white emoji, the demo keeps no settings
+        if std::env::args().any(|a| a == "--demo-emoji-mono") {
+            s.appearance.emoji.style = ::settings::EmojiStyle::Mono;
+        }
+        s
+    } else {
+        ::settings::load(&paths.settings)
+    };
+    let log_dir = paths
+        .database
+        .parent()
+        .map(devlog::log_dir)
+        .unwrap_or_default();
+    devlog::init(
+        settings.developer.level(),
+        settings.developer.log_to_file,
+        &log_dir,
+    );
+    // the lock is not taken from the file alone, the keyring copy wins (after the log
+    // is up, so a changed file shows in it)
+    if !demo {
+        lock_guard::enforce(&paths.settings, &mut settings);
+    }
+    // a crash lands in the log with where it happened, not only on the terminal
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let trace = std::backtrace::Backtrace::force_capture();
+        tracing::error!("crash: {info}\n{trace}");
+        default_hook(info);
+    }));
+    compose::set_dark_page(settings.mail.compose_dark_page);
+    spell::set_enabled(
+        settings.mail.spell_check,
+        spell::wanted(&settings.mail.spell_languages),
+        settings.mail.own_words.clone(),
+    );
+    perf::step("settings and spelling");
+    let (store, cache_info) = open_store(&paths, demo)?;
+    perf::step("store open");
+    // the session and the mcp server need tokio, gpui has its own executor
+    let rt = Arc::new(
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .worker_threads(2)
+            .build()?,
+    );
+
+    let mut boot = Some((settings, paths, store, cache_info, rt));
+    let application = Application::with_platform(gpui_kit::platform::current_platform(false));
+    application
+        .with_assets(gpui_kit::assets::AllAssets)
+        .run(move |cx: &mut App| {
+            let Some((settings, paths, store, cache_info, rt)) = boot.take() else {
+                return;
+            };
+            gpui_kit::init(cx);
+            emoji_look::apply_at_start(settings.appearance.emoji, cx);
+            // every key is timed to the frame that shows it, bound keys too
+            cx.intercept_keystrokes(|_, _, _| perf::mark("key")).detach();
+            // all own keys, after the kit made its ones
+            keymap::init(&settings.shortcuts, cx);
+            let options = main_window_options(cx, settings.appearance.system_title_bar);
+            perf::step("app up");
+            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+                perf::step("window up");
+                theme::apply(&settings.appearance, window.appearance(), cx);
+                cx.new(|cx| Shell::new(settings, paths, store, cache_info, rt, demo, window, cx))
+            });
+            perf::step("window made");
+            let shell = match opened {
+                Ok((_, shell)) => shell,
+                Err(e) => {
+                    tracing::error!("cannot open window: {e:#}");
+                    cx.quit();
+                    return;
+                }
+            };
+            if demo {
+                demo_open(&shell, cx);
+                perf::step("demo filled");
+            } else {
+                // signed in before: start hidden with the saved profile, a window only
+                // comes when microsoft asks for a sign-in
+                let profile = shell.read(cx).paths.profile.clone();
+                if profile.exists() {
+                    shell.update(cx, |s, cx| s.start_session(cx));
+                }
+                // the other accounts sync beside it
+                shell.update(cx, |s, cx| {
+                    // mails that waited in the outbox of the open account from before
+                    let id = s.active_id.clone();
+                    s.load_outbox(&id, cx);
+                    s.load_pending(&id, cx);
+                    s.load_local_drafts(&id, cx);
+                    s.start_other_accounts(cx);
+                    s.start_dav(cx);
+                    // the newest mails drawn from the cache right away, not only after the
+                    // first sync (the session can take a while, the first clicks waited)
+                    s.predraw_recent(cx);
+                });
+                // the one pgp key of older versions goes to its account, once
+                shell.update(cx, |s, cx| s.pgp_migrate(cx));
+                // a new install asks which account first, no microsoft sign-in by default
+                shell.update(cx, |s, cx| s.start_onboarding(cx));
+            }
+            // locked at start when set, and the idle check for the auto lock
+            shell.update(cx, |s, cx| s.start_lock(cx));
+            start_tray(&shell, cx);
+            cx.on_window_closed(|cx, _| {
+                // closed to the tray: the app goes on, Quit is in the tray menu
+                let in_tray = IN_TRAY.load(std::sync::atomic::Ordering::Relaxed);
+                if cx.windows().is_empty() && !in_tray {
+                    cx.quit();
+                }
+            })
+            .detach();
+            cx.activate(true);
+        });
+    Ok(())
+}

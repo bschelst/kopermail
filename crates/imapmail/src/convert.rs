@@ -1,0 +1,355 @@
+//! An imap mail as the json the mail code reads (the outlook rest shape): the summary
+//! for the list, the whole mail when it is opened.
+
+use mail_parser::{AddressList, Message, MessageParser};
+use serde_json::{Value, json};
+
+/// what goes into the list from one mail, a header is enough for most of it
+#[derive(Default)]
+pub struct Flags {
+    pub seen: bool,
+    pub flagged: bool,
+    pub draft: bool,
+    /// \\Answered: I replied
+    pub answered: bool,
+    /// $Forwarded: I forwarded it
+    pub forwarded: bool,
+}
+
+const MAX_PREVIEW: usize = 255;
+
+fn people(list: Option<AddressList<'_>>) -> Vec<Value> {
+    list.map(|a| {
+        a.mailboxes()
+            .take(500)
+            .map(|m| {
+                json!({"EmailAddress": {
+                    "Name": m.name().unwrap_or_default(),
+                    "Address": m.address().unwrap_or_default(),
+                }})
+            })
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+fn iso(ts: i64) -> String {
+    chrono::DateTime::from_timestamp(ts, 0)
+        .map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+        .unwrap_or_default()
+}
+
+/// The thread a mail belongs to: the first id in References, else In-Reply-To, else
+/// its own Message-ID. Mails of one conversation share that root.
+fn conversation(m: &Message<'_>) -> String {
+    m.references()
+        .and_then(|l| l.first().map(str::to_owned))
+        .or_else(|| m.in_reply_to().and_then(|l| l.first().map(str::to_owned)))
+        .or_else(|| m.message_id().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+fn high_importance(m: &Message<'_>) -> bool {
+    let raw = |name: &str| {
+        m.headers()
+            .get(name)
+            .map(|h| {
+                String::from_utf8_lossy(h.raw_value())
+                    .trim()
+                    .to_ascii_lowercase()
+            })
+            .unwrap_or_default()
+    };
+    raw("Importance") == "high" || matches!(raw("X-Priority").chars().next(), Some('1' | '2'))
+}
+
+/// The Date of a mime mail, unix seconds; None when it has none or it is not readable.
+pub(crate) fn mail_date(raw: &[u8]) -> Option<i64> {
+    MessageParser::default().parse_headers(raw)?.date().map(|d| d.to_timestamp()).filter(|t| *t > 0)
+}
+
+/// One row of the list. `raw` is the header (and maybe the start of the text).
+pub fn summary(
+    id: &str,
+    folder_id: &str,
+    raw: &[u8],
+    flags: &Flags,
+    fallback_ts: i64,
+    size: Option<u32>,
+) -> Value {
+    let parsed = MessageParser::default().parse(raw);
+    let Some(m) = parsed.as_ref() else {
+        return json!({"Id": id, "ParentFolderId": folder_id, "ReceivedDateTime": iso(fallback_ts),
+                      "IsRead": flags.seen, "Subject": "(could not be read)"});
+    };
+    let from = m.from().and_then(|f| f.first());
+    let ts = m.date().map(|d| d.to_timestamp()).unwrap_or(fallback_ts);
+    let preview: String = m
+        .body_text(0)
+        .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+        .unwrap_or_default()
+        .chars()
+        .take(MAX_PREVIEW)
+        .collect();
+    let has_files = m.content_type().is_some_and(|c| {
+        c.ctype().eq_ignore_ascii_case("multipart")
+            && c.subtype().is_some_and(|s| s.eq_ignore_ascii_case("mixed"))
+    });
+    json!({
+        "Id": id,
+        "ParentFolderId": folder_id,
+        "Subject": m.subject().unwrap_or_default(),
+        "BodyPreview": preview,
+        "ReceivedDateTime": iso(ts),
+        "IsRead": flags.seen,
+        "IsDraft": flags.draft,
+        "Flag": {"FlagStatus": if flags.flagged { "flagged" } else { "notFlagged" }},
+        "From": {"EmailAddress": {
+            "Name": from.and_then(|f| f.name()).unwrap_or_default(),
+            "Address": from.and_then(|f| f.address()).unwrap_or_default(),
+        }},
+        "HasAttachments": has_files,
+        "ToRecipients": people(m.to()),
+        // the outbox of the app looks for its own mark in here (Sent Items)
+        "InternetMessageId": m.message_id().map(|i| format!("<{i}>")),
+        // the size like the web api gives it (an extended property, as text)
+        // the size and the last action like the web api gives them (extended
+        // properties, as text): 102 replied, 104 forwarded
+        "SingleValueExtendedProperties": [
+            {"PropertyId": "Integer 0xe08", "Value": size.unwrap_or(0).to_string()},
+            {"PropertyId": "Integer 0x1081", "Value": if flags.forwarded { "104" } else if flags.answered { "102" } else { "0" }},
+        ],
+        "ConversationId": conversation(m),
+        "Importance": if high_importance(m) { "high" } else { "normal" },
+        "InferenceClassification": "focused",
+        "Categories": [],
+    })
+}
+
+/// The whole mail for the reader: html when it has it, else the text.
+pub fn full(id: &str, raw: &[u8]) -> Option<Value> {
+    let m = MessageParser::default().parse(raw)?;
+    // an encrypted PGP mail: its text says so, the app opens it with the key
+    let encrypted = m.content_type().is_some_and(|c| {
+        c.ctype().eq_ignore_ascii_case("multipart")
+            && c.subtype()
+                .is_some_and(|s| s.eq_ignore_ascii_case("encrypted"))
+    });
+    if encrypted {
+        return Some(json!({
+            "Id": id,
+            "Body": {"ContentType": "text", "Content": "This is an OpenPGP/MIME encrypted message"},
+            "From": people(m.from()).into_iter().next().unwrap_or(Value::Null),
+            "ToRecipients": people(m.to()),
+            "CcRecipients": people(m.cc()),
+            "Subject": m.subject().unwrap_or_default(),
+            "InternetMessageId": m.message_id().map(|i| format!("<{i}>")),
+            "InternetMessageHeaders": thread_refs(&m),
+        }));
+    }
+    let (kind, content) = match m.body_html(0) {
+        Some(h) => ("html", h.into_owned()),
+        None => (
+            "text",
+            m.body_text(0).map(|t| t.into_owned()).unwrap_or_default(),
+        ),
+    };
+    Some(json!({
+        "Id": id,
+        "Body": {"ContentType": kind, "Content": content},
+        "From": people(m.from()).into_iter().next().unwrap_or(Value::Null),
+        "ToRecipients": people(m.to()),
+        "CcRecipients": people(m.cc()),
+        "BccRecipients": people(m.bcc()),
+        "ReplyTo": people(m.reply_to()),
+        "Subject": m.subject().unwrap_or_default(),
+        "InternetMessageId": m.message_id().map(|i| format!("<{i}>")),
+        "InternetMessageHeaders": thread_refs(&m),
+    }))
+}
+
+/// "a3" for the third attachment: the id the app asks it back with.
+fn attachment_id(i: usize) -> String {
+    format!("a{i}")
+}
+
+fn part_json(i: usize, p: &mail_parser::MessagePart<'_>) -> Value {
+    let ct = p
+        .content_type()
+        .map(|c| match c.subtype() {
+            Some(sub) => format!("{}/{}", c.ctype(), sub),
+            None => c.ctype().to_owned(),
+        })
+        .unwrap_or_else(|| "application/octet-stream".into());
+    let name = p
+        .attachment_name()
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("attachment-{i}"));
+    // a forwarded mail as a file (.eml) is fine here, it has bytes
+    json!({
+        "@odata.type": "#Microsoft.OutlookServices.FileAttachment",
+        "Id": attachment_id(i),
+        "Name": name,
+        "ContentType": ct,
+        "Size": p.decoded_len(),
+        "IsInline": p.is_inline() && p.content_id().is_some(),
+        "ContentId": p.content_id(),
+    })
+}
+
+/// The attachments of a mail, like the web api lists them (no bytes).
+pub fn attachment_list(raw: &[u8]) -> Value {
+    let list: Vec<Value> = MessageParser::default()
+        .parse(raw)
+        .map(|m| {
+            m.attachments()
+                .enumerate()
+                .take(500)
+                .map(|(i, p)| part_json(i + 1, &p))
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({ "value": list })
+}
+
+/// One attachment with its bytes (base64), None when the id is not in the mail.
+pub fn attachment_one(raw: &[u8], aid: &str) -> Option<Value> {
+    use base64::Engine as _;
+    let n: usize = aid.strip_prefix('a')?.parse().ok()?;
+    let m = MessageParser::default().parse(raw)?;
+    let p = m.attachments().nth(n.checked_sub(1)?)?;
+    let mut v = part_json(n, &p);
+    v["ContentBytes"] = json!(base64::engine::general_purpose::STANDARD.encode(p.decoded()));
+    Some(v)
+}
+
+/// What a draft from the server needs besides its fields: the thread headers, and its
+/// files with their bytes (name, type, bytes, content id of a picture in the text).
+pub type DraftFiles = Vec<(String, String, Vec<u8>, Option<String>)>;
+
+/// In-Reply-To and References of a mail.
+pub type Thread = (Option<String>, Option<String>);
+
+pub fn draft_parts(raw: &[u8]) -> Option<(Thread, DraftFiles)> {
+    let m = MessageParser::default().parse(raw)?;
+    let irt = m
+        .in_reply_to()
+        .and_then(|l| l.first().map(|i| format!("<{i}>")));
+    let refs = m
+        .references()
+        .map(|l| {
+            l.iter()
+                .map(|r| format!("<{r}>"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|r| !r.is_empty());
+    let files = m
+        .attachments()
+        .take(100)
+        .enumerate()
+        .map(|(i, p)| {
+            let v = part_json(i + 1, &p);
+            let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
+            let cid = p
+                .content_id()
+                .map(|c| c.trim_matches(['<', '>']).to_owned())
+                .filter(|_| p.is_inline());
+            (s("Name"), s("ContentType"), p.decoded().into_owned(), cid)
+        })
+        .collect();
+    Some(((irt, refs), files))
+}
+
+/// References of a mail, the way the web api gives headers (for answers in a thread).
+fn thread_refs(m: &mail_parser::Message) -> Value {
+    let refs: Vec<String> = m
+        .references()
+        .map(|l| l.iter().map(|r| format!("<{r}>")).collect())
+        .unwrap_or_default();
+    if refs.is_empty() {
+        return json!([]);
+    }
+    json!([{"Name": "References", "Value": refs.join(" ")}])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAIL: &[u8] = b"From: =?UTF-8?Q?Ann_Sm=C3=AEth?= <ann@example.com>\r\n\
+To: Bob <bob@example.com>, carl@example.com\r\n\
+Subject: Lunch?\r\n\
+Date: Sat, 28 Nov 2026 12:00:00 +0000\r\n\
+Message-ID: <a1@example.com>\r\n\
+Importance: High\r\n\
+Content-Type: text/plain; charset=utf-8\r\n\
+\r\n\
+Shall we go   to the\r\nnew place?\r\n";
+
+    #[test]
+    fn a_summary_reads_like_the_mail_code_wants() {
+        let flags = Flags {
+            seen: true,
+            flagged: true,
+            draft: false,
+            answered: true,
+            ..Flags::default()
+        };
+        let v = summary("m.1", "f.1", MAIL, &flags, 0, Some(1234));
+        let list = mail::parse_messages(&json!({"value": [v]}), "f.1").unwrap();
+        let s = &list[0];
+        assert_eq!(s.subject, "Lunch?");
+        assert_eq!(s.from, "Ann Smîth");
+        assert_eq!(s.from_address, "ann@example.com");
+        assert!(s.is_read && s.flagged && s.high_importance);
+        assert_eq!(s.preview, "Shall we go to the new place?");
+        assert_eq!(s.received, 1_795_867_200);
+        assert_eq!(
+            s.size, 1234,
+            "the size comes through like the web api gives it"
+        );
+        assert_eq!(s.verb, 1, "answered shows as replied");
+    }
+
+    #[test]
+    fn the_full_mail_has_text_and_people() {
+        let v = full("m.1", MAIL).unwrap();
+        let b = mail::parse_body(&v, "m.1");
+        assert!(b.text.contains("new place"));
+        assert_eq!(b.to.len(), 2);
+        assert!(b.from.contains("ann@example.com"));
+    }
+
+    #[test]
+    fn garbage_still_gives_a_row() {
+        let flags = Flags {
+            seen: false,
+            flagged: false,
+            draft: false,
+            ..Flags::default()
+        };
+        let v = summary("m.2", "f.1", b"", &flags, 5, None);
+        assert_eq!(v["Id"], "m.2");
+    }
+
+    #[test]
+    fn attachments_list_and_bytes() {
+        let raw = b"From: a@x\r\nSubject: f\r\nMIME-Version: 1.0\r\n\
+Content-Type: multipart/mixed; boundary=\"B\"\r\n\r\n--B\r\n\
+Content-Type: text/plain\r\n\r\nhi\r\n--B\r\n\
+Content-Type: application/pgp-signature; name=\"signature.asc\"\r\n\
+Content-Disposition: attachment; filename=\"signature.asc\"\r\n\
+Content-Transfer-Encoding: base64\r\n\r\naGVsbG8=\r\n--B--\r\n";
+        let list = attachment_list(raw);
+        let first = &list["value"][0];
+        assert_eq!(first["Name"], "signature.asc");
+        assert_eq!(first["ContentType"], "application/pgp-signature");
+        assert_eq!(first["Size"], 5);
+        let one = attachment_one(raw, "a1").unwrap();
+        assert_eq!(one["ContentBytes"], "aGVsbG8=");
+        assert!(attachment_one(raw, "a9").is_none());
+        assert!(attachment_one(raw, "x").is_none());
+        assert!(attachment_one(raw, "a0").is_none());
+    }
+}

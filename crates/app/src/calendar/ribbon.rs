@@ -1,0 +1,106 @@
+//! The ribbon of the calendar, the same tabs and big ribbon as the other pages: the
+//! views as big buttons, the rest in groups.
+
+use gpui::{Context, IntoElement as _, prelude::FluentBuilder as _};
+use gpui_kit::assets::IconName;
+
+use super::CalMode;
+use crate::ribbon::{self, PageGroup};
+use crate::state::Shell;
+use crate::theme::Palette;
+
+impl Shell {
+    /// Day, work week, week, month and split view as big buttons, the open one marked.
+    fn cal_view_buttons(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let modes = [
+            ("calr-day", IconName::Calendar, CalMode::Day),
+            ("calr-workweek", IconName::CalendarDays, CalMode::WorkWeek),
+            ("calr-week", IconName::CalendarDays, CalMode::Week),
+            ("calr-month", IconName::LayoutGrid, CalMode::Month),
+        ];
+        let mut out: Vec<gpui::AnyElement> = modes
+            .into_iter()
+            .map(|(id, icon, m)| {
+                ribbon::sized(id, icon, m.label(), true)
+                    .when(self.cal.mode == m, |b| b.outline())
+                    .on_click(cx.listener(move |this, _, _, cx| this.cal_mode(m, cx)))
+                    .into_any_element()
+            })
+            .collect();
+        let split = self.cal.split;
+        out.push(
+            ribbon::sized("calr-split", IconName::Columns2, "Split view", true)
+                .when(split, |b| b.outline())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.cal.split = !this.cal.split;
+                    // side by side is a day view
+                    if this.cal.split {
+                        this.cal_mode(CalMode::Day, cx);
+                    }
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+        out
+    }
+
+    pub(super) fn cal_home_tab(&self, _: &Palette, cx: &mut Context<Self>) -> Vec<PageGroup> {
+        let mut groups: Vec<PageGroup> = vec![
+            (
+                "New",
+                vec![self.cal_new_button(cx).into_any_element()],
+                Vec::new(),
+            ),
+            ("Arrange", self.cal_view_buttons(cx), Vec::new()),
+        ];
+        if self.has_more_accounts() {
+            let on = self.settings.general.combined_calendar;
+            let all = ribbon::sized("calr-all", IconName::Users, "All accounts", true)
+                .when(on, |b| b.outline())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.update_settings(
+                        |s| s.general.combined_calendar = !s.general.combined_calendar,
+                        cx,
+                    );
+                    this.load_calendar(true, cx);
+                }))
+                .into_any_element();
+            groups.push(("Accounts", vec![all], vec![self.cal_account_pick(cx)]));
+        }
+        groups.push((
+            "Show",
+            Vec::new(),
+            vec![
+                self.cal_filter_button(cx).into_any_element(),
+                self.cal_zone_button(cx).into_any_element(),
+            ],
+        ));
+        let refresh = ribbon::sized("calr-refresh", IconName::RefreshCw, "Refresh", true)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.load_calendar(true, cx);
+                // the caldav ones too, they have no session of their own
+                this.dav_sync_all(cx);
+            }))
+            .into_any_element();
+        groups.push(("Refresh", vec![refresh], Vec::new()));
+        // the AI switch off: no Assistant group at all
+        if self.ai_on() {
+            let ai = ribbon::sized("calr-ai", IconName::Sparkles, "AI", true)
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_ai(window, cx)))
+                .into_any_element();
+            groups.push(("Assistant", vec![ai], Vec::new()));
+        }
+        groups
+    }
+
+    pub(super) fn cal_view_tab(&self, _: &Palette, cx: &mut Context<Self>) -> Vec<PageGroup> {
+        vec![
+            ("Arrange", self.cal_view_buttons(cx), Vec::new()),
+            (
+                "Time zone",
+                Vec::new(),
+                vec![self.cal_zone_button(cx).into_any_element()],
+            ),
+        ]
+    }
+}

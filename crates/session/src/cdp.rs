@@ -1,0 +1,301 @@
+//! Minimal DevTools protocol client. Every message stays a serde_json::Value, so a newer
+//! browser with new fields or enum values can never break the parsing (that was the
+//! problem with the typed client: whole messages got dropped).
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow, bail};
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, oneshot};
+
+const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// a screenshot of a long mail is the biggest message, far below this
+const MAX_PIPE_MESSAGE: usize = 96 * 1024 * 1024;
+
+/// One message from the browser to its waiting call or the event channel. False when
+/// nobody listens to events anymore.
+fn dispatch(text: &str, waiting: &Pending, ev_tx: &mpsc::UnboundedSender<CdpEvent>) -> bool {
+    let Ok(value) = serde_json::from_str::<Value>(text) else {
+        return true;
+    };
+    match classify(value) {
+        Incoming::Response(id, result) => {
+            let tx = waiting
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
+            if let Some(tx) = tx {
+                let _ = tx.send(result);
+            }
+            true
+        }
+        Incoming::Event(ev) => ev_tx.send(ev).is_ok(),
+        Incoming::Other => true,
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CdpEvent {
+    pub method: String,
+    pub session_id: Option<String>,
+    pub params: Value,
+}
+
+type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value>>>>>;
+
+#[derive(Clone)]
+pub struct Cdp {
+    out: mpsc::UnboundedSender<String>,
+    pending: Pending,
+    next_id: Arc<AtomicU64>,
+}
+
+impl Cdp {
+    /// Talk to a browser started with --remote-debugging-pipe: json messages that end
+    /// in a NUL byte, one pipe each way. No port, so no other program can connect.
+    /// Plain threads do the io, that works the same for unix pipes and windows handles.
+    pub fn over_pipe(
+        reader: impl std::io::Read + Send + 'static,
+        mut writer: impl std::io::Write + Send + 'static,
+    ) -> (Self, mpsc::UnboundedReceiver<CdpEvent>) {
+        let (out, mut out_rx) = mpsc::unbounded_channel::<String>();
+        let (ev_tx, ev_rx) = mpsc::unbounded_channel();
+        let pending: Pending = Arc::default();
+
+        std::thread::spawn(move || {
+            while let Some(text) = out_rx.blocking_recv() {
+                let ok = writer
+                    .write_all(text.as_bytes())
+                    .and_then(|()| writer.write_all(&[0]))
+                    .and_then(|()| writer.flush());
+                if ok.is_err() {
+                    break;
+                }
+            }
+        });
+
+        let waiting = pending.clone();
+        std::thread::spawn(move || {
+            use std::io::BufRead as _;
+            let mut reader = std::io::BufReader::new(reader);
+            let mut buf = Vec::new();
+            loop {
+                buf.clear();
+                match reader.read_until(0, &mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                if buf.last() == Some(&0) {
+                    buf.pop();
+                }
+                if buf.len() > MAX_PIPE_MESSAGE {
+                    tracing::warn!("devtools message too big, dropped");
+                    continue;
+                }
+                let Ok(text) = std::str::from_utf8(&buf) else {
+                    continue;
+                };
+                if !dispatch(text, &waiting, &ev_tx) {
+                    break;
+                }
+            }
+            waiting.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        });
+
+        let cdp = Self {
+            out,
+            pending,
+            next_id: Arc::new(AtomicU64::new(1)),
+        };
+        (cdp, ev_rx)
+    }
+
+    /// The same messages over a async stream: the TLS connection to kopermail-gateway,
+    /// which relays them to the browser there. Both tasks stop when the stream closes;
+    /// with the handles the owner can stop them sooner (that closes the connection).
+    pub fn over_stream<S>(
+        stream: S,
+    ) -> (
+        Self,
+        mpsc::UnboundedReceiver<CdpEvent>,
+        [tokio::task::JoinHandle<()>; 2],
+    )
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'static,
+    {
+        use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _};
+
+        let (read, mut write) = tokio::io::split(stream);
+        let (out, mut out_rx) = mpsc::unbounded_channel::<String>();
+        let (ev_tx, ev_rx) = mpsc::unbounded_channel();
+        let pending: Pending = Arc::default();
+
+        let writer = tokio::spawn(async move {
+            while let Some(text) = out_rx.recv().await {
+                let mut frame = text.into_bytes();
+                frame.push(0);
+                if write.write_all(&frame).await.is_err() || write.flush().await.is_err() {
+                    break;
+                }
+            }
+            let _ = write.shutdown().await;
+        });
+
+        let waiting = pending.clone();
+        let reader = tokio::spawn(async move {
+            // 64 KiB: a screenshot of many MB takes far fewer reads than with 8 KiB
+            let mut reader = tokio::io::BufReader::with_capacity(64 * 1024, read);
+            let mut buf = Vec::new();
+            loop {
+                // one big message (a screenshot) must not keep its memory for the
+                // whole session
+                if buf.capacity() > 1 << 20 {
+                    buf = Vec::new();
+                }
+                buf.clear();
+                // never more than one message and its NUL in memory
+                let mut limited = (&mut reader).take(MAX_PIPE_MESSAGE as u64 + 1);
+                match limited.read_until(0, &mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                if buf.last() != Some(&0) {
+                    // too big or cut off: over a stream there is no way back in step
+                    if buf.len() > MAX_PIPE_MESSAGE {
+                        tracing::warn!("devtools message too big, gateway connection closed");
+                    }
+                    break;
+                }
+                buf.pop();
+                let Ok(text) = std::str::from_utf8(&buf) else {
+                    continue;
+                };
+                if !dispatch(text, &waiting, &ev_tx) {
+                    break;
+                }
+            }
+            waiting.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        });
+
+        let cdp = Self {
+            out,
+            pending,
+            next_id: Arc::new(AtomicU64::new(1)),
+        };
+        (cdp, ev_rx, [reader, writer])
+    }
+
+    pub async fn call(&self, method: &str, params: Value, session: Option<&str>) -> Result<Value> {
+        self.call_with_timeout(method, params, session, CALL_TIMEOUT)
+            .await
+    }
+
+    /// For calls that wait on the network, like a fetch in the page.
+    pub async fn call_with_timeout(
+        &self,
+        method: &str,
+        params: Value,
+        session: Option<&str>,
+        timeout: Duration,
+    ) -> Result<Value> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let mut msg = json!({ "id": id, "method": method, "params": params });
+        if let Some(s) = session {
+            msg["sessionId"] = json!(s);
+        }
+        let (tx, rx) = oneshot::channel();
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id, tx);
+        if self.out.send(msg.to_string()).is_err() {
+            self.forget(id);
+            bail!("browser connection closed");
+        }
+        match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(result)) => result.with_context(|| format!("{method} failed")),
+            Ok(Err(_)) => bail!("browser connection closed during {method}"),
+            Err(_) => {
+                self.forget(id);
+                bail!("{method} timed out")
+            }
+        }
+    }
+
+    fn forget(&self, id: u64) {
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
+    }
+}
+
+enum Incoming {
+    Response(u64, Result<Value>),
+    Event(CdpEvent),
+    Other,
+}
+
+fn classify(v: Value) -> Incoming {
+    if let Some(id) = v.get("id").and_then(Value::as_u64) {
+        let result = match v.get("error") {
+            Some(err) => {
+                let m = err
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown error");
+                Err(anyhow!("devtools: {m}"))
+            }
+            None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+        };
+        return Incoming::Response(id, result);
+    }
+    match v.get("method").and_then(Value::as_str) {
+        Some(method) => Incoming::Event(CdpEvent {
+            method: method.to_owned(),
+            session_id: v
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            params: v.get("params").cloned().unwrap_or(Value::Null),
+        }),
+        None => Incoming::Other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_responses_errors_and_events() {
+        match classify(json!({"id": 3, "result": {"x": 1}})) {
+            Incoming::Response(3, Ok(v)) => assert_eq!(v["x"], 1),
+            _ => panic!("expected ok response"),
+        }
+        match classify(json!({"id": 4, "error": {"code": -32000, "message": "nope"}})) {
+            Incoming::Response(4, Err(e)) => assert!(e.to_string().contains("nope")),
+            _ => panic!("expected error response"),
+        }
+        match classify(
+            json!({"method": "Network.requestWillBeSent", "sessionId": "S", "params": {}}),
+        ) {
+            Incoming::Event(ev) => {
+                assert_eq!(ev.method, "Network.requestWillBeSent");
+                assert_eq!(ev.session_id.as_deref(), Some("S"));
+            }
+            _ => panic!("expected event"),
+        }
+        assert!(matches!(classify(json!({"weird": true})), Incoming::Other));
+    }
+
+    #[test]
+    fn unknown_fields_do_not_break_anything() {
+        let ev =
+            json!({"method": "X.newThing", "params": {"brandNew": [1, 2], "kind": "notInAnyEnum"}});
+        assert!(matches!(classify(ev), Incoming::Event(_)));
+    }
+}

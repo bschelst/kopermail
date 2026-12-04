@@ -1,0 +1,602 @@
+//! Settings > Agents: the AI assistants. Command line agents that are installed, and
+//! chat apis (Ollama, OpenAI, OpenRouter, Grok, Gemini, any OpenAI-compatible server, Anthropic).
+//! An api key goes to the system keyring, never in settings.json.
+
+use agents::{AgentBackend, AgentProfile};
+use gpui::{
+    AppContext as _, Context, Div, Entity, ParentElement, SharedString,
+    StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _,
+};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+
+use crate::state::Shell;
+use crate::theme::Palette;
+
+pub struct ProfileForm {
+    /// None for a new one
+    pub id: Option<String>,
+    pub base: AgentProfile,
+    pub name: Entity<InputState>,
+    pub url: Entity<InputState>,
+    pub model: Entity<InputState>,
+    pub key: Entity<InputState>,
+    pub models: Vec<String>,
+    pub error: Option<String>,
+}
+
+/// a menu label and the profile it starts from
+type Preset = (&'static str, fn() -> AgentProfile);
+
+fn presets() -> Vec<Preset> {
+    vec![
+        ("Ollama (on this computer)", AgentProfile::ollama),
+        ("OpenAI", AgentProfile::openai),
+        ("OpenRouter", AgentProfile::openrouter),
+        ("Grok (xAI)", AgentProfile::grok),
+        ("Gemini (Google)", AgentProfile::gemini),
+        ("OpenAI-compatible server", AgentProfile::openai_compatible),
+        ("Anthropic", AgentProfile::anthropic),
+    ]
+}
+
+impl Shell {
+    fn open_profile_form(
+        &mut self,
+        base: AgentProfile,
+        id: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (url, model) = match &base.backend {
+            AgentBackend::OpenAi {
+                base_url, model, ..
+            } => (base_url.clone(), model.clone()),
+            AgentBackend::Anthropic {
+                model, base_url, ..
+            } => (base_url.clone(), model.clone()),
+            AgentBackend::Command => Default::default(),
+        };
+        let mut field = |hint: &str, v: String| {
+            let hint = hint.to_owned();
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(hint)
+                    .default_value(v)
+            })
+        };
+        let has_key = id
+            .as_ref()
+            .is_some_and(|i| vault::secret_get(&super::key_name(i)).is_some());
+        let form = ProfileForm {
+            name: field("Name", base.name.clone()),
+            url: field("Server address, like http://127.0.0.1:11434/v1", url),
+            model: field("Model", model),
+            key: field(
+                if has_key {
+                    "A key is stored, leave empty to keep it"
+                } else {
+                    "API key (not needed for Ollama)"
+                },
+                String::new(),
+            ),
+            id,
+            base,
+            models: Vec::new(),
+            error: None,
+        };
+        self.ai.form = Some(form);
+        cx.notify();
+    }
+
+    fn save_profile(&mut self, cx: &mut Context<Self>) {
+        let Some(f) = self.ai.form.as_ref() else {
+            return;
+        };
+        let read = |e: &Entity<InputState>| e.read(cx).value().trim().to_owned();
+        let (name, url, model, key) = (read(&f.name), read(&f.url), read(&f.model), read(&f.key));
+        let fail = |s: &mut Shell, msg: &str, cx: &mut Context<Shell>| {
+            if let Some(f) = s.ai.form.as_mut() {
+                f.error = Some(msg.into());
+            }
+            cx.notify();
+        };
+        if name.is_empty() || name.len() > 64 {
+            return fail(self, "Give it a short name", cx);
+        }
+        let mut p = f.base.clone();
+        p.name = name;
+        // a key over plain http to another machine can be read on the way
+        // (by host, the old prefix check let http://127.0.0.1.evil.com through)
+        let url_ok = |u: &str| {
+            let low = u.to_ascii_lowercase();
+            low.starts_with("https://")
+                || (low.starts_with("http://") && !agents::is_plain_http_remote(u))
+        };
+        match &mut p.backend {
+            AgentBackend::OpenAi {
+                base_url, model: m, ..
+            } => {
+                if !url_ok(&url) {
+                    return fail(
+                        self,
+                        "The address must be https, or http on this computer",
+                        cx,
+                    );
+                }
+                *base_url = url;
+                *m = model;
+            }
+            AgentBackend::Anthropic {
+                model: m, base_url, ..
+            } => {
+                // empty is fine: the official server
+                if !url.is_empty() && !url_ok(&url) {
+                    return fail(
+                        self,
+                        "The address must be https, or http on this computer",
+                        cx,
+                    );
+                }
+                *base_url = url;
+                *m = model;
+            }
+            AgentBackend::Command => {}
+        }
+        let id = match &f.id {
+            Some(id) => id.clone(),
+            None => {
+                // a free id, the preset name with a number when it is taken
+                let taken = |i: &str| self.settings.agents.profiles.iter().any(|q| q.id == i);
+                let mut id = p.id.clone();
+                let mut n = 2;
+                while taken(&id) {
+                    id = format!("{}-{n}", p.id);
+                    n += 1;
+                }
+                id
+            }
+        };
+        p.id = id.clone();
+        if !key.is_empty()
+            && let Err(e) = vault::secret_set(&super::key_name(&id), &key)
+        {
+            return fail(
+                self,
+                &format!("The key can not be kept, no system keyring: {e}"),
+                cx,
+            );
+        }
+        self.ai.form = None;
+        self.update_settings(
+            move |s| {
+                match s.agents.profiles.iter().position(|q| q.id == id) {
+                    Some(i) => s.agents.profiles[i] = p,
+                    None => s.agents.profiles.push(p),
+                }
+                if s.agents.chosen.is_none() {
+                    s.agents.chosen = Some(id);
+                }
+            },
+            cx,
+        );
+    }
+
+    fn find_agents(&mut self, cx: &mut Context<Self>) {
+        let hits = agents::scan_clis();
+        let mut added = 0;
+        let existing = self.settings.agents.profiles.clone();
+        let new: Vec<AgentProfile> = hits
+            .into_iter()
+            .map(|h| h.profile)
+            .filter(|p| !agents::already_installed(&existing, p))
+            .collect();
+        added += new.len();
+        if !new.is_empty() {
+            self.update_settings(
+                move |s| {
+                    for p in new {
+                        if s.agents.chosen.is_none() {
+                            s.agents.chosen = Some(p.id.clone());
+                        }
+                        s.agents.profiles.push(p);
+                    }
+                },
+                cx,
+            );
+        }
+        self.notice = Some(if added == 0 {
+            "No new command line agents found".into()
+        } else {
+            format!("{added} agents added")
+        });
+        cx.notify();
+    }
+
+    fn test_profile(&mut self, p: AgentProfile, cx: &mut Context<Self>) {
+        if !self.settings.agents.enabled {
+            return;
+        }
+        let id = p.id.clone();
+        let p = super::with_key(p);
+        // shown at once, a test that hangs ends after a while with a clear message
+        self.ai.tested.insert(id.clone(), Ok("testing...".into()));
+        cx.notify();
+        let job = self.rt.spawn(async move {
+            let run = async {
+                if p.is_command() {
+                    agents::probe(&agents::version_check_invocation(&p)).await
+                } else {
+                    agents::probe_backend(&p).await
+                }
+            };
+            match tokio::time::timeout(std::time::Duration::from_secs(20), run).await {
+                Ok(r) => r,
+                Err(_) => Err("no answer within 20 seconds".into()),
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let out = job.await.unwrap_or_else(|e| Err(e.to_string()));
+            let _ = this.update(cx, |s, cx| {
+                s.ai.tested.insert(id, out);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn load_models(&mut self, cx: &mut Context<Self>) {
+        let Some(f) = self.ai.form.as_ref() else {
+            return;
+        };
+        let read = |e: &Entity<InputState>| e.read(cx).value().trim().to_owned();
+        let mut p = f.base.clone();
+        if let AgentBackend::OpenAi { base_url, .. } | AgentBackend::Anthropic { base_url, .. } =
+            &mut p.backend
+        {
+            *base_url = read(&f.url);
+        }
+        let key = read(&f.key);
+        let p = if key.is_empty() {
+            f.id.clone()
+                .map_or(p.clone(), |id| super::with_key(AgentProfile { id, ..p }))
+        } else {
+            match &mut p.backend {
+                AgentBackend::OpenAi { api_key, .. } | AgentBackend::Anthropic { api_key, .. } => {
+                    *api_key = key
+                }
+                AgentBackend::Command => {}
+            }
+            p
+        };
+        let job = self.rt.spawn(async move { agents::list_models(&p).await });
+        cx.spawn(async move |this, cx| {
+            let out = job.await.unwrap_or_else(|e| Err(e.to_string()));
+            let _ = this.update(cx, |s, cx| {
+                if let Some(f) = s.ai.form.as_mut() {
+                    match out {
+                        Ok(list) => {
+                            f.models = list;
+                            f.error = None;
+                        }
+                        Err(e) => f.error = Some(format!("No models: {e}")),
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn page_agents(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let a = &self.settings.agents;
+        let switch = self.toggle(
+            "ai-enabled",
+            "AI features",
+            Some("The AI button, the AI panel and the AI tasks in mail, new mail and calendar"),
+            a.enabled,
+            |s| s.agents.enabled = !s.agents.enabled,
+            p,
+            cx,
+        );
+        // off: only the switch, the rest folded away (nothing to test or start then)
+        if !a.enabled {
+            return v_flex()
+                .gap_2()
+                .child(crate::ui::heading("Agents", p))
+                .child(switch)
+                .child(crate::ui::caption(
+                    "AI is off. No assistant is started and no mail text goes anywhere. Turn it on to set up assistants.",
+                    p,
+                ));
+        }
+        let this = cx.entity().downgrade();
+        let add = Button::new("ai-add")
+            .label("Add assistant")
+            .small()
+            .primary()
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                presets().into_iter().fold(menu, |m, (label, make)| {
+                    let t = this.clone();
+                    m.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let _ = t.update(cx, |s, cx| s.open_profile_form(make(), None, window, cx));
+                    }))
+                })
+            });
+        let mut page = v_flex()
+            .gap_2()
+            .child(crate::ui::heading("Agents", p))
+            .child(switch)
+            .child(crate::ui::caption(
+                "The AI panel next to a mail uses the chosen one. Mail text only goes to it after you said yes once per session.",
+                p,
+            ))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(add)
+                    .child(
+                        Button::new("ai-find")
+                            .outline()
+                            .label("Find installed agents")
+                            .small()
+                            .tooltip("Look for command line agents on this computer")
+                            .on_click(cx.listener(|this, _, _, cx| this.find_agents(cx))),
+                    ),
+            )
+            .child({
+                // where the AI panel of a mail is
+                let now = a.panel.clone();
+                let chip = |id: &'static str, label: &'static str, value: &'static str, cx: &mut Context<Self>| {
+                    crate::ui::segment(id, label, p, now == value).on_click(cx.listener(move |this, _, _, cx| {
+                        this.update_settings(move |s| s.agents.panel = value.into(), cx)
+                    }))
+                };
+                // stacked: the text gets the full width, the choices under it
+                v_flex()
+                    .gap_2()
+                    .py_3()
+                    .border_b_1()
+                    .border_color(p.border)
+                    .child(div().text_color(p.text).child("AI panel"))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(p.muted)
+                            .child("Next to an open mail or meeting: after the AI button, always there, or floating"),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .child(chip("ai-pos-button", "With the button", "button", cx))
+                            .child(chip("ai-pos-right", "Always right", "right", cx))
+                            .child(chip("ai-pos-bottom", "Always bottom", "bottom", cx))
+                            .child(chip("ai-pos-float", "Floating", "floating", cx)),
+                    )
+            })
+            .children(self.ai.instructions.as_ref().map(|area| {
+                v_flex()
+                    .gap_2()
+                    .py_3()
+                    .border_b_1()
+                    .border_color(p.border)
+                    .child(div().text_color(p.text).child("Your instructions"))
+                    .child(div().text_sm().text_color(p.muted).child(
+                        "Added to every question, in the mail and in the new mail window",
+                    ))
+                    .child(gpui_kit::component::input::Textarea::new(area))
+                    .child(
+                        h_flex().justify_end().child(
+                            Button::new("ai-own-save")
+                                .label("Save instructions")
+                                .small()
+                                .primary()
+                                .on_click(cx.listener(|this, _, _, cx| this.save_ai_instructions(cx))),
+                        ),
+                    )
+            }))
+            .child(self.translate_settings(p, cx));
+        if let Some(f) = &self.ai.form {
+            page = page.child(self.profile_form(f, p, cx));
+        }
+        if a.profiles.is_empty() {
+            page = page.child(crate::ui::caption("No assistants yet.", p));
+        }
+        for (i, prof) in a.profiles.iter().enumerate() {
+            let chosen = a.chosen.as_deref() == Some(prof.id.as_str());
+            let (use_id, del_id, test_p, edit_p) =
+                (prof.id.clone(), prof.id.clone(), prof.clone(), prof.clone());
+            let tested = self.ai.tested.get(&prof.id).map(|r| match r {
+                Ok(t) => (
+                    format!("works: {}", t.chars().take(60).collect::<String>()),
+                    p.muted,
+                ),
+                Err(e) => (
+                    format!("failed: {}", e.chars().take(120).collect::<String>()),
+                    p.danger,
+                ),
+            });
+            page = page.child(
+                h_flex()
+                    .gap_3()
+                    .p_3()
+                    .border_1()
+                    .border_color(if chosen { p.accent } else { p.border })
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child(SharedString::from(prof.name.clone())),
+                            )
+                            .child(crate::ui::caption(prof.backend_label(), p))
+                            .children(tested.map(|(t, c)| div().text_xs().text_color(c).child(t))),
+                    )
+                    .when(!chosen, |d| {
+                        d.child(
+                            Button::new(("ai-use", i))
+                                .label("Use")
+                                .small()
+                                .ghost()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let id = use_id.clone();
+                                    this.update_settings(move |s| s.agents.chosen = Some(id), cx)
+                                })),
+                        )
+                    })
+                    .when(chosen, |d| {
+                        d.child(div().text_sm().text_color(p.accent).child("In use"))
+                    })
+                    .child(
+                        Button::new(("ai-test", i))
+                            .label("Test")
+                            .small()
+                            .ghost()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.test_profile(test_p.clone(), cx)
+                            })),
+                    )
+                    .when(!prof.is_command(), |d| {
+                        d.child(
+                            Button::new(("ai-edit", i))
+                                .label("Edit")
+                                .small()
+                                .ghost()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    let id = edit_p.id.clone();
+                                    this.open_profile_form(edit_p.clone(), Some(id), window, cx)
+                                })),
+                        )
+                    })
+                    .child(
+                        Button::new(("ai-del", i))
+                            .label("Delete")
+                            .small()
+                            .danger()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let id = del_id.clone();
+                                vault::secret_delete(&super::key_name(&id));
+                                this.update_settings(
+                                    move |s| {
+                                        s.agents.profiles.retain(|q| q.id != id);
+                                        if s.agents.chosen.as_deref() == Some(id.as_str()) {
+                                            s.agents.chosen =
+                                                s.agents.profiles.first().map(|q| q.id.clone());
+                                        }
+                                    },
+                                    cx,
+                                )
+                            })),
+                    ),
+            );
+        }
+        page
+    }
+
+    fn profile_form(&self, f: &ProfileForm, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let label = |t: &'static str| div().text_xs().text_color(p.muted).child(t);
+        let is_openai = matches!(f.base.backend, AgentBackend::OpenAi { .. });
+        let model_input = f.model.clone();
+        let models = f.models.clone();
+        v_flex()
+            .gap_2()
+            .p_4()
+            .border_1()
+            .border_color(p.accent)
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(if f.id.is_some() {
+                        "Edit assistant"
+                    } else {
+                        "New assistant"
+                    }),
+            )
+            .child(label("Name"))
+            .child(Input::new(&f.name).small())
+            .when(is_openai, |d| {
+                d.child(label("Server address"))
+                    .child(Input::new(&f.url).small())
+            })
+            .when(
+                matches!(f.base.backend, AgentBackend::Anthropic { .. }),
+                |d| {
+                    // only for a gateway or proxy in front of it, empty is the normal case
+                    d.child(label("Server address (empty: api.anthropic.com)"))
+                        .child(Input::new(&f.url).small())
+                },
+            )
+            .child(label("API key"))
+            .child(Input::new(&f.key).small().mask_toggle())
+            .child(label("Model"))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(div().flex_1().child(Input::new(&f.model).small()))
+                    .child(
+                        Button::new("ai-models")
+                            .outline()
+                            .label("Load models")
+                            .small()
+                            .tooltip("Ask the server which models it has")
+                            .on_click(cx.listener(|this, _, _, cx| this.load_models(cx))),
+                    )
+                    .when(!models.is_empty(), |d| {
+                        d.child(
+                            Button::new("ai-model-pick")
+                                .outline()
+                                .label(format!("{} models", models.len()))
+                                .small()
+                                .dropdown_caret(true)
+                                .dropdown_menu(move |menu, _, _| {
+                                    models.iter().take(200).fold(
+                                        menu.max_h(gpui::px(360.)).scrollable(true),
+                                        |m, name| {
+                                            let (input, name) = (model_input.clone(), name.clone());
+                                            m.item(PopupMenuItem::new(name.clone()).on_click(
+                                                move |_, window, cx| {
+                                                    input.update(cx, |s, cx| {
+                                                        s.set_value(name.clone(), window, cx)
+                                                    });
+                                                },
+                                            ))
+                                        },
+                                    )
+                                }),
+                        )
+                    }),
+            )
+            .children(
+                f.error
+                    .clone()
+                    .map(|e| div().text_sm().text_color(p.danger).child(e)),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new("ai-cancel")
+                            .label("Cancel")
+                            .small()
+                            .outline()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.ai.form = None;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("ai-save")
+                            .label("Save")
+                            .small()
+                            .primary()
+                            .on_click(cx.listener(|this, _, _, cx| this.save_profile(cx))),
+                    ),
+            )
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "pstmail"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64 = "0.23"
+chrono = { version = "0.4", default-features = false, features = ["alloc", "std"] }
+mail.workspace = true
+mail-parser = "1"
+outlook-core.workspace = true
+pst.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

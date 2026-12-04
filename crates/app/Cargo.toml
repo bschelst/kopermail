@@ -1,0 +1,69 @@
+[package]
+name = "app"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "kopermail"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+pstmail.workspace = true
+base64 = "0.23"
+directories.workspace = true
+notify-rust = "4.18"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# second time zone in the calendar; the zone data is built in, also on windows
+chrono-tz = "0.10"
+uuid.workspace = true
+iana-time-zone = "0.1"
+htmldraw = { path = "../htmldraw" }
+gpui-kit.workspace = true
+mail.workspace = true
+dav = { path = "../dav" }
+url.workspace = true
+richtext = { path = "../richtext" }
+spellbook = "0.4"
+# emoji names, groups and shortcodes for the picker (MIT or Apache-2.0, data Unicode-3.0)
+emojis = "0.9"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
+mcp = { path = "../mcp" }
+outlook-core.workspace = true
+session.workspace = true
+settings.workspace = true
+imapmail.workspace = true
+pgpmail.workspace = true
+smimemail.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+sha2 = "0.10"
+store.workspace = true
+vault.workspace = true
+zeroize = "1"
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+agents.workspace = true
+flate2 = "1"
+tempfile.workspace = true
+
+[dev-dependencies]
+
+# the exe icon on windows, the resource compiler only runs when building there
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", features = ["blocking"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tray-icon = { version = "0.21", default-features = false }
+

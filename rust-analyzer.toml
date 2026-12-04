@@ -1,0 +1,10 @@
+# keep the editor light on this laptop: no full cargo check on every save
+# (that ran on all cores next to the real builds), fewer threads, no warm up of
+# every crate at start
+checkOnSave = false
+numThreads = 2
+cachePriming.enable = false
+cachePriming.numThreads = 1
+cargo.buildScripts.rebuildOnSave = false
+procMacro.attributes.enable = true
+files.exclude = ["target"]

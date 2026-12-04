@@ -1,0 +1,409 @@
+//! The account lines of Settings > Account: who, its state, edit, sign in or out,
+//! remove, up and down, and the add buttons under them.
+
+use gpui::{Context, Div, ParentElement, Styled, div, prelude::*, px};
+
+use crate::state::Shell;
+use crate::theme::Palette;
+
+/// the columns of an account line, so the buttons stand under each other
+const SIGN_W: f32 = 96.;
+const REMOVE_W: f32 = 88.;
+const ARROW_W: f32 = 28.;
+const EDIT_W: f32 = 64.;
+
+impl Shell {
+    /// "Add shared mailbox": with more microsoft 365 accounts a list "Through ..." to
+    /// pick the account whose session opens it (an other tenant does not know it).
+    fn add_shared_button(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        use gpui_kit::component::Sizable as _;
+        use gpui_kit::component::button::Button;
+        use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+        let owners: Vec<(String, String)> = self
+            .m365_accounts()
+            .into_iter()
+            .map(|(id, _)| {
+                let name = self.account_name(&id);
+                (id, name)
+            })
+            .collect();
+        let button = Button::new("acct-add-shared")
+            .icon(gpui_kit::assets::IconName::Users)
+            .label("Add shared mailbox")
+            .small()
+            .outline()
+            .tooltip("A mailbox you have full access to, opened through one of your Microsoft 365 accounts");
+        if owners.len() < 2 {
+            return button
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.ask_shared_mailbox(None, window, cx)),
+                )
+                .into_any_element();
+        }
+        let this = cx.entity().downgrade();
+        button
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                let mut menu = crate::ui::long_menu(menu);
+                for (id, name) in &owners {
+                    let (t, id) = (this.clone(), id.clone());
+                    menu = menu.item(PopupMenuItem::new(format!("Through {name}")).on_click(
+                        move |_, window, cx| {
+                            let id = id.clone();
+                            let _ =
+                                t.update(cx, |s, cx| s.ask_shared_mailbox(Some(id), window, cx));
+                        },
+                    ));
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
+    /// Every account on one line in the order of the folder pane: who, its state, up and
+    /// down, sign in or out, Remove. Add at the end.
+    pub(super) fn accounts_list(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        use gpui_kit::component::Sizable as _;
+        use gpui_kit::component::button::{Button, ButtonVariants as _};
+        let (name, addr) = self.account.clone().unwrap_or_default();
+        let line = |kind: &settings::AccountKind, who: String, state: String| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_3()
+                .py_2()
+                .border_b_1()
+                .border_color(p.border)
+                .child(kind_badge(kind, p))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        // at 800 px the buttons squeezed this to one letter per line
+                        .min_w(px(120.))
+                        .child(div().truncate().child(who))
+                        .child(div().text_sm().text_color(p.muted).truncate().child(state)),
+                )
+        };
+        // a new account has no name or address until its sign-in is done
+        let who = match (name.is_empty(), addr.is_empty()) {
+            (true, true) => "New account, not signed in yet".to_owned(),
+            // the inside address of a personal account says nothing
+            _ if mail::is_internal_alias(&addr) => {
+                format!(
+                    "{} (Outlook.com)",
+                    if name.is_empty() { "Account" } else { &name }
+                )
+            }
+            (true, false) => addr.clone(),
+            _ => format!("{name}  <{addr}>"),
+        };
+        let open_kind = self
+            .settings
+            .accounts
+            .iter()
+            .find(|a| a.id == self.active_id)
+            .map(|a| a.kind.clone())
+            .unwrap_or_default();
+        // the open one has no sign in or out: an empty place keeps the columns in line
+        let edit = |bid: gpui::ElementId, id: String, cx: &mut Context<Self>| {
+            Button::new(bid)
+                .label("Edit")
+                .small()
+                .outline()
+                .w(px(EDIT_W))
+                .tooltip("Change the name, the colour or the server settings")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_account_edit(id.clone(), window, cx)
+                }))
+        };
+        let who = match self.custom_label(&self.active_id) {
+            Some(own) => format!("{own}  ({who})"),
+            None => who,
+        };
+        let open_line = line(&open_kind, who, "Open now".into())
+            .child(edit("acct-edit-open".into(), self.active_id.clone(), cx));
+        // fixed slots: sign in/out, then remove. An added account is removed, the
+        // first one can only sign out (same word as in its dialog)
+        let open_line = if self.active_is_extra() {
+            open_line
+                .child(div().w(px(SIGN_W)).flex_none())
+                .child(
+                    Button::new("acct-remove-open")
+                        .label("Remove")
+                        .small()
+                        .danger()
+                        .w(px(REMOVE_W))
+                        .tooltip("Remove this account and its cache from this computer")
+                        .on_click(cx.listener(|this, _, _, cx| this.ask_remove_active(cx))),
+                )
+        } else {
+            open_line
+                .child(
+                    Button::new("acct-sign-out-open")
+                        .label("Sign out")
+                        .small()
+                        .danger()
+                        .w(px(SIGN_W))
+                        .tooltip("Sign out: the sign-in of this account goes from this computer")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.sign_out();
+                            cx.notify();
+                        })),
+                )
+                .child(div().w(px(REMOVE_W)).flex_none())
+        };
+        let mut rows: Vec<(String, Div)> = vec![(self.active_id.clone(), open_line)];
+        for (i, o) in self.others.iter().enumerate() {
+            if self.hidden_account(&o.id) {
+                continue;
+            }
+            let state = match &o.session {
+                outlook_core::SessionState::Ready { .. } => "Signed in",
+                outlook_core::SessionState::NeedsSignIn => {
+                    "Waiting for sign-in in the browser window"
+                }
+                outlook_core::SessionState::Starting => "Starting",
+                outlook_core::SessionState::Failed(_) => "Stopped, see the log",
+                _ => "Not started",
+            };
+            // a shared mailbox opens with the session of an other account: say which
+            let state = match &o.kind {
+                settings::AccountKind::Shared { owner, .. } => {
+                    format!("{state} · via {}", self.account_name(owner))
+                }
+                _ => state.to_owned(),
+            };
+            let rm = o.id.clone();
+            // the own name from Edit, else what the account says
+            let label = self.custom_label(&o.id).unwrap_or_else(|| o.label());
+            rows.push((
+                o.id.clone(),
+                line(&o.kind, label.clone(), state)
+                    .child(edit(("acct-edit", i).into(), o.id.clone(), cx))
+                    // a microsoft 365 account signs in and out on its own
+                    .when(!matches!(o.kind, settings::AccountKind::Microsoft | settings::AccountKind::Personal), |row| {
+                        row.child(div().w(px(SIGN_W)).flex_none())
+                    })
+                    .when(matches!(o.kind, settings::AccountKind::Microsoft | settings::AccountKind::Personal), |row| {
+                        let id = o.id.clone();
+                        let signed_in = matches!(o.session, outlook_core::SessionState::Ready { .. });
+                        row.child(
+                            Button::new(("acct-sign", i))
+                                .w(px(SIGN_W))
+                                .label(if signed_in { "Sign out" } else { "Sign in" })
+                                .small()
+                                .when(signed_in, |b| b.danger())
+                                .when(!signed_in, |b| b.outline())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if signed_in {
+                                        this.sign_out_other(&id, cx);
+                                    } else {
+                                        this.sign_in_again(&id, cx);
+                                    }
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .child(
+                        Button::new(("acct-remove", i))
+                            .label("Remove")
+                            .small()
+                            .w(px(REMOVE_W))
+                            .danger()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let id = rm.clone();
+                                // waiting mail goes with its cache, the question says so
+                                let text = this.remove_account_question(&id);
+                                this.ask(
+                                    format!("Remove {label}?"),
+                                    text,
+                                    "Remove",
+                                    true,
+                                    move |s, cx| s.remove_account(id, cx),
+                                    cx,
+                                );
+                                cx.notify();
+                            })),
+                    ),
+            ));
+        }
+        // in the order of the folder pane, with up and down to change it
+        let order = self.ordered_accounts();
+        rows.sort_by_key(|(id, _)| order.iter().position(|a| a == id).unwrap_or(usize::MAX));
+        let last = rows.len().saturating_sub(1);
+        let mut list = div().flex().flex_col().pb_4();
+        for (k, (id, row)) in rows.into_iter().enumerate() {
+            let (up_id, down_id) = (id.clone(), id);
+            list =
+                list.child(
+                    row.child(if k > 0 {
+                        Button::new(("acct-up", k))
+                            .icon(gpui_kit::assets::IconName::ChevronUp)
+                            .xsmall()
+                            .ghost()
+                            .w(px(ARROW_W))
+                            .tooltip("Move up")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.move_account(&up_id, true, cx)
+                            }))
+                            .into_any_element()
+                    } else {
+                        // the first has no up: an empty place keeps the arrows in line
+                        div().w(px(ARROW_W)).flex_none().into_any_element()
+                    })
+                    .child(if k < last {
+                        Button::new(("acct-down", k))
+                            .icon(gpui_kit::assets::IconName::ChevronDown)
+                            .xsmall()
+                            .ghost()
+                            .w(px(ARROW_W))
+                            .tooltip("Move down")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.move_account(&down_id, false, cx)
+                            }))
+                            .into_any_element()
+                    } else {
+                        div().w(px(ARROW_W)).flex_none().into_any_element()
+                    }),
+                );
+        }
+        // two normal buttons next to each other, not stretched over the page
+        list.child(
+            // they wrap within the list, not past its edge
+            gpui_kit::component::h_flex()
+                .flex_wrap()
+                .pt_3()
+                .gap_2()
+                .child(
+                    Button::new("acct-add")
+                        .child(logo_label("Add Microsoft 365 account"))
+                        .small()
+                        .primary()
+                        .tooltip(
+                            "Sign in with another Microsoft 365 account, in a window of its own",
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.add_account_asking(cx);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("acct-add-personal")
+                        .child(logo_label("Add Outlook.com account"))
+                        .small()
+                        .outline()
+                        .tooltip(
+                            "A personal Microsoft account: outlook.com, hotmail, live (try out)",
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.add_personal_account(cx);
+                            cx.notify();
+                        })),
+                )
+                .when(self.shared_owner().is_some(), |d| {
+                    d.child(self.add_shared_button(cx))
+                })
+                .child(
+                    Button::new("acct-add-imap")
+                        .icon(gpui_kit::assets::IconName::Mail)
+                        .label("Add other account (Gmail, iCloud, IMAP, POP3)")
+                        .small()
+                        .outline()
+                        .tooltip("An account on any IMAP or POP3 server, Gmail also with Google sign-in")
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.open_imap_form(window, cx)),
+                        ),
+                ),
+        )
+        .child(div().pt_2().child(self.new_account_gateway_row(p, cx)))
+        .children(self.imap_form_view(p, cx))
+        .children(self.account_edit_view(p, cx))
+    }
+}
+
+/// The kind of an account as a small badge: the four squares for microsoft 365, the
+/// provider for an imap account (from its server).
+fn kind_badge(kind: &settings::AccountKind, p: &Palette) -> Div {
+    let (label, squares) = match kind {
+        settings::AccountKind::Microsoft => ("Microsoft 365".to_owned(), true),
+        settings::AccountKind::Personal => ("Outlook.com".to_owned(), true),
+        settings::AccountKind::Shared { .. } => ("Shared mailbox".to_owned(), true),
+        settings::AccountKind::Pop { pop_host, .. } => {
+            (format!("POP3 · {}", pop_host.to_ascii_lowercase()), false)
+        }
+        settings::AccountKind::Imap { imap_host, .. } => {
+            let h = imap_host.to_ascii_lowercase();
+            let name = if h.ends_with("gmail.com") {
+                "Gmail".to_owned()
+            } else if h.ends_with("me.com") {
+                "iCloud".to_owned()
+            } else if h.contains("yahoo") {
+                "Yahoo".to_owned()
+            } else if h.ends_with("fastmail.com") {
+                "Fastmail".to_owned()
+            } else {
+                format!("IMAP · {h}")
+            };
+            (name, false)
+        }
+    };
+    let logo = if squares {
+        ms_logo()
+    } else {
+        div()
+            .text_color(p.accent)
+            .child(gpui_kit::assets::IconName::Mail)
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1p5()
+        .w(px(150.))
+        .px_2()
+        .py_0p5()
+        .rounded_sm()
+        .border_1()
+        .border_color(p.border)
+        .text_xs()
+        .text_color(p.muted)
+        .child(logo)
+        .child(div().truncate().child(label))
+}
+
+/// The four squares of microsoft, small, for the badges and the add buttons.
+fn ms_logo() -> Div {
+    let sq = |c: u32| div().size(px(6.)).bg(gpui::rgb(c));
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap(px(1.))
+        .child(
+            div()
+                .flex()
+                .gap(px(1.))
+                .child(sq(0xf25022))
+                .child(sq(0x7fba00)),
+        )
+        .child(
+            div()
+                .flex()
+                .gap(px(1.))
+                .child(sq(0x00a4ef))
+                .child(sq(0xffb900)),
+        )
+}
+
+/// What an add button shows: the logo, then the words.
+fn logo_label(text: &'static str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(ms_logo())
+        .child(text)
+}

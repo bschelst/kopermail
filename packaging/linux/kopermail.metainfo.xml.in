@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata (software centres). Template: package.sh substitutes @VERSION@ and
+     @DATE@ from Cargo.toml and the build date. -->
+<component type="desktop-application">
+  <id>io.github.bschelst.Kopermail</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Kopermail</name>
+  <summary>A fast, native mail client for Microsoft 365 and Outlook.com</summary>
+  <developer id="io.github.bschelst">
+    <name>Bart Schelstraete</name>
+  </developer>
+  <description>
+    <p>
+      Kopermail is a native mail client written in Rust. It signs in to Microsoft 365 and
+      Outlook.com through a browser it drives itself, never sees your password and keeps an
+      encrypted local cache, so mail opens instantly and stays readable offline.
+    </p>
+    <ul>
+      <li>Mail, calendar, contacts, To Do, OneDrive and the org chart in one window</li>
+      <li>More accounts side by side, shared mailboxes and imap accounts</li>
+      <li>A PIN lock, PGP reading and signing, desktop notifications and a tray icon</li>
+      <li>Needs a Chromium based browser (Edge, Chrome or Chromium) for the Microsoft session</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">kopermail.desktop</launchable>
+  <!-- Only url types known to appstream 0.15 (Ubuntu 22.04, where CI validates): no vcs-browser. -->
+  <url type="homepage">https://github.com/bschelst/kopermail</url>
+  <url type="bugtracker">https://github.com/bschelst/kopermail/issues</url>
+  <categories>
+    <category>Network</category>
+    <category>Email</category>
+    <category>Office</category>
+  </categories>
+  <keywords>
+    <keyword>Mail</keyword>
+    <keyword>Outlook</keyword>
+    <keyword>Microsoft 365</keyword>
+    <keyword>Calendar</keyword>
+  </keywords>
+  <requires>
+    <display_length compare="ge">640</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <provides>
+    <binary>kopermail</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

@@ -1,0 +1,357 @@
+//! Filter and sort of the message list, like the Filter and "By date" menus of outlook
+//! on the web. Works on the mails the list has loaded (Load older mail gives more).
+
+use outlook_core::MessageSummary;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ListFilter {
+    #[default]
+    All,
+    Unread,
+    Flagged,
+    ToMe,
+    Files,
+    Mentions,
+    Invites,
+}
+
+impl ListFilter {
+    pub const ALL: [ListFilter; 7] = [
+        Self::All,
+        Self::Unread,
+        Self::Flagged,
+        Self::ToMe,
+        Self::Files,
+        Self::Mentions,
+        Self::Invites,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Unread => "Unread",
+            Self::Flagged => "Flagged",
+            Self::ToMe => "To me",
+            Self::Files => "Has files",
+            Self::Mentions => "Mentions me",
+            Self::Invites => "Has calendar invites",
+        }
+    }
+
+    pub fn icon(self) -> gpui_kit::assets::IconName {
+        use gpui_kit::assets::IconName;
+        match self {
+            Self::All => IconName::Mail,
+            Self::Unread => IconName::MailBadge,
+            Self::Flagged => IconName::Flag,
+            Self::ToMe => IconName::Send,
+            Self::Files => IconName::Paperclip,
+            Self::Mentions => IconName::AtSign,
+            Self::Invites => IconName::Calendar,
+        }
+    }
+
+    fn keeps(self, m: &MessageSummary, me: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::Unread => !m.is_read,
+            Self::Flagged => m.flagged,
+            Self::ToMe => !me.is_empty() && m.to.to_lowercase().contains(me),
+            Self::Files => m.has_attachments,
+            Self::Mentions => m.mentioned,
+            Self::Invites => m.invite,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SortBy {
+    #[default]
+    Date,
+    From,
+    Subject,
+    Importance,
+    Flag,
+    Files,
+    Size,
+    Categories,
+}
+
+impl SortBy {
+    pub const ALL: [SortBy; 8] = [
+        Self::Date,
+        Self::From,
+        Self::Subject,
+        Self::Categories,
+        Self::Size,
+        Self::Importance,
+        Self::Flag,
+        Self::Files,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Date => "Date",
+            Self::From => "From",
+            Self::Subject => "Subject",
+            Self::Importance => "Importance",
+            Self::Flag => "Flag status",
+            Self::Files => "Attachments",
+            Self::Size => "Size",
+            Self::Categories => "Categories",
+        }
+    }
+}
+
+/// The names of "Ann <a@x>; Bob <b@x>": "Ann; Bob" (an address when there is no name).
+pub fn names_of(to: &str) -> String {
+    to.split("; ")
+        .map(|r| match r.find(" <") {
+            Some(i) if i > 0 => &r[..i],
+            _ => r.trim_matches(['<', '>']),
+        })
+        .filter(|n| !n.is_empty())
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// A subject without Re:, Fw: and the like, for sorting and grouping.
+fn bare_subject(s: &str) -> String {
+    subject_without_prefixes(s).to_lowercase()
+}
+
+/// The subject without the Re:, Fw:, Aw: ... in front, case kept.
+pub(crate) fn subject_without_prefixes(s: &str) -> &str {
+    let mut t = s.trim();
+    loop {
+        let cut = [
+            "re:", "fw:", "fwd:", "aw:", "wg:", "tr:", "antw:", "doorst:",
+        ]
+        .iter()
+        .find(|p| {
+            t.get(..p.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(p))
+        })
+        .map(|p| p.len());
+        match cut {
+            Some(n) => t = t[n..].trim_start(),
+            None => return t,
+        }
+    }
+}
+
+/// The name a row is sorted on for From: in Sent and Drafts that is To.
+fn who(m: &MessageSummary, show_to: bool) -> String {
+    if show_to && !m.to.is_empty() {
+        names_of(&m.to).to_lowercase()
+    } else {
+        m.from.to_lowercase()
+    }
+}
+
+/// Filter, then sort. Newest first or A first is `desc` for dates, `!desc` for text.
+pub fn apply(
+    list: Vec<MessageSummary>,
+    filter: ListFilter,
+    me: &str,
+    sort: SortBy,
+    desc: bool,
+    show_to: bool,
+) -> Vec<MessageSummary> {
+    let me = me.to_lowercase();
+    let mut out: Vec<MessageSummary> = list.into_iter().filter(|m| filter.keeps(m, &me)).collect();
+    // pinned stay on top, like the store gives them; inside a key the newest first
+    let by_date = |a: &MessageSummary, b: &MessageSummary| b.received.cmp(&a.received);
+    out.sort_by(|a, b| {
+        let key = match sort {
+            SortBy::Date => a.received.cmp(&b.received).reverse(),
+            SortBy::From => who(a, show_to).cmp(&who(b, show_to)),
+            SortBy::Subject => bare_subject(&a.subject).cmp(&bare_subject(&b.subject)),
+            SortBy::Importance => b.high_importance.cmp(&a.high_importance),
+            SortBy::Flag => b.flagged.cmp(&a.flagged),
+            SortBy::Files => b.has_attachments.cmp(&a.has_attachments),
+            // the biggest first, like outlook
+            SortBy::Size => b.size.cmp(&a.size),
+            SortBy::Categories => category_key(a).cmp(&category_key(b)),
+        };
+        // the default way of each: newest first, A first, the marked ones first
+        let key = if desc { key } else { key.reverse() };
+        b.pinned
+            .cmp(&a.pinned)
+            .then(key)
+            .then_with(|| by_date(a, b))
+    });
+    out
+}
+
+/// The group header of a row when the list is not sorted by date.
+pub fn group_of(m: &MessageSummary, sort: SortBy, show_to: bool) -> String {
+    match sort {
+        SortBy::Date => String::new(),
+        SortBy::From => {
+            let w = if show_to && !m.to.is_empty() {
+                names_of(&m.to)
+            } else {
+                m.from.clone()
+            };
+            if w.is_empty() { "(nobody)".into() } else { w }
+        }
+        SortBy::Subject => bare_subject(&m.subject)
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_else(|| "(no subject)".into()),
+        SortBy::Importance => if m.high_importance { "High" } else { "Normal" }.into(),
+        SortBy::Flag => if m.flagged { "Flagged" } else { "Not flagged" }.into(),
+        SortBy::Files => if m.has_attachments {
+            "With files"
+        } else {
+            "Without files"
+        }
+        .into(),
+        SortBy::Size => size_group(m.size).into(),
+        SortBy::Categories => m
+            .categories
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "(none)".into()),
+    }
+}
+
+/// Mails with a category first, A to Z on the first one, like outlook does it.
+fn category_key(m: &MessageSummary) -> (bool, String) {
+    (
+        m.categories.is_empty(),
+        m.categories
+            .first()
+            .map(|c| c.to_lowercase())
+            .unwrap_or_default(),
+    )
+}
+
+/// The size groups outlook uses.
+fn size_group(bytes: u64) -> &'static str {
+    const KB: u64 = 1024;
+    match bytes {
+        0 => "Size unknown",
+        b if b < 10 * KB => "Tiny (< 10 KB)",
+        b if b < 25 * KB => "Small (10 - 25 KB)",
+        b if b < 100 * KB => "Medium (25 - 100 KB)",
+        b if b < 500 * KB => "Large (100 - 500 KB)",
+        b if b < 1024 * KB => "Very large (500 KB - 1 MB)",
+        b if b < 5 * 1024 * KB => "Huge (1 - 5 MB)",
+        _ => "Enormous (> 5 MB)",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn m(id: &str, from: &str, subject: &str, received: i64) -> MessageSummary {
+        MessageSummary {
+            id: id.into(),
+            from: from.into(),
+            subject: subject.into(),
+            received,
+            ..MessageSummary::default()
+        }
+    }
+
+    #[test]
+    fn filter_and_sort() {
+        let mut a = m("a", "Zoe", "Re: Lunch", 3);
+        a.is_read = true;
+        a.to = "Me <me@x.com>".into();
+        let b = m("b", "Ann", "Budget", 1);
+        let mut c = m("c", "Bob", "Fw: apples", 2);
+        c.flagged = true;
+        let list = vec![a, b, c];
+        let ids = |l: &[MessageSummary]| l.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        let by_date = apply(list.clone(), ListFilter::All, "", SortBy::Date, true, false);
+        assert_eq!(ids(&by_date), ["a", "c", "b"]);
+        let oldest = apply(
+            list.clone(),
+            ListFilter::All,
+            "",
+            SortBy::Date,
+            false,
+            false,
+        );
+        assert_eq!(ids(&oldest), ["b", "c", "a"]);
+        let by_from = apply(list.clone(), ListFilter::All, "", SortBy::From, true, false);
+        assert_eq!(ids(&by_from), ["b", "c", "a"]);
+        let by_subject = apply(
+            list.clone(),
+            ListFilter::All,
+            "",
+            SortBy::Subject,
+            true,
+            false,
+        );
+        assert_eq!(
+            ids(&by_subject),
+            ["c", "b", "a"],
+            "Re: and Fw: do not count"
+        );
+        assert_eq!(
+            ids(&apply(
+                list.clone(),
+                ListFilter::Unread,
+                "",
+                SortBy::Date,
+                true,
+                false
+            )),
+            ["c", "b"]
+        );
+        assert_eq!(
+            ids(&apply(
+                list.clone(),
+                ListFilter::Flagged,
+                "",
+                SortBy::Date,
+                true,
+                false
+            )),
+            ["c"]
+        );
+        assert_eq!(
+            ids(&apply(
+                list.clone(),
+                ListFilter::ToMe,
+                "ME@x.com",
+                SortBy::Date,
+                true,
+                false
+            )),
+            ["a"]
+        );
+        assert!(apply(list, ListFilter::ToMe, "", SortBy::Date, true, false).is_empty());
+    }
+
+    #[test]
+    fn categories_sort_and_group() {
+        let mut a = m("a", "x", "x", 1);
+        a.categories = vec!["Work".into()];
+        let b = m("b", "x", "x", 2);
+        let mut c = m("c", "x", "x", 3);
+        c.categories = vec!["blue".into()];
+        let list = vec![a.clone(), b.clone(), c];
+        let ids = |l: &[MessageSummary]| l.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        let out = apply(list, ListFilter::All, "", SortBy::Categories, true, false);
+        assert_eq!(ids(&out), ["c", "a", "b"], "the ones without at the end");
+        assert_eq!(group_of(&a, SortBy::Categories, false), "Work");
+        assert_eq!(group_of(&b, SortBy::Categories, false), "(none)");
+    }
+
+    #[test]
+    fn names_without_addresses() {
+        assert_eq!(names_of("Ann <a@x.com>; b@x.com"), "Ann; b@x.com");
+        assert_eq!(names_of(""), "");
+        let mut s = m("s", "Me", "x", 1);
+        s.to = "Ann <a@x.com>".into();
+        assert_eq!(group_of(&s, SortBy::From, true), "Ann");
+        assert_eq!(group_of(&s, SortBy::From, false), "Me");
+    }
+}

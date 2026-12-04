@@ -1,0 +1,49 @@
+//! Mail through the Outlook REST api (/api/beta) the web app uses itself.
+
+mod actions;
+mod api;
+pub mod archive;
+pub mod attachments;
+pub mod calendar;
+mod compose;
+pub mod contacts;
+pub mod extras;
+pub mod folders;
+pub mod kql;
+pub mod format;
+pub mod mailbox;
+pub mod offline;
+pub mod onedrive;
+pub mod org;
+mod owa;
+mod owa_calls;
+mod parse;
+pub mod people;
+pub mod recurrence;
+pub mod sanitize;
+pub mod search_folders;
+mod sent_check;
+pub mod size;
+mod sync;
+#[cfg(test)]
+mod testkit;
+pub mod todo;
+pub mod transfer;
+pub mod upload_progress;
+
+pub use actions::is_internal_alias;
+pub use actions::{
+    FlagState, MoveTarget, always_focus, delete, fetch_body, me, move_to, my_photo, set_categories,
+    set_flag, set_focused, set_read, user_photo,
+};
+pub use api::MailApi;
+pub use compose::{
+    Attachment, ComposeKind, Draft, DraftRef, Importance, LinkAttachment, MAX_ATTACHMENT_BYTES,
+    MAX_TOTAL_ATTACHMENT_BYTES, PgpMode, Sensitivity, SmimeMode, UploadedAttachment, bare_address, create,
+    discard, draft_fields, load_draft, reply_recipients, save, send, send_draft, send_mime,
+    split_addresses, update,
+};
+pub use parse::{parse_body, parse_folders, parse_messages};
+pub use size::{MailboxSize, mailbox_size};
+pub use sent_check::{OUTBOX_MARK_PROP, SentCheck, find_sent, valid_mark};
+pub use sync::{SyncLimits, SyncReport, fetch_older, sync};

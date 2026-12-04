@@ -1,0 +1,177 @@
+//! The search box with operators (from:, is:unread, before:...) in the app: parse with
+//! the local day, run on the cache, and the server search for it. Plain words keep the
+//! search they always had.
+
+use chrono::{Datelike as _, Offset as _};
+use gpui::{Context, Window};
+use outlook_core::MessageSummary;
+use outlook_core::search_query::{Day, Query};
+use store::Store;
+
+use crate::state::Shell;
+
+/// today in the local zone
+pub(crate) fn today() -> Day {
+    let now = chrono::Local::now().date_naive();
+    let fallback = Day {
+        year: 2026,
+        month: 1,
+        day: 1,
+    };
+    let (Ok(m), Ok(d)) = (u8::try_from(now.month()), u8::try_from(now.day())) else {
+        return fallback;
+    };
+    Day::new(now.year(), m, d).unwrap_or(fallback)
+}
+
+/// seconds east of utc, now
+pub(crate) fn utc_offset() -> i64 {
+    i64::from(chrono::Local::now().offset().fix().local_minus_utc())
+}
+
+pub(crate) fn parse(text: &str) -> Query {
+    Query::parse(text, today())
+}
+
+/// The local search: operators go through the query search, plain words the old way.
+/// With a folder only in that one (the scope Current folder).
+pub(crate) fn run_local(
+    store: &Store,
+    text: &str,
+    folder: Option<&str>,
+) -> store::Result<Vec<MessageSummary>> {
+    let q = parse(text);
+    if q.has_operators() {
+        store.search_query_in(&q, utc_offset(), folder, store::MAX_PAGE)
+    } else {
+        store.search_in(text, folder, store::MAX_PAGE)
+    }
+}
+
+/// The plain words of the text, for the people/calendar panel (from:ana is no name)
+pub(crate) fn plain_words(text: &str) -> String {
+    let q = parse(text);
+    if !q.has_operators() {
+        return text.to_owned();
+    }
+    q.terms
+        .iter()
+        .filter(|t| !t.negated)
+        .filter_map(|t| match &t.filter {
+            outlook_core::search_query::Filter::Text(w) => Some(w.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+impl Shell {
+    /// Put a new text in the search box and search with it, like typed.
+    pub(crate) fn search_set_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |s, cx| {
+            s.set_value(text.clone(), window, cx);
+            s.focus(window, cx);
+        });
+        self.search_typed(&text, cx);
+        cx.notify();
+    }
+
+    /// Enter with operators: the server gets what it can do, the rest is checked on
+    /// the hits here. False when the text has no operators (the old search then).
+    pub(crate) fn search_server_query(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let q = parse(text);
+        if !q.has_operators() {
+            return false;
+        }
+        let imap = self.kind_of(&self.active_id).is_mail_server();
+        let text = text.to_owned();
+        let asked = text.trim().to_owned();
+        self.notice = Some(self.server_search_notice());
+        let ask = q.clone();
+        self.server(
+            "Search",
+            move |h| async move { mail::kql::search(&h, &text, &ask, imap, 100).await },
+            move |shell, hits: Vec<MessageSummary>, cx| {
+                // a search that is over (box cleared or changed) does not come back
+                if shell.search.read(cx).value().trim() != asked {
+                    return;
+                }
+                let names: Vec<(String, String)> = shell
+                    .folders
+                    .iter()
+                    .map(|f| (f.id.clone(), f.name.clone()))
+                    .collect();
+                let folder = |id: &str| names.iter().find(|(i, _)| i == id).map(|(_, n)| n.clone());
+                let store = shell.store.clone();
+                let pinned = |id: &str| {
+                    store
+                        .lock()
+                        .ok()
+                        .and_then(|s| s.message(id).ok().flatten())
+                        .is_some_and(|m| m.pinned)
+                };
+                let hits: Vec<MessageSummary> = hits
+                    .into_iter()
+                    .filter(|m| mail::kql::keeps(m, &q, &folder, &pinned))
+                    .collect();
+                if let Ok(mut s) = shell.store.lock() {
+                    // only hits of folders we know go in the cache
+                    let known: Vec<_> = hits
+                        .iter()
+                        .filter(|m| shell.folders.iter().any(|f| f.id == m.folder_id))
+                        .cloned()
+                        .collect();
+                    let _ = s.upsert_messages(&known);
+                }
+                let hits = shell.scoped_server_hits(hits);
+                shell.notice = Some(format!("{} found on the server", hits.len()));
+                shell.search_results = Some(hits);
+                shell.server_search = true;
+            },
+            cx,
+        );
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_words_drop_operators() {
+        assert_eq!(plain_words("ana is:unread -bob report"), "ana report");
+        assert_eq!(plain_words("just words"), "just words");
+        assert_eq!(plain_words("from:ana"), "");
+    }
+
+    #[test]
+    fn local_search_picks_the_right_way() {
+        let mut s = Store::open_in_memory().unwrap();
+        let m = MessageSummary {
+            id: "m1".into(),
+            folder_id: "inbox".into(),
+            subject: "Hello there".into(),
+            from: "Ana".into(),
+            from_address: "ana@x.com".into(),
+            preview: String::new(),
+            received: 1000,
+            is_read: false,
+            ..Default::default()
+        };
+        s.upsert_messages(std::slice::from_ref(&m)).unwrap();
+        assert_eq!(run_local(&s, "hello there", None).unwrap().len(), 1);
+        assert_eq!(run_local(&s, "from:ana is:unread", None).unwrap().len(), 1);
+        assert!(run_local(&s, "from:ana is:read", None).unwrap().is_empty());
+        // the scope current folder
+        assert_eq!(run_local(&s, "hello", Some("inbox")).unwrap().len(), 1);
+        assert!(run_local(&s, "hello", Some("sent")).unwrap().is_empty());
+        assert!(run_local(&s, "from:ana", Some("sent")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn today_is_valid() {
+        assert!(today().year >= 2024);
+        assert!(utc_offset().abs() <= 14 * 3600);
+    }
+}

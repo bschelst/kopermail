@@ -1,0 +1,540 @@
+//! "Add another mail account": imap or pop3 for reading, smtp for sending, with the
+//! servers of the big providers filled in from the address. The password goes to the
+//! system keyring, never to the settings file. A gmail address can sign in with google
+//! when the user has set an own google client.
+
+use std::sync::{Arc, Mutex};
+
+use gpui::{
+    AppContext as _, Context, Div, Entity, InteractiveElement as _, ParentElement as _,
+    Styled as _, Window, div,
+};
+use gpui_kit::component::{Disableable as _, Sizable as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputState};
+use outlook_core::SessionState;
+use session::TokenCache;
+use settings::{AccountKind, ExtraAccount};
+
+use crate::accounts::AccountRt;
+use crate::state::Shell;
+use crate::theme::Palette;
+
+pub struct ImapForm {
+    address: Entity<InputState>,
+    name: Entity<InputState>,
+    imap_host: Entity<InputState>,
+    imap_port: Entity<InputState>,
+    smtp_host: Entity<InputState>,
+    smtp_port: Entity<InputState>,
+    username: Entity<InputState>,
+    password: Entity<InputState>,
+    pub error: Option<String>,
+    /// pop3 in stead of imap
+    pub pop: bool,
+    pub leave: crate::pop_fields::LeaveFields,
+    /// opened as "Gmail": the google sign-in is offered before an address is typed
+    pub gmail: bool,
+}
+
+/// imap host, smtp host, smtp port for a known mail domain
+fn preset(domain: &str) -> Option<(&'static str, &'static str, u16)> {
+    Some(match domain {
+        "gmail.com" | "googlemail.com" => ("imap.gmail.com", "smtp.gmail.com", 465),
+        "icloud.com" | "me.com" | "mac.com" => ("imap.mail.me.com", "smtp.mail.me.com", 587),
+        "yahoo.com" | "ymail.com" => ("imap.mail.yahoo.com", "smtp.mail.yahoo.com", 465),
+        "fastmail.com" | "fastmail.fm" => ("imap.fastmail.com", "smtp.fastmail.com", 465),
+        "gmx.com" | "gmx.net" | "gmx.de" => ("imap.gmx.com", "mail.gmx.com", 587),
+        "zoho.com" => ("imap.zoho.com", "smtp.zoho.com", 465),
+        "proton.me" | "protonmail.com" => ("127.0.0.1", "127.0.0.1", 1025),
+        _ => return None,
+    })
+}
+
+/// the pop3 server of a known provider, from its imap server (icloud has none)
+fn pop_host_of(imap: &str) -> Option<String> {
+    if imap.ends_with("me.com") || imap == "127.0.0.1" {
+        return None;
+    }
+    imap.strip_prefix("imap.").map(|rest| format!("pop.{rest}"))
+}
+
+/// A port as typed: 1 to 65535, else None.
+pub(crate) fn parse_port(s: &str) -> Option<u16> {
+    s.trim().parse::<u16>().ok().filter(|p| *p > 0)
+}
+
+fn domain_of(address: &str) -> Option<String> {
+    address
+        .trim()
+        .rsplit_once('@')
+        .map(|(_, d)| d.to_ascii_lowercase())
+        .filter(|d| d.contains('.'))
+}
+
+impl Shell {
+    pub fn open_imap_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_mail_form(false, window, cx);
+    }
+
+    /// The add form, for pop3 when `pop`.
+    pub fn open_mail_form(&mut self, pop: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let field = |hint: &str, v: &str, window: &mut Window, cx: &mut Context<Self>| {
+            let (hint, v) = (hint.to_owned(), v.to_owned());
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(hint)
+                    .default_value(v)
+            })
+        };
+        let password = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Password (for Gmail, iCloud, Yahoo: an app password)")
+                .masked(true)
+        });
+        let address = field("you@example.com", "", window, cx);
+        // ready to type, and Esc/Enter reach the form
+        address.update(cx, |s, cx| s.focus(window, cx));
+        self.imap_form = Some(ImapForm {
+            address,
+            name: field("Your name, shown to the people you mail", "", window, cx),
+            imap_host: field(if pop { "pop.example.com" } else { "imap.example.com" }, "", window, cx),
+            imap_port: field(
+                if pop { "995 or 110" } else { "993 or 143" },
+                if pop { "995" } else { "993" },
+                window,
+                cx,
+            ),
+            smtp_host: field("smtp.example.com", "", window, cx),
+            smtp_port: field("465 or 587", "465", window, cx),
+            username: field("User name, mostly the address", "", window, cx),
+            password,
+            error: None,
+            pop,
+            leave: crate::pop_fields::LeaveFields::new(Default::default(), window, cx),
+            gmail: false,
+        });
+        cx.notify();
+    }
+
+    /// The add form for gmail: imap with the gmail servers filled in.
+    pub fn open_gmail_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_mail_form(false, window, cx);
+        let Some(f) = self.imap_form.as_mut() else {
+            return;
+        };
+        f.gmail = true;
+        let fill = [
+            (f.address.clone(), "@gmail.com".to_owned(), true),
+            (f.imap_host.clone(), "imap.gmail.com".to_owned(), false),
+            (f.smtp_host.clone(), "smtp.gmail.com".to_owned(), false),
+            (f.smtp_port.clone(), "465".to_owned(), false),
+        ];
+        for (e, v, hint) in fill {
+            if hint {
+                e.update(cx, |s, cx| s.set_placeholder(format!("you{v}"), window, cx));
+            } else {
+                e.update(cx, |s, cx| s.set_value(v, window, cx));
+            }
+        }
+        cx.notify();
+    }
+
+    /// IMAP or POP3: the port follows when it was the default of the other.
+    fn mail_form_kind(&mut self, pop: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(f) = self.imap_form.as_mut() else {
+            return;
+        };
+        if f.pop == pop {
+            return;
+        }
+        f.pop = pop;
+        f.error = None;
+        let (port, host) = (f.imap_port.clone(), f.imap_host.clone());
+        let (from, to) = if pop { ("993", "995") } else { ("995", "993") };
+        if port.read(cx).value().trim() == from {
+            port.update(cx, |s, cx| s.set_value(to, window, cx));
+        }
+        let (host_hint, port_hint) = if pop {
+            ("pop.example.com", "995 or 110")
+        } else {
+            ("imap.example.com", "993 or 143")
+        };
+        host.update(cx, |s, cx| s.set_placeholder(host_hint, window, cx));
+        port.update(cx, |s, cx| s.set_placeholder(port_hint, window, cx));
+        let h = host.read(cx).value().trim().to_ascii_lowercase();
+        let other = if pop {
+            pop_host_of(&h)
+        } else {
+            h.strip_prefix("pop.").map(|r| format!("imap.{r}"))
+        };
+        if let Some(o) = other {
+            host.update(cx, |s, cx| s.set_value(o, window, cx));
+        }
+        cx.notify();
+    }
+
+    /// The servers of a known provider, from the domain of the address.
+    fn imap_fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(f) = &self.imap_form else {
+            return;
+        };
+        let address = f.address.read(cx).value().to_string();
+        let Some((imap, smtp, port)) = domain_of(&address).as_deref().and_then(preset) else {
+            if let Some(f) = self.imap_form.as_mut() {
+                f.error = Some("No known servers for this address, fill them in yourself".into());
+            }
+            cx.notify();
+            return;
+        };
+        let set =
+            |e: &Entity<InputState>, v: String, window: &mut Window, cx: &mut Context<Self>| {
+                e.update(cx, |s, cx| s.set_value(v, window, cx));
+            };
+        let pop = f.pop;
+        let (ih, ip, sh, sp, un) = (
+            f.imap_host.clone(),
+            f.imap_port.clone(),
+            f.smtp_host.clone(),
+            f.smtp_port.clone(),
+            f.username.clone(),
+        );
+        let host = if pop {
+            pop_host_of(imap).unwrap_or_else(|| imap.to_owned())
+        } else {
+            imap.to_owned()
+        };
+        set(&ih, host, window, cx);
+        set(&ip, if pop { "995" } else { "993" }.into(), window, cx);
+        set(&sh, smtp.into(), window, cx);
+        set(&sp, port.to_string(), window, cx);
+        set(&un, address.trim().to_owned(), window, cx);
+        cx.notify();
+    }
+
+    fn imap_save(&mut self, cx: &mut Context<Self>) {
+        let Some(f) = &self.imap_form else {
+            return;
+        };
+        let read = |e: &Entity<InputState>| e.read(cx).value().trim().to_string();
+        let (address, name, password) = (
+            read(&f.address),
+            read(&f.name),
+            f.password.read(cx).value().to_string(),
+        );
+        let leave = if f.pop { Some(f.leave.read(cx)) } else { None };
+        let fields = [&f.imap_host, &f.imap_port, &f.smtp_host, &f.smtp_port, &f.username].map(read);
+        let kind = match leave.transpose() {
+            Ok(pop) => crate::account_edit::check_server(&crate::account_edit::ServerInput {
+                address: &address,
+                imap_host: &fields[0],
+                imap_port: &fields[1],
+                smtp_host: &fields[2],
+                smtp_port: &fields[3],
+                username: &fields[4],
+                pop,
+            }),
+            Err(e) => Err(e),
+        };
+        let problem = match &kind {
+            Err(e) => Some(*e),
+            Ok(_) if password.is_empty() => Some("The password is missing"),
+            Ok(_) if self.settings.accounts.len() + 1 >= settings::MAX_ACCOUNTS => {
+                Some("That is the most accounts in one window")
+            }
+            Ok(_) => None,
+        };
+        let kind = match (problem, kind) {
+            (None, Ok(k)) => k,
+            (p, _) => {
+                if let Some(f) = self.imap_form.as_mut() {
+                    f.error = Some(p.unwrap_or("Something in the form is wrong").into());
+                }
+                cx.notify();
+                return;
+            }
+        };
+        let id = format!("a{}", chrono::Utc::now().timestamp_millis());
+        if let Err(e) = vault::secret_set(&crate::accounts::imap_secret_name(&id), &password) {
+            if let Some(f) = self.imap_form.as_mut() {
+                f.error = Some(format!("The password could not go into the keyring: {e}"));
+            }
+            cx.notify();
+            return;
+        }
+        match self.new_imap_account(id, address, name, kind, cx) {
+            Ok(()) => self.imap_form = None,
+            Err(e) => {
+                if let Some(f) = self.imap_form.as_mut() {
+                    f.error = Some(e);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn new_imap_account(
+        &mut self,
+        id: String,
+        address: String,
+        name: String,
+        kind: AccountKind,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let (store, database, dir) = self
+            .account_cache(&id)
+            .map_err(|e| format!("The account can not be made: {e:#}"))?;
+        tracing::info!("adding mail server account {id}");
+        let entry = ExtraAccount {
+            id: id.clone(),
+            address: address.clone(),
+            name: name.clone(),
+            kind: kind.clone(),
+        };
+        self.update_settings(move |s| s.accounts.push(entry), cx);
+        let mut rt = AccountRt {
+            id,
+            name,
+            address,
+            store: Arc::new(Mutex::new(store)),
+            handle: None,
+            tokens: TokenCache::default(),
+            session: SessionState::Idle,
+            profile: dir.join("browser-profile"),
+            database,
+            task: None,
+            pump: None,
+            syncing: false,
+            photo: None,
+            unread_count: 0,
+            kind,
+            folders: Vec::new(),
+            ranks: Default::default(),
+        };
+        self.start_imap(&mut rt, cx);
+        let new_id = rt.id.clone();
+        self.others.push(rt);
+        self.refresh_mcp_accounts();
+        self.open_if_first(&new_id, cx);
+        self.notice = Some("Account added, it signs in now".into());
+        Ok(())
+    }
+
+    /// The form under "Add account" on the Account page.
+    pub(crate) fn imap_form_view(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
+        let f = self.imap_form.as_ref()?;
+        let row = |label: &'static str, e: &Entity<InputState>| {
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .w(gpui::px(130.))
+                        .text_sm()
+                        .text_color(p.muted)
+                        .child(label),
+                )
+                .child(div().flex_1().child(Input::new(e).small()))
+        };
+        let mut col = div()
+            .flex()
+            .flex_col()
+            // Esc is Cancel (not the whole settings), Enter is Add account
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                let k = &ev.keystroke;
+                match crate::modal::answer_for(&k.key, &k.modifiers, true) {
+                    Some(crate::modal::Answer::Cancel) => {
+                        cx.stop_propagation();
+                        this.imap_form = None;
+                        cx.notify();
+                    }
+                    Some(crate::modal::Answer::Default) => {
+                        cx.stop_propagation();
+                        this.imap_save(cx);
+                    }
+                    None => {}
+                }
+            }))
+            .gap_2()
+            .p_4()
+            .mt_3()
+            .border_1()
+            .border_color(p.border)
+            .rounded_md()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(div().flex_1().font_weight(gpui::FontWeight::SEMIBOLD).child("Other mail account"))
+                    .child(self.mail_kind_toggle(f.pop, cx)),
+            )
+            .child(div().text_sm().text_color(p.muted).child(if f.pop {
+                "POP3 takes the mails off the server into this computer. Use IMAP when you read \
+                 your mail on more devices."
+            } else {
+                "Gmail, iCloud and Yahoo need an app password: make one on the security page of your \
+                 account (two-step verification has to be on). The password stays in the keyring."
+            }))
+            .child(
+                div().flex().gap_2().items_end().child(div().flex_1().child(row("Email address", &f.address))).child(
+                    Button::new("imap-fill")
+                        .outline()
+                        .label("Fill in servers")
+                        .small()
+                        .tooltip("The servers of Gmail, iCloud, Yahoo, Fastmail... from the address")
+                        .on_click(cx.listener(|this, _, window, cx| this.imap_fill(window, cx))),
+                ),
+            )
+            .child(row("Your name", &f.name))
+            .children(self.gmail_offer(f, p, cx))
+            .child(row(if f.pop { "POP3 server" } else { "IMAP server" }, &f.imap_host))
+            .child(row(if f.pop { "POP3 port" } else { "IMAP port" }, &f.imap_port))
+            .child(row("SMTP server", &f.smtp_host))
+            .child(row("SMTP port", &f.smtp_port))
+            .child(row("User name", &f.username))
+            .child(row("Password", &f.password));
+        if f.pop {
+            col = col.child(crate::pop_fields::leave_view(
+                &f.leave,
+                ["add-pop-keep", "add-pop-deleted"],
+                |sh| sh.imap_form.as_mut().map(|f| &mut f.leave),
+                p,
+                cx,
+            ));
+        }
+        if let Some(e) = &f.error {
+            col = col.child(div().text_sm().text_color(p.danger).child(e.clone()));
+        }
+        Some(
+            col.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(Button::new("imap-cancel").label("Cancel").small().outline().on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.imap_form = None;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(
+                        Button::new("imap-save")
+                            .label("Add account")
+                            .small()
+                            .primary()
+                            .on_click(cx.listener(|this, _, _, cx| this.imap_save(cx))),
+                    ),
+            ),
+        )
+    }
+}
+
+impl Shell {
+    /// IMAP | POP3, two buttons side by side
+    fn mail_kind_toggle(&self, pop: bool, cx: &mut Context<Self>) -> Div {
+        let pick = |id: &'static str, label: &'static str, on: bool, to_pop: bool, cx: &mut Context<Self>| {
+            let b = Button::new(id).label(label).xsmall();
+            let b = if on { b.primary() } else { b.outline() };
+            b.on_click(cx.listener(move |this, _, window, cx| this.mail_form_kind(to_pop, window, cx)))
+        };
+        div()
+            .flex()
+            .gap_1()
+            .child(pick("mail-kind-imap", "IMAP", !pop, false, cx))
+            .child(pick("mail-kind-pop", "POP3", pop, true, cx))
+    }
+
+    /// For a gmail address over imap: "Sign in with Google" when a client is set, else
+    /// a short word on how to get it (the app password works without).
+    fn gmail_offer(&self, f: &ImapForm, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
+        let address = f.address.read(cx).value().to_string();
+        if f.pop || !(f.gmail || crate::google_signin::is_gmail_address(&address)) {
+            return None;
+        }
+        let box_ = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .p_2()
+            .border_1()
+            .border_color(p.border)
+            .rounded_md()
+            .text_sm();
+        if !self.google_ready() {
+            return Some(box_.child(div().text_color(p.muted).child(
+                "Sign in with Google needs your own Google client id (Settings > Account > \
+                 Google sign-in). Without it Gmail works with an app password below.",
+            )));
+        }
+        let waiting = self.google_wait.clone();
+        Some(
+            box_.child(
+                Button::new("imap-google")
+                    .label("Sign in with Google")
+                    .small()
+                    .primary()
+                    .disabled(waiting.is_some())
+                    .on_click(cx.listener(|this, _, _, cx| this.gmail_add(cx))),
+            )
+            .child(div().flex_1().text_color(p.muted).child(
+                waiting.unwrap_or_else(|| "No password needed, the browser opens for the sign-in".into()),
+            )),
+        )
+    }
+
+    fn gmail_add(&mut self, cx: &mut Context<Self>) {
+        let Some(f) = &self.imap_form else {
+            return;
+        };
+        let address = f.address.read(cx).value().trim().to_string();
+        let good = address.len() <= 254
+            && address.split_once('@').is_some_and(|(u, d)| !u.is_empty() && d.contains('.'))
+            && !address.chars().any(|c| c.is_control() || c.is_whitespace());
+        if !good {
+            if let Some(f) = self.imap_form.as_mut() {
+                f.error = Some("Type your Gmail address first".into());
+            }
+            cx.notify();
+            return;
+        }
+        let name: String = f
+            .name
+            .read(cx)
+            .value()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(200)
+            .collect();
+        if self.settings.accounts.len() + 1 >= settings::MAX_ACCOUNTS {
+            if let Some(f) = self.imap_form.as_mut() {
+                f.error = Some("That is the most accounts in one window".into());
+            }
+            cx.notify();
+            return;
+        }
+        self.start_google_sign_in(
+            crate::google_signin::GoogleTarget::New {
+                address,
+                name: name.trim().to_owned(),
+            },
+            cx,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_domains_get_their_servers() {
+        assert_eq!(domain_of(" Me@GMail.com ").as_deref(), Some("gmail.com"));
+        assert_eq!(preset("gmail.com").map(|p| p.0), Some("imap.gmail.com"));
+        assert_eq!(preset("example.org"), None);
+        assert_eq!(domain_of("nope"), None);
+        assert_eq!(pop_host_of("imap.gmail.com").as_deref(), Some("pop.gmail.com"));
+        assert_eq!(pop_host_of("imap.mail.me.com"), None);
+    }
+}

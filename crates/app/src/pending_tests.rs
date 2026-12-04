@@ -1,0 +1,189 @@
+use std::collections::VecDeque;
+use std::sync::Mutex;
+
+use store::{PendingOp, Place, Store};
+
+use super::*;
+
+const ACC: &str = "primary";
+
+/// Answers from a script, in order, and writes down what it was asked.
+#[derive(Default)]
+struct Script {
+    answers: Mutex<VecDeque<Result<Option<String>, &'static str>>>,
+    asked: Mutex<Vec<(String, PendingOp)>>,
+}
+
+impl Script {
+    fn new(answers: &[Result<Option<String>, &'static str>]) -> Self {
+        Self {
+            answers: Mutex::new(answers.iter().cloned().collect()),
+            ..Self::default()
+        }
+    }
+
+    fn asked(&self) -> Vec<(String, PendingOp)> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+impl Runner for Script {
+    #[allow(clippy::manual_async_fn)]
+    fn run(
+        &self,
+        id: &str,
+        op: &PendingOp,
+    ) -> impl Future<Output = anyhow::Result<Option<String>>> + Send {
+        self.asked.lock().unwrap().push((id.to_owned(), op.clone()));
+        let next = self.answers.lock().unwrap().pop_front().unwrap_or(Ok(None));
+        async move { next.map_err(|e| anyhow::anyhow!("{e}")) }
+    }
+}
+
+fn run<F: Future>(f: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(f)
+}
+
+fn store_with(ops: &[(&str, PendingOp)]) -> Mutex<Store> {
+    let mut s = Store::open_in_memory().unwrap();
+    for (id, op) in ops {
+        s.pending_add(ACC, id, op).unwrap();
+    }
+    Mutex::new(s)
+}
+
+fn left(store: &Mutex<Store>) -> Vec<String> {
+    store
+        .lock()
+        .unwrap()
+        .pending(ACC)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.target)
+        .collect()
+}
+
+#[test]
+fn all_go_oldest_first_and_leave_the_queue() {
+    let store = store_with(&[
+        ("a", PendingOp::Read(true)),
+        ("b", PendingOp::Move(Place::Archive)),
+        ("c", PendingOp::Flag(true)),
+    ]);
+    let api = Script::default();
+    let r = run(replay(&api, &store, ACC));
+    assert_eq!(r.done, 3);
+    assert!(r.stopped.is_none() && r.dropped.is_empty());
+    let order: Vec<String> = api.asked().into_iter().map(|a| a.0).collect();
+    assert_eq!(order, vec!["a", "b", "c"]);
+    assert!(left(&store).is_empty());
+}
+
+#[test]
+fn a_network_error_stops_and_keeps_the_rest() {
+    let store = store_with(&[
+        ("a", PendingOp::Read(true)),
+        ("b", PendingOp::Flag(true)),
+        ("c", PendingOp::Read(false)),
+    ]);
+    let api = Script::new(&[Ok(None), Err("no answer within 30 s")]);
+    let r = run(replay(&api, &store, ACC));
+    assert_eq!(r.done, 1);
+    assert!(r.stopped.is_some());
+    assert_eq!(api.asked().len(), 2);
+    assert_eq!(left(&store), vec!["b", "c"]);
+    // not a refusal: the try is not counted
+    let row = store.lock().unwrap().pending_first(ACC).unwrap().unwrap();
+    assert_eq!(row.attempts, 0);
+    assert!(row.last_error.is_some());
+}
+
+#[test]
+fn a_sign_in_error_stops_too() {
+    let store = store_with(&[("a", PendingOp::Read(true))]);
+    let api = Script::new(&[Err("the session is not running")]);
+    let r = run(replay(&api, &store, ACC));
+    assert!(r.stopped.is_some());
+    assert_eq!(left(&store), vec!["a"]);
+}
+
+#[test]
+fn a_refusal_is_tried_once_more_then_dropped() {
+    let store = store_with(&[
+        ("a", PendingOp::Categories(vec!["X".into()])),
+        ("b", PendingOp::Read(true)),
+    ]);
+    let api = Script::new(&[Err("gave http 400: bad"), Err("gave http 400: bad")]);
+    let r = run(replay(&api, &store, ACC));
+    assert_eq!(r.dropped.len(), 1);
+    assert_eq!(r.done, 1);
+    let order: Vec<String> = api.asked().into_iter().map(|a| a.0).collect();
+    assert_eq!(order, vec!["a", "a", "b"]);
+    assert!(left(&store).is_empty());
+}
+
+#[test]
+fn a_refusal_then_ok_is_done() {
+    let store = store_with(&[("a", PendingOp::Flag(false))]);
+    let api = Script::new(&[Err("gave http 409: busy"), Ok(None)]);
+    let r = run(replay(&api, &store, ACC));
+    assert_eq!((r.done, r.dropped.len()), (1, 0));
+    assert!(left(&store).is_empty());
+}
+
+#[test]
+fn a_move_of_a_mail_that_is_gone_counts_as_done() {
+    let store = store_with(&[("a", PendingOp::Move(Place::Junk))]);
+    let api = Script::new(&[Err("gave http 404: not found")]);
+    let r = run(replay(&api, &store, ACC));
+    assert_eq!((r.done, r.dropped.len()), (1, 0));
+    assert_eq!(api.asked().len(), 1);
+}
+
+#[test]
+fn the_replay_never_touches_the_outbox() {
+    let store = store_with(&[("a", PendingOp::Delete { permanent: false })]);
+    let row = store
+        .lock()
+        .unwrap()
+        .outbox_add(ACC, b"a waiting mail")
+        .unwrap();
+    let api = Script::default();
+    let r = run(replay(&api, &store, ACC));
+    assert_eq!(r.done, 1);
+    // only the change went, the mail waits for the outbox (no second send from here)
+    assert_eq!(api.asked().len(), 1);
+    let outbox = store.lock().unwrap().outbox(ACC).unwrap();
+    assert_eq!(outbox.len(), 1);
+    assert_eq!(outbox[0].0, row);
+    // and a send is no change the queue knows
+    assert!(PendingOp::from_row("send", "{}").is_err());
+}
+
+#[test]
+fn an_other_account_waits_for_its_own_turn() {
+    let mut s = Store::open_in_memory().unwrap();
+    s.pending_add("other", "x", &PendingOp::Read(true)).unwrap();
+    let store = Mutex::new(s);
+    let api = Script::default();
+    let r = run(replay(&api, &store, ACC));
+    assert_eq!(r.done, 0);
+    assert!(api.asked().is_empty());
+    assert_eq!(store.lock().unwrap().pending_count("other").unwrap(), 1);
+}
+
+#[test]
+fn move_targets_round_trip() {
+    for t in [
+        MoveTarget::Folder("f".into()),
+        MoveTarget::Inbox,
+        MoveTarget::Archive,
+        MoveTarget::Junk,
+        MoveTarget::DeletedItems,
+    ] {
+        assert_eq!(target_of(&place_of(&t)), t);
+    }
+}

@@ -1,0 +1,326 @@
+//! The status bar keeps one line: the latest message. The arrow next to it opens a panel
+//! right above the bar with the messages of late (cleanup, sync, errors), newest on top.
+
+use std::collections::VecDeque;
+
+use gpui::{
+    Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+
+use crate::state::{Shell, View};
+use crate::sync::SyncStatus;
+use crate::theme::Palette;
+
+/// messages kept, the oldest go
+const MAX_LINES: usize = 50;
+/// the panel grows up to this, then it scrolls
+const PANEL_MAX_H: f32 = 260.;
+/// a new message stays this long in the bar, after that only in the list
+pub(crate) const SHOW_FOR: std::time::Duration = std::time::Duration::from_secs(8);
+
+pub(crate) struct Line {
+    /// unix seconds
+    at: i64,
+    /// the account that was open when it came
+    account: String,
+    text: String,
+    problem: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct StatusLog {
+    lines: VecDeque<Line>,
+    /// what was last taken from the notice and the sync, to see a new one
+    last_notice: Option<String>,
+    last_sync: Option<String>,
+    pub(crate) open: bool,
+    /// when the latest line came and in which module, the bar shows it only a short
+    /// while and not in an other module
+    shown_at: Option<std::time::Instant>,
+    shown_view: Option<View>,
+    /// the list of the accounts, see status_accounts.rs
+    pub(crate) accounts_open: bool,
+}
+
+impl StatusLog {
+    fn push(&mut self, account: String, text: String, problem: bool) {
+        let text = readable(&text);
+        if self.lines.back().is_some_and(|l| l.text == text) {
+            return;
+        }
+        if self.lines.len() >= MAX_LINES {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(Line {
+            at: chrono::Utc::now().timestamp(),
+            account,
+            text,
+            problem,
+        });
+    }
+}
+
+/// A server error as it comes ("... gave http 403: {"error":{"code":"X","message":"Y"...")
+/// shortened to what a person reads: the part before the json and its message.
+fn readable(text: &str) -> String {
+    let Some(json_at) = text.find(": {\"error\"") else {
+        return text.to_owned();
+    };
+    let head = &text[..json_at];
+    let message = text[json_at..]
+        .split("\"message\":\"")
+        .nth(1)
+        .and_then(|m| m.split('"').next())
+        .filter(|m| !m.is_empty());
+    // "Marking read failed: /api/beta/me/messages/:id gave http 403" -> no path
+    let head = match (head.find(": /"), head.rfind(" gave http ")) {
+        (Some(a), Some(b)) if a < b => format!("{}: {}", &head[..a], &head[b + " gave ".len()..]),
+        _ => head.to_owned(),
+    };
+    match message {
+        Some(m) => format!("{head}: {m}"),
+        None => head,
+    }
+}
+
+/// The latest line still belongs in the bar: it is fresh and the module is the same.
+fn still_shown(
+    at: Option<std::time::Instant>,
+    now: std::time::Instant,
+    then: Option<View>,
+    view: View,
+) -> bool {
+    at.is_some_and(|at| now.saturating_duration_since(at) < SHOW_FOR) && then == Some(view)
+}
+
+/// The text of a sync outcome for the list, None while it runs or did not run.
+fn sync_line(s: &SyncStatus) -> Option<(String, bool)> {
+    match s {
+        SyncStatus::Done(t) => Some((format!("Synced: {t}"), false)),
+        SyncStatus::Failed(e) => Some((format!("Sync failed: {e}"), true)),
+        SyncStatus::Idle | SyncStatus::Running => None,
+    }
+}
+
+impl Shell {
+    /// A new notice or sync outcome since the last frame goes into the list. True when
+    /// one came, the caller then redraws after SHOW_FOR to take it from the bar.
+    pub(crate) fn record_status(&mut self) -> bool {
+        let account = self.account_name(&self.active_id);
+        let view = self.view;
+        let log = &mut self.status_log;
+        let before = log.lines.back().map(|l| (l.at, l.text.clone()));
+        if self.notice != log.last_notice {
+            log.last_notice = self.notice.clone();
+            if let Some(n) = &self.notice {
+                log.push(account.clone(), n.clone(), super::shell::is_problem(n));
+            }
+        }
+        let sync = sync_line(&self.sync);
+        let text = sync.as_ref().map(|(t, _)| t.clone());
+        if text != log.last_sync {
+            log.last_sync = text;
+            if let Some((t, problem)) = sync {
+                log.push(account, t, problem);
+            }
+        }
+        let fresh = log.lines.back().map(|l| (l.at, l.text.clone())) != before;
+        if fresh {
+            log.shown_at = Some(std::time::Instant::now());
+            log.shown_view = Some(view);
+        }
+        fresh
+    }
+
+    /// The right part of the status bar: the latest message (or that a sync runs) and the
+    /// arrow that opens the list.
+    pub(crate) fn status_latest(
+        &self,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Vec<gpui::AnyElement> {
+        let mut out = Vec::new();
+        let latest = self.status_log.lines.back();
+        let (text, color) = if self.sync == SyncStatus::Running {
+            ("Syncing...".to_owned(), p.muted)
+        } else {
+            let log = &self.status_log;
+            let now = std::time::Instant::now();
+            match latest {
+                Some(l) if still_shown(log.shown_at, now, log.shown_view, self.view) => {
+                    (l.text.clone(), if l.problem { p.danger } else { p.muted })
+                }
+                _ => (String::new(), p.muted),
+            }
+        };
+        out.extend((!text.is_empty()).then(|| {
+            div()
+                .max_w(px(640.))
+                .truncate()
+                .text_color(color)
+                .child(text)
+                .into_any_element()
+        }));
+        if !self.status_log.lines.is_empty() {
+            let open = self.status_log.open;
+            out.push(
+                Button::new("status-log")
+                    .icon(if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronUp
+                    })
+                    .xsmall()
+                    .ghost()
+                    .tooltip(if open {
+                        "Hide the messages"
+                    } else {
+                        "The messages of late"
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.status_log.open = !this.status_log.open;
+                        this.status_log.accounts_open = false;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        out
+    }
+
+    /// The panel right above the status bar: the messages, newest on top, with their time.
+    pub(crate) fn status_panel(
+        &self,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if !self.status_log.open || self.status_log.lines.is_empty() {
+            return None;
+        }
+        let fmt = self.settings.regional.time_format;
+        let mut list = v_flex().gap_0p5().px_4().py_2();
+        for l in self.status_log.lines.iter().rev() {
+            // time, account, message in columns; a long message wraps under itself
+            list = list.child(
+                h_flex()
+                    .gap_4()
+                    .items_start()
+                    .py_0p5()
+                    .text_sm()
+                    .child(
+                        div()
+                            .w(px(64.))
+                            .flex_none()
+                            .text_color(p.muted)
+                            .child(crate::views::list::short_date(l.at, fmt)),
+                    )
+                    .child(
+                        div()
+                            .w(px(150.))
+                            .flex_none()
+                            .truncate()
+                            .text_color(p.muted)
+                            .child(l.account.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .pr_8()
+                            .text_color(if l.problem { p.danger } else { p.text })
+                            .child(l.text.clone()),
+                    ),
+            );
+        }
+        Some(
+            div()
+                .relative()
+                .border_t_1()
+                .border_color(p.border)
+                .bg(p.surface)
+                .child(
+                    div()
+                        .id("status-panel")
+                        .max_h(px(PANEL_MAX_H))
+                        .overflow_y_scroll()
+                        .child(list),
+                )
+                .child(close_corner("status-close", cx, |s| {
+                    s.status_log.open = false
+                }))
+                .into_any_element(),
+        )
+    }
+}
+
+/// The arrow down in the top right corner of a panel above the status bar: closes it.
+pub(crate) fn close_corner(
+    id: &'static str,
+    cx: &mut Context<Shell>,
+    close: fn(&mut Shell),
+) -> gpui::AnyElement {
+    div()
+        .absolute()
+        .top_1()
+        .right_2()
+        .child(
+            Button::new(id)
+                .icon(IconName::ChevronDown)
+                .xsmall()
+                .ghost()
+                .tooltip("Close")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    close(this);
+                    cx.notify();
+                })),
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_keeps_new_lines_once_and_drops_the_oldest() {
+        let mut log = StatusLog::default();
+        log.push("A".into(), "Synced: 3 folders".into(), false);
+        log.push("A".into(), "Synced: 3 folders".into(), false);
+        assert_eq!(
+            log.lines.len(),
+            1,
+            "the same line twice in a row is kept once"
+        );
+        for i in 0..MAX_LINES + 5 {
+            log.push("A".into(), format!("line {i}"), false);
+        }
+        assert_eq!(log.lines.len(), MAX_LINES);
+        assert_eq!(log.lines.back().map(|l| l.text.as_str()), Some("line 54"));
+        assert!(sync_line(&SyncStatus::Running).is_none());
+        let raw = "Marking read failed: /api/beta/me/messages/:id gave http 403: {\"error\":{\"code\":\"ErrorAccessDenied\",\"message\":\"Access is denied. Check credentials and try again.\"}}";
+        assert_eq!(
+            readable(raw),
+            "Marking read failed: http 403: Access is denied. Check credentials and try again."
+        );
+        assert_eq!(readable("Synced: 3 folders"), "Synced: 3 folders");
+        assert_eq!(
+            sync_line(&SyncStatus::Failed("x".into())).map(|s| s.1),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn a_message_leaves_the_bar_after_a_while_or_in_an_other_module() {
+        let at = std::time::Instant::now();
+        let mail = Some(View::Mail);
+        assert!(still_shown(Some(at), at, mail, View::Mail));
+        assert!(still_shown(Some(at), at + SHOW_FOR / 2, mail, View::Mail));
+        assert!(!still_shown(Some(at), at + SHOW_FOR, mail, View::Mail));
+        assert!(!still_shown(Some(at), at, mail, View::Calendar));
+        assert!(!still_shown(None, at, mail, View::Mail));
+    }
+}

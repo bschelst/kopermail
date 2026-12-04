@@ -1,0 +1,11 @@
+[package]
+name = "pgpmail"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+pgp = "0.21"
+rand = "0.8"

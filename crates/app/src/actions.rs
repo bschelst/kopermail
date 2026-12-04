@@ -1,0 +1,388 @@
+//! Mail actions from the ui. The local cache changes first so the screen reacts at once,
+//! then the server call runs. When that fails the user sees why, the next sync repairs it.
+
+use std::future::Future;
+
+use gpui::Context;
+use mail::MoveTarget;
+use store::PendingOp;
+use outlook_core::MessageBody;
+use session::SessionHandle;
+
+use crate::pending::Change;
+use crate::state::Shell;
+
+impl Shell {
+    /// Run a server call on the tokio runtime, report a failure in the status bar.
+    pub(crate) fn server<T, Fut>(
+        &mut self,
+        what: &'static str,
+        make: impl FnOnce(SessionHandle) -> Fut,
+        then: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) where
+        Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
+        T: Send + 'static,
+    {
+        if self.demo {
+            return;
+        }
+        let Some(handle) = self.handle.clone() else {
+            self.notice = Some(format!("{what}: sign in first, the change is only local"));
+            return;
+        };
+        self.server_via(handle, what, make, then, cx);
+    }
+
+    /// Same as `server`, but trough the session given (like the account of an event).
+    pub(crate) fn server_via<T, Fut>(
+        &mut self,
+        handle: SessionHandle,
+        what: &'static str,
+        make: impl FnOnce(SessionHandle) -> Fut,
+        then: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) where
+        Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
+        T: Send + 'static,
+    {
+        if self.demo {
+            return;
+        }
+        let task = self.rt.spawn(make(handle));
+        cx.spawn(async move |this, cx| {
+            let outcome = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                match outcome {
+                    Ok(Ok(v)) => then(shell, v, cx),
+                    Ok(Err(e)) => shell.notice = Some(format!("{what} failed: {e:#}")),
+                    Err(e) => shell.notice = Some(format!("{what} crashed: {e}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn with_store(&mut self, f: impl FnOnce(&mut store::Store) -> store::Result<()>) {
+        let result = match self.store.lock() {
+            Ok(mut s) => f(&mut s),
+            Err(_) => return,
+        };
+        if let Err(e) = result {
+            self.notice = Some(format!("Cache: {e}"));
+        }
+    }
+
+    pub fn open_message(&mut self, id: String, cx: &mut Context<Self>) {
+        // a mail of an opened .pst: read from the file, nothing else
+        if id.starts_with(pstmail::FOLDER_PREFIX) {
+            self.open_pst_message(id, cx);
+            return;
+        }
+        // a mail of the in-place archive: read from there, nothing else
+        if self.in_archive() {
+            self.open_archive_message(id, cx);
+            return;
+        }
+        // a mail of the conversation that is not in the list stays known while it is open
+        let in_list = self.visible_messages().iter().any(|m| m.id == id);
+        self.outside = if in_list {
+            None
+        } else {
+            self.thread
+                .iter()
+                .find(|m| m.id == id)
+                .cloned()
+                .or_else(|| {
+                    self.store
+                        .lock()
+                        .ok()
+                        .and_then(|s| s.message(&id).ok().flatten())
+                })
+        };
+        self.selected_message = Some(id.clone());
+        self.notice = None;
+        // the next mails of the list drawn ahead, the arrow keys go there
+        self.predraw_around(&id, cx);
+        // the browser starts while the mail text is fetched
+        self.warm_renderer();
+        let cached = self
+            .store
+            .lock()
+            .ok()
+            .and_then(|s| s.body(&id).ok().flatten());
+        self.body_loading = cached.is_none();
+        self.body = cached;
+        self.rich.clear();
+        self.thread.clear();
+        self.attachments.clear();
+        // the drawing of the mail before must not show while this one loads
+        self.mail_view.forget_current();
+        self.mail_view.opened = Some(std::time::Instant::now());
+        self.header_expanded = false;
+        self.attachments_all = false;
+        if self.body.is_some() {
+            self.after_open(&id, cx);
+        } else {
+            if self.demo {
+                self.body = self.selected().map(crate::demo::body_for);
+                self.body_loading = false;
+                self.after_open(&id, cx);
+            } else if self.handle.is_none() {
+                // offline and not kept: say so, no endless "drawing"
+                self.body_loading = false;
+                self.notice = Some(
+                    "This mail is not on this computer. Sign in to read it, or make its \
+                     folder available offline."
+                        .into(),
+                );
+            } else {
+                let mid = id.clone();
+                self.server(
+                    "Opening the message",
+                    move |h| async move {
+                        let t = std::time::Instant::now();
+                        let body = mail::fetch_body(&h, &mid).await;
+                        tracing::info!("mail text fetched in {} ms", t.elapsed().as_millis());
+                        body
+                    },
+                    move |shell, body: MessageBody, cx| {
+                        shell.with_store(|s| s.put_body(&body));
+                        if shell.selected_message.as_deref() == Some(body.id.as_str()) {
+                            let id = body.id.clone();
+                            shell.body = Some(body);
+                            shell.body_loading = false;
+                            shell.after_open(&id, cx);
+                        }
+                    },
+                    cx,
+                );
+            }
+        }
+        let unread = self.selected().is_some_and(|m| !m.is_read);
+        let wait = self.settings.mail.mark_read_after_secs;
+        if unread && wait == 0 {
+            self.set_read(&id, true, cx);
+        } else if unread {
+            // only when it is still open after the wait, like the reading pane in outlook
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(u64::from(wait)))
+                    .await;
+                let _ = this.update(cx, |shell, cx| {
+                    if shell.selected_message.as_deref() == Some(id.as_str()) {
+                        shell.set_read(&id, true, cx);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
+    pub fn set_read(&mut self, id: &str, read: bool, cx: &mut Context<Self>) {
+        if self.archive_read_only() {
+            return;
+        }
+        self.with_store(|s| s.set_read(id, read));
+        self.refresh_lists(cx);
+        let back = id.to_owned();
+        self.send_changes(
+            "Marking read",
+            vec![Change::new(id, PendingOp::Read(read))],
+            move |shell, sent, cx| {
+                if !sent.refused.is_empty() {
+                    // refused by the server: the cache says what the server has again,
+                    // else the list and the count of the folder do not agree
+                    shell.with_store(|s| s.set_read(&back, !read));
+                    shell.refresh_lists(cx);
+                }
+            },
+            cx,
+        );
+    }
+
+    pub fn toggle_read(&mut self, cx: &mut Context<Self>) {
+        if let Some((id, read)) = self.selected().map(|m| (m.id.clone(), m.is_read)) {
+            self.set_read(&id, !read, cx);
+        }
+    }
+
+    pub fn toggle_flag(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.selected().map(|m| m.id.clone()) {
+            self.toggle_flag_of(id, cx);
+        }
+    }
+
+    /// Flag or unflag one mail of the list, open or not (the buttons on a row).
+    pub fn toggle_flag_of(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.archive_read_only() {
+            return;
+        }
+        let Some(flagged) = self
+            .visible_messages()
+            .iter()
+            .find(|m| m.id == id)
+            .map(|m| m.flagged)
+        else {
+            return;
+        };
+        self.with_store(|s| s.set_flagged(&id, !flagged));
+        self.refresh_lists(cx);
+        self.send_changes(
+            "Flagging",
+            vec![Change::new(id, PendingOp::Flag(!flagged))],
+            |_, _, _| {},
+            cx,
+        );
+    }
+
+    /// Move or delete the selected message, then select the next one like outlook does.
+    pub fn move_selected(&mut self, target: MoveTarget, cx: &mut Context<Self>) {
+        let op = PendingOp::Move(crate::pending::place_of(&target));
+        self.remove_selected("Moving", op, cx, |_, _, _| {});
+    }
+
+    pub fn delete_selected(&mut self, permanent: bool, cx: &mut Context<Self>) {
+        self.remove_selected("Deleting", PendingOp::Delete { permanent }, cx, |_, _, _| {});
+    }
+
+    /// `after` gets the new ids of the moved mail, once the server is done (none when
+    /// it did not tell, or the change waits for the connection).
+    pub(crate) fn remove_selected(
+        &mut self,
+        what: &'static str,
+        op: PendingOp,
+        cx: &mut Context<Self>,
+        after: impl FnOnce(&mut Self, Vec<String>, &mut Context<Self>) + 'static,
+    ) {
+        if self.archive_read_only() {
+            return;
+        }
+        let Some(id) = self.selected_message.clone() else {
+            return;
+        };
+        let list = self.visible_messages();
+        let pos = list.iter().position(|m| m.id == id);
+        let next = pos.and_then(|i| {
+            list.get(i + 1)
+                .or_else(|| i.checked_sub(1).and_then(|j| list.get(j)))
+        });
+        let next = next.map(|m| m.id.clone());
+        self.with_store(|s| s.remove_message(&id));
+        self.refresh_lists(cx);
+        self.body = None;
+        self.rich.clear();
+        self.selected_message = None;
+        if let Some(next) = next {
+            self.open_message(next, cx);
+        }
+        let folder = self.selected_folder.clone();
+        self.send_changes(
+            what,
+            vec![Change::new(id, op)],
+            move |shell, sent, cx| {
+                if sent.queued == 0
+                    && let Some(f) = folder
+                {
+                    shell.recount(f, cx);
+                }
+                after(shell, sent.moved, cx);
+            },
+            cx,
+        );
+    }
+
+    /// The same a few seconds later, when many single requests are still on the way.
+    pub fn recount_later(&mut self, folder: String, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(5))
+                .await;
+            let _ = this.update(cx, |shell, cx| shell.recount(folder, cx));
+        })
+        .detach();
+    }
+
+    /// Ask the server the unread count of a folder, after mails left it. The cache only
+    /// has part of a big folder, its own count can not be right.
+    /// Work the user did not ask for (a count, a refresh): a failure goes to the log, not
+    /// to the status bar. The next sync puts it right anyway.
+    pub fn recount(&mut self, folder: String, cx: &mut Context<Self>) {
+        // a search folder, the combined inbox or the archive is no folder of the server:
+        // asking its count gave "http 400: Id is malformed" in the status bar
+        if !is_server_folder(&folder) {
+            return;
+        }
+        let Some(handle) = self.handle.clone() else {
+            return;
+        };
+        if self.demo {
+            return;
+        }
+        let id = folder.clone();
+        let task = self
+            .rt
+            .spawn(async move { mail::folders::unread_count(&handle, &id).await });
+        cx.spawn(async move |this, cx| {
+            let n = match task.await {
+                Ok(Ok(n)) => n,
+                Ok(Err(e)) => {
+                    tracing::warn!("unread count of a folder not updated: {e:#}");
+                    return;
+                }
+                Err(e) => {
+                    tracing::warn!("unread count task: {e}");
+                    return;
+                }
+            };
+            let _ = this.update(cx, |shell, cx| {
+                shell.with_store(|s| s.set_unread(&folder, n));
+                shell.refresh_lists(cx);
+                // all cached mail of the folder is gone: the next ones from the server
+                if shell.selected_folder.as_deref() == Some(folder.as_str())
+                    && shell.messages.is_empty()
+                    && !shell.fetching_older
+                {
+                    shell.fetch_older(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Reload folder list and messages, and the search results when a search is active.
+    pub(crate) fn refresh_lists(&mut self, cx: &mut gpui::Context<Self>) {
+        self.reload_from_store();
+        if self.search_results.is_some() {
+            // on a worker, a big cache made the window hang after each sync
+            self.search_again(cx);
+        }
+    }
+}
+
+/// A folder of the server, not one the app makes itself (combined inbox, search folder,
+/// in-place archive): those have their own prefix.
+fn is_server_folder(id: &str) -> bool {
+    !(id.is_empty()
+        || id.starts_with("::")
+        || id.starts_with(crate::search_folders::PREFIX)
+        || id.starts_with(mail::archive::FOLDER_PREFIX)
+        || id.starts_with(pstmail::FOLDER_PREFIX))
+}
+
+#[cfg(test)]
+mod server_folder_tests {
+    use super::is_server_folder;
+
+    #[test]
+    fn own_folders_are_not_asked_at_the_server() {
+        assert!(!is_server_folder(crate::accounts::ALL_INBOXES));
+        assert!(!is_server_folder("search:big-mails"));
+        assert!(!is_server_folder(&format!("{}x", mail::archive::FOLDER_PREFIX)));
+        assert!(!is_server_folder(""));
+        assert!(is_server_folder("AAMkAGI2TG93AAA="));
+    }
+}

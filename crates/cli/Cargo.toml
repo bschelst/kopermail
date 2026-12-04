@@ -1,0 +1,21 @@
+[package]
+name = "cli"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "kopermail-probe"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+mail.workspace = true
+outlook-core.workspace = true
+session.workspace = true
+settings.workspace = true
+store.workspace = true
+vault.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+tracing-subscriber.workspace = true

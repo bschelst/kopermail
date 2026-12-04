@@ -1,0 +1,85 @@
+# .deb, .rpm and Arch packages (nfpm: https://nfpm.goreleaser.com). Run by package.sh, which stages
+# the file tree, substitutes its path for ${STAGE} and the binary's glibc floor for ${GLIBC_MIN}
+# (nfpm doesn't expand env vars in `src` or `depends`) and exports VERSION, NFPM_ARCH and
+# KOPERMAIL_MAINTAINER. nfpm maps NFPM_ARCH (amd64) to the pacman name (x86_64).
+#
+#   packaging/linux/package.sh --formats "deb rpm archlinux"
+name: kopermail
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${VERSION}
+# semver: 0.5.0-rc.1 becomes 0.5.0~rc.1 in deb/rpm, so pre-releases sort before the release.
+version_schema: semver
+release: 1
+section: mail
+priority: optional
+maintainer: ${KOPERMAIL_MAINTAINER}
+homepage: https://github.com/bschelst/kopermail
+license: GPL-3.0-only
+description: |-
+  A fast, native mail client for Microsoft 365, Outlook.com and imap.
+  Mail, calendar, contacts, To Do and OneDrive in one window, with a local encrypted
+  cache. Signs in through a Chromium based browser (Edge, Chrome or Chromium) that it
+  drives itself, so no app registration is needed.
+
+# What the binary links: glibc, fontconfig/freetype and xkbcommon for gpui, Wayland or X11 for
+# the window, Vulkan or EGL for wgpu. The Microsoft session runs in a Chromium based browser,
+# recommended below (an imap account works without one).
+overrides:
+  deb:
+    depends:
+      - libc6 (>= ${GLIBC_MIN})
+      - libgcc-s1
+      - libfontconfig1
+      - libfreetype6
+      - libxcb1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libwayland-client0
+      - libx11-6
+      - libvulkan1 | libegl1
+    recommends:
+      - microsoft-edge-stable | google-chrome-stable | chromium | chromium-browser
+      - xdg-desktop-portal
+      - gnome-keyring | kwalletmanager
+  rpm:
+    # Soname provides rather than package names, so the same requirements resolve on Fedora/RHEL
+    # (libxkbcommon-x11, libX11, ...) and openSUSE (libxkbcommon-x11-0, libX11-6, ...).
+    depends:
+      - libc.so.6(GLIBC_${GLIBC_MIN})(64bit)
+      - libfontconfig.so.1()(64bit)
+      - libfreetype.so.6()(64bit)
+      - libxcb.so.1()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libX11.so.6()(64bit)
+      - (libvulkan.so.1()(64bit) or libEGL.so.1()(64bit))
+    recommends:
+      - (microsoft-edge-stable or google-chrome-stable or chromium)
+      - xdg-desktop-portal
+  archlinux:
+    depends:
+      - glibc>=${GLIBC_MIN}
+      - gcc-libs
+      - fontconfig
+      - freetype2
+      - libxcb
+      - libxkbcommon
+      - libxkbcommon-x11
+      - wayland
+      - libx11
+      - vulkan-icd-loader
+      - libglvnd
+
+contents:
+  - src: ${STAGE}/usr/bin/kopermail
+    dst: /usr/bin/kopermail
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/usr/share/
+    dst: /usr/share/
+    type: tree
+
+scripts:
+  postinstall: packaging/linux/postinst.sh
+  postremove: packaging/linux/postinst.sh

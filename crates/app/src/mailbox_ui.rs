@@ -1,0 +1,549 @@
+//! State behind the Automatic replies and Rules pages: the input fields and the calls.
+
+use chrono::{Local, NaiveDateTime, TimeZone as _};
+use gpui::{AppContext as _, Context, Entity, Subscription, Task, Window};
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use mail::mailbox::{Audience, AutoReplies, AutoReplyStatus, Rule, SentMe};
+
+use crate::compose::{cached_suggestions, last_token, server_suggestions, with_suggestion};
+
+use crate::state::Shell;
+
+const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
+
+#[derive(Default)]
+pub struct Forms {
+    pub auto: Option<AutoForm>,
+    pub rules: Option<RulesForm>,
+}
+
+pub struct AutoForm {
+    pub status: AutoReplyStatus,
+    pub audience: Audience,
+    pub internal: Entity<TextareaState>,
+    pub external: Entity<TextareaState>,
+    pub start: Entity<InputState>,
+    pub end: Entity<InputState>,
+    pub loaded: bool,
+    pub busy: bool,
+}
+
+pub struct RulesForm {
+    pub list: Vec<Rule>,
+    pub loaded: bool,
+    pub edit: Option<RuleEdit>,
+}
+
+pub struct RuleEdit {
+    pub id: String,
+    pub sequence: u32,
+    pub enabled: bool,
+    pub name: Entity<InputState>,
+    pub from: Entity<InputState>,
+    pub sender_contains: Entity<InputState>,
+    pub subject_contains: Entity<InputState>,
+    pub body_contains: Entity<InputState>,
+    pub sent_to: Entity<InputState>,
+    pub recipient_contains: Entity<InputState>,
+    pub me: SentMe,
+    pub forward_to: Entity<InputState>,
+    pub move_to: Option<String>,
+    pub delete: bool,
+    pub mark_read: bool,
+    pub flag: bool,
+    pub stop: bool,
+    /// addresses for the field that has the focus, like the To of a mail
+    pub suggestions: Vec<String>,
+    pub suggest_for: Option<RuleAddress>,
+    lookup: Option<Task<()>>,
+    _subs: Vec<Subscription>,
+}
+
+/// The address fields of a rule that get suggestions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleAddress {
+    From,
+    SentTo,
+    ForwardTo,
+}
+
+impl RuleEdit {
+    pub fn address_field(&self, f: RuleAddress) -> &Entity<InputState> {
+        match f {
+            RuleAddress::From => &self.from,
+            RuleAddress::SentTo => &self.sent_to,
+            RuleAddress::ForwardTo => &self.forward_to,
+        }
+    }
+}
+
+/// "2026-12-01 08:00" in local time to unix seconds.
+pub fn parse_local(text: &str) -> Option<i64> {
+    let t = NaiveDateTime::parse_from_str(text.trim(), TIME_FORMAT).ok()?;
+    Local
+        .from_local_datetime(&t)
+        .earliest()
+        .map(|t| t.timestamp())
+}
+
+pub fn format_local(ts: i64) -> String {
+    Local
+        .timestamp_opt(ts, 0)
+        .single()
+        .map(|t| t.format(TIME_FORMAT).to_string())
+        .unwrap_or_default()
+}
+
+/// A new rule from a mail: the sender and the subject without Re:/Fw:. The form has no
+/// on/off per condition, so Sent to stays empty (both filled would be an AND).
+/// `from` is the From text ("Name <addr>" or a name), `address` the bare address.
+pub fn rule_from_mail(from: &str, address: &str, subject: &str, sequence: u32) -> Rule {
+    let addr = if address.trim().is_empty() {
+        mail::bare_address(from).unwrap_or_default().to_owned()
+    } else {
+        address.trim().to_owned()
+    };
+    let subject = crate::list_view::subject_without_prefixes(subject).to_owned();
+    let name = match from.split('<').next().map(str::trim) {
+        Some(n) if !n.is_empty() => n.to_owned(),
+        _ => addr.clone(),
+    };
+    Rule {
+        name,
+        enabled: true,
+        stop: true,
+        sequence,
+        from: [addr].into_iter().filter(|a| !a.is_empty()).collect(),
+        subject_contains: [subject].into_iter().filter(|s| !s.is_empty()).collect(),
+        ..Rule::default()
+    }
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split([',', ';'])
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn line(
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+    placeholder: &'static str,
+    value: String,
+) -> Entity<InputState> {
+    cx.new(|cx| {
+        let mut s = InputState::new(window, cx).placeholder(placeholder);
+        s.set_value(value, window, cx);
+        s
+    })
+}
+
+impl Shell {
+    pub fn open_auto_replies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.forms.auto.is_none() {
+            let area = |window: &mut Window, cx: &mut Context<Self>, ph: &'static str| {
+                cx.new(|cx| {
+                    TextareaState::new(window, cx)
+                        .auto_grow(4, 12)
+                        .placeholder(ph)
+                })
+            };
+            self.forms.auto = Some(AutoForm {
+                status: AutoReplyStatus::Disabled,
+                audience: Audience::All,
+                internal: area(window, cx, "Reply to people in your organization"),
+                external: area(window, cx, "Reply to people outside your organization"),
+                start: line(window, cx, "2026-12-01 08:00", String::new()),
+                end: line(window, cx, "2026-12-05 17:00", String::new()),
+                loaded: false,
+                busy: false,
+            });
+        }
+        if self.demo || self.forms.auto.as_ref().is_some_and(|f| f.loaded) {
+            return;
+        }
+        self.server(
+            "Loading automatic replies",
+            |h| async move { mail::mailbox::auto_replies(&h).await },
+            |shell, a: AutoReplies, cx| shell.fill_auto_form(a, cx),
+            cx,
+        );
+    }
+
+    fn fill_auto_form(&mut self, a: AutoReplies, cx: &mut Context<Self>) {
+        let Some(f) = self.forms.auto.as_mut() else {
+            return;
+        };
+        f.status = a.status;
+        f.audience = a.audience;
+        f.loaded = true;
+        let (internal, external) = (f.internal.clone(), f.external.clone());
+        let (start, end) = (f.start.clone(), f.end.clone());
+        // outlook stores html, edit it as plain text
+        let as_text = |h: &str| mail::format::html_to_text(h).trim_end().to_owned();
+        let (i, e) = (as_text(&a.internal), as_text(&a.external));
+        let (s, en) = (
+            a.start.map(format_local).unwrap_or_default(),
+            a.end.map(format_local).unwrap_or_default(),
+        );
+        // set_value needs the window, done after this update so nothing is borrowed twice
+        let handle = self.main_window;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                internal.update(cx, |st, cx| st.set_value(i, window, cx));
+                external.update(cx, |st, cx| st.set_value(e, window, cx));
+                start.update(cx, |st, cx| st.set_value(s, window, cx));
+                end.update(cx, |st, cx| st.set_value(en, window, cx));
+            });
+        });
+    }
+
+    pub fn save_auto_replies(&mut self, cx: &mut Context<Self>) {
+        let Some(f) = self.forms.auto.as_mut() else {
+            return;
+        };
+        let read_area = |e: &Entity<TextareaState>| e.read(cx).value().to_string();
+        let read = |e: &Entity<InputState>| e.read(cx).value().to_string();
+        let start_text = read(&f.start);
+        let end_text = read(&f.end);
+        let a = AutoReplies {
+            status: f.status,
+            audience: f.audience,
+            internal: mail::format::text_to_html(&read_area(&f.internal)),
+            external: mail::format::text_to_html(&read_area(&f.external)),
+            start: parse_local(&start_text),
+            end: parse_local(&end_text),
+        };
+        if a.status == AutoReplyStatus::Scheduled && (a.start.is_none() || a.end.is_none()) {
+            self.notice = Some("Start and end are like 2026-12-01 08:00".into());
+            return;
+        }
+        if self.demo {
+            self.notice = Some("Demo mode: not saved on a server".into());
+            return;
+        }
+        f.busy = true;
+        self.server(
+            "Saving automatic replies",
+            move |h| async move { mail::mailbox::set_auto_replies(&h, &a).await },
+            |shell, _, _| {
+                if let Some(f) = shell.forms.auto.as_mut() {
+                    f.busy = false;
+                }
+                shell.notice = Some("Automatic replies saved".into());
+            },
+            cx,
+        );
+    }
+
+    pub fn open_rules(&mut self, cx: &mut Context<Self>) {
+        let form = self.forms.rules.get_or_insert(RulesForm {
+            list: Vec::new(),
+            loaded: false,
+            edit: None,
+        });
+        if form.loaded || self.demo {
+            return;
+        }
+        self.reload_rules(cx);
+    }
+
+    pub fn reload_rules(&mut self, cx: &mut Context<Self>) {
+        self.server(
+            "Loading rules",
+            |h| async move { mail::mailbox::rules(&h).await },
+            |shell, list: Vec<Rule>, _| {
+                if let Some(f) = shell.forms.rules.as_mut() {
+                    f.list = list;
+                    f.loaded = true;
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Open the rule editor, empty for a new rule.
+    pub fn edit_rule(&mut self, rule: Option<Rule>, window: &mut Window, cx: &mut Context<Self>) {
+        let r = rule.unwrap_or_else(|| Rule {
+            enabled: true,
+            stop: true,
+            sequence: self
+                .forms
+                .rules
+                .as_ref()
+                .map_or(1, |f| f.list.len() as u32 + 1),
+            ..Rule::default()
+        });
+        let edit = RuleEdit {
+            id: r.id.clone(),
+            sequence: r.sequence,
+            enabled: r.enabled,
+            name: line(window, cx, "e.g. Newsletters", r.name.clone()),
+            from: line(
+                window,
+                cx,
+                "e.g. newsletter@shop.com",
+                r.from.join(", "),
+            ),
+            sender_contains: line(window, cx, "e.g. shop.com", r.sender_contains.join(", ")),
+            subject_contains: line(
+                window,
+                cx,
+                "e.g. invoice, receipt",
+                r.subject_contains.join(", "),
+            ),
+            body_contains: line(window, cx, "e.g. unsubscribe", r.body_contains.join(", ")),
+            sent_to: line(window, cx, "e.g. team@example.com", r.sent_to.join(", ")),
+            recipient_contains: line(
+                window,
+                cx,
+                "e.g. example.com",
+                r.recipient_contains.join(", "),
+            ),
+            me: r.me,
+            forward_to: line(window, cx, "e.g. colleague@example.com", r.forward_to.join(", ")),
+            move_to: r.move_to.clone(),
+            delete: r.delete,
+            mark_read: r.mark_read,
+            flag: r.flag,
+            stop: r.stop,
+            suggestions: Vec::new(),
+            suggest_for: None,
+            lookup: None,
+            _subs: Vec::new(),
+        };
+        let subs = [RuleAddress::From, RuleAddress::SentTo, RuleAddress::ForwardTo]
+            .into_iter()
+            .map(|f| {
+                cx.subscribe_in(
+                    edit.address_field(f),
+                    window,
+                    move |this, st, ev: &InputEvent, window, cx| match ev {
+                        InputEvent::Change => {
+                            let text = st.read(cx).value().to_string();
+                            this.rule_suggest(f, &text, window, cx);
+                            cx.notify();
+                        }
+                        InputEvent::Blur => {
+                            this.rule_suggest_clear();
+                            cx.notify();
+                        }
+                        _ => {}
+                    },
+                )
+            })
+            .collect();
+        let edit = RuleEdit { _subs: subs, ..edit };
+        if let Some(f) = self.forms.rules.as_mut() {
+            f.edit = Some(edit);
+        }
+    }
+
+    pub fn save_rule(&mut self, cx: &mut Context<Self>) {
+        let Some(e) = self.forms.rules.as_ref().and_then(|f| f.edit.as_ref()) else {
+            return;
+        };
+        let read = |x: &Entity<InputState>| x.read(cx).value().to_string();
+        let rule = Rule {
+            id: e.id.clone(),
+            name: read(&e.name),
+            enabled: e.enabled,
+            sequence: e.sequence,
+            from: words(&read(&e.from)),
+            sender_contains: words(&read(&e.sender_contains)),
+            subject_contains: words(&read(&e.subject_contains)),
+            body_contains: words(&read(&e.body_contains)),
+            sent_to: words(&read(&e.sent_to)),
+            recipient_contains: words(&read(&e.recipient_contains)),
+            me: e.me,
+            forward_to: words(&read(&e.forward_to)),
+            move_to: e.move_to.clone(),
+            delete: e.delete,
+            mark_read: e.mark_read,
+            flag: e.flag,
+            categories: Vec::new(),
+            stop: e.stop,
+            complex: false,
+        };
+        // check here so a bad rule gives a message before any call
+        if let Err(err) = mail::mailbox::check_rule(&rule) {
+            self.notice = Some(format!("{err:#}"));
+            return;
+        }
+        if self.demo {
+            self.notice = Some("Demo mode: not saved on a server".into());
+            return;
+        }
+        self.server(
+            "Saving the rule",
+            move |h| async move { mail::mailbox::save_rule(&h, &rule).await },
+            |shell, _, cx| {
+                if let Some(f) = shell.forms.rules.as_mut() {
+                    f.edit = None;
+                }
+                shell.notice = Some("Rule saved".into());
+                shell.reload_rules(cx);
+            },
+            cx,
+        );
+    }
+
+    pub fn toggle_rule(&mut self, id: String, enabled: bool, cx: &mut Context<Self>) {
+        if let Some(r) = self
+            .forms
+            .rules
+            .as_mut()
+            .and_then(|f| f.list.iter_mut().find(|r| r.id == id))
+        {
+            r.enabled = enabled;
+        }
+        self.server(
+            "Changing the rule",
+            move |h| async move { mail::mailbox::enable_rule(&h, &id, enabled).await },
+            |_, _, _| {},
+            cx,
+        );
+    }
+
+    pub fn delete_rule(&mut self, id: String, cx: &mut Context<Self>) {
+        self.ask(
+            "Delete this rule?",
+            "New mail is not sorted by it anymore.",
+            "Delete",
+            true,
+            move |s, cx| s.delete_rule_now(id, cx),
+            cx,
+        );
+    }
+
+    fn delete_rule_now(&mut self, id: String, cx: &mut Context<Self>) {
+        self.server(
+            "Deleting the rule",
+            move |h| async move { mail::mailbox::delete_rule(&h, &id).await },
+            |shell, _, cx| shell.reload_rules(cx),
+            cx,
+        );
+    }
+
+    /// "Create rule..." on the open or picked mail: the Rules page with a new rule
+    /// filled in from it. Rules go trough the open account, the one of this mail.
+    pub fn create_rule_from_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(m) = self.selected().cloned() else {
+            self.notice = Some("Open a mail first".into());
+            return;
+        };
+        let next = self
+            .forms
+            .rules
+            .as_ref()
+            .map_or(1, |f| f.list.len() as u32 + 1);
+        let rule = rule_from_mail(&m.from, &m.from_address, &m.subject, next);
+        self.open_section(crate::settings::Section::Rules, window, cx);
+        self.edit_rule(Some(rule), window, cx);
+        cx.notify();
+    }
+
+    fn rule_edit_mut(&mut self) -> Option<&mut RuleEdit> {
+        self.forms.rules.as_mut().and_then(|f| f.edit.as_mut())
+    }
+
+    /// Same suggestions as the To of a mail: own cache at once, server after a pause.
+    fn rule_suggest(
+        &mut self,
+        field: RuleAddress,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let found = crate::compose::suggest_token(text)
+            .map(|t| (cached_suggestions(&self.store, &t), t));
+        let server = (self.handle.clone(), self.demo, self.rt.clone());
+        let Some(e) = self.rule_edit_mut() else {
+            return;
+        };
+        e.suggest_for = Some(field);
+        e.lookup = None;
+        let Some((cached, token)) = found else {
+            e.suggestions.clear();
+            return;
+        };
+        e.suggestions = cached;
+        let (Some(h), false, rt) = server else {
+            return;
+        };
+        e.lookup = Some(cx.spawn_in(window, async move |this, cx| {
+            let timer = cx.background_executor().clone();
+            let Some(found) = server_suggestions(timer, rt, h, token.clone()).await else {
+                return;
+            };
+            let _ = this.update_in(cx, |s, _, cx| {
+                let Some(e) = s.rule_edit_mut() else {
+                    return;
+                };
+                // typed on in the mean time or an other field, these are old
+                let now = e.address_field(field).read(cx).value().to_string();
+                if e.suggest_for != Some(field) || last_token(&now) != token {
+                    return;
+                }
+                crate::compose::merge_found(&mut e.suggestions, found);
+                cx.notify();
+            });
+        }));
+    }
+
+    pub fn rule_suggest_clear(&mut self) {
+        if let Some(e) = self.rule_edit_mut() {
+            e.lookup = None;
+            e.suggestions.clear();
+        }
+    }
+
+    /// The picked address in place of the last typed part.
+    pub fn rule_pick(&mut self, pick: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(state) = self
+            .forms
+            .rules
+            .as_ref()
+            .and_then(|f| f.edit.as_ref())
+            .and_then(|e| e.suggest_for.map(|f| e.address_field(f).clone()))
+        else {
+            return;
+        };
+        let next = with_suggestion(state.read(cx).value().as_ref(), pick);
+        state.update(cx, |s, cx| {
+            s.set_value(next, window, cx);
+            s.focus(window, cx);
+        });
+        self.rule_suggest_clear();
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_times_round_trip() {
+        let ts = parse_local("2026-12-01 08:00").unwrap();
+        assert_eq!(format_local(ts), "2026-12-01 08:00");
+        assert!(parse_local("tomorrow").is_none());
+        assert_eq!(words("a, b;; c"), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_rule_from_a_mail() {
+        let r = rule_from_mail("Shop News", "news@shop.com", "RE: Fw: aw: Your order", 3);
+        assert_eq!(r.from, ["news@shop.com"]);
+        assert_eq!(r.subject_contains, ["Your order"]);
+        assert!(r.sent_to.is_empty() && r.id.is_empty());
+        assert_eq!((r.name.as_str(), r.sequence), ("Shop News", 3));
+        // no address field: taken from the From text
+        let r = rule_from_mail("Ann <ann@example.com>", "", "Re:", 1);
+        assert_eq!(r.from, ["ann@example.com"]);
+        assert_eq!(r.name, "Ann");
+        assert!(r.subject_contains.is_empty());
+    }
+}

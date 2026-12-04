@@ -1,0 +1,7 @@
+# `git apply` matches patches against LF crate sources byte for byte. Windows
+# checkouts default to core.autocrlf=true, which rewrote them to CRLF and made
+# every hunk fail to match. Keep patch files LF everywhere.
+*.patch text eol=lf
+# shell scripts run under bash on every runner, CRLF breaks them
+*.sh text eol=lf
+packaging/linux/AppRun text eol=lf

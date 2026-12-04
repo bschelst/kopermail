@@ -1,0 +1,533 @@
+//! PGP keys in the app: my keys (one per account, see pgp_mine) and the public keys
+//! of others (files in the data folder, shared by all accounts). The Settings > PGP page.
+
+use std::path::PathBuf;
+
+use gpui::{AppContext as _, Context, Div, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputState};
+use settings::{PgpContact, valid_fingerprint};
+
+use crate::pgp_mine::short_fp;
+use crate::state::Shell;
+use crate::theme::Palette;
+
+/// What was found on an opened PGP mail.
+#[derive(Debug, Clone, Default)]
+pub struct PgpView {
+    pub id: String,
+    pub encrypted: bool,
+    pub signed: bool,
+    pub signer: Option<pgpmail::KeyInfo>,
+    pub error: Option<String>,
+}
+
+/// a key file bigger than this is no key
+const MAX_KEY_FILE: u64 = 512 * 1024;
+const KEYSERVER: &str = "https://keys.openpgp.org/vks/v1/by-email/";
+
+impl Shell {
+    /// Next to the cache of the open account: older versions kept the keys here, and
+    /// with an other account open that is its own folder.
+    fn pgp_dir_open(&self) -> PathBuf {
+        self.paths
+            .database
+            .parent()
+            .map(|d| d.join("pgp"))
+            .unwrap_or_else(|| PathBuf::from("pgp"))
+    }
+
+    /// The one folder for all public keys, whatever account is open.
+    fn pgp_dir(&self) -> PathBuf {
+        match settings::project_dirs() {
+            Ok(d) if !self.demo => d.data_dir().join("pgp"),
+            _ => self.pgp_dir_open(),
+        }
+    }
+
+    /// The armored public key of a fingerprint, from the data folder.
+    pub(crate) fn pgp_public(&self, fingerprint: &str) -> Option<String> {
+        if !valid_fingerprint(fingerprint) {
+            return None;
+        }
+        let file = format!("{fingerprint}.asc");
+        std::fs::read_to_string(self.pgp_dir().join(&file))
+            .or_else(|_| std::fs::read_to_string(self.pgp_dir_open().join(&file)))
+            .ok()
+    }
+
+    /// The public key for an address, when there is one.
+    pub(crate) fn pgp_key_of(&self, address: &str) -> Option<String> {
+        let a = address.trim().to_ascii_lowercase();
+        let c = self.settings.pgp.contacts.iter().find(|c| c.address == a)?;
+        self.pgp_public(&c.fingerprint)
+    }
+
+    /// Every public key known: mine (of all accounts) and the contacts', for
+    /// checking signatures.
+    pub(crate) fn pgp_known(&self) -> Vec<String> {
+        let pgp = &self.settings.pgp;
+        let mut fps: Vec<&String> = pgp.contacts.iter().map(|c| &c.fingerprint).collect();
+        for f in pgp.keys.values() {
+            if !fps.contains(&f) {
+                fps.push(f);
+            }
+        }
+        fps.into_iter().filter_map(|f| self.pgp_public(f)).collect()
+    }
+
+    /// The whole mail of a draft, signed or encrypted: built here (not by the server),
+    /// so the protection covers the mime. Err says plainly what is missing.
+    pub(crate) fn pgp_mime(
+        &self,
+        account: &str,
+        draft: &mail::Draft,
+        dref: Option<&mail::DraftRef>,
+    ) -> Result<Vec<u8>, String> {
+        let Some(mode) = draft.pgp else {
+            return Err("not a PGP mail".into());
+        };
+        // the key of the account it goes out from, never the key of an other account:
+        // that has an other address in it
+        let (_, address) = self.sender_identity(account);
+        let secret = self.pgp_secret_for(account).ok_or_else(|| {
+            let who = if address.is_empty() {
+                "this account".to_owned()
+            } else {
+                address.clone()
+            };
+            format!("Make or import a PGP key for {who} first (Settings > PGP)")
+        })?;
+        let raw = self.plain_mime(account, draft, dref, "PGP")?;
+        let keys = match mode {
+            mail::PgpMode::Sign => Vec::new(),
+            mail::PgpMode::Encrypt => {
+                let mut keys = Vec::new();
+                let mut missing = Vec::new();
+                for r in draft.to.iter().chain(&draft.cc).chain(&draft.bcc) {
+                    let addr = mail::bare_address(r).unwrap_or(r).to_ascii_lowercase();
+                    match self.pgp_key_of(&addr) {
+                        Some(k) => keys.push(k),
+                        None => missing.push(addr),
+                    }
+                }
+                if !missing.is_empty() {
+                    return Err(format!(
+                        "No PGP key for {}: import their key in Settings > PGP, or send it signed only",
+                        missing.join(", ")
+                    ));
+                }
+                keys
+            }
+        };
+        let how = match mode {
+            mail::PgpMode::Sign => pgpmail::Protect::Sign,
+            mail::PgpMode::Encrypt => pgpmail::Protect::Encrypt,
+        };
+        pgpmail::protect(&raw, how, &secret, &keys).map_err(|e| format!("PGP: {e:#}"))
+    }
+
+    /// After a mail opened: a PGP mail (by its text or its .asc parts) is opened with
+    /// the key, once per mail.
+    pub(crate) fn pgp_check(&mut self, id: &str, cx: &mut Context<Self>) {
+        // S/MIME has its own parts, it looks at the same moments
+        self.smime_check(id, cx);
+        match &self.pgp_view {
+            Some(v) if v.id == id => return,
+            // an other mail: the old state goes, so coming back opens it again
+            Some(_) => self.pgp_view = None,
+            None => {}
+        }
+        let by_text = self.body.as_ref().filter(|b| b.id == id).is_some_and(|b| {
+            let t = |s: &str| {
+                s.contains("-----BEGIN PGP MESSAGE-----") || s.contains("OpenPGP/MIME encrypted")
+            };
+            t(&b.text) || b.html.as_deref().is_some_and(t)
+        });
+        let by_files = self.attachments.iter().any(|a| {
+            let n = a.name.to_ascii_lowercase();
+            n == "signature.asc"
+                || n == "encrypted.asc"
+                || a.content_type.to_ascii_lowercase().contains("pgp")
+        });
+        if by_text || by_files {
+            self.pgp_open(id.to_owned(), cx);
+        }
+    }
+
+    fn pgp_open(&mut self, id: String, cx: &mut Context<Self>) {
+        self.pgp_view = Some(PgpView {
+            id: id.clone(),
+            ..PgpView::default()
+        });
+        let mid = id.clone();
+        self.server(
+            "Opening the PGP mail",
+            move |h| async move { mail::folders::mime(&h, &mid).await },
+            move |shell, raw: String, cx| {
+                if shell.selected_message.as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                let order = shell.pgp_own_order();
+                let secrets = order.iter().filter_map(|a| shell.pgp_secret_own(a));
+                let known = shell.pgp_known();
+                match open_with(raw.as_bytes(), secrets, &known) {
+                    Ok(Some(o)) => {
+                        shell.pgp_view = Some(PgpView {
+                            id: id.clone(),
+                            encrypted: o.encrypted,
+                            signed: o.signed,
+                            signer: o.signer.clone(),
+                            error: None,
+                        });
+                        // the opened mail shows like any other, only in memory: the
+                        // plain text of an encrypted mail never goes in the cache
+                        if let Some(v) = imapmail::message_json(&id, &o.mail) {
+                            let body = mail::parse_body(&v, &id);
+                            shell.rich = body
+                                .html
+                                .as_deref()
+                                .map(mail::format::html_to_rich)
+                                .unwrap_or_default();
+                            shell.body = Some(body);
+                            shell.render_mail(false, cx);
+                        }
+                    }
+                    Ok(None) => shell.pgp_view = None,
+                    Err(e) => {
+                        shell.pgp_view = Some(PgpView {
+                            id: id.clone(),
+                            error: Some(format!("{e:#}")),
+                            ..PgpView::default()
+                        })
+                    }
+                }
+            },
+            cx,
+        );
+    }
+
+    /// The bar on top of a PGP mail: encrypted, signed by whom, checked or not.
+    pub(crate) fn pgp_bar(&self, id: &str, p: &Palette) -> Option<Div> {
+        let v = self.pgp_view.as_ref().filter(|v| v.id == id)?;
+        let (icon, color, text) = if let Some(e) = &v.error {
+            (
+                gpui_kit::assets::IconName::TriangleAlert,
+                p.danger,
+                format!("This PGP mail could not be opened: {e}"),
+            )
+        } else if !v.encrypted && !v.signed {
+            (
+                gpui_kit::assets::IconName::Info,
+                p.muted,
+                "Opening the PGP mail...".to_owned(),
+            )
+        } else {
+            let mut parts = Vec::new();
+            if v.encrypted {
+                parts.push("Encrypted".to_owned());
+            }
+            match (&v.signer, v.signed) {
+                (Some(k), _) => parts.push(format!(
+                    "signed by {} (checked)",
+                    k.user_ids
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| short_fp(&k.fingerprint))
+                )),
+                (None, true) => parts.push(
+                    "signed, but the signature could not be checked (no or a wrong key)".to_owned(),
+                ),
+                (None, false) => parts.push("not signed".to_owned()),
+            }
+            let good = v.signer.is_some();
+            (
+                if good {
+                    gpui_kit::assets::IconName::Check
+                } else {
+                    gpui_kit::assets::IconName::TriangleAlert
+                },
+                if good { p.accent } else { p.danger },
+                parts.join(", "),
+            )
+        };
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .border_1()
+                .border_color(color)
+                .rounded_md()
+                .text_sm()
+                .child(div().text_color(color).child(icon))
+                .child(div().child(text)),
+        )
+    }
+
+    pub(crate) fn pgp_save_public(&self, fingerprint: &str, armored: &str) -> Result<(), String> {
+        if !valid_fingerprint(fingerprint) {
+            return Err("a strange fingerprint".into());
+        }
+        let dir = self.pgp_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join(format!("{fingerprint}.asc")), armored).map_err(|e| e.to_string())
+    }
+
+    /// A file with a key: mine for an account (secret) or of someone else (public).
+    pub(crate) fn pgp_pick_file(&mut self, mine_for: Option<String>, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import key".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let text = match std::fs::metadata(&path) {
+                Ok(m) if m.len() <= MAX_KEY_FILE => std::fs::read_to_string(&path).ok(),
+                _ => None,
+            };
+            let _ = this.update(cx, |s, cx| {
+                match text {
+                    None => s.notice = Some("That file is no key (too big or not text)".into()),
+                    Some(t) => match &mine_for {
+                        Some(a) => s.pgp_keep_mine(a, &t, cx),
+                        None => s.pgp_add_contact_key(&t, None, cx),
+                    },
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Keep a public key of someone else, for every address in it (or only `only`).
+    fn pgp_add_contact_key(&mut self, armored: &str, only: Option<&str>, cx: &mut Context<Self>) {
+        let info = match pgpmail::info(armored) {
+            Ok(i) => i,
+            Err(e) => {
+                self.notice = Some(format!("That is no usable public key: {e:#}"));
+                return;
+            }
+        };
+        let addrs: Vec<String> = info
+            .addresses
+            .iter()
+            .filter(|a| only.is_none_or(|o| o.eq_ignore_ascii_case(a)))
+            .cloned()
+            .collect();
+        if addrs.is_empty() {
+            self.notice = Some(match only {
+                Some(o) => format!("The key that was found is not for {o}"),
+                None => "The key has no mail address in it".into(),
+            });
+            return;
+        }
+        if let Err(e) = self.pgp_save_public(&info.fingerprint, armored) {
+            self.notice = Some(format!("The key could not be saved: {e}"));
+            return;
+        }
+        let f = info.fingerprint.clone();
+        let list = addrs.clone();
+        self.update_settings(
+            move |s| {
+                s.pgp.contacts.retain(|c| !list.contains(&c.address));
+                for a in list {
+                    s.pgp.contacts.push(PgpContact {
+                        address: a,
+                        fingerprint: f.clone(),
+                    });
+                }
+            },
+            cx,
+        );
+        self.notice = Some(format!("Key kept for {}", addrs.join(", ")));
+    }
+
+    /// Ask keys.openpgp.org for the key of an address (only when the user clicks).
+    fn pgp_lookup(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = &self.pgp_lookup_input else {
+            return;
+        };
+        let address = input.read(cx).value().trim().to_ascii_lowercase();
+        if !address.contains('@')
+            || address.len() > 254
+            || address.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
+            self.notice = Some("Type a mail address to look up".into());
+            cx.notify();
+            return;
+        }
+        let url = format!("{KEYSERVER}{}", encode(&address));
+        self.notice = Some(format!("Looking up {address} on keys.openpgp.org..."));
+        let job = self.rt.spawn(async move {
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(20))
+                .build()
+                .map_err(|e| e.to_string())?;
+            let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
+            if resp.status().as_u16() == 404 {
+                return Err("no key published for that address".to_string());
+            }
+            if !resp.status().is_success() {
+                return Err(format!("the key server said {}", resp.status()));
+            }
+            let text = resp.text().await.map_err(|e| e.to_string())?;
+            if text.len() as u64 > MAX_KEY_FILE {
+                return Err("the answer is too big for a key".into());
+            }
+            Ok(text)
+        });
+        cx.spawn(async move |this, cx| {
+            let out = job.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let _ = this.update(cx, |s, cx| {
+                match out {
+                    Ok(armored) => s.pgp_add_contact_key(&armored, Some(&address), cx),
+                    Err(e) => s.notice = Some(format!("No key found: {e}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn open_pgp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pgp_lookup_input.is_none() {
+            self.pgp_lookup_input =
+                Some(cx.new(|cx| InputState::new(window, cx).placeholder("someone@example.com")));
+        }
+    }
+
+    pub(crate) fn page_pgp(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let pgp = &self.settings.pgp;
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(crate::ui::heading("Encryption (PGP)", p))
+            .child(div().text_sm().text_color(p.muted).child(
+                "Sign and encrypt mail with OpenPGP, readable in Thunderbird, GnuPG, Proton and \
+                 other PGP mail programs. Every account has its own key, the secret key stays \
+                 in the system keyring.",
+            ));
+        page = page.child(self.pgp_own_section(p, cx));
+        let mut others = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            // like "Certificates of others" on the S/MIME page: title left, import right
+            .child(crate::ui::title_row(
+                format!("Keys of others ({})", pgp.contacts.len()),
+                Button::new("pgp-import-other")
+                    .icon(IconName::Upload)
+                    .label("Import key file...")
+                    .small()
+                    .outline()
+                    .on_click(cx.listener(|this, _, _, cx| this.pgp_pick_file(None, cx))),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .pb_1()
+                    .children(self.pgp_lookup_input.as_ref().map(|i| div().flex_1().min_w_0().child(Input::new(i).small())))
+                    .child(
+                        Button::new("pgp-lookup")
+                            .icon(IconName::Search)
+                            .label("Find on keys.openpgp.org")
+                            .small()
+                            .outline()
+                            .tooltip("Asks keys.openpgp.org for the key of this address (the address goes to that server)")
+                            .on_click(cx.listener(|this, _, _, cx| this.pgp_lookup(cx))),
+                    ),
+            );
+        for (i, c) in pgp.contacts.iter().enumerate() {
+            let addr = c.address.clone();
+            others = others.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(p.border)
+                    .child(div().flex_1().truncate().child(c.address.clone()))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.muted)
+                            .font_family("monospace")
+                            .child(short_fp(&c.fingerprint)),
+                    )
+                    .child(
+                        Button::new(("pgp-contact-remove", i))
+                            .label("Remove")
+                            .xsmall()
+                            .danger()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let a = addr.clone();
+                                this.update_settings(
+                                    move |s| s.pgp.contacts.retain(|c| c.address != a),
+                                    cx,
+                                );
+                            })),
+                    ),
+            );
+        }
+        page.child(others)
+    }
+}
+
+/// Open a PGP mail with the first own key that fits (the open account's first),
+/// the keyring is only asked for the keys that are tried. A mail that is only signed
+/// needs no secret at all.
+fn open_with(
+    raw: &[u8],
+    mut secrets: impl Iterator<Item = String>,
+    known: &[String],
+) -> anyhow::Result<Option<pgpmail::Opened>> {
+    let Some(first) = secrets.next() else {
+        return pgpmail::open(raw, None, known);
+    };
+    let out = pgpmail::open(raw, Some(&first), known);
+    if out.is_ok() {
+        return out;
+    }
+    // encrypted to an other account of mine: try those keys, else the first error
+    secrets
+        .map(|s| pgpmail::open(raw, Some(&s), known))
+        .find(Result::is_ok)
+        .unwrap_or(out)
+}
+
+/// An address for the path of a url.
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'_' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_are_encoded_for_the_url() {
+        assert_eq!(encode("a+b@x.org"), "a%2Bb%40x.org");
+    }
+}

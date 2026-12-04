@@ -1,0 +1,716 @@
+//! People: the contacts of the account in the app, like outlook web. Search, details,
+//! new / edit / delete, export as vCard or CSV and import vCards.
+
+mod card;
+pub(crate) mod demo;
+pub(crate) mod layout;
+pub(crate) mod table;
+pub(crate) mod view;
+
+use gpui::{AppContext as _, Context, Entity, Window};
+use gpui_kit::component::input::InputState;
+use mail::contacts::{Contact, NewContact, Phone, PhoneKind};
+
+use crate::state::Shell;
+
+#[derive(Default)]
+pub struct PeopleState {
+    pub list: Vec<Contact>,
+    pub loaded: bool,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub open: Option<String>,
+    pub search: Option<Entity<InputState>>,
+    pub form: Option<ContactForm>,
+    /// redraws the list while typing in the search field
+    pub search_sub: Option<gpui::Subscription>,
+    /// what the left column picked: all, favorites, a category or a folder
+    pub filter: PeopleFilter,
+    /// the contact folders below the main one, and the contacts of the one picked
+    pub folders: Vec<mail::contacts::ContactFolder>,
+    pub folder_list: Vec<Contact>,
+    /// the contacts with a tick, Delete works on those
+    pub checked: std::collections::HashSet<String>,
+    /// sorted on last name, else on first name (like outlook's Voornaam)
+    pub by_last: bool,
+    /// the contacts of the carddav address books, from the local copy
+    pub dav: Vec<Contact>,
+    /// the rows of the list, only the ones on screen are built
+    pub rows: table::RowsState,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum PeopleFilter {
+    #[default]
+    All,
+    Favorites,
+    Category(String),
+    Folder(String),
+}
+
+pub struct ContactForm {
+    /// None for a new contact
+    pub id: Option<String>,
+    pub name: Entity<InputState>,
+    pub email: Entity<InputState>,
+    pub phone: Entity<InputState>,
+    pub mobile: Entity<InputState>,
+    pub company: Entity<InputState>,
+    pub title: Entity<InputState>,
+    pub error: Option<String>,
+}
+
+/// Does the contact match the search text (name, address, company)?
+pub fn matches(c: &Contact, q: &str) -> bool {
+    let q = q.trim().to_lowercase();
+    q.is_empty()
+        || c.display_name.to_lowercase().contains(&q)
+        || c.company.to_lowercase().contains(&q)
+        || c.emails.iter().any(|e| e.to_lowercase().contains(&q))
+}
+
+/// The categories the contacts have, sorted, each once.
+pub fn categories_of(list: &[Contact]) -> Vec<String> {
+    let mut out: Vec<String> = list
+        .iter()
+        .flat_map(|c| c.categories.iter().cloned())
+        .collect();
+    out.sort_by_key(|c| c.to_lowercase());
+    out.dedup();
+    out.truncate(50);
+    out
+}
+
+/// First name order, like the "Voornaam" sort of outlook.
+pub fn sorted(mut list: Vec<Contact>) -> Vec<Contact> {
+    list.sort_by_key(|c| c.display_name.to_lowercase());
+    list
+}
+
+/// Contacts being dragged onto a contact folder: the ticked ones, or the one under
+/// the mouse.
+#[derive(Clone)]
+pub struct DraggedContacts {
+    pub ids: Vec<String>,
+    pub label: String,
+}
+
+/// A change to a contact folder, done on the server.
+enum FolderOp {
+    Create(String),
+    Rename(String, String),
+    Delete(String),
+}
+
+impl Shell {
+    /// The contacts the list shows now: of the picked folder, or the main list cut
+    /// down to favorites or a category.
+    pub fn people_shown(&self) -> Vec<&Contact> {
+        let favs = &self.settings.general.people_favorites;
+        match &self.people.filter {
+            PeopleFilter::All => self.people.list.iter().chain(self.people.dav.iter()).collect(),
+            PeopleFilter::Favorites => self
+                .people
+                .list
+                .iter()
+                .filter(|c| favs.contains(&c.id))
+                .collect(),
+            PeopleFilter::Category(cat) => self
+                .people
+                .list
+                .iter()
+                .filter(|c| c.categories.contains(cat))
+                .collect(),
+            PeopleFilter::Folder(id) if crate::caldav::is_dav(id) => {
+                self.people.dav.iter().filter(|c| &c.folder_id == id).collect()
+            }
+            PeopleFilter::Folder(_) => self.people.folder_list.iter().collect(),
+        }
+    }
+
+    /// Pick what the list shows; a folder loads its contacts from the server.
+    pub fn people_pick(&mut self, f: PeopleFilter, cx: &mut Context<Self>) {
+        if let PeopleFilter::Folder(id) = &f
+            && !crate::caldav::is_dav(id)
+        {
+            let id = id.clone();
+            self.people.folder_list.clear();
+            self.people.loading = true;
+            self.server(
+                "Loading the contact folder",
+                move |h| async move { mail::contacts::contacts(&h, Some(&id)).await },
+                |shell, list, _| {
+                    shell.people.folder_list = sorted(list);
+                    shell.people.loading = false;
+                },
+                cx,
+            );
+        }
+        self.people.filter = f;
+        self.people.open = None;
+        cx.notify();
+    }
+
+    /// The folders under Contacts, for the left column. A failure only hides them.
+    fn load_contact_folders(&mut self, cx: &mut Context<Self>) {
+        let Some(h) = self.handle.clone() else {
+            return;
+        };
+        let task = self
+            .rt
+            .spawn(async move { mail::contacts::contact_folders(&h).await });
+        cx.spawn(async move |this, cx| match task.await {
+            Ok(Ok(list)) => {
+                let _ = this.update(cx, |s, cx| {
+                    s.people.folders = list;
+                    cx.notify();
+                });
+            }
+            Ok(Err(e)) => tracing::warn!("contact folders: {e:#}"),
+            Err(e) => tracing::warn!("contact folders task: {e}"),
+        })
+        .detach();
+    }
+
+    /// Asks a name, then makes a contact folder with it.
+    pub(crate) fn new_contact_folder(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        self.ask_text(
+            "New contact folder",
+            "The folder comes under Contacts, also in Outlook.",
+            "Name of the folder",
+            "Create",
+            |s, name, cx| s.contact_folder_op(FolderOp::Create(name), cx),
+            window,
+            cx,
+        );
+    }
+
+    pub(crate) fn rename_contact_folder(
+        &mut self,
+        id: String,
+        now: String,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask_text(
+            format!("Rename {now}"),
+            "The new name of the contact folder.",
+            &now,
+            "Rename",
+            move |s, name, cx| s.contact_folder_op(FolderOp::Rename(id, name), cx),
+            window,
+            cx,
+        );
+    }
+
+    pub(crate) fn ask_delete_contact_folder(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+        self.ask(
+            format!("Delete {name}?"),
+            "The folder and the contacts in it are deleted, also in Outlook.",
+            "Delete",
+            true,
+            move |s, cx| s.contact_folder_op(FolderOp::Delete(id), cx),
+            cx,
+        );
+    }
+
+    /// Runs a folder change on the server, then reads the folders again.
+    fn contact_folder_op(&mut self, op: FolderOp, cx: &mut Context<Self>) {
+        let Some(h) = self.handle.clone() else {
+            self.notice = Some("Sign in first to change contact folders".into());
+            return;
+        };
+        let done = match &op {
+            FolderOp::Create(_) => "Contact folder made",
+            FolderOp::Rename(..) => "Contact folder renamed",
+            FolderOp::Delete(_) => "Contact folder deleted",
+        };
+        // a deleted folder that was open: back to all contacts
+        if let FolderOp::Delete(id) = &op
+            && self.people.filter == PeopleFilter::Folder(id.clone())
+        {
+            self.people.filter = PeopleFilter::All;
+        }
+        let task = self.rt.spawn(async move {
+            match op {
+                FolderOp::Create(name) => mail::contacts::create_contact_folder(&h, &name)
+                    .await
+                    .map(|_| ()),
+                FolderOp::Rename(id, name) => {
+                    mail::contacts::rename_contact_folder(&h, &id, &name).await
+                }
+                FolderOp::Delete(id) => mail::contacts::delete_contact_folder(&h, &id).await,
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let res = task.await;
+            let _ = this.update(cx, |s, cx| {
+                s.notice = Some(match res {
+                    Ok(Ok(())) => done.to_owned(),
+                    Ok(Err(e)) => format!("{e:#}"),
+                    Err(e) => format!("Contact folder change failed: {e}"),
+                });
+                s.load_contact_folders(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The contacts a drag takes: all ticked ones when this one is ticked too.
+    pub(crate) fn dragged_contacts(&self, id: &str, name: &str) -> DraggedContacts {
+        let checked = &self.people.checked;
+        if checked.contains(id) && checked.len() > 1 {
+            DraggedContacts {
+                ids: checked.iter().cloned().collect(),
+                label: format!("{} contacts", checked.len()),
+            }
+        } else {
+            DraggedContacts {
+                ids: vec![id.to_owned()],
+                label: name.to_owned(),
+            }
+        }
+    }
+
+    /// Moves contacts to a folder, None: back to the default Contacts. A contact is in
+    /// one folder only, so this is a move, the contact itself stays.
+    pub(crate) fn move_contacts(
+        &mut self,
+        ids: Vec<String>,
+        target: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        // already there: nothing to do
+        let here = match &self.people.filter {
+            PeopleFilter::Folder(f) => Some(f.clone()),
+            _ => None,
+        };
+        if ids.is_empty() || here == target {
+            return;
+        }
+        let what = if ids.len() == 1 {
+            "Moving the contact".to_owned()
+        } else {
+            format!("Moving {} contacts", ids.len())
+        };
+        self.notice = Some(format!("{what}..."));
+        let count = ids.len();
+        self.server(
+            "Moving contacts",
+            move |h| async move {
+                // one after the other: each is a copy and a delete
+                // a failure halfway still reloads the lists: some did move
+                let mut failed = 0usize;
+                let mut no_photo = 0usize;
+                let mut first: Option<String> = None;
+                for id in &ids {
+                    match mail::contacts::move_contact(&h, id, target.as_deref()).await {
+                        Ok(m) if !m.photo_kept => no_photo += 1,
+                        Ok(_) => {}
+                        Err(e) => {
+                            failed += 1;
+                            first.get_or_insert_with(|| format!("{e:#}"));
+                        }
+                    }
+                }
+                Ok((failed, no_photo, first))
+            },
+            move |shell, (failed, no_photo, first): (usize, usize, Option<String>), cx| {
+                let mut text = match first {
+                    Some(e) if failed == count => format!("Not moved: {e}"),
+                    Some(e) => format!("{failed} of {count} not moved: {e}"),
+                    None if count == 1 => "Contact moved".into(),
+                    None => format!("{count} contacts moved"),
+                };
+                if no_photo > 0 {
+                    text.push_str(&format!(", {no_photo} without its photo"));
+                }
+                shell.notice = Some(text);
+                shell.after_contact_move(cx);
+            },
+            cx,
+        );
+    }
+
+    /// Both lists again after a move: the main one and the open folder.
+    fn after_contact_move(&mut self, cx: &mut Context<Self>) {
+        self.people.checked.clear();
+        self.people.open = None;
+        self.load_people(cx);
+        if let PeopleFilter::Folder(f) = self.people.filter.clone() {
+            self.people_pick(PeopleFilter::Folder(f), cx);
+        }
+    }
+
+    /// The star of a contact: on the Favorites list or off it.
+    pub fn toggle_people_favorite(&mut self, id: String, cx: &mut Context<Self>) {
+        self.update_settings(
+            move |s| {
+                let list = &mut s.general.people_favorites;
+                match list.iter().position(|x| *x == id) {
+                    Some(i) => {
+                        list.remove(i);
+                    }
+                    None => list.push(id),
+                }
+            },
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub fn open_people(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.view = crate::state::View::People;
+        if self.people.search.is_none() {
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search contacts"));
+            self.people.search_sub = Some(cx.subscribe(
+                &input,
+                |_, _, _: &gpui_kit::component::input::InputEvent, cx| cx.notify(),
+            ));
+            self.people.search = Some(input);
+        }
+        if !self.people.loaded {
+            self.load_people(cx);
+        }
+        cx.notify();
+    }
+
+    pub fn load_people(&mut self, cx: &mut Context<Self>) {
+        self.dav_fill_people();
+        if self.handle.is_none() && self.demo {
+            // made-up people, enough to check scroll, search and the letters with
+            self.people.list = demo::contacts(300);
+            self.people.loaded = true;
+            self.people.error = None;
+            return;
+        }
+        if self.handle.is_none()
+            && self.settings.dav.iter().any(|a| a.collections.iter().any(|c| c.enabled && !c.is_calendar()))
+        {
+            // only carddav address books: those are all there is
+            self.people.loaded = true;
+            self.people.error = None;
+            return;
+        }
+        if self.handle.is_none() {
+            self.people.error = Some("Sign in to see your contacts".into());
+            return;
+        }
+        self.people.loading = true;
+        self.server(
+            "Loading contacts",
+            |h| async move { mail::contacts::contacts(&h, None).await },
+            |shell, list, cx| {
+                shell.people.list = sorted(list);
+                shell.people.loaded = true;
+                shell.people.loading = false;
+                shell.people.error = None;
+                shell.load_contact_folders(cx);
+                cx.notify();
+            },
+            cx,
+        );
+    }
+
+    /// A new mail to this address.
+    pub fn compose_to(&mut self, address: String, cx: &mut Context<Self>) {
+        let draft = mail::Draft {
+            to: vec![address],
+            html: self.settings.mail.compose_html,
+            ..mail::Draft::default()
+        };
+        self.open_compose_with(mail::ComposeKind::New, Some((draft, None)), cx);
+    }
+
+    pub fn edit_contact(
+        &mut self,
+        id: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let c = id
+            .as_ref()
+            .and_then(|id| {
+                self.people
+                    .list
+                    .iter()
+                    .chain(self.people.dav.iter())
+                    .find(|c| &c.id == id)
+            })
+            .cloned()
+            .unwrap_or_default();
+        let phone_of = |k: PhoneKind| {
+            c.phones
+                .iter()
+                .find(|p| p.kind == k)
+                .map(|p| p.number.clone())
+                .unwrap_or_default()
+        };
+        let mut field = |hint: &str, v: String| {
+            let hint = hint.to_owned();
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(hint)
+                    .default_value(v)
+            })
+        };
+        let form = ContactForm {
+            id,
+            name: field("Name", c.display_name.clone()),
+            email: field(
+                "Email address",
+                c.emails.first().cloned().unwrap_or_default(),
+            ),
+            phone: field("Work phone", phone_of(PhoneKind::Business)),
+            mobile: field("Mobile", phone_of(PhoneKind::Mobile)),
+            company: field("Company", c.company.clone()),
+            title: field("Job title", c.job_title.clone()),
+            error: None,
+        };
+        form.name.update(cx, |s, cx| s.focus(window, cx));
+        self.people.form = Some(form);
+        cx.notify();
+    }
+
+    pub fn save_contact(&mut self, cx: &mut Context<Self>) {
+        let Some(f) = self.people.form.as_ref() else {
+            return;
+        };
+        let read = |e: &Entity<InputState>| e.read(cx).value().trim().to_owned();
+        let mut phones = Vec::new();
+        for (kind, v) in [
+            (PhoneKind::Business, read(&f.phone)),
+            (PhoneKind::Mobile, read(&f.mobile)),
+        ] {
+            if !v.is_empty() {
+                phones.push(Phone { kind, number: v });
+            }
+        }
+        let email = read(&f.email);
+        let new = NewContact {
+            display_name: read(&f.name),
+            emails: if email.is_empty() {
+                Vec::new()
+            } else {
+                vec![email]
+            },
+            phones,
+            company: read(&f.company),
+            job_title: read(&f.title),
+            ..NewContact::default()
+        };
+        let id = f.id.clone();
+        // a carddav contact, or a new one in a carddav address book
+        let book = if id.is_none() { self.dav_new_contact_book() } else { None };
+        if id.as_deref().is_some_and(crate::caldav::is_dav) || book.is_some() {
+            self.dav_save_contact(id, new, book, cx);
+            return;
+        }
+        self.server(
+            "Saving the contact",
+            move |h| async move {
+                match id {
+                    Some(id) => mail::contacts::update_contact(&h, &id, &new).await,
+                    None => mail::contacts::create_contact(&h, &new, None)
+                        .await
+                        .map(|_| ()),
+                }
+            },
+            |shell, _, cx| {
+                shell.people.form = None;
+                shell.notice = Some("Contact saved".into());
+                shell.load_people(cx);
+            },
+            cx,
+        );
+    }
+
+    /// Delete the ticked contacts, one question for all of them.
+    pub fn delete_checked(&mut self, cx: &mut Context<Self>) {
+        let ids: Vec<String> = self.people.checked.iter().cloned().collect();
+        if ids.is_empty() {
+            return;
+        }
+        let n = ids.len();
+        self.ask(
+            format!("Delete {n} contacts?"),
+            "They go to Deleted Items of your mailbox.",
+            "Delete",
+            true,
+            move |s, cx| {
+                s.people.open = None;
+                s.people.checked.clear();
+                let (dav, ids): (Vec<String>, Vec<String>) =
+                    ids.into_iter().partition(|i| crate::caldav::is_dav(i));
+                s.dav_delete_contacts(&dav, cx);
+                if ids.is_empty() {
+                    return;
+                }
+                s.server(
+                    "Deleting the contacts",
+                    move |h| async move {
+                        for id in &ids {
+                            mail::contacts::delete_contact(&h, id).await?;
+                        }
+                        Ok(())
+                    },
+                    |shell, _, cx| shell.load_people(cx),
+                    cx,
+                );
+            },
+            cx,
+        );
+    }
+
+    pub fn delete_contact(&mut self, id: String, cx: &mut Context<Self>) {
+        let name = self
+            .people
+            .list
+            .iter()
+            .chain(self.people.dav.iter())
+            .find(|c| c.id == id)
+            .map(|c| c.display_name.clone())
+            .unwrap_or_default();
+        if crate::caldav::is_dav(&id) {
+            self.ask(
+                format!("Delete {name}?"),
+                "It goes from the address book on the server.",
+                "Delete",
+                true,
+                move |s, cx| {
+                    s.people.open = None;
+                    s.dav_delete_contacts(&[id], cx);
+                },
+                cx,
+            );
+            return;
+        }
+        self.ask(
+            format!("Delete {name}?"),
+            "The contact goes to Deleted Items of your mailbox.",
+            "Delete",
+            true,
+            move |s, cx| {
+                s.people.open = None;
+                s.server(
+                    "Deleting the contact",
+                    move |h| async move { mail::contacts::delete_contact(&h, &id).await },
+                    |shell, _, cx| shell.load_people(cx),
+                    cx,
+                );
+            },
+            cx,
+        );
+    }
+
+    /// Write the contacts to the download folder, as one .vcf or a .csv.
+    pub fn export_contacts(&mut self, csv: bool, cx: &mut Context<Self>) {
+        let (name, text) = if csv {
+            ("contacts.csv", mail::contacts::to_csv(&self.people.list))
+        } else {
+            let all: String = self
+                .people
+                .list
+                .iter()
+                .map(mail::contacts::to_vcard)
+                .collect();
+            ("contacts.vcf", all)
+        };
+        let dir = self.download_dir();
+        let path = dir.join(name);
+        self.notice = Some(
+            match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text)) {
+                Ok(()) => format!(
+                    "{} contacts saved in {}",
+                    self.people.list.len(),
+                    path.display()
+                ),
+                Err(e) => format!("Export failed: {e}"),
+            },
+        );
+        cx.notify();
+    }
+
+    /// Pick a .vcf file and make a contact of every card in it.
+    pub fn import_contacts(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let text = match std::fs::metadata(&path) {
+                Ok(m) if m.len() as usize > mail::contacts::MAX_VCARD_BYTES => {
+                    let _ = this.update(cx, |s, cx| {
+                        s.notice = Some("That file is too big for contacts".into());
+                        cx.notify();
+                    });
+                    return;
+                }
+                _ => std::fs::read_to_string(&path).unwrap_or_default(),
+            };
+            let cards = mail::contacts::from_vcard(&text);
+            let _ = this.update(cx, |s, cx| {
+                if cards.is_empty() {
+                    s.notice = Some("No contacts found in that file".into());
+                    cx.notify();
+                    return;
+                }
+                let n = cards.len();
+                s.server(
+                    "Importing contacts",
+                    move |h| async move {
+                        for c in &cards {
+                            mail::contacts::create_contact(&h, c, None).await?;
+                        }
+                        Ok(())
+                    },
+                    move |shell, _, cx| {
+                        shell.notice = Some(format!("{n} contacts imported"));
+                        shell.load_people(cx);
+                    },
+                    cx,
+                );
+            });
+        })
+        .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_looks_at_name_mail_and_company() {
+        let c = Contact {
+            display_name: "Jodie De Pestel".into(),
+            emails: vec!["jdepestel@spotit.be".into()],
+            company: "Spotit".into(),
+            ..Contact::default()
+        };
+        assert!(matches(&c, "jodie"));
+        assert!(matches(&c, "SPOTIT"));
+        assert!(matches(&c, ""));
+        assert!(!matches(&c, "gary"));
+    }
+
+    #[test]
+    fn categories_once_and_sorted() {
+        let c = |cats: &[&str]| Contact {
+            categories: cats.iter().map(|s| s.to_string()).collect(),
+            ..Contact::default()
+        };
+        let list = [c(&["Work", "family"]), c(&["Work"]), c(&[])];
+        assert_eq!(super::categories_of(&list), ["family", "Work"]);
+    }
+}

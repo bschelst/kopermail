@@ -1,0 +1,60 @@
+diff -ruN a/src/clipboard.rs b/src/clipboard.rs
+--- a/src/clipboard.rs
++++ b/src/clipboard.rs
+@@ -28,6 +28,9 @@
+     LazyLock::new(|| register_clipboard_format(windows::core::w!("GPUI internal text hash")));
+ static CLIPBOARD_METADATA_FORMAT: LazyLock<u32> =
+     LazyLock::new(|| register_clipboard_format(windows::core::w!("GPUI internal metadata")));
++// the standard windows format for rich text between programs (CF_HTML)
++static CLIPBOARD_HTML_FORMAT: LazyLock<u32> =
++    LazyLock::new(|| register_clipboard_format(windows::core::w!("HTML Format")));
+ static CLIPBOARD_SVG_FORMAT: LazyLock<u32> =
+     LazyLock::new(|| register_clipboard_format(windows::core::w!("image/svg+xml")));
+ static CLIPBOARD_GIF_FORMAT: LazyLock<u32> =
+@@ -79,6 +82,7 @@
+                 ClipboardEntry::String(string) => write_string(string)?,
+                 ClipboardEntry::Image(image) => write_image(image)?,
+                 ClipboardEntry::ExternalPaths(_) => {}
++                ClipboardEntry::Html(html) => write_html(html)?,
+             }
+         }
+         Ok(())
+@@ -96,6 +100,7 @@
+     let mut have_text = false;
+     let mut have_image = false;
+     let mut have_files = false;
++    let mut have_html = false;
+ 
+     let count = unsafe { CountClipboardFormats() };
+     let mut format = 0;
+@@ -112,6 +117,11 @@
+                 entries.push(entry);
+                 have_image = true;
+             }
++        } else if !have_html && format == *CLIPBOARD_HTML_FORMAT {
++            if let Some(entry) = read_html() {
++                entries.push(entry);
++                have_html = true;
++            }
+         } else if !have_files && format == CF_HDROP.0 as u32 {
+             if let Some(entry) = read_files() {
+                 entries.push(entry);
+@@ -197,6 +207,18 @@
+     Ok(())
+ }
+ 
++fn write_html(html: &str) -> Result<()> {
++    // CF_HTML is utf-8 with a header of byte offsets, NUL at the end
++    let mut bytes = gpui::clipboard_html::encode_cf_html(html).into_bytes();
++    bytes.push(0);
++    set_clipboard_bytes(&bytes, *CLIPBOARD_HTML_FORMAT)
++}
++
++fn read_html() -> Option<ClipboardEntry> {
++    let locked = get_clipboard_data(*CLIPBOARD_HTML_FORMAT)?;
++    gpui::clipboard_html::decode_cf_html(locked.as_bytes()).map(ClipboardEntry::Html)
++}
++
+ fn write_image(item: &Image) -> Result<()> {
+     let native_format = match item.format {
+         ImageFormat::Svg => Some(*CLIPBOARD_SVG_FORMAT),

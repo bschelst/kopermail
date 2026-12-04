@@ -1,0 +1,39 @@
+Third party code in this repository
+===================================
+
+crates/pst
+----------
+The Outlook data file (.pst) reader and writer in crates/pst is taken from
+MailCraft 0.44.0 (crates/pst), https://github.com/ZIDAN44/mailcraft, which is
+licensed MIT OR Apache-2.0. We use it under the MIT licence. Its full text is
+in crates/pst/LICENSE-MIT and every file taken from it says so in its first line.
+
+Changes made here: the package is renamed to "pst", logging goes through
+tracing, the file flushes use std instead of craft-atomic, a few extra size
+and bounds checks for damaged files, and extra tests.
+
+MailCraft's own attribution says that crate was written from Microsoft's
+MS-PST specification and checked against Microsoft's outlook-pst-rs and
+outlook-pst-rw (both MIT). No code of those is in this repository.
+
+  MIT License
+
+  Copyright (c) 2026 Zinadin Zidan and the MailCraft contributors
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.

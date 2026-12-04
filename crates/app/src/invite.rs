@@ -1,0 +1,350 @@
+//! The meeting card on top of an invite mail: when, where, who, and the answer buttons.
+//! The event is asked once per mail (cached here), an ordinary mail gives None.
+
+use chrono::Local;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{Context, Div, FontWeight, ParentElement as _, SharedString, Styled as _, div};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use mail::calendar::{Event, Response};
+
+use crate::state::Shell;
+use crate::theme::Palette;
+
+/// mails remembered, the cache starts over when it is bigger
+const MAX_CACHED: usize = 300;
+
+fn when_text(e: &Event) -> String {
+    let at = |t: i64| chrono::DateTime::from_timestamp(t, 0).map(|t| t.with_timezone(&Local));
+    let (Some(s), Some(end)) = (at(e.start), at(e.end)) else {
+        return String::new();
+    };
+    if e.all_day {
+        return format!("{} (all day)", s.format("%A %-d %B %Y"));
+    }
+    if s.date_naive() == end.date_naive() {
+        format!(
+            "{} {}-{}",
+            s.format("%A %-d %B %Y"),
+            s.format("%H:%M"),
+            end.format("%H:%M")
+        )
+    } else {
+        format!(
+            "{} - {}",
+            s.format("%a %-d %b %H:%M"),
+            end.format("%a %-d %b %H:%M")
+        )
+    }
+}
+
+fn answer_text(r: Response) -> Option<&'static str> {
+    match r {
+        Response::Accepted => Some("You accepted"),
+        Response::TentativelyAccepted => Some("You answered maybe"),
+        Response::Declined => Some("You declined"),
+        _ => None,
+    }
+}
+
+impl Shell {
+    /// Look up the meeting of the open mail, quietly: an ordinary mail is no error.
+    pub(crate) fn load_invite(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.demo || self.invites.contains_key(id) {
+            return;
+        }
+        let Some(h) = self.handle.clone() else {
+            return;
+        };
+        if self.invites.len() > MAX_CACHED {
+            self.invites.clear();
+        }
+        let mid = id.to_owned();
+        let job = self
+            .rt
+            .spawn(async move { mail::extras::mail_extras(&h, &mid).await });
+        let mid = id.to_owned();
+        cx.spawn(async move |this, cx| {
+            let found = match job.await {
+                Ok(Ok(x)) => x,
+                Ok(Err(e)) => {
+                    tracing::debug!("invite lookup: {e:#}");
+                    mail::extras::MailExtras::default()
+                }
+                Err(_) => mail::extras::MailExtras::default(),
+            };
+            let _ = this.update(cx, |s, cx| {
+                s.invites.insert(mid.clone(), found);
+                // a trusted sender passed the check: now the pictures may come
+                let open = s.body.as_ref().is_some_and(|b| b.id == mid);
+                if open && s.sender_trusted(&mid) {
+                    s.render_mail(false, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn invite_answer(&mut self, mail: &str, answer: Response, cx: &mut Context<Self>) {
+        let Some(e) = self.invites.get_mut(mail).and_then(|x| x.event.as_mut()) else {
+            return;
+        };
+        // shown at once, the calendar reloads when the server said yes
+        e.response = answer;
+        let (id, cal) = (e.id.clone(), e.calendar_id.clone());
+        self.cal_respond(id, &cal, answer, cx);
+        cx.notify();
+    }
+
+    fn invite_in_calendar(&mut self, mail: &str, cx: &mut Context<Self>) {
+        let Some(e) = self.invites.get(mail).and_then(|x| x.event.as_ref()) else {
+            return;
+        };
+        let (id, start) = (e.id.clone(), e.start);
+        self.cal.anchor = chrono::DateTime::from_timestamp(start, 0)
+            .map(|t| t.with_timezone(&Local).date_naive());
+        self.open_calendar(cx);
+        self.cal.open = Some(id);
+        cx.notify();
+    }
+
+    /// The card, None when the open mail is no invite (or not known yet).
+    pub(crate) fn invite_card(
+        &self,
+        mail: &str,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let e = self.invites.get(mail)?.event.as_ref()?;
+        let mut info = v_flex().gap_1().min_w_0().child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(SharedString::from(when_text(e))),
+        );
+        if !e.location.is_empty() {
+            info = info.child(
+                div()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .child(e.location.clone()),
+            );
+        }
+        if !e.organizer.is_empty() {
+            info = info.child(
+                div()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .child(format!("Organizer: {}", e.organizer)),
+            );
+        }
+        let mut buttons = h_flex().gap_2().flex_wrap();
+        if e.is_cancelled {
+            buttons = buttons.child(div().text_color(p.danger).child("This meeting is canceled"));
+        } else if !e.is_organizer {
+            if let Some(t) = answer_text(e.response) {
+                buttons = buttons.child(div().text_sm().text_color(p.muted).child(t));
+            }
+            for (key, label, icon, answer) in [
+                ("inv-yes", "Accept", IconName::Check, Response::Accepted),
+                (
+                    "inv-maybe",
+                    "Tentative",
+                    IconName::CircleQuestionMark,
+                    Response::TentativelyAccepted,
+                ),
+                ("inv-no", "Decline", IconName::Close, Response::Declined),
+            ] {
+                let m = mail.to_owned();
+                buttons = buttons.child(
+                    Button::new(key)
+                        .icon(icon)
+                        .label(label)
+                        .small()
+                        .when(e.response == answer, |b| b.primary())
+                        .when(e.response != answer, |b| b.outline())
+                        .tooltip(format!("{label} and let the organizer know"))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.invite_answer(&m, answer, cx)),
+                        ),
+                );
+            }
+        }
+        if let Some(url) = e.online_meeting_url.clone() {
+            buttons = buttons.child(
+                Button::new("inv-join")
+                    .outline()
+                    .icon(IconName::ExternalLink)
+                    .label("Join")
+                    .small()
+                    .tooltip("Open the online meeting in the browser")
+                    .on_click(move |_, _, cx| cx.open_url(&url)),
+            );
+        }
+        let m = mail.to_owned();
+        buttons = buttons.child(
+            Button::new("inv-cal")
+                .outline()
+                .icon(IconName::Calendar)
+                .label("Show in calendar")
+                .small()
+                .tooltip("Open this meeting in the calendar")
+                .on_click(cx.listener(move |this, _, _, cx| this.invite_in_calendar(&m, cx))),
+        );
+        Some(
+            v_flex()
+                .gap_3()
+                .p_3()
+                .border_1()
+                .border_color(p.border)
+                .rounded_md()
+                .bg(p.raised)
+                .child(
+                    h_flex()
+                        .gap_3()
+                        .items_start()
+                        .child(div().text_color(p.accent).child(IconName::Calendar))
+                        .child(info),
+                )
+                .child(buttons),
+        )
+    }
+
+    /// The warning on top of a mail whose sender the server could not verify.
+    pub(crate) fn sender_warning(
+        &self,
+        mail: &str,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let mail::extras::SenderCheck::Failed { reason } = &self.invites.get(mail)?.sender else {
+            return None;
+        };
+        let mut col = v_flex().gap_1().min_w_0().child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Unverified sender"),
+        );
+        col = col.child(div().text_sm().child(
+            "The mail server could not confirm this mail comes from who it says. \
+             Be careful with links, attachments and requests for money or passwords.",
+        ));
+        if !reason.is_empty() {
+            col = col.child(
+                div()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child(format!("Checks: {reason}")),
+            );
+        }
+        if !self.in_junk(mail) {
+            col = col.child(
+                h_flex().pt_1().child(
+                    Button::new("warn-report")
+                        .outline()
+                        .icon(IconName::ShieldAlert)
+                        .label("Report junk")
+                        .small()
+                        .tooltip("Move this mail to Junk, the server learns from it")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.move_targets(mail::MoveTarget::Junk, cx)
+                        })),
+                ),
+            );
+        }
+        Some(
+            h_flex()
+                .gap_3()
+                .items_start()
+                .p_3()
+                .border_1()
+                .border_color(p.danger)
+                .rounded_md()
+                .child(div().text_color(p.danger).child(IconName::TriangleAlert))
+                .child(col),
+        )
+    }
+
+    /// The mail is in the Junk folder (rank 4 of the well-known folders).
+    pub(crate) fn in_junk(&self, mail: &str) -> bool {
+        self.selected()
+            .filter(|m| m.id == mail)
+            .is_some_and(|m| self.folder_ranks.get(&m.folder_id) == Some(&4))
+    }
+
+    /// The bar on a mail in Junk: links and pictures stay off, and a way back.
+    pub(crate) fn junk_bar(&self, mail: &str, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.in_junk(mail) {
+            return None;
+        }
+        Some(
+            h_flex()
+                .gap_3()
+                .items_center()
+                .flex_wrap()
+                .px_3()
+                .py_2()
+                .border_1()
+                .border_color(p.border)
+                .rounded_md()
+                .text_sm()
+                .child(div().text_color(p.muted).child(IconName::ShieldAlert))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child("This mail is in Junk. Pictures from the internet stay blocked."),
+                )
+                .child(
+                    Button::new("not-junk")
+                        .outline()
+                        .label("It's not junk")
+                        .small()
+                        .tooltip("Move it back to the Inbox")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.move_targets(mail::MoveTarget::Inbox, cx)
+                        })),
+                ),
+        )
+    }
+
+    /// Pictures of this mail may load without asking: a trusted sender, and only when
+    /// the server did not flag the sender (a faked address must not get through).
+    pub(crate) fn sender_trusted(&self, mail: &str) -> bool {
+        let Some(m) = self.selected().filter(|m| m.id == mail) else {
+            return false;
+        };
+        // the check must be in first, before that a faked address could pass
+        let Some(x) = self.invites.get(mail) else {
+            return false;
+        };
+        let flagged = matches!(x.sender, mail::extras::SenderCheck::Failed { .. });
+        let addr = m.from_address.to_ascii_lowercase();
+        !flagged
+            && !addr.is_empty()
+            && !self.in_junk(mail)
+            && self.settings.mail.trusted_senders.contains(&addr)
+    }
+
+    /// Always load pictures from the sender of the open mail.
+    pub(crate) fn trust_sender(&mut self, cx: &mut Context<Self>) {
+        let Some(addr) = self.selected().map(|m| m.from_address.to_ascii_lowercase()) else {
+            return;
+        };
+        if addr.is_empty() {
+            return;
+        }
+        let shown = addr.clone();
+        self.update_settings(
+            move |s| {
+                if !s.mail.trusted_senders.contains(&addr) {
+                    s.mail.trusted_senders.push(addr);
+                }
+            },
+            cx,
+        );
+        self.notice = Some(format!("Pictures from {shown} now always load"));
+        self.render_mail(true, cx);
+    }
+}

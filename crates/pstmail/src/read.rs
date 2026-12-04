@@ -1,0 +1,210 @@
+//! An opened .pst read only: its name, its folder tree, the rows of a folder, a search.
+//! The file is opened again for each call, that is cheap (the header and a few pages) and
+//! keeps nothing of it in memory between calls.
+
+use std::collections::HashSet;
+use std::path::Path;
+use std::rc::Rc;
+
+use anyhow::{Context, Result};
+use outlook_core::MessageSummary;
+use pst::{PstFile, PstStore, Row};
+
+use crate::props::*;
+use crate::{Cancel, MAX_DEPTH, MAX_FOLDERS, MAX_LIST, MAX_VALUE, message_id};
+
+pub(crate) fn open_store(path: &Path) -> Result<Rc<PstStore>> {
+    let file = PstFile::open(path).with_context(|| format!("cannot open {}", path.display()))?;
+    file.set_max_value_size(MAX_VALUE);
+    PstStore::read(Rc::new(file)).context("this is no Outlook data file, or it is damaged")
+}
+
+/// What the folder pane shows on top of the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PstInfo {
+    pub name: String,
+    pub ansi: bool,
+}
+
+pub fn open_info(path: &Path) -> Result<PstInfo> {
+    let store = open_store(path)?;
+    store.ipm_subtree().context("the file does not say where its folders are")?;
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    // "Outlook Data File" is what every new file says, the file name tells more
+    let own = text(store.properties(), DISPLAY_NAME);
+    let name = if own.is_empty() || own == "Outlook Data File" { stem } else { own };
+    Ok(PstInfo { name, ansi: store.pst().format() == pst::Format::Ansi })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PstFolderInfo {
+    pub nid: u32,
+    /// None for a folder right under the top of the file
+    pub parent: Option<u32>,
+    pub name: String,
+    pub total: u32,
+    pub unread: u32,
+    /// IPF.Note, IPF.Appointment ... empty when the file says nothing
+    pub class: String,
+    pub depth: usize,
+}
+
+fn count(n: Option<i32>) -> u32 {
+    n.and_then(|n| u32::try_from(n).ok()).unwrap_or(0)
+}
+
+/// Every folder under the top of the file, parents before their children. A tree that
+/// points back up or is very deep ends: each folder once, MAX_DEPTH deep, MAX_FOLDERS in all.
+pub fn folders(path: &Path) -> Result<Vec<PstFolderInfo>> {
+    let store = open_store(path)?;
+    let top = store.ipm_subtree()?;
+    let mut out = Vec::new();
+    let mut seen = HashSet::from([top]);
+    // children in reverse on the stack, so they come off in their own order
+    let mut todo: Vec<(u32, Option<u32>, usize)> = children(&store, top).into_iter().rev().map(|c| (c, None, 0)).collect();
+    while let Some((nid, parent, depth)) = todo.pop() {
+        if out.len() >= MAX_FOLDERS {
+            tracing::warn!("pst: more than {MAX_FOLDERS} folders, the rest is left out");
+            break;
+        }
+        if depth >= MAX_DEPTH || !seen.insert(nid) {
+            continue;
+        }
+        let folder = match store.open_folder(nid) {
+            Ok(f) => f,
+            Err(e) => {
+                tracing::warn!("pst: folder {nid:#x} not readable: {e}");
+                continue;
+            }
+        };
+        let p = folder.properties();
+        let mut name = text(p, DISPLAY_NAME);
+        if name.is_empty() {
+            name = "(no name)".into();
+        }
+        out.push(PstFolderInfo {
+            nid,
+            parent,
+            name,
+            total: count(int_of(p.get(CONTENT_COUNT))),
+            unread: count(int_of(p.get(CONTENT_UNREAD))),
+            class: text(p, CONTAINER_CLASS),
+            depth,
+        });
+        for c in children(&store, nid).into_iter().rev() {
+            todo.push((c, Some(nid), depth + 1));
+        }
+    }
+    Ok(out)
+}
+
+fn children(store: &PstStore, nid: u32) -> Vec<u32> {
+    let Ok(folder) = store.open_folder(nid) else { return Vec::new() };
+    folder.hierarchy_table().map(|t| t.rows_matrix().map(Row::id).collect()).unwrap_or_default()
+}
+
+/// up to this many mails in a folder the flag is read from each mail
+const FLAG_READ_MAX: usize = 5000;
+
+/// The ids a summary needs, read from the mail itself when the table lacks them.
+const SUMMARY_PROPS: [u16; 11] =
+    [SUBJECT, SENT_REPR_NAME, SENDER_EMAIL, DELIVERY_TIME, CLIENT_SUBMIT_TIME, MESSAGE_FLAGS, MESSAGE_SIZE, HAS_ATTACHMENTS, DISPLAY_TO, IMPORTANCE, FLAG_STATUS];
+
+fn summary(slot: usize, folder_id: &str, nid: u32, get: &dyn Fn(u16) -> Option<pst::PropertyValue>) -> MessageSummary {
+    let t = |id| text_of(get(id).as_ref());
+    let flags = int_of(get(MESSAGE_FLAGS).as_ref()).unwrap_or(MSGFLAG_READ);
+    let received = time_of(get(DELIVERY_TIME).as_ref()).or_else(|| time_of(get(CLIENT_SUBMIT_TIME).as_ref())).unwrap_or(0);
+    let mut from = t(SENT_REPR_NAME);
+    let addr = t(SENDER_EMAIL);
+    if from.is_empty() {
+        from.clone_from(&addr);
+    }
+    MessageSummary {
+        id: message_id(slot, nid),
+        folder_id: folder_id.to_owned(),
+        subject: t(SUBJECT),
+        from,
+        // only a real address, an exchange one (/o=...) is no use for a reply
+        from_address: if addr.contains('@') { addr } else { String::new() },
+        received,
+        is_read: flags & MSGFLAG_READ != 0,
+        is_draft: flags & MSGFLAG_UNSENT != 0,
+        flagged: int_of(get(FLAG_STATUS).as_ref()) == Some(FLAGGED),
+        has_attachments: bool_of(get(HAS_ATTACHMENTS).as_ref()).unwrap_or(flags & 0x10 != 0),
+        to: t(DISPLAY_TO),
+        size: int_of(get(MESSAGE_SIZE).as_ref()).and_then(|n| u64::try_from(n).ok()).unwrap_or(0),
+        high_importance: int_of(get(IMPORTANCE).as_ref()) == Some(2),
+        ..MessageSummary::default()
+    }
+}
+
+/// The mails of one folder for the list, newest first, at most MAX_LIST of them. True as
+/// second when there were more.
+pub fn list_messages(path: &Path, slot: usize, folder: u32, cancel: &Cancel) -> Result<(Vec<MessageSummary>, bool)> {
+    let store = open_store(path)?;
+    let f = store.open_folder(folder)?;
+    let Some(table) = f.read_contents_table()? else { return Ok((Vec::new(), false)) };
+    let folder_id = crate::folder_id(slot, folder);
+    let cols = Cols::new(&table);
+    // a table without the subject is of some other program: then every mail is opened
+    let from_table = cols.has(SUBJECT);
+    // the flag is in few tables (not in ours either): then from the mail, for a normal size
+    // folder only, a huge one would take too long
+    let flag_apart = from_table && !cols.has(FLAG_STATUS) && table.rows_matrix().count() <= FLAG_READ_MAX;
+    let mut out = Vec::new();
+    for row in table.rows_matrix() {
+        cancel.check()?;
+        let nid = row.id();
+        let s = if from_table {
+            let mut s = summary(slot, &folder_id, nid, &|id| cols.get(row, id));
+            if flag_apart && let Ok(p) = store.message_properties(nid, &[FLAG_STATUS]) {
+                s.flagged = int_of(p.get(FLAG_STATUS)) == Some(FLAGGED);
+            }
+            s
+        } else {
+            match store.message_properties(nid, &SUMMARY_PROPS) {
+                Ok(p) => summary(slot, &folder_id, nid, &|id| p.get(id).cloned()),
+                Err(e) => {
+                    tracing::debug!("pst: mail {nid:#x} not readable: {e}");
+                    continue;
+                }
+            }
+        };
+        out.push(s);
+    }
+    out.sort_by_key(|m| std::cmp::Reverse(m.received));
+    let more = out.len() > MAX_LIST;
+    out.truncate(MAX_LIST);
+    Ok((out, more))
+}
+
+/// Mails of the whole file whose subject, sender or To has every word of `query` (case
+/// blind), newest first, `max` at most. Only the folder tables are read, no bodies.
+pub fn search(path: &Path, slot: usize, query: &str, max: usize, cancel: &Cancel) -> Result<Vec<MessageSummary>> {
+    let words: Vec<String> = query.split_whitespace().take(16).map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return Ok(Vec::new());
+    }
+    let store = open_store(path)?;
+    let mut out = Vec::new();
+    for f in folders(path)? {
+        cancel.check()?;
+        let Ok(folder) = store.open_folder(f.nid) else { continue };
+        let Some(table) = folder.contents_table() else { continue };
+        let cols = Cols::new(table);
+        let folder_id = crate::folder_id(slot, f.nid);
+        for row in table.rows_matrix() {
+            cancel.check()?;
+            let hay = [SUBJECT, SENT_REPR_NAME, SENDER_EMAIL, DISPLAY_TO].map(|id| cols.text(row, id)).join(" ").to_lowercase();
+            if words.iter().all(|w| hay.contains(w.as_str())) {
+                out.push(summary(slot, &folder_id, row.id(), &|id| cols.get(row, id)));
+            }
+        }
+        if out.len() >= max.saturating_mul(4) {
+            break;
+        }
+    }
+    out.sort_by_key(|m| std::cmp::Reverse(m.received));
+    out.truncate(max);
+    Ok(out)
+}

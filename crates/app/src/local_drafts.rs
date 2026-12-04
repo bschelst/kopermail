@@ -1,0 +1,469 @@
+//! Local drafts: a mail being written that the server could not take (offline, signed
+//! out, refused) is kept in the encrypted cache of its account, never in the outbox.
+//! When the account is online again it goes to the server Drafts and the row goes.
+//! A draft open in a compose is left alone, that compose saves it itself.
+
+use std::time::Duration;
+
+use gpui::{Context, Task, WeakEntity};
+use mail::{ComposeKind, Draft, DraftRef};
+use serde::{Deserialize, Serialize};
+
+use crate::compose::ComposeView;
+use crate::state::Shell;
+
+/// while local drafts wait: try the accounts again this often (a closed compose
+/// or a open one that closed since have no Ready to wait for)
+const RETRY_EVERY: Duration = Duration::from_secs(2 * 60);
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
+const ROW_VERSION: u8 = 1;
+
+/// One draft kept on this computer.
+#[derive(Clone)]
+pub struct LocalDraft {
+    pub account: String,
+    pub row: i64,
+    pub kind: ComposeKind,
+    pub draft: Draft,
+    pub dref: Option<DraftRef>,
+    /// unix seconds of the last save here
+    pub updated: i64,
+    /// a upload began and was not seen to end: the server may have it already, look
+    /// for its mark in Drafts first so a retry makes no second one
+    pub tried: bool,
+}
+
+/// All of it in one field of the shell.
+#[derive(Default)]
+pub struct LocalDrafts {
+    pub list: Vec<LocalDraft>,
+    /// the panel open over the status bar, see local_drafts_panel.rs
+    pub panel: bool,
+    /// the row a compose that opens now gets (Open in the panel)
+    pub opening: Option<i64>,
+    /// composes that have a local row open now (account, row, view)
+    open: Vec<(String, i64, WeakEntity<ComposeView>)>,
+    timer: Option<Task<()>>,
+    /// accounts with a upload on the way, a second Ready does not start one more
+    uploading: Vec<String>,
+    /// the last error said, the timer does not say the same one every 2 minutes
+    last_error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct StoredRef<'a> {
+    v: u8,
+    kind: &'a ComposeKind,
+    draft: &'a Draft,
+    dref: Option<&'a DraftRef>,
+    tried: bool,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Stored {
+    v: u8,
+    pub kind: ComposeKind,
+    pub draft: Draft,
+    pub dref: Option<DraftRef>,
+    #[serde(default)]
+    pub tried: bool,
+}
+
+pub(crate) fn encode(d: &LocalDraft) -> anyhow::Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&StoredRef {
+        v: ROW_VERSION,
+        kind: &d.kind,
+        draft: &d.draft,
+        dref: d.dref.as_ref(),
+        tried: d.tried,
+    })?)
+}
+
+pub(crate) fn decode(data: &[u8]) -> anyhow::Result<Stored> {
+    let s: Stored = serde_json::from_slice(data)?;
+    if s.v != ROW_VERSION {
+        anyhow::bail!("local draft row of an unknown version {}", s.v);
+    }
+    Ok(s)
+}
+
+/// a mark on the draft, the same one on every try (a odd or missing one gets a new)
+fn ensure_mark(draft: &mut Draft, old: Option<&str>) {
+    if let Some(m) = old.filter(|m| mail::valid_mark(m)) {
+        draft.outbox_id = Some(m.to_owned());
+    } else if !draft.outbox_id.as_deref().is_some_and(mail::valid_mark) {
+        draft.outbox_id = Some(uuid::Uuid::new_v4().simple().to_string());
+    }
+}
+
+pub(crate) fn saved_notice(n: usize) -> String {
+    match n {
+        1 => "1 local draft saved to Drafts".to_owned(),
+        n => format!("{n} local drafts saved to Drafts"),
+    }
+}
+
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+/// The upload of one draft: look for the mark after a broken try, then save.
+async fn upload_one(
+    h: &session::SessionHandle,
+    d: &LocalDraft,
+) -> anyhow::Result<DraftRef> {
+    let mut dref = d.dref.clone();
+    if dref.is_none()
+        && d.tried
+        && let Some(mark) = d.draft.outbox_id.as_deref()
+    {
+        match mail::find_sent(h, mark, false).await {
+            // the last try made it after all: update that one, no second draft
+            Ok(found) => {
+                dref = found.drafts.into_iter().next().map(|id| DraftRef {
+                    id,
+                    ..Default::default()
+                })
+            }
+            Err(e) => tracing::debug!("local draft: mark not looked for: {e:#}"),
+        }
+    }
+    let draft = d.draft.clone().for_saving();
+    match tokio::time::timeout(UPLOAD_TIMEOUT, mail::save(h, &d.kind, &draft, dref)).await {
+        Ok(r) => r,
+        Err(_) => Err(anyhow::anyhow!("the server did not answer in time")),
+    }
+}
+
+impl Shell {
+    /// The compose could not save to the server: keep it here. `row` is the row it
+    /// has already (autosave updates that one). Gives the row back.
+    pub(crate) fn keep_local_draft(
+        &mut self,
+        account: &str,
+        row: Option<i64>,
+        (kind, mut draft, dref): (ComposeKind, Draft, Option<DraftRef>),
+        view: WeakEntity<ComposeView>,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<i64> {
+        anyhow::ensure!(!self.demo, "the demo saves nothing");
+        let store = self
+            .store_for(account)
+            .ok_or_else(|| anyhow::anyhow!("no cache for this account"))?;
+        let old = row.and_then(|r| self.local.list.iter().find(|d| d.account == account && d.row == r));
+        ensure_mark(&mut draft, old.and_then(|d| d.draft.outbox_id.as_deref()));
+        let mut d = LocalDraft {
+            account: account.to_owned(),
+            row: row.unwrap_or(0),
+            kind,
+            draft,
+            dref,
+            updated: now(),
+            tried: old.is_some_and(|d| d.tried),
+        };
+        let data = encode(&d)?;
+        {
+            let mut s = store.lock().map_err(|_| anyhow::anyhow!("the cache is locked"))?;
+            let updated = match row {
+                Some(r) => s.local_draft_update(r, &data)?,
+                None => false,
+            };
+            if !updated {
+                // new, or the row went meanwhile (uploaded): a fresh one keeps the text
+                d.row = s.local_draft_add(account, &data)?;
+            }
+        }
+        let new_row = d.row;
+        self.local.list.retain(|x| !(x.account == account && x.row == new_row));
+        self.local.list.push(d);
+        self.local.open.retain(|(a, r, v)| !(a == account && *r == new_row) && v.upgrade().is_some());
+        self.local.open.push((account.to_owned(), new_row, view));
+        self.ensure_local_timer(cx);
+        cx.notify();
+        Ok(new_row)
+    }
+
+    /// The compose opened from the panel says it has the row now.
+    pub(crate) fn local_draft_opened(&mut self, account: &str, row: i64, view: WeakEntity<ComposeView>) {
+        self.local.open.retain(|(a, r, _)| !(a == account && *r == row));
+        self.local.open.push((account.to_owned(), row, view));
+    }
+
+    /// Gone: it reached the server Drafts, was sent, discarded or deleted.
+    pub(crate) fn drop_local_draft(&mut self, account: &str, row: i64, cx: &mut Context<Self>) {
+        self.local.list.retain(|d| !(d.account == account && d.row == row));
+        self.local.open.retain(|(a, r, _)| !(a == account && *r == row));
+        if self.local.list.is_empty() {
+            self.local.panel = false;
+        }
+        if let Some(store) = self.store_for(account) {
+            let res = store.lock().map(|mut s| s.local_draft_remove(row));
+            if let Ok(Err(e)) = res {
+                tracing::warn!("local draft {row} of {account} not removed: {e}");
+            }
+        }
+        cx.notify();
+    }
+
+    /// Open in a compose now (the compose still lives and has this row).
+    pub(crate) fn local_draft_is_open(&self, account: &str, row: i64, cx: &gpui::App) -> bool {
+        self.local.open.iter().any(|(a, r, v)| {
+            a == account
+                && *r == row
+                && v.upgrade().is_some_and(|v| v.read(cx).local_row() == Some(row))
+        })
+    }
+
+    /// At start: what was kept on this computer for `account` comes back.
+    pub(crate) fn load_local_drafts(&mut self, account: &str, cx: &mut Context<Self>) {
+        if self.demo {
+            return;
+        }
+        let Some(store) = self.store_for(account) else {
+            return;
+        };
+        let rows = match store.lock().map(|s| s.local_drafts(account)) {
+            Ok(Ok(rows)) => rows,
+            Ok(Err(e)) => {
+                tracing::warn!("local drafts of {account} not read: {e}");
+                return;
+            }
+            Err(_) => return,
+        };
+        for (row, data, updated) in rows {
+            if self.local.list.iter().any(|d| d.account == account && d.row == row) {
+                continue;
+            }
+            match decode(&data) {
+                Ok(st) => self.local.list.push(LocalDraft {
+                    account: account.to_owned(),
+                    row,
+                    kind: st.kind,
+                    draft: st.draft,
+                    dref: st.dref,
+                    updated,
+                    tried: st.tried,
+                }),
+                // left in the cache, a later version may read it
+                Err(e) => tracing::warn!("local draft {row} of {account} not readable: {e:#}"),
+            }
+        }
+        if self.local.list.iter().any(|d| d.account == account) {
+            self.ensure_local_timer(cx);
+            self.upload_local_drafts_for(account, cx);
+        }
+    }
+
+    /// A upload of the drafts of `account` is on the way now.
+    pub(crate) fn local_uploading(&self, account: &str) -> bool {
+        self.local.uploading.iter().any(|a| a == account)
+    }
+
+    /// A removed account: its local drafts go with its cache.
+    pub(crate) fn drop_local_drafts_of(&mut self, account: &str) {
+        self.local.list.retain(|d| d.account != account);
+        self.local.open.retain(|(a, _, _)| a != account);
+    }
+
+    fn ensure_local_timer(&mut self, cx: &mut Context<Self>) {
+        if self.local.timer.is_some() || self.demo {
+            return;
+        }
+        self.local.timer = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(RETRY_EVERY).await;
+                let go_on = this.update(cx, |s, cx| {
+                    let mut accounts: Vec<String> =
+                        s.local.list.iter().map(|d| d.account.clone()).collect();
+                    accounts.dedup();
+                    for a in &accounts {
+                        s.upload_local_drafts_for(a, cx);
+                    }
+                    let more = !s.local.list.is_empty();
+                    if !more {
+                        s.local.timer = None;
+                    }
+                    more
+                });
+                if !matches!(go_on, Ok(true)) {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// The account is online: its local drafts go to the server Drafts.
+    pub(crate) fn upload_local_drafts_for(&mut self, account: &str, cx: &mut Context<Self>) {
+        if self.demo || self.local.uploading.iter().any(|a| a == account) {
+            return;
+        }
+        let Some(h) = self.ready_handle(account) else {
+            return;
+        };
+        let todo: Vec<LocalDraft> = self
+            .local
+            .list
+            .iter()
+            .filter(|d| d.account == account && !self.local_draft_is_open(account, d.row, cx))
+            .cloned()
+            .collect();
+        if todo.is_empty() {
+            return;
+        }
+        // marked as tried in the row before it goes, a crash half way looks first
+        let todo: Vec<LocalDraft> = todo.into_iter().map(|d| self.mark_tried(d)).collect();
+        self.local.uploading.push(account.to_owned());
+        let task = self.rt.spawn(async move {
+            let mut out = Vec::with_capacity(todo.len());
+            for d in todo {
+                let r = upload_one(&h, &d).await.map_err(|e| format!("{e:#}"));
+                out.push((d, r));
+            }
+            out
+        });
+        let account = account.to_owned();
+        cx.spawn(async move |this, cx| {
+            let out = task.await.unwrap_or_default();
+            let _ = this.update(cx, |s, cx| s.uploaded(&account, out, cx));
+        })
+        .detach();
+    }
+
+    fn mark_tried(&mut self, mut d: LocalDraft) -> LocalDraft {
+        if d.dref.is_some() || d.tried {
+            return d;
+        }
+        d.tried = true;
+        let saved = self.store_for(&d.account).and_then(|store| {
+            let data = encode(&d).ok()?;
+            let mut s = store.lock().ok()?;
+            s.local_draft_update(d.row, &data).ok()
+        });
+        if saved != Some(true) {
+            tracing::debug!("local draft {}: tried mark not saved", d.row);
+        }
+        if let Some(x) = self.local.list.iter_mut().find(|x| x.account == d.account && x.row == d.row) {
+            x.tried = true;
+        }
+        d
+    }
+
+    fn uploaded(
+        &mut self,
+        account: &str,
+        out: Vec<(LocalDraft, Result<DraftRef, String>)>,
+        cx: &mut Context<Self>,
+    ) {
+        self.local.uploading.retain(|a| a != account);
+        let mut done = 0;
+        let mut failed = None;
+        for (d, r) in out {
+            match r {
+                Ok(dref) => {
+                    done += 1;
+                    self.forget_uploaded(d, dref, cx);
+                }
+                Err(e) => {
+                    tracing::warn!("local draft {} of {account} not saved to Drafts: {e}", d.row);
+                    failed = Some(e);
+                }
+            }
+        }
+        if done > 0 {
+            self.notice = Some(saved_notice(done));
+            self.local.last_error = None;
+        } else if let Some(e) = failed
+            && self.local.last_error.as_deref() != Some(e.as_str())
+        {
+            self.notice = Some(format!(
+                "A local draft could not be saved to Drafts, it stays on this computer: {e}"
+            ));
+            self.local.last_error = Some(e);
+        }
+        cx.notify();
+    }
+
+    /// The server has it: the row goes. When removing fails the row learns its server
+    /// draft, so the next try updates that one and makes no second.
+    fn forget_uploaded(&mut self, mut d: LocalDraft, dref: DraftRef, cx: &mut Context<Self>) {
+        let removed = self
+            .store_for(&d.account)
+            .and_then(|st| st.lock().ok().map(|mut s| s.local_draft_remove(d.row)));
+        if !matches!(removed, Some(Ok(_))) {
+            d.dref = Some(dref);
+            let kept = self.store_for(&d.account).and_then(|st| {
+                let data = encode(&d).ok()?;
+                st.lock().ok()?.local_draft_update(d.row, &data).ok()
+            });
+            tracing::warn!("local draft {} uploaded but its row stays (saved: {kept:?})", d.row);
+            if let Some(x) = self.local.list.iter_mut().find(|x| x.account == d.account && x.row == d.row) {
+                x.dref = d.dref;
+            }
+            return;
+        }
+        self.drop_local_draft(&d.account.clone(), d.row, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn local(subject: &str) -> LocalDraft {
+        LocalDraft {
+            account: "a".into(),
+            row: 3,
+            kind: ComposeKind::Reply("m1".into()),
+            draft: Draft {
+                subject: subject.into(),
+                to: vec!["x@example.com".into(), "half typed".into()],
+                body: "text".into(),
+                ..Default::default()
+            },
+            dref: Some(DraftRef { id: "srv".into(), ..Default::default() }),
+            updated: 0,
+            tried: true,
+        }
+    }
+
+    #[test]
+    fn round_trip_keeps_everything() {
+        let d = local("Plan");
+        let st = decode(&encode(&d).unwrap()).unwrap();
+        assert_eq!(st.kind, d.kind);
+        assert_eq!(st.draft.subject, "Plan");
+        // the half typed one stays here, only the upload drops it
+        assert_eq!(st.draft.to.len(), 2);
+        assert_eq!(st.dref.unwrap().id, "srv");
+        assert!(st.tried);
+    }
+
+    #[test]
+    fn bad_rows_are_errors() {
+        assert!(decode(b"").is_err());
+        assert!(decode(b"{\"v\":9}").is_err());
+        let mut v: serde_json::Value = serde_json::from_slice(&encode(&local("x")).unwrap()).unwrap();
+        v["v"] = 7.into();
+        assert!(decode(&serde_json::to_vec(&v).unwrap()).is_err());
+    }
+
+    #[test]
+    fn the_mark_stays_the_same_over_saves() {
+        let mut d = Draft::default();
+        ensure_mark(&mut d, None);
+        let first = d.outbox_id.clone().unwrap();
+        assert!(mail::valid_mark(&first));
+        let mut again = Draft::default();
+        ensure_mark(&mut again, Some(&first));
+        assert_eq!(again.outbox_id.as_deref(), Some(first.as_str()));
+        let mut odd = Draft { outbox_id: Some("x'".into()), ..Default::default() };
+        ensure_mark(&mut odd, Some("bad mark"));
+        assert!(mail::valid_mark(odd.outbox_id.as_deref().unwrap()));
+    }
+
+    #[test]
+    fn the_notice_counts() {
+        assert_eq!(saved_notice(1), "1 local draft saved to Drafts");
+        assert_eq!(saved_notice(2), "2 local drafts saved to Drafts");
+    }
+}
