@@ -166,42 +166,26 @@ pub fn text_to_html(text: &str) -> String {
     escape(text).replace("\r\n", "\n").replace('\n', "<br>\n")
 }
 
-/// What the user typed (markdown) as html. Raw html in the text is shown as text, not
-/// passed on, so a pasted `<script>` ends up visible and harmless.
+/// What the user typed (markdown) as html. Inline html the user typed stays when it is
+/// safe layout, cleaned by `sanitize` over the whole result; scripts, event handlers and
+/// css that can load something are dropped.
 pub fn markdown_to_html(md: &str) -> String {
     let mut opts = Options::empty();
     opts.insert(Options::ENABLE_STRIKETHROUGH);
     opts.insert(Options::ENABLE_TABLES);
     opts.insert(Options::ENABLE_TASKLISTS);
-    // html the user typed comes in pieces, glue them so a tag over two lines is seen whole
-    let mut events: Vec<Event> = Vec::new();
-    let mut raw = String::new();
-    let flush = |raw: &mut String, events: &mut Vec<Event>| {
-        if !raw.is_empty() {
-            events.push(Event::Html(crate::sanitize::sanitize(raw).into()));
-            raw.clear();
-        }
-    };
-    let md = crate::sanitize::drop_blocks(md);
-    for ev in Parser::new_ext(&md, opts) {
-        match ev {
-            Event::Html(h) | Event::InlineHtml(h) => raw.push_str(&h),
-            // every line break the user typed is a real one, like in outlook
-            Event::SoftBreak => {
-                flush(&mut raw, &mut events);
-                events.push(Event::HardBreak);
-            }
-            other => {
-                flush(&mut raw, &mut events);
-                events.push(other);
-            }
-        }
-    }
-    flush(&mut raw, &mut events);
+    // every line break the user typed is a real one, like in outlook
+    let events = Parser::new_ext(md, opts).map(|ev| match ev {
+        Event::SoftBreak => Event::HardBreak,
+        other => other,
+    });
     let mut out = String::new();
-    html::push_html(&mut out, events.into_iter());
+    html::push_html(&mut out, events);
+    // one sanitizer pass over the whole html, so a tag that opened in one piece and
+    // closed in another is seen whole
+    let clean = crate::sanitize::sanitize(&out);
     // a link to javascript: or data: gets no href at all, a picture only cid or web
-    table_borders(&strip_bad_srcs(&strip_bad_hrefs(&out)))
+    table_borders(&strip_bad_srcs(&strip_bad_hrefs(&clean)))
 }
 
 const CELL: &str = "border:1px solid #c8c8c8;padding:4px 8px;";
@@ -469,7 +453,7 @@ mod tests {
         assert!(t.contains("<div style=\"margin-left:40px\">"));
         assert!(t.contains("<strong>in</strong>"));
         assert!(t.contains("border-collapse") && t.contains("<td style=\"border:1px solid"));
-        assert!(h.contains("<br />"));
+        assert!(h.contains("<br>"));
         assert!(!h.contains("javascript"));
         assert!(h.contains("href=\"https://ok.com\""));
     }

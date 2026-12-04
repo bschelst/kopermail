@@ -65,10 +65,18 @@ fn dot_color(d: AiDot, p: &Palette) -> gpui::Hsla {
 impl Shell {
     /// The floating card follows the mouse while its header is held. It stays inside the
     /// page: before it could be dragged over the ribbon.
-    fn ai_float_move(&mut self, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+    fn ai_float_move(&mut self, ev: &gpui::MouseMoveEvent, cx: &mut Context<Self>) {
         let Some((start, (right0, bottom0))) = self.ai.float_drag else {
             return;
         };
+        // button not held anymore: a quick click let the mouse up slip by before the
+        // drag layer was there, and the card kept following the mouse after it
+        if ev.pressed_button != Some(gpui::MouseButton::Left) {
+            self.ai.float_drag = None;
+            cx.notify();
+            return;
+        }
+        let at = ev.position;
         // to the right means less room at the right, so the deltas are turned around
         let want = (
             right0 - f32::from(at.x - start.x),
@@ -121,7 +129,7 @@ impl Shell {
                 let t = this.clone();
                 window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, cx| {
                     if phase == gpui::DispatchPhase::Bubble {
-                        let _ = t.update(cx, |s, cx| s.ai_float_move(ev.position, cx));
+                        let _ = t.update(cx, |s, cx| s.ai_float_move(ev, cx));
                     }
                 });
                 window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
@@ -543,9 +551,26 @@ impl Shell {
                         .gap_2()
                         // floating: the header is the handle to move the card
                         .when(floating, |d| {
-                            d.cursor(gpui::CursorStyle::OpenHand).on_mouse_down(
+                            d.cursor(gpui::CursorStyle::OpenHand)
+                            .on_mouse_up(
+                                gpui::MouseButton::Left,
+                                cx.listener(|this, _: &gpui::MouseUpEvent, _, cx| {
+                                    if this.ai.float_drag.take().is_some() {
+                                        cx.notify();
+                                    }
+                                }),
+                            )
+                            .on_mouse_down(
                                 gpui::MouseButton::Left,
                                 cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                                    // double click: back to its place at the bottom right
+                                    if ev.click_count >= 2 {
+                                        this.ai.float_at = None;
+                                        this.ai.float_drag = None;
+                                        cx.notify();
+                                        cx.stop_propagation();
+                                        return;
+                                    }
                                     let at = this.float_clamped(
                                         this.ai.float_at.unwrap_or((FLOAT_MARGIN, FLOAT_MARGIN)),
                                     );

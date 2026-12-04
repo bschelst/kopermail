@@ -268,6 +268,7 @@ mod tests {
             invite: false,
             size: 2000,
             verb: 0,
+            sender_auth: 0,
         }
     }
 

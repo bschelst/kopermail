@@ -158,6 +158,15 @@ pub static COMMANDS: &[Command] = &[
     cmd("go.onedrive", "Go to OneDrive", G::Modules, MAIL, &["ctrl-6"], mk::<sh::Module6>),
     cmd("go.stats", "Go to Statistics", G::Modules, MAIL, &["ctrl-7"], mk::<sh::Module7>),
     cmd("app.shortcuts", "Show keyboard shortcuts", G::App, MAIL, &["f1"], mk::<sh::ShowShortcuts>),
+    // account groups: no key out of the box
+    cmd("group.all", "Show all accounts", G::Navigate, MAIL, &[], mk::<sh::GroupAll>),
+    cmd("group.next", "Next account group", G::Navigate, MAIL, &[], mk::<sh::GroupNext>),
+    cmd("group.prev", "Previous account group", G::Navigate, MAIL, &[], mk::<sh::GroupPrev>),
+    cmd("group.1", "Switch to account group 1", G::Navigate, MAIL, &[], mk::<sh::Group1>),
+    cmd("group.2", "Switch to account group 2", G::Navigate, MAIL, &[], mk::<sh::Group2>),
+    cmd("group.3", "Switch to account group 3", G::Navigate, MAIL, &[], mk::<sh::Group3>),
+    cmd("group.4", "Switch to account group 4", G::Navigate, MAIL, &[], mk::<sh::Group4>),
+    cmd("group.5", "Switch to account group 5", G::Navigate, MAIL, &[], mk::<sh::Group5>),
     // the editor, like in outlook. secondary is ctrl, cmd on a mac
     fixed("editor.backspace", "Delete left", &["backspace", "shift-backspace"], mk::<ed::Backspace>),
     fixed("editor.delete", "Delete right", &["delete"], mk::<ed::Delete>),

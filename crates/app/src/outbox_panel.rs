@@ -8,11 +8,16 @@ use gpui::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 
 use crate::outbox::Queued;
 use crate::state::Shell;
 use crate::theme::Palette;
+
+/// ids of the list rows of the Outbox and Local drafts, the index follows
+const OUTBOX_ROW: &str = "::outbox-row:";
+const LOCAL_ROW: &str = "::local-row:";
 
 const PANEL_W: f32 = 460.;
 const PANEL_MAX_H: f32 = 420.;
@@ -70,12 +75,12 @@ impl Shell {
         // ask, not ask_choice: that one gave Cancel and Keep side by side
         self.ask(
             "Delete this mail?",
-            format!("\"{shown}\" is deleted from the Outbox and is not sent."),
+            format!("\"{shown}\" is deleted from the Local outbox and is not sent."),
             "Delete",
             true,
             move |s, cx| {
                 if s.outbox_take(&account, row, &subject).is_some() {
-                    s.notice = Some("Mail deleted from the Outbox".into());
+                    s.notice = Some("Mail deleted from the Local outbox".into());
                     if s.outbox.is_empty() {
                         s.outbox_panel = false;
                     }
@@ -114,7 +119,7 @@ impl Shell {
                 Button::new(("ob-open", i))
                     .label("Open")
                     .small()
-                    .tooltip("Open it again to change it, it leaves the Outbox")
+                    .tooltip("Open it again to change it, it leaves the Local outbox")
                     .on_click(cx.listener(move |s, _, _, cx| s.outbox_open(acct.clone(), row, subj.clone(), cx))),
             )
             .when(!refused, |d| {
@@ -169,32 +174,178 @@ impl Shell {
             .into_any_element()
     }
 
-    /// "Outbox  n" at the top of the folder tree while mail waits, it opens the panel
-    pub(crate) fn outbox_folder_row(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.outbox.is_empty() {
-            return None;
+    /// The Outbox or Local drafts is the shown folder.
+    pub(crate) fn in_local_box(&self) -> bool {
+        matches!(
+            self.selected_folder.as_deref(),
+            Some(crate::accounts::OUTBOX | crate::accounts::LOCAL_DRAFTS)
+        )
+    }
+
+    /// The rows of the Outbox or Local drafts for the mail list. Their ids point back in
+    /// the lists here, a click opens the mail again in a mail window.
+    pub(crate) fn local_box_rows(&self) -> Vec<outlook_core::MessageSummary> {
+        let now = chrono::Utc::now().timestamp();
+        let row = |id: String, d: &mail::Draft, preview: String, at: i64| {
+            let to = recipients_text(d);
+            outlook_core::MessageSummary {
+                id,
+                folder_id: self.selected_folder.clone().unwrap_or_default(),
+                subject: d.subject.clone(),
+                from: to.clone(),
+                to,
+                preview,
+                received: at,
+                is_read: true,
+                is_draft: true,
+                ..Default::default()
+            }
+        };
+        match self.selected_folder.as_deref() {
+            Some(crate::accounts::OUTBOX) => self
+                .outbox
+                .iter()
+                .enumerate()
+                .map(|(i, q)| row(format!("{OUTBOX_ROW}{i}"), &q.draft, status_text(q), now))
+                .collect(),
+            Some(crate::accounts::LOCAL_DRAFTS) => self
+                .local
+                .list
+                .iter()
+                .enumerate()
+                .map(|(i, d)| {
+                    let why = format!("Only on this computer, {}", self.account_name(&d.account));
+                    row(format!("{LOCAL_ROW}{i}"), &d.draft, why, d.updated)
+                })
+                .collect(),
+            _ => Vec::new(),
         }
+    }
+
+    /// A click on a row of the Outbox or Local drafts: true when it was one.
+    pub(crate) fn open_local_box_row(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        if let Some(i) = id.strip_prefix(OUTBOX_ROW).and_then(|n| n.parse::<usize>().ok()) {
+            if let Some(q) = self.outbox.get(i) {
+                let (a, r, s) = (q.account.clone(), q.row, q.draft.subject.clone());
+                self.outbox_open(a, r, s, cx);
+                self.reload_from_store();
+            }
+            return true;
+        }
+        if let Some(i) = id.strip_prefix(LOCAL_ROW).and_then(|n| n.parse::<usize>().ok()) {
+            if let Some(d) = self.local.list.get(i) {
+                let (a, r) = (d.account.clone(), d.row);
+                self.local_draft_open(a, r, cx);
+            }
+            return true;
+        }
+        false
+    }
+
+    /// the folder row: opens it in the list like any folder, the reading pane empty
+    pub(crate) fn open_local_box(&mut self, which: &'static str, cx: &mut Context<Self>) {
+        self.outbox_panel = false;
+        self.local.panel = false;
+        self.select_folder(which.to_owned());
+        cx.notify();
+    }
+
+    /// "Local outbox  n" under On this computer, always there (also empty, with 0) so it can be found
+    pub(crate) fn outbox_folder_row(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let refused = self.outbox_refused() > 0;
-        let color = if refused { p.danger } else { p.accent };
+        let color = if refused {
+            p.danger
+        } else if self.outbox.is_empty() {
+            p.muted
+        } else {
+            p.accent
+        };
+        let on = self.selected_folder.as_deref() == Some(crate::accounts::OUTBOX)
+            && self.search_results.is_none();
+        let this = cx.entity().downgrade();
         Some(
-            count_row("outbox-folder", IconName::Send, "Outbox", self.outbox.len(), color, self.outbox_panel, p)
-                .on_click(cx.listener(|s, _, _, cx| {
-                    s.outbox_panel = !s.outbox_panel;
-                    // one panel at a time, they stand on the same place
-                    s.local.panel = false;
-                    cx.notify();
-                }))
+            count_row("outbox-folder", IconName::Send, "Local outbox", self.outbox.len(), color, on, p)
+                .on_click(cx.listener(|s, _, _, cx| s.open_local_box(crate::accounts::OUTBOX, cx)))
+                .context_menu(move |menu, _, _| {
+                    let (a, b) = (this.clone(), this.clone());
+                    menu.item(PopupMenuItem::new("Open").icon(IconName::FolderOpen).on_click(
+                        move |_, _, cx| {
+                            let _ = a.update(cx, |s, cx| s.open_local_box(crate::accounts::OUTBOX, cx));
+                        },
+                    ))
+                    .item(PopupMenuItem::new("Send now").icon(IconName::Send).on_click(
+                        move |_, _, cx| {
+                            let _ = b.update(cx, |s, cx| s.outbox_send_all(cx));
+                        },
+                    ))
+                })
                 .into_any_element(),
         )
     }
 
+    /// "Send now" on the Local outbox: every account with waiting mail that is online
+    /// sends it, the others are named
+    pub(crate) fn outbox_send_all(&mut self, cx: &mut Context<Self>) {
+        let mut accounts: Vec<String> = self.outbox.iter().map(|q| q.account.clone()).collect();
+        accounts.sort();
+        accounts.dedup();
+        if accounts.is_empty() {
+            self.notice = Some("Nothing waits in the Local outbox".into());
+            cx.notify();
+            return;
+        }
+        let offline: Vec<String> = accounts
+            .iter()
+            .filter(|a| self.ready_handle(a).is_none())
+            .map(|a| self.account_name(a))
+            .collect();
+        for a in &accounts {
+            self.flush_outbox_for(a, cx);
+        }
+        self.notice = Some(if offline.is_empty() {
+            "Sending the mail of the Local outbox".into()
+        } else {
+            format!("Sending what can go; not online yet: {}", offline.join(", "))
+        });
+        cx.notify();
+    }
+
+    /// "Save to Drafts now" on Local drafts: every account that is online takes its own
+    pub(crate) fn local_drafts_upload_all(&mut self, cx: &mut Context<Self>) {
+        let mut accounts: Vec<String> = self.local.list.iter().map(|d| d.account.clone()).collect();
+        accounts.sort();
+        accounts.dedup();
+        if accounts.is_empty() {
+            self.notice = Some("There are no local drafts".into());
+            cx.notify();
+            return;
+        }
+        let offline: Vec<String> = accounts
+            .iter()
+            .filter(|a| self.ready_handle(a).is_none())
+            .map(|a| self.account_name(a))
+            .collect();
+        for a in &accounts {
+            self.upload_local_drafts_for(a, cx);
+        }
+        self.notice = Some(if offline.is_empty() {
+            "Saving the local drafts to Drafts on the server".into()
+        } else {
+            format!("Saving what can go; not online yet: {}", offline.join(", "))
+        });
+        cx.notify();
+    }
+
     /// above the status bar on the right, under the count it opened from
     pub(crate) fn outbox_panel_layer(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.outbox_panel || self.outbox.is_empty() {
+        if !self.outbox_panel {
             return None;
         }
-        let rows: Vec<AnyElement> =
+        let mut rows: Vec<AnyElement> =
             self.outbox.iter().enumerate().map(|(i, q)| self.outbox_row(i, q, p, cx)).collect();
+        if rows.is_empty() {
+            rows.push(empty_row("Nothing waits to be sent.", p));
+        }
         let close = Button::new("ob-close")
             .icon(IconName::Close)
             .small()
@@ -205,7 +356,7 @@ impl Shell {
             }));
         Some(panel_frame(
             ("outbox-panel", "outbox-list"),
-            format!("Outbox ({})", self.outbox.len()),
+            format!("Local outbox ({})", self.outbox.len()),
             close,
             rows,
             "Kept on this computer. A waiting mail goes out by itself when its account is online.",
@@ -225,20 +376,26 @@ pub(crate) fn count_row(
     p: &Palette,
 ) -> gpui::Stateful<gpui::Div> {
     let hover = p.raised;
+    // the same inset and look as the favorite rows above it
     h_flex()
         .id(id)
-        .mx_2()
-        .px_2()
-        .py_1()
+        .pl(px(24.))
+        .pr_4()
+        .py_0p5()
         .gap_2()
         .items_center()
-        .rounded_sm()
         .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .when(selected, |d| d.bg(p.selected))
+        .map(|d| crate::views::folder_pick::row_look(d, selected, p))
+        .when(!selected, |d| d.hover(move |s| s.bg(hover)))
         .child(div().text_color(p.muted).child(icon))
         .child(div().flex_1().child(label))
+        // also 0, so you see it is empty
         .child(div().text_sm().text_color(count_color).child(n.to_string()))
+}
+
+/// the one line of a panel with nothing in it
+pub(crate) fn empty_row(text: &'static str, p: &Palette) -> AnyElement {
+    div().px_3().py_3().text_sm().text_color(p.muted).child(text).into_any_element()
 }
 
 /// The panel over the status bar on the right: a head with close, the rows that

@@ -376,7 +376,47 @@ pub async fn launch_with(
     launch_at(exe, profile, headless, "about:blank", extra).await
 }
 
+/// how long to wait before the next start after a hand off: first right after ending
+/// the old browser, then longer, a edge update that starts itself again needs a moment
+const HAND_OFF_WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
+
+/// Start, and when a other browser on the same profile took our start (a left over
+/// one, or edge that installed a update and started itself again), end those and
+/// start again. Without this the session stayed dead on a fresh windows.
 async fn launch_at(
+    exe: &Path,
+    profile: &Path,
+    headless: bool,
+    start: &str,
+    extra: &[&str],
+) -> Result<Launched> {
+    let mut last = launch_once(exe, profile, headless, start, extra).await;
+    for wait in HAND_OFF_WAITS {
+        match &last {
+            Err(e) if e.is::<HandedOff>() => {}
+            _ => return last,
+        }
+        let n = crate::stale::end_browsers_on(profile).await.unwrap_or_else(|err| {
+            tracing::warn!("could not end the old browser on the profile: {err:#}");
+            0
+        });
+        tracing::warn!("a other browser held the profile, ended {n} process(es), starting again");
+        tokio::time::sleep(wait).await;
+        last = launch_once(exe, profile, headless, start, extra).await;
+    }
+    last.map_err(|e| {
+        if e.is::<HandedOff>() {
+            e.context(format!(
+                "still a other browser on {}: close every browser window, or sign out and in on windows",
+                profile.display()
+            ))
+        } else {
+            e
+        }
+    })
+}
+
+async fn launch_once(
     exe: &Path,
     profile: &Path,
     headless: bool,

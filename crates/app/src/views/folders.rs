@@ -8,7 +8,7 @@ use gpui::{
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use outlook_core::Folder;
@@ -18,7 +18,7 @@ use crate::theme::Palette;
 
 const INDENT: f32 = 14.;
 /// left inset of a favorite row: its icon sits where the tree arrows are
-const FAV_INSET: f32 = 34.;
+const FAV_INSET: f32 = 26.;
 const MAX_DEPTH: usize = 8;
 /// the info cards on hover wait this long, else they cover the tree while moving over it
 const INFO_CARD_DELAY: std::time::Duration = std::time::Duration::from_millis(1200);
@@ -253,7 +253,11 @@ impl Shell {
                         });
                     })
             };
-        menu.item(item(
+        menu.item(item("Sync now", IconName::RefreshCw, |s, id, _, cx| {
+            s.sync_one_folder(id, cx)
+        }))
+        .separator()
+        .item(item(
             "New subfolder",
             IconName::FolderPlus,
             |s, id, w, cx| s.begin_folder_edit(FolderEditTarget::New { parent: Some(id) }, w, cx),
@@ -275,6 +279,9 @@ impl Shell {
         ))
         .item(item("Statistics", IconName::Info, |s, id, _, cx| {
             s.show_folder_stats(id, cx)
+        }))
+        .item(item("Export to .mbox...", IconName::Download, |s, id, _, cx| {
+            s.ask_mbox_folder(id, cx)
         }))
         .item(item(
             "Mark all as read",
@@ -641,6 +648,17 @@ impl Shell {
                                 let _ = st.update(cx, |s, cx| s.show_account_stats(cx));
                             }),
                     )
+                    .item({
+                        let t = this.clone();
+                        PopupMenuItem::new("Export account to .mbox...")
+                            .icon(IconName::Download)
+                            .on_click(move |_, _, cx| {
+                                let _ = t.update(cx, |s, cx| {
+                                    let id = s.active_id.clone();
+                                    s.ask_mbox_account(id, cx)
+                                });
+                            })
+                    })
                     .item(crate::offline::account_offline_item(
                         this.clone(),
                         active.clone(),
@@ -690,7 +708,7 @@ impl Shell {
     }
 
     fn favorites_section(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut col = v_flex().child(div().px_2().child(self.section_header(
+        let mut col = v_flex().child(div().child(self.section_header(
             "fav-head",
             "Favorites".into(),
             self.favorites_open,
@@ -705,8 +723,7 @@ impl Shell {
             // all accounts in one list, like outlook's "All inboxes"
             let on = self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES);
             let hover = p.raised;
-            col = col.child(
-                h_flex()
+            let row = h_flex()
                     .id("all-inboxes")
                     .gap_2()
                     .pl(px(FAV_INSET - 2.))
@@ -724,15 +741,69 @@ impl Shell {
                     .child(div().text_color(p.muted).child(IconName::Inbox))
                     .child(
                         div()
+                            .min_w_0()
+                            .truncate()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("All inboxes"),
-                    ),
-            );
+                            .child(self.combined_title()),
+                    );
+            // with groups: a right click picks which group it shows, or all of them
+            col = if self.settings.account_groups.is_empty() {
+                col.child(row)
+            } else {
+                let this = cx.entity().downgrade();
+                let picks: Vec<(Option<String>, String)> =
+                    std::iter::once((None, "All groups".to_owned()))
+                        .chain(
+                            self.settings
+                                .account_groups
+                                .groups
+                                .iter()
+                                .map(|g| (Some(g.id.clone()), g.name.clone())),
+                        )
+                        .collect();
+                let now = self.settings.account_groups.combined_group().map(|g| g.id.clone());
+                // a visible picker on the row, like the calendar's "Groups" button; the
+                // same menu still opens on a right click
+                let (this2, picks2, now2) = (this.clone(), picks.clone(), now.clone());
+                let picker = Button::new("all-inboxes-group")
+                    .icon(IconName::Users)
+                    .xsmall()
+                    .ghost()
+                    .tooltip("Which account group All inboxes shows")
+                    .dropdown_menu(move |menu, _, _| {
+                        picks2.iter().fold(menu, |menu, (id, name)| {
+                            let (t, pick) = (this2.clone(), id.clone());
+                            menu.item(
+                                PopupMenuItem::new(name.clone()).checked(*id == now2).on_click(
+                                    move |_, _, cx| {
+                                        let pick = pick.clone();
+                                        let _ = t.update(cx, |s, cx| s.combine_group(pick, cx));
+                                    },
+                                ),
+                            )
+                        })
+                    });
+                col.child(row.child(picker).context_menu(move |menu, _, _| {
+                    picks.iter().fold(menu, |menu, (id, name)| {
+                        let (t, pick) = (this.clone(), id.clone());
+                        menu.item(PopupMenuItem::new(name.clone()).checked(*id == now).on_click(
+                            move |_, _, cx| {
+                                let pick = pick.clone();
+                                let _ = t.update(cx, |s, cx| s.combine_group(pick, cx));
+                            },
+                        ))
+                    })
+                }))
+            };
         }
         for (i, id) in self.favorite_ids().into_iter().enumerate() {
             let Some((owner, f)) = self.favorite_folder(&id) else {
                 continue;
             };
+            // a picked group: only the favorites of its accounts
+            if !self.in_group_scope(&owner) {
+                continue;
+            }
             let f = &f;
             let selected = super::folder_pick::row_selected(
                 self.selected_folder.as_deref(),
@@ -817,6 +888,24 @@ impl Shell {
             );
         }
         col
+    }
+
+    /// "On this computer" under all accounts: the Local outbox and Local drafts. They
+    /// are of all accounts, under one account or in Favorites they looked wrong
+    fn local_section(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let col = v_flex().pt_2().child(div().child(self.section_header(
+            "local-head",
+            "On this computer".into(),
+            self.local_open,
+            |s| s.local_open = !s.local_open,
+            p,
+            cx,
+        )));
+        if !self.local_open {
+            return col;
+        }
+        col.children(self.outbox_folder_row(p, cx))
+            .children(self.local_drafts_folder_row(p, cx))
     }
 
     /// The unread count of the inbox of the open account, on its line like the others.
@@ -952,33 +1041,54 @@ impl Shell {
         cx.notify();
     }
 
-    /// Place of an account in the folder pane: the first one, then the added ones as
-    /// they are in the settings. A switch does not move them around.
-    fn account_order(&self, id: &str) -> usize {
-        self.ordered_accounts()
-            .iter()
-            .position(|a| a == id)
-            .unwrap_or(usize::MAX)
-    }
-
     /// The lines of the other accounts above (`before`) or under the open one; a click
     /// makes that one the open account.
+    /// search in the folders of an account that is not open: it opens it, then the box
+    fn other_filter_button(&self, i: usize, account: &str, cx: &mut Context<Self>) -> Button {
+        let id = account.to_owned();
+        Button::new(("other-filter", i))
+            .icon(IconName::Funnel)
+            .xsmall()
+            .ghost()
+            .tooltip("Filter folders")
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.switch_account(&id, cx);
+                this.tree_open = true;
+                this.folder_filter_open = true;
+                this.folder_filter.update(cx, |s, cx| s.focus(window, cx));
+                cx.notify();
+            }))
+    }
+
+    /// a new folder in an account that is not open: it opens it, then the name field
+    fn other_new_folder_button(&self, i: usize, account: &str, cx: &mut Context<Self>) -> Button {
+        let id = account.to_owned();
+        Button::new(("other-new-folder", i))
+            .icon(IconName::Plus)
+            .xsmall()
+            .ghost()
+            .tooltip("New folder")
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.switch_account(&id, cx);
+                this.tree_open = true;
+                this.begin_folder_edit(FolderEditTarget::New { parent: None }, window, cx);
+            }))
+    }
+
     fn other_account_rows(
         &self,
-        before: bool,
+        account: &str,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Vec<gpui::AnyElement> {
-        let mine = self.account_order(&self.active_id);
         let mut rows = Vec::new();
-        // in the order set in Settings, not the order they were loaded in (a shared
-        // mailbox added last came before an older account); `i` stays the index, for ids
-        let mut others: Vec<_> = self.others.iter().enumerate().collect();
-        others.sort_by_key(|(_, o)| self.account_order(&o.id));
-        for (i, o) in others {
-            if self.hidden_account(&o.id) || (self.account_order(&o.id) < mine) != before {
-                continue;
-            }
+        // `i` is the index in others, for the element ids
+        let Some((i, o)) = self.others.iter().enumerate().find(|(_, o)| o.id == account) else {
+            return rows;
+        };
+        {
             let open = self.others_open.contains(&o.id);
             let muted_line = self
                 .settings
@@ -1063,6 +1173,15 @@ impl Shell {
                                     }),
                             )
                             .separator()
+                            .item({
+                                let (t, id) = (this.clone(), again.clone());
+                                gpui_kit::component::menu::PopupMenuItem::new("Export account to .mbox...")
+                                    .icon(IconName::Download)
+                                    .on_click(move |_, _, cx| {
+                                        let id = id.clone();
+                                        let _ = t.update(cx, |s, cx| s.ask_mbox_account(id, cx));
+                                    })
+                            })
                             .item(offline_item)
                             .item(
                                 gpui_kit::component::menu::PopupMenuItem::new("Sign in again")
@@ -1122,14 +1241,23 @@ impl Shell {
                                 )
                             }),
                     )
-                    .when(unread > 0, |d| {
-                        d.child(
-                            div()
-                                .text_sm()
-                                .text_color(p.accent)
-                                .child(unread.to_string()),
-                        )
-                    })
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .gap_1()
+                            .items_center()
+                            .when(unread > 0, |d| {
+                                d.child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(p.accent)
+                                        .child(unread.to_string()),
+                                )
+                            })
+                            // the same buttons as the open account has, they open this one first
+                            .child(self.other_filter_button(i, &o.id, cx))
+                            .child(self.other_new_folder_button(i, &o.id, cx)),
+                    )
                     .into_any_element(),
             );
             if open {
@@ -1344,12 +1472,43 @@ impl Shell {
     }
 
     pub(super) fn folder_pane(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let this = cx.entity().downgrade();
         let mut col = v_flex()
             .py_3()
-            .child(self.favorites_section(p, cx))
-            // the accounts before the open one: the order stays as set, also after a switch
-            .children(self.other_account_rows(true, p, cx))
+            .children(self.group_switcher(p, cx))
+            .child(self.favorites_section(p, cx));
+        // the accounts in the order set in settings (also after a switch), under their
+        // group when there are groups
+        for item in self.pane_layout() {
+            col = match item {
+                settings::PaneItem::Heading { group, name, folded } => {
+                    col.child(self.group_heading(group, name, folded, p, cx))
+                }
+                settings::PaneItem::Account(id) if id == self.active_id => {
+                    col.child(self.active_account_block(p, cx))
+                }
+                settings::PaneItem::Account(id) => col.children(self.other_account_rows(&id, p, cx)),
+            };
+        }
+        col = col.child(self.local_section(p, cx));
+        // opened .pst files, not of any account
+        col = col.children(self.pst_sections(p, cx));
+        div()
+            .id("folder-pane")
+            .relative()
+            .size_full()
+            .bg(p.surface)
+            // its width for the tooltips of cut names (folder_name_tip)
+            .child(crate::ui::size_probe(self.folder_pane_size.clone(), cx.entity().downgrade()))
+            // room at the right for the scrollbar, it lies over the rows and hid the
+            // last digits of the counts
+            .child(div().pr(px(SCROLLBAR_ROOM)).child(col))
+            .overflow_y_scrollbar()
+    }
+
+    /// The open account in the pane: its line, outbox, filter and the folder tree.
+    fn active_account_block(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
+        let this = cx.entity().downgrade();
+        let mut col = v_flex()
             .child(
                 h_flex()
                     .justify_between()
@@ -1388,10 +1547,6 @@ impl Shell {
                             })),
                     ),
             );
-        // the local Outbox like a folder while mail waits: the count in the status bar
-        // alone was not found
-        col = col.children(self.outbox_folder_row(p, cx));
-        col = col.children(self.local_drafts_folder_row(p, cx));
         // the filter box, only when asked for with the search button
         if !self.folders.is_empty() && self.folder_filter_shown(cx) {
             col = col.child(self.folder_filter_row(p, cx));
@@ -1623,21 +1778,7 @@ impl Shell {
             col = col.children(self.archive_section(p, cx));
             col = col.child(self.search_folders_section(&self.active_id, p, cx));
         }
-        // the accounts after the open one, in their own order
-        col = col.children(self.other_account_rows(false, p, cx));
-        // opened .pst files, not of any account
-        col = col.children(self.pst_sections(p, cx));
-        div()
-            .id("folder-pane")
-            .relative()
-            .size_full()
-            .bg(p.surface)
-            // its width for the tooltips of cut names (folder_name_tip)
-            .child(crate::ui::size_probe(self.folder_pane_size.clone(), cx.entity().downgrade()))
-            // room at the right for the scrollbar, it lies over the rows and hid the
-            // last digits of the counts
-            .child(div().pr(px(SCROLLBAR_ROOM)).child(col))
-            .overflow_y_scrollbar()
+        col
     }
 
     /// The whole name as tooltip when it does not fit on its row (then the row shows

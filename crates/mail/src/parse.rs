@@ -333,6 +333,11 @@ pub fn parse_messages(body: &Value, folder_id: &str) -> Result<Vec<MessageSummar
                     .is_some_and(|t| t.contains("EventMessage")),
                 size: message_size(m),
                 verb: last_verb(m),
+                // only the imap sync fills this in, out of the headers
+                sender_auth: field(m, "SenderAuth")
+                    .and_then(Value::as_u64)
+                    .filter(|c| *c <= u64::from(outlook_core::sender_auth::FAILED))
+                    .map_or(0, |c| c as u8),
                 mentioned: field(m, "MentionsPreview")
                     .and_then(|v| field(v, "IsMentioned"))
                     .and_then(Value::as_bool)

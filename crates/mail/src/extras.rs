@@ -9,9 +9,7 @@ use crate::actions::{message_path, req};
 use crate::api::MailApi;
 use crate::calendar::{Event, parse_event};
 use crate::parse::field;
-
-/// longest reason text kept, a header is sender controlled in parts
-const MAX_REASON: usize = 120;
+use outlook_core::sender_auth::Verdict;
 
 /// The sender check as the receiving mail server wrote it down.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -31,16 +29,18 @@ pub struct MailExtras {
     /// the meeting this mail invites to (or cancels), None for an ordinary mail
     pub event: Option<Event>,
     pub sender: SenderCheck,
+    /// the mail comes from a mailing list that can be left (List-Unsubscribe)
+    pub unsubscribe: Option<crate::unsubscribe::Unsubscribe>,
+    /// the sender asks a read receipt
+    pub receipt: Option<crate::receipt::ReceiptAsk>,
+    /// Message-ID of the mail, for the receipt
+    pub message_id: Option<String>,
+    /// outlook reactions on the mail (work accounts only), None when there are none
+    pub reactions: Option<crate::reactions::Reactions>,
 }
 
-/// Value of `name=` in an Authentication-Results header, lowercase.
-fn method_result<'a>(header: &'a str, name: &str) -> Option<&'a str> {
-    header
-        .split(|c: char| c == ';' || c.is_whitespace())
-        .filter_map(|part| part.split_once('='))
-        .find(|(k, _)| k.eq_ignore_ascii_case(name))
-        .map(|(_, v)| v.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
-}
+/// a server that refused the reactions in the extras gets them no more (this run)
+static REACTIONS_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Read the check from the topmost Authentication-Results, the one of our own server.
 /// Lower ones can come from anywhere, so only the first counts.
@@ -48,32 +48,14 @@ pub fn sender_check(headers: &[(String, String)]) -> SenderCheck {
     let Some(value) = headers
         .iter()
         .find(|(n, _)| n.eq_ignore_ascii_case("Authentication-Results"))
-        .map(|(_, v)| v.to_ascii_lowercase())
     else {
         return SenderCheck::Unknown;
     };
-    let result = |m| method_result(&value, m);
-    let failed = |v: Option<&str>| matches!(v, Some("fail" | "softfail" | "permerror"));
-    let (compauth, dmarc) = (result("compauth"), result("dmarc"));
-    if failed(compauth) || (compauth.is_none() && failed(dmarc)) {
-        let reason = ["spf", "dkim", "dmarc"]
-            .iter()
-            .filter_map(|m| result(m).map(|r| format!("{m} {r}")))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let reason: String = reason
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(MAX_REASON)
-            .collect();
-        return SenderCheck::Failed { reason };
+    match outlook_core::sender_auth::verdict(&value.1) {
+        Verdict::Unknown => SenderCheck::Unknown,
+        Verdict::Passed => SenderCheck::Passed,
+        Verdict::Failed(reason) => SenderCheck::Failed { reason },
     }
-    if matches!(compauth, Some("pass" | "softpass"))
-        || matches!(dmarc, Some("pass" | "bestguesspass"))
-    {
-        return SenderCheck::Passed;
-    }
-    SenderCheck::Unknown
 }
 
 fn headers_of(v: &Value) -> Vec<(String, String)> {
@@ -92,23 +74,81 @@ fn headers_of(v: &Value) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// The meeting and the sender check of one mail.
-pub async fn mail_extras(api: &impl MailApi, message_id: &str) -> Result<MailExtras> {
+fn extras_path(message_id: &str, reactions: bool) -> String {
+    let more = if reactions {
+        format!(",{}", crate::reactions::all_props_expand())
+    } else {
+        String::new()
+    };
+    format!(
+        "{}?$select=Id,InternetMessageId,InternetMessageHeaders,IsReadReceiptRequested,From&$expand=Microsoft.OutlookServices.EventMessage/Event{more}",
+        message_path(message_id)
+    )
+}
+
+/// The meeting and the sender check of one mail. `reactions`: ask the outlook
+/// reactions too in the same request (only for a work account).
+pub async fn mail_extras(
+    api: &impl MailApi,
+    message_id: &str,
+    reactions: bool,
+) -> Result<MailExtras> {
+    use std::sync::atomic::Ordering::Relaxed;
     if message_id.is_empty() {
         bail!("no mail");
     }
-    let path = format!(
-        "{}?$select=Id,InternetMessageHeaders&$expand=Microsoft.OutlookServices.EventMessage/Event",
-        message_path(message_id)
-    );
-    let v = api.request(req(Method::Get, path, None)).await?;
+    let reactions = reactions && !REACTIONS_OFF.load(Relaxed);
+    let asked = api
+        .request(req(Method::Get, extras_path(message_id, reactions), None))
+        .await;
+    let v = match asked {
+        // the invite and the sender check must not break on the reactions: once more without
+        Err(e) if reactions && crate::api::http_status(&e) == Some(400) => {
+            let v = api
+                .request(req(Method::Get, extras_path(message_id, false), None))
+                .await?;
+            tracing::info!("the server gives no reactions with the extras, asked without them");
+            REACTIONS_OFF.store(true, Relaxed);
+            v
+        }
+        other => other?,
+    };
     let Some(v) = v else {
         return Ok(MailExtras::default());
     };
-    Ok(MailExtras {
-        event: field(&v, "Event").and_then(|e| parse_event(e, None)),
-        sender: sender_check(&headers_of(&v)),
-    })
+    Ok(extras_of(&v))
+}
+
+/// The extras out of the answer for one mail.
+fn extras_of(v: &Value) -> MailExtras {
+    let headers = headers_of(v);
+    let first = |name: &str| {
+        headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    };
+    let from = field(v, "From")
+        .and_then(|f| field(f, "EmailAddress"))
+        .and_then(|e| field(e, "Address"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let flag = field(v, "IsReadReceiptRequested")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    MailExtras {
+        event: field(v, "Event").and_then(|e| parse_event(e, None)),
+        sender: sender_check(&headers),
+        unsubscribe: first("List-Unsubscribe")
+            .and_then(|l| crate::unsubscribe::parse(l, first("List-Unsubscribe-Post"))),
+        receipt: crate::receipt::receipt_request(&headers, from, flag),
+        message_id: field(v, "InternetMessageId")
+            .and_then(Value::as_str)
+            .and_then(clean_id),
+        reactions: (!crate::reactions::disallowed(&headers))
+            .then(|| crate::reactions::reactions_of(v))
+            .flatten(),
+    }
 }
 
 /// A message id like `<x@y>`: one line, no spaces, within reason.
@@ -204,16 +244,55 @@ mod tests {
             "End": {"DateTime": "2026-12-01T10:00:00", "TimeZone": "UTC"}
         }});
         let api = Routes::new(vec![("/api/beta/me/messages/m1", Ok(v))]);
-        let x = block_on(mail_extras(&api, "m1")).unwrap();
+        let x = block_on(mail_extras(&api, "m1", false)).unwrap();
         assert_eq!(x.event.map(|e| e.id), Some("e1".into()));
         assert!(matches!(x.sender, SenderCheck::Failed { .. }));
         assert!(api.paths()[0].contains("EventMessage/Event"));
         let api = Routes::new(vec![("/api/beta/me/messages/m2", Ok(json!({"Id": "m2"})))]);
         assert_eq!(
-            block_on(mail_extras(&api, "m2")).unwrap(),
+            block_on(mail_extras(&api, "m2", false)).unwrap(),
             MailExtras::default()
         );
-        assert!(block_on(mail_extras(&api, "")).is_err());
+        assert!(block_on(mail_extras(&api, "", false)).is_err());
+    }
+
+    #[test]
+    fn reactions_come_with_the_extras() {
+        use crate::reactions::{COUNT_PROP, OWNER_PROP, ReactionKind};
+        let v = json!({"Id": "m1", "SingleValueExtendedProperties": [
+            {"PropertyId": COUNT_PROP, "Value": "2"},
+            {"PropertyId": OWNER_PROP, "Value": "like"}]});
+        let api = Routes::new(vec![("/api/beta/me/messages/m1", Ok(v.clone()))]);
+        let x = block_on(mail_extras(&api, "m1", true)).unwrap();
+        let r = x.reactions.unwrap();
+        assert_eq!((r.total, r.mine), (2, Some(ReactionKind::Like)));
+        assert!(api.paths()[0].contains("ReactionsCount"));
+        // one request, not two
+        assert_eq!(api.paths().len(), 1);
+        // turned off by the sender
+        let mut off = v;
+        off["InternetMessageHeaders"] = json!([{"Name": "X-MS-Reactions", "Value": "disallow"}]);
+        assert!(extras_of(&off).reactions.is_none());
+    }
+
+    #[test]
+    fn list_and_receipt_from_the_headers() {
+        let v = json!({"Id": "m1", "InternetMessageId": "<n1@news.example>",
+            "From": {"EmailAddress": {"Address": "news@news.example"}},
+            "InternetMessageHeaders": [
+                {"Name": "List-Unsubscribe", "Value": "<https://news.example/u?x=1>"},
+                {"Name": "List-Unsubscribe-Post", "Value": "List-Unsubscribe=One-Click"},
+                {"Name": "Disposition-Notification-To", "Value": "<news@news.example>"}
+            ]});
+        let x = extras_of(&v);
+        assert!(x.unsubscribe.is_some_and(|u| u.one_click));
+        assert!(x.receipt.is_some_and(|r| r.matches_sender));
+        assert_eq!(x.message_id.as_deref(), Some("<n1@news.example>"));
+        // the flag of the server alone, mail without headers
+        let x = extras_of(&json!({"IsReadReceiptRequested": true,
+            "From": {"EmailAddress": {"Address": "a@x.example"}}}));
+        assert_eq!(x.receipt.map(|r| r.to), Some("a@x.example".into()));
+        assert!(x.unsubscribe.is_none());
     }
 
     #[test]

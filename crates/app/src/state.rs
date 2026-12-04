@@ -200,6 +200,8 @@ pub struct Shell {
     pub folder_ranks: std::collections::HashMap<String, u32>,
     /// the Favorites and the account part of the folder pane are open
     pub favorites_open: bool,
+    /// the "On this computer" part under the accounts (Local outbox, Local drafts)
+    pub local_open: bool,
     pub tree_open: bool,
     pub bell: crate::bell::Bell,
     /// popups for new meeting invites, with the answer buttons
@@ -212,6 +214,8 @@ pub struct Shell {
     pub mail_owner: std::collections::HashMap<String, String>,
     /// mail id to its meeting and sender check, asked once per mail, see invite.rs
     pub invites: std::collections::HashMap<String, mail::extras::MailExtras>,
+    /// mails whose read receipt was answered (sent or not), see receipt.rs
+    pub(crate) receipts_done: std::collections::HashSet<String>,
     /// mails being written as tabs in this window, see compose_tabs.rs
     pub compose_tabs: Vec<gpui::Entity<crate::compose::ComposeView>>,
     /// the tab shown, None: the mail list and the reading pane
@@ -328,6 +332,12 @@ pub struct Shell {
     pub photos: crate::views::avatar::Photos,
     /// the picture viewer over the window, None when closed
     pub(crate) viewer: Option<gpui::Entity<crate::picviewer::PictureViewer>>,
+    /// the preview of a PDF or text attachment, None when closed
+    pub(crate) doc_viewer: Option<gpui::Entity<crate::docviewer::DocViewer>>,
+    /// the .mbox export that runs (or just ended)
+    pub(crate) mbox_job: Option<crate::mbox_export::MboxJob>,
+    /// accounts where a pass of the local rules runs now (fetching texts): no second one
+    pub(crate) rules_busy: std::collections::HashSet<String>,
     /// small pictures of attachments under list rows
     pub thumbs: crate::views::thumbs::Thumbs,
     /// To/Cc of the reader shown in full
@@ -365,6 +375,11 @@ pub struct Shell {
     /// mails shown under a opened conversation: mail id to its conversation id
     pub(crate) conv_children: std::collections::HashMap<String, String>,
     pub(crate) sync_timer: Option<Task<()>>,
+    /// accounts with a inbox check on the way, never two at once for one account
+    pub(crate) inbox_checks: std::collections::HashSet<String>,
+    /// mails already announced (bell, card, desktop): the fast inbox check and the full
+    /// sync both saw the same new mail and it came twice
+    pub(crate) announced: std::collections::HashSet<String>,
     /// the main window, for input fields filled after a server answer
     pub(crate) main_window: gpui::AnyWindowHandle,
     _subscriptions: Vec<Subscription>,
@@ -538,6 +553,7 @@ impl Shell {
             stats: Default::default(),
             folder_ranks: Default::default(),
             favorites_open: true,
+            local_open: true,
             tree_open: true,
             bell: Default::default(),
             invite_popup: Default::default(),
@@ -545,6 +561,7 @@ impl Shell {
             others: Vec::new(),
             mail_owner: Default::default(),
             invites: Default::default(),
+            receipts_done: Default::default(),
             compose_tabs: Vec::new(),
             compose_active: None,
             ribbon_compose: false,
@@ -605,6 +622,9 @@ impl Shell {
             account_photo: None,
             photos: Default::default(),
             viewer: None,
+            doc_viewer: None,
+            mbox_job: None,
+            rules_busy: Default::default(),
             thumbs: Default::default(),
             header_expanded: false,
             attachments_all: false,
@@ -627,6 +647,8 @@ impl Shell {
             expanded_in: None,
             conv_children: std::collections::HashMap::new(),
             sync_timer: None,
+            inbox_checks: std::collections::HashSet::new(),
+            announced: std::collections::HashSet::new(),
             main_window: window.window_handle(),
             _subscriptions: vec![subscription, on_quit, on_release, on_sign_out],
             drafts: Vec::new(),
@@ -665,6 +687,14 @@ impl Shell {
         // a search folder runs over all folders, it has its own list
         if self.in_search_folder() {
             self.reload_search_folder();
+            return;
+        }
+        if self.in_local_box() {
+            // Outbox and Local drafts live only here, not in the cache of a account
+            self.messages = self.local_box_rows();
+            self.thread_counts.clear();
+            self.conv_children.clear();
+            self.other_summary = None;
             return;
         }
         if self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES) {
@@ -787,7 +817,10 @@ impl Shell {
         // All inboxes is an inbox too: Focused and Other there as well
         let in_inbox = (self.inbox_id.is_some() && self.selected_folder == self.inbox_id)
             || self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES);
-        if self.settings.mail.focused_inbox && in_inbox {
+        // an imap or pop account can have it off on its own
+        let account_on = self.settings.local_mail.focus_on(&self.active_id)
+            || self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES);
+        if self.settings.mail.focused_inbox && account_on && in_inbox {
             self.focus_tab
         } else {
             store::Focus::All
@@ -796,6 +829,11 @@ impl Shell {
 
     /// The messages an action is about: the multi selection, or else the opened one.
     pub fn targets(&self) -> Vec<String> {
+        // the rows of Outbox and Local drafts are no server mails, no action may reach
+        // the server with their ids
+        if self.in_local_box() {
+            return Vec::new();
+        }
         if self.selection.len() > 1 {
             self.selection.iter().cloned().collect()
         } else {
@@ -889,6 +927,113 @@ impl Shell {
                     }
                     Ok(Err(e)) => shell.notice = Some(format!("Older mail not loaded: {e:#}")),
                     Err(e) => shell.notice = Some(format!("Older mail not loaded: {e}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// "Sync now" on one folder: only its newest page from the server, not the whole
+    /// mailbox. The status bar says how it went.
+    pub(crate) fn sync_one_folder(&mut self, folder: String, cx: &mut Context<Self>) {
+        if self.demo {
+            self.notice = Some("Demo mode, nothing to sync".into());
+            return;
+        }
+        let Some(h) = self.handle.clone() else {
+            self.notice = Some("Sign in first".into());
+            return;
+        };
+        let name = self
+            .folders
+            .iter()
+            .find(|f| f.id == folder)
+            .map_or_else(|| "the folder".to_owned(), |f| f.name.clone());
+        self.notice = Some(format!("Syncing {name}..."));
+        let store = self.store.clone();
+        let asked = folder.clone();
+        let task = self.rt.spawn(async move {
+            mail::fetch_older(&h, &store, &folder, 0, store::MAX_PAGE).await
+        });
+        cx.spawn(async move |this, cx| {
+            let out = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.notice = Some(match out {
+                    Ok(Ok(n)) => format!("{name} synced, newest {n} mails checked"),
+                    Ok(Err(e)) => format!("{name} not synced: {e:#}"),
+                    Err(e) => format!("{name} not synced: {e}"),
+                });
+                shell.reload_from_store();
+                // imap and pop: Focused/Other and the local rules on what came new
+                if shell.inbox_id.as_deref() == Some(asked.as_str()) {
+                    let open = shell.active_id.clone();
+                    shell.after_local_sync(&open, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The caches of every account, for the names of bare addresses in a mail window.
+    pub(crate) fn name_stores(&self) -> Vec<Arc<Mutex<Store>>> {
+        std::iter::once(self.store.clone())
+            .chain(self.others.iter().map(|o| o.store.clone()))
+            .collect()
+    }
+
+    /// The newest page of one folder of the open account, no status line: for after a
+    /// export, the status bar has the result of that one.
+    pub(crate) fn refresh_folder_quietly(&mut self, folder: String, cx: &mut Context<Self>) {
+        let Some(h) = self.handle.clone() else { return };
+        let store = self.store.clone();
+        let task = self.rt.spawn(async move {
+            mail::fetch_older(&h, &store, &folder, 0, store::MAX_PAGE).await
+        });
+        cx.spawn(async move |this, cx| {
+            let out = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                match out {
+                    Ok(Ok(_)) => shell.reload_from_store(),
+                    Ok(Err(e)) => tracing::warn!("folder after export: {e:#}"),
+                    Err(e) => tracing::warn!("folder after export crashed: {e}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// After a send: Sent Items of that account fetched again, quietly, so the mail is
+    /// there when you look. The server puts its copy there a moment later, so it waits a
+    /// bit first and looks once more after that. Only the open account has its cache here.
+    pub(crate) fn refresh_sent_items(&mut self, account: &str, cx: &mut Context<Self>) {
+        if self.demo || account != self.active_id {
+            return;
+        }
+        let Some(h) = self.handle.clone() else { return };
+        // rank 2 is Sent Items, see the well known folders of the sync
+        let Some(sent) = self.store.lock().ok().and_then(|s| s.folder_by_rank(2).ok().flatten())
+        else {
+            return;
+        };
+        let store = self.store.clone();
+        let task = self.rt.spawn(async move {
+            let mut got = Ok(0);
+            for wait in [3u64, 10] {
+                tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                got = mail::fetch_older(&h, &store, &sent, 0, 25).await;
+            }
+            got
+        });
+        cx.spawn(async move |this, cx| {
+            let out = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                match out {
+                    Ok(Ok(_)) => shell.reload_from_store(),
+                    Ok(Err(e)) => tracing::warn!("sent items after send: {e:#}"),
+                    Err(e) => tracing::warn!("sent items after send crashed: {e}"),
                 }
                 cx.notify();
             });

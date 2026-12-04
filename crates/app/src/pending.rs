@@ -229,10 +229,22 @@ impl Shell {
         then: impl FnOnce(&mut Self, Sent, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
+        let account = self.active_id.clone();
+        self.send_changes_for(account, what, changes, then, cx);
+    }
+
+    /// Same as send_changes, for the mails of any account (local rules of a background one).
+    pub(crate) fn send_changes_for(
+        &mut self,
+        account: String,
+        what: &'static str,
+        changes: Vec<Change>,
+        then: impl FnOnce(&mut Self, Sent, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         if self.demo || changes.is_empty() {
             return;
         }
-        let account = self.active_id.clone();
         let waiting = self.pending_count_of(&account) > 0;
         let handle = self.ready_handle(&account);
         let Some(h) = handle.filter(|_| !waiting) else {

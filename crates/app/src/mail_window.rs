@@ -883,6 +883,7 @@ impl Render for MailWindow {
             .capture_any_mouse_down(|_, _, _| crate::perf::mark("click"))
             .child(self.render_main(window, cx))
             .children(self.viewer_layer(cx))
+            .children(self.doc_layer(cx))
             .child(crate::perf::probe())
             .into_any_element()
     }

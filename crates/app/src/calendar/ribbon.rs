@@ -65,7 +65,10 @@ impl Shell {
                     this.load_calendar(true, cx);
                 }))
                 .into_any_element();
-            groups.push(("Accounts", vec![all], vec![self.cal_account_pick(cx)]));
+            let mut small = vec![self.cal_account_pick(cx)];
+            // with groups: which group the combined calendar shows
+            small.extend(self.cal_group_pick(cx));
+            groups.push(("Accounts", vec![all], small));
         }
         groups.push((
             "Show",

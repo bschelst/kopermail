@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 pstmail.workspace = true
+docpreview = { path = "../docpreview" }
 base64 = "0.23"
 directories.workspace = true
 notify-rust = "4.18"

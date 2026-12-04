@@ -73,6 +73,11 @@ impl Shell {
             self.notice = Some("The In-Place Archive is read only here".into());
             return true;
         }
+        // its rows are no server mails: open one to change, send or delete it
+        if self.in_local_box() {
+            self.notice = Some("Open the mail to change it, send it or delete it".into());
+            return true;
+        }
         false
     }
 

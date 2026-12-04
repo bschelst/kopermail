@@ -87,7 +87,8 @@ impl Shell {
                 mention: m.mentioned,
                 from_address: None,
             };
-            let extra = preview.then(|| m.preview.chars().take(120).collect());
+            // one line of text: the empty lines of the mail made the card very high
+            let extra = preview.then(|| one_line(&m.preview, 120));
             self.toast(item, extra, Some(m.from_address.clone()), cx);
         }
     }
@@ -459,8 +460,8 @@ impl Shell {
                                         .truncate()
                                         .child(item.text.clone()),
                                 )
-                                .children(extra.clone().map(|t| {
-                                    div().text_xs().text_color(p.muted).truncate().child(t)
+                                .children(extra.as_deref().map(|t| {
+                                    div().text_xs().text_color(p.muted).truncate().child(one_line(t, 200))
                                 }))
                                 .children(actions),
                         )
@@ -663,9 +664,27 @@ pub(crate) fn play_sound(name: &str) {
     }
 }
 
+/// The text on one line, at most `max` chars: line breaks and runs of spaces become one
+/// space. A card truncates, but a line break in the text still started a new line.
+fn one_line(text: &str, max: usize) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(max)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_card_text_is_one_line() {
+        assert_eq!(one_line("General\n\n\nRFCA   completed.\r\n\nGeneral", 120), "General RFCA completed. General");
+        assert_eq!(one_line("abcdef", 3), "abc");
+        assert_eq!(one_line("  \n ", 10), "");
+    }
 
     #[test]
     fn ages_and_filters() {

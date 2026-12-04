@@ -218,7 +218,8 @@ impl Shell {
         });
     }
 
-    /// Preview: a picture in the viewer, another file opens with its program.
+    /// Preview: a picture in the viewer, a PDF or text file in the preview, another file
+    /// opens with its program.
     pub(crate) fn preview_attachment(
         &mut self,
         mid: String,
@@ -230,6 +231,8 @@ impl Shell {
         if has_bytes(&info) && is_picture_name(&info.name) {
             let (row, ix) = picture_row(&mid, all, &info.id);
             self.open_viewer(row, ix, window, cx);
+        } else if crate::docviewer::can_preview(&info) {
+            self.open_doc_viewer(mid, info, window, cx);
         } else {
             self.open_attachment_of(mid, info, cx);
         }

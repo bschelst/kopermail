@@ -1,6 +1,7 @@
-//! A browser left on a profile of the gateway (windows starts apps again after a
-//! reboot, or a old gateway crashed) takes over every new start on that profile, and
-//! then our start quits at once. Those get ended here, found by their --user-data-dir.
+//! A browser left on a profile (windows starts apps again after a reboot, edge runs a
+//! update and starts itself again, or a old gateway crashed) takes over every new
+//! start on that profile, and then our start quits at once. Those get ended here,
+//! found by their --user-data-dir. Kopermail and the gateway both use it.
 
 use std::path::Path;
 

@@ -217,7 +217,7 @@ impl Shell {
         let job = self.rt.spawn(async move {
             let mut found = Vec::new();
             for id in ids {
-                match mail::extras::mail_extras(&h, &id).await {
+                match mail::extras::mail_extras(&h, &id, false).await {
                     Ok(x) => {
                         if let Some(e) = x.event {
                             found.push((id, e));

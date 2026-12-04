@@ -252,7 +252,7 @@ pub(crate) fn remove_account_text(waiting: usize) -> String {
     if waiting == 0 {
         base.to_owned()
     } else {
-        format!("{base} {waiting} mail(s) in its Outbox are not sent and go too.")
+        format!("{base} {waiting} mail(s) in its Local outbox are not sent and go too.")
     }
 }
 
@@ -654,10 +654,10 @@ impl Shell {
         // honest: only a saved mail survives a restart
         self.notice = Some(match saved {
             Ok(()) => {
-                format!("{head}: {n} mail(s) in the Outbox, they go out when the account is online")
+                format!("{head}: {n} mail(s) in the Local outbox, they go out when the account is online")
             }
             Err(_) => format!(
-                "{head}: {n} mail(s) in the Outbox, but this one could not be saved and is lost when the app closes"
+                "{head}: {n} mail(s) in the Local outbox, but this one could not be saved and is lost when the app closes"
             ),
         });
         cx.notify();
@@ -762,6 +762,10 @@ impl Shell {
                         } else {
                             "Sent".into()
                         });
+                        // people look in Sent Items next, it must be there already
+                        if !scheduled {
+                            shell.refresh_sent_items(&account, cx);
+                        }
                     }
                     Ok((Step::Sent(Err(e)), kind, draft, dref)) => {
                         let q = Queued {
@@ -869,7 +873,7 @@ impl Shell {
         let item = crate::bell::BellItem {
             when: chrono::Utc::now().timestamp(),
             title: refused_title(why),
-            text: format!("From {from}, it waits in the Outbox"),
+            text: format!("From {from}, it waits in the Local outbox"),
             target: crate::bell::BellTarget::Outbox(account.to_owned()),
             mention: false,
             from_address: None,
@@ -1161,7 +1165,7 @@ mod tests {
         assert!(!none.contains("Outbox"));
         assert_eq!(
             remove_account_text(2),
-            format!("{none} 2 mail(s) in its Outbox are not sent and go too.")
+            format!("{none} 2 mail(s) in its Local outbox are not sent and go too.")
         );
     }
 

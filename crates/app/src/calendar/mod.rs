@@ -445,6 +445,8 @@ impl Shell {
                     // an imap account has no calendar: asking it only gave a warning
                     // line on the terminal every time the week was drawn
                     .filter(|o| !o.kind.is_mail_server())
+                    // with groups: only the group the calendar is set to (or the switcher)
+                    .filter(|o| self.in_calendar_group(&o.id))
                     .filter_map(|o| o.handle.clone().map(|h| (o.id.clone(), h)))
                     .collect()
             };

@@ -25,6 +25,8 @@ struct Laid {
 #[derive(Default)]
 pub(super) struct Pics {
     pub viewer: Option<Entity<PictureViewer>>,
+    /// the preview of a PDF or text file
+    pub doc: Option<Entity<crate::docviewer::DocViewer>>,
     /// where the mail page is in the window, set each paint
     pub origin: Rc<Cell<Option<Point<Pixels>>>>,
     laid: Option<Arc<Laid>>,
@@ -115,6 +117,19 @@ impl MailWindow {
         crate::picviewer::layer(&mut self.pics.viewer, cx)
     }
 
+    /// the PDF or text preview over the window, None when closed
+    pub(super) fn doc_layer(&mut self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        crate::docviewer::layer(&mut self.pics.doc, cx)
+    }
+
+    fn open_doc(&mut self, mid: String, info: mail::attachments::AttachmentInfo, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let v = crate::docviewer::DocViewer::open(mid, info, self.shell.clone(), cx);
+        let f = v.read(cx).focus_handle().clone();
+        window.defer(cx, move |window, cx| window.focus(&f, cx));
+        self.pics.doc = Some(v);
+        cx.notify();
+    }
+
     /// The attachment cards, the first ones and a button for the rest.
     pub(super) fn file_cards(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
         let mut files = h_flex().gap_2().flex_wrap();
@@ -131,6 +146,7 @@ impl MailWindow {
             .unwrap_or_default();
         let cards = crate::att_cards::Cards {
             place: "w",
+            tips: self.pics.doc.is_none(),
             mid,
             list,
             shell: self.shell.clone(),
@@ -140,6 +156,8 @@ impl MailWindow {
                 if crate::att_actions::has_bytes(&a) && crate::picviewer::is_picture_name(&a.name) {
                     let (row, ix) = crate::att_actions::picture_row(&mid, &list, &a.id);
                     let _ = me.update(cx, |w, cx| w.open_viewer(row, ix, window, cx));
+                } else if crate::docviewer::can_preview(&a) {
+                    let _ = me.update(cx, |w, cx| w.open_doc(mid, a, window, cx));
                 } else {
                     let _ = sh.update(cx, |s, cx| s.open_attachment_of(mid, a, cx));
                 }

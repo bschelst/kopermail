@@ -63,6 +63,17 @@ fn high_importance(m: &Message<'_>) -> bool {
     raw("Importance") == "high" || matches!(raw("X-Priority").chars().next(), Some('1' | '2'))
 }
 
+/// Has the mail a sign of bulk mail (list headers, Precedence, Auto-Submitted, a
+/// no-reply sender)? Only the header is looked at, it is there with the list fetch.
+fn bulk(m: &Message<'_>, from: &str) -> bool {
+    let header = |name: &str| {
+        m.headers()
+            .get(name)
+            .map(|h| String::from_utf8_lossy(h.raw_value()).chars().take(500).collect())
+    };
+    outlook_core::focus::bulk_signal(header, from).is_some()
+}
+
 /// The Date of a mime mail, unix seconds; None when it has none or it is not readable.
 pub(crate) fn mail_date(raw: &[u8]) -> Option<i64> {
     MessageParser::default().parse_headers(raw)?.date().map(|d| d.to_timestamp()).filter(|t| *t > 0)
@@ -121,9 +132,24 @@ pub fn summary(
         ],
         "ConversationId": conversation(m),
         "Importance": if high_importance(m) { "high" } else { "normal" },
-        "InferenceClassification": "focused",
+        // Other for mails with bulk signs, the app makes known people Focused again
+        "InferenceClassification": if bulk(m, from.and_then(|f| f.address()).unwrap_or_default()) { "other" } else { "focused" },
         "Categories": [],
+        "SenderAuth": sender_auth(m),
     })
+}
+
+/// The check of the own server (topmost Authentication-Results), for the local rules.
+fn sender_auth(m: &Message<'_>) -> u8 {
+    // the first one is from the own server, `get` gives the last
+    m.headers()
+        .all("Authentication-Results")
+        .next()
+        .map(|h| {
+            let raw: String = String::from_utf8_lossy(h.raw_value()).chars().take(4000).collect();
+            outlook_core::sender_auth::verdict(&raw).code()
+        })
+        .unwrap_or(outlook_core::sender_auth::UNKNOWN)
 }
 
 /// The whole mail for the reader: html when it has it, else the text.
@@ -261,16 +287,33 @@ pub fn draft_parts(raw: &[u8]) -> Option<(Thread, DraftFiles)> {
     Some(((irt, refs), files))
 }
 
-/// References of a mail, the way the web api gives headers (for answers in a thread).
+/// headers the reader wants (unsubscribe, read receipt), the first one of each
+const READER_HEADERS: [&str; 4] = [
+    "List-Unsubscribe",
+    "List-Unsubscribe-Post",
+    "Disposition-Notification-To",
+    "Return-Path",
+];
+
+/// References and the reader headers of a mail, the way the web api gives headers.
 fn thread_refs(m: &mail_parser::Message) -> Value {
     let refs: Vec<String> = m
         .references()
         .map(|l| l.iter().map(|r| format!("<{r}>")).collect())
         .unwrap_or_default();
-    if refs.is_empty() {
-        return json!([]);
+    let mut list = Vec::new();
+    if !refs.is_empty() {
+        list.push(json!({"Name": "References", "Value": refs.join(" ")}));
     }
-    json!([{"Name": "References", "Value": refs.join(" ")}])
+    for name in READER_HEADERS {
+        if let Some(h) = m.headers().all(name).next() {
+            // raw, folded lines and all: the mail code reads them itself
+            let raw = String::from_utf8_lossy(h.raw_value());
+            let value: String = raw.chars().take(4000).collect();
+            list.push(json!({"Name": name, "Value": value.trim()}));
+        }
+    }
+    Value::Array(list)
 }
 
 #[cfg(test)]
@@ -310,6 +353,38 @@ Shall we go   to the\r\nnew place?\r\n";
             "the size comes through like the web api gives it"
         );
         assert_eq!(s.verb, 1, "answered shows as replied");
+        assert!(s.focused, "a person writes: Focused");
+    }
+
+    #[test]
+    fn bulk_mail_lands_in_other() {
+        let flags = Flags::default();
+        let list_mail = b"From: Shop <deals@shop.example>\r\nSubject: Sale\r\n\
+List-Id: <deals.shop.example>\r\nContent-Type: text/plain\r\n\r\nBuy\r\n";
+        let robot = b"From: Bank <donotreply@bank.example>\r\nSubject: Statement\r\n\
+Content-Type: text/plain\r\n\r\nHi\r\n";
+        let auto = b"From: Ann <ann@example.com>\r\nSubject: Away\r\n\
+Auto-Submitted: auto-replied\r\nContent-Type: text/plain\r\n\r\nAway\r\n";
+        for raw in [&list_mail[..], &robot[..], &auto[..]] {
+            let v = summary("m.1", "f.1", raw, &flags, 0, None);
+            assert_eq!(v["InferenceClassification"], "other");
+            let list = mail::parse_messages(&json!({"value": [v]}), "f.1").unwrap();
+            assert!(!list[0].focused);
+        }
+    }
+
+    #[test]
+    fn the_sender_check_goes_into_the_row() {
+        let flags = Flags::default();
+        let faked = b"Authentication-Results: mx.example; spf=fail dmarc=fail\r\n\
+Authentication-Results: evil.example; dmarc=pass\r\n\
+From: Bank <bank@bank.example>\r\nSubject: Pay\r\nContent-Type: text/plain\r\n\r\nHi\r\n";
+        let v = summary("m.1", "f.1", faked, &flags, 0, None);
+        let list = mail::parse_messages(&json!({"value": [v]}), "f.1").unwrap();
+        assert_eq!(list[0].sender_auth, outlook_core::sender_auth::FAILED);
+        let none = summary("m.2", "f.1", MAIL, &flags, 0, None);
+        let list = mail::parse_messages(&json!({"value": [none]}), "f.1").unwrap();
+        assert_eq!(list[0].sender_auth, outlook_core::sender_auth::UNKNOWN);
     }
 
     #[test]
@@ -319,6 +394,26 @@ Shall we go   to the\r\nnew place?\r\n";
         assert!(b.text.contains("new place"));
         assert_eq!(b.to.len(), 2);
         assert!(b.from.contains("ann@example.com"));
+    }
+
+    #[test]
+    fn list_and_receipt_headers_go_along() {
+        let raw = b"From: News <news@news.example>\r\nTo: bob@example.com\r\nSubject: Week 49\r\n\
+Return-Path: <news@news.example>\r\n\
+List-Unsubscribe: <mailto:leave@news.example>,\r\n <https://news.example/u?id=7>\r\n\
+List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n\
+Disposition-Notification-To: news@news.example\r\n\
+Content-Type: text/plain\r\n\r\nHi\r\n";
+        let v = full("m.2", raw).unwrap();
+        let h = v["InternetMessageHeaders"].as_array().unwrap();
+        let get = |n: &str| h.iter().find(|x| x["Name"] == n).and_then(|x| x["Value"].as_str());
+        assert!(get("List-Unsubscribe").unwrap().contains("https://news.example/u?id=7"));
+        assert_eq!(get("List-Unsubscribe-Post"), Some("List-Unsubscribe=One-Click"));
+        assert_eq!(get("Disposition-Notification-To"), Some("news@news.example"));
+        assert_eq!(get("Return-Path"), Some("<news@news.example>"));
+        // a plain mail has none of them
+        let v = full("m.1", MAIL).unwrap();
+        assert_eq!(v["InternetMessageHeaders"], json!([]));
     }
 
     #[test]

@@ -62,7 +62,7 @@ impl Shell {
     /// the small search button next to + in the account header
     pub(crate) fn folder_filter_button(&self, cx: &mut Context<Self>) -> Button {
         Button::new("folder-filter")
-            .icon(IconName::Search)
+            .icon(IconName::Funnel)
             .xsmall()
             .ghost()
             .tooltip("Filter folders")

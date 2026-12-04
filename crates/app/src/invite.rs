@@ -61,9 +61,10 @@ impl Shell {
             self.invites.clear();
         }
         let mid = id.to_owned();
+        let reactions = self.reactions_possible();
         let job = self
             .rt
-            .spawn(async move { mail::extras::mail_extras(&h, &mid).await });
+            .spawn(async move { mail::extras::mail_extras(&h, &mid, reactions).await });
         let mid = id.to_owned();
         cx.spawn(async move |this, cx| {
             let found = match job.await {
@@ -76,6 +77,7 @@ impl Shell {
             };
             let _ = this.update(cx, |s, cx| {
                 s.invites.insert(mid.clone(), found);
+                s.receipt_arrived(&mid, cx);
                 // a trusted sender passed the check: now the pictures may come
                 let open = s.body.as_ref().is_some_and(|b| b.id == mid);
                 if open && s.sender_trusted(&mid) {

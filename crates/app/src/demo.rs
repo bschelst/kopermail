@@ -175,6 +175,73 @@ pub fn seed(store: &mut Store, now: i64) -> store::Result<()> {
     store.upsert_messages(&msgs)
 }
 
+/// The newsletter can be left, the migration mail asks a read receipt.
+pub fn list_extras() -> Vec<(String, mail::extras::MailExtras)> {
+    let news = mail::unsubscribe::parse(
+        "<mailto:leave@news.example.com?subject=unsubscribe>, <https://news.example.com/u?id=4711>",
+        Some("List-Unsubscribe=One-Click"),
+    );
+    let receipt = mail::receipt::ReceiptAsk {
+        to: "alex.mertens@example.com".into(),
+        matches_sender: true,
+    };
+    vec![
+        (
+            "demo-7".into(),
+            mail::extras::MailExtras { unsubscribe: news, ..Default::default() },
+        ),
+        (
+            "demo-3".into(),
+            mail::extras::MailExtras {
+                receipt: Some(receipt),
+                message_id: Some("<migration-1@example.com>".into()),
+                ..Default::default()
+            },
+        ),
+        // outlook reactions: two likes (one of them mine) and a heart
+        (
+            "demo-2".into(),
+            mail::extras::MailExtras {
+                reactions: Some(demo_reactions()),
+                ..Default::default()
+            },
+        ),
+        // the receipt would go to an other address then the sender: only asked, never sent by itself
+        (
+            "demo-4".into(),
+            mail::extras::MailExtras {
+                receipt: Some(mail::receipt::ReceiptAsk {
+                    to: "track@mailer.example.net".into(),
+                    matches_sender: false,
+                }),
+                ..Default::default()
+            },
+        ),
+    ]
+}
+
+/// The reactions of the demo mail, as the summary of exchange would give them.
+pub fn demo_reactions() -> mail::reactions::Reactions {
+    use mail::reactions::{ReactionKind, Reactor};
+    let at = chrono::Utc::now().timestamp() - 3600;
+    let who = |name: &str, address: &str, kind| Reactor {
+        name: name.into(),
+        address: address.into(),
+        kind,
+        at: Some(at),
+    };
+    mail::reactions::Reactions {
+        total: 3,
+        counts: vec![(ReactionKind::Like, 2), (ReactionKind::Heart, 1)],
+        mine: Some(ReactionKind::Like),
+        who: vec![
+            who("Ann Peeters", "ann.peeters@example.com", ReactionKind::Like),
+            who("You", "you@example.com", ReactionKind::Like),
+            who("Bram Claes", "bram.claes@example.com", ReactionKind::Heart),
+        ],
+    }
+}
+
 /// A made-up body, html for the first mail so the rich reader shows in screenshots.
 pub fn body_for(m: &MessageSummary) -> MessageBody {
     let html = (m.id == "demo-0").then(|| {

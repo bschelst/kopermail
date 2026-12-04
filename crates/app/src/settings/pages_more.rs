@@ -299,6 +299,7 @@ impl Shell {
             .flex_col()
             .child(ui::heading("Account", p))
             .child(self.accounts_list(p, cx))
+            .child(self.groups_section(p, cx))
             .child(self.toggle(
                 "combined-inbox",
                 "Combined inbox",

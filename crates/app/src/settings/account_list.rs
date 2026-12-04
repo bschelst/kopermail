@@ -66,7 +66,10 @@ impl Shell {
         use gpui_kit::component::Sizable as _;
         use gpui_kit::component::button::{Button, ButtonVariants as _};
         let (name, addr) = self.account.clone().unwrap_or_default();
-        let line = |kind: &settings::AccountKind, who: String, state: String| {
+        let line = |kind: &settings::AccountKind,
+                    who: String,
+                    state: String,
+                    group: Option<gpui::AnyElement>| {
             div()
                 .flex()
                 .flex_wrap()
@@ -83,9 +86,24 @@ impl Shell {
                         .flex_1()
                         // at 800 px the buttons squeezed this to one letter per line
                         .min_w(px(120.))
-                        .child(div().truncate().child(who))
+                        .child({
+                            // the name is cut off in a narrow pane; hover shows it whole
+                            let full = who.clone();
+                            div()
+                                .id(gpui::SharedString::from(format!("acct-who-{who}")))
+                                .truncate()
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(
+                                        gpui::SharedString::from(full.clone()),
+                                    )
+                                    .build(window, cx)
+                                })
+                                .child(who)
+                        })
                         .child(div().text_sm().text_color(p.muted).truncate().child(state)),
                 )
+                // the group it is in, only when there are groups
+                .children(group)
         };
         // a new account has no name or address until its sign-in is done
         let who = match (name.is_empty(), addr.is_empty()) {
@@ -123,7 +141,8 @@ impl Shell {
             Some(own) => format!("{own}  ({who})"),
             None => who,
         };
-        let open_line = line(&open_kind, who, "Open now".into())
+        let open_group = self.group_pick(&self.active_id, cx);
+        let open_line = line(&open_kind, who, "Open now".into(), open_group)
             .child(edit("acct-edit-open".into(), self.active_id.clone(), cx));
         // fixed slots: sign in/out, then remove. An added account is removed, the
         // first one can only sign out (same word as in its dialog)
@@ -179,9 +198,10 @@ impl Shell {
             let rm = o.id.clone();
             // the own name from Edit, else what the account says
             let label = self.custom_label(&o.id).unwrap_or_else(|| o.label());
+            let group = self.group_pick(&o.id, cx);
             rows.push((
                 o.id.clone(),
-                line(&o.kind, label.clone(), state)
+                line(&o.kind, label.clone(), state, group)
                     .child(edit(("acct-edit", i).into(), o.id.clone(), cx))
                     // a microsoft 365 account signs in and out on its own
                     .when(!matches!(o.kind, settings::AccountKind::Microsoft | settings::AccountKind::Personal), |row| {

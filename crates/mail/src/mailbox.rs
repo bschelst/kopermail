@@ -243,6 +243,8 @@ pub struct Rule {
     pub forward_to: Vec<String>,
     pub stop: bool,
     pub complex: bool,
+    /// only for rules that run in this app: Some(true) to Focused, Some(false) to Other
+    pub focus: Option<bool>,
 }
 
 /// Where the mailbox owner has to be in the recipients. The server has one bool per
@@ -386,6 +388,7 @@ pub(crate) fn parse_rules(v: &Value) -> Vec<Rule> {
                     || has_unknown(c, &KNOWN_CONDITIONS)
                     || has_unknown(a, &KNOWN_ACTIONS)
                     || field(r, "Exceptions").is_some_and(|e| has_unknown(Some(e), &[])),
+                focus: None,
             })
         })
         .collect();

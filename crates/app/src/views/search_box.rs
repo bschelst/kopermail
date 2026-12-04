@@ -25,6 +25,14 @@ impl Shell {
         all
     }
 
+    /// The name of a scope; All with a group picked says the group.
+    fn scope_label(&self, scope: SearchScope) -> String {
+        match (scope, self.settings.account_groups.chosen_group()) {
+            (SearchScope::All, Some(g)) => format!("All in {}", g.name),
+            _ => scope.label().to_owned(),
+        }
+    }
+
     /// The box with its scope, sparkle and x.
     pub(crate) fn search_box(&self, p: &Palette, window: &gpui::Window, cx: &mut Context<Self>) -> AnyElement {
         let has_text = !self.search.read(cx).value().is_empty();
@@ -92,22 +100,23 @@ impl Shell {
         let current = self.search_scope();
         let scopes = self.search_scopes();
         let this = cx.entity().downgrade();
+        let labels: Vec<String> = scopes.iter().map(|s| self.scope_label(*s)).collect();
         h_flex()
             .gap_1()
             .items_center()
             .child(div().text_color(p.muted).child(IconName::Search))
             .child(
                 Button::new("search-scope")
-                    .label(current.label())
+                    .label(self.scope_label(current))
                     .dropdown_caret(true)
                     .xsmall()
                     .ghost()
                     .tooltip("Where to search")
                     .dropdown_menu(move |mut menu, _, _| {
-                        for scope in scopes.iter().copied() {
+                        for (scope, label) in scopes.iter().copied().zip(&labels) {
                             let t = this.clone();
                             menu = menu.item(
-                                PopupMenuItem::new(scope.label())
+                                PopupMenuItem::new(label.clone())
                                     .checked(scope == current)
                                     .on_click(move |_, _, cx| {
                                         let _ = t.update(cx, |s, cx| s.set_search_scope(scope, cx));
@@ -156,7 +165,7 @@ impl Shell {
                 .and_then(|id| self.folders.iter().find(|f| f.id == id))
                 .map(|f| format!("In {}", f.name))
                 .unwrap_or_else(|| scope.label().into()),
-            s => s.label().into(),
+            s => self.scope_label(s),
         };
         Some(if self.server_search {
             format!("{where_}, found on the server")

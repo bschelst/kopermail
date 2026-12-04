@@ -257,7 +257,7 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
             )
         }
         Op::Mime(id) => {
-            let raw = imap.raw(&id).await?;
+            let raw = imap.raw_capped(&id).await?;
             return Ok(Some(Value::String(
                 String::from_utf8_lossy(&raw).into_owned(),
             )));

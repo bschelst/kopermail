@@ -75,6 +75,15 @@ impl Shell {
     }
 
     pub fn open_message(&mut self, id: String, cx: &mut Context<Self>) {
+        // a row of the Outbox or Local drafts: back in a mail window, it has no body here
+        if self.open_local_box_row(&id, cx) {
+            return;
+        }
+        // a other mail starts at its top: the reading pane kept the place where the mail
+        // before was scrolled to
+        if self.selected_message.as_deref() != Some(id.as_str()) {
+            self.find.scroll.set_offset(gpui::Point::default());
+        }
         // a mail of an opened .pst: read from the file, nothing else
         if id.starts_with(pstmail::FOLDER_PREFIX) {
             self.open_pst_message(id, cx);

@@ -13,7 +13,7 @@ use crate::accounts::{AccountRt, PRIMARY};
 use crate::settings::Section;
 use crate::state::Shell;
 
-const IMAP_ID: &str = "a1";
+pub(crate) const IMAP_ID: &str = "a1";
 const SHARED_ID: &str = "s1";
 const POP_ID: &str = "p1";
 const GMAIL_ID: &str = "g1";

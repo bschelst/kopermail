@@ -1,4 +1,4 @@
-//! The card of a mail the server refused: it waits in the Outbox, the card has
+//! The card of a mail the server refused: it waits in the Local outbox, the card has
 //! Open again (back in a compose) and Retry (send it once more as it is).
 
 use gpui::Context;
@@ -44,7 +44,7 @@ impl Shell {
         // the rows get the cleared mark too, so a restart does not bring the refusal back
         self.save_rows_of(account);
         if self.ready_handle(account).is_none() {
-            self.notice = Some("Not signed in, the mail waits in the Outbox for the connection".into());
+            self.notice = Some("Not signed in, the mail waits in the Local outbox for the connection".into());
         } else {
             self.notice = Some("Sending again...".into());
         }
@@ -76,7 +76,7 @@ impl Shell {
             crate::bell::BellItem {
                 when: chrono::Utc::now().timestamp(),
                 title: crate::outbox::refused_title(&why),
-                text: format!("From {}, it waits in the Outbox", self.notice_address(&account)),
+                text: format!("From {}, it waits in the Local outbox", self.notice_address(&account)),
                 target: crate::bell::BellTarget::Outbox(account),
                 mention: false,
                 from_address: None,

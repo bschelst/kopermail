@@ -287,8 +287,8 @@ impl Shell {
             let addr_tip = gpui::SharedString::from(r.address.clone());
             let state_tip = gpui::SharedString::from(r.full.clone().unwrap_or_else(|| r.state.clone()));
             let hover = p.raised;
-            // dot, name, address, state, then the button right after them (it stood
-            // far away at the right edge of a wide window)
+            // dot, name, the button, then address and state (the button at the end
+            // was still to far away on a wide window)
             list = list.child(
                 h_flex()
                     .id(("acct-row", i))
@@ -325,6 +325,8 @@ impl Shell {
                                 )
                             }),
                     )
+                    // the button right after the name, the user looks there first
+                    .child(div().flex_none().w(px(ACTION_W)).child(action))
                     .child(
                         div()
                             .id(("acct-addr", i))
@@ -355,7 +357,6 @@ impl Shell {
                                 gpui_kit::component::tooltip::Tooltip::new(state_tip.clone()).build(window, cx)
                             }),
                     )
-                    .child(div().flex_none().w(px(ACTION_W)).child(action))
                     .child(div().flex_1()),
             );
         }

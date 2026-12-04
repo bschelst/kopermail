@@ -548,6 +548,7 @@ impl Shell {
         let saved = std::rc::Rc::new(crate::att_cards::saved_map(self, &mid, &list));
         let cards = crate::att_cards::Cards {
             place: "r",
+            tips: self.doc_viewer.is_none() && self.viewer.is_none(),
             saved,
             mid,
             list,
@@ -756,6 +757,9 @@ impl Shell {
         }
         if let Some(card) = self.invite_card(&m.id, p, cx) {
             content = content.child(card);
+        }
+        if let Some(b) = self.receipt_bar(&m.id, p, cx) {
+            content = content.child(b);
         }
         if !self.attachments.is_empty() {
             content = content.child(self.attachment_row(p, cx));

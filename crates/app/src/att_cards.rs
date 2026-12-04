@@ -175,6 +175,9 @@ pub(crate) struct Cards {
     pub on_preview: OnPreview,
     /// what Download did: Some(path) saved, None still saving
     pub saved: Rc<HashMap<String, Option<std::path::PathBuf>>>,
+    /// false while a preview lies over the cards: a name tooltip shown at the double
+    /// click stayed over the preview (it does not know it is covered)
+    pub tips: bool,
 }
 
 /// the Download state of the files of a mail, by attachment id
@@ -238,6 +241,7 @@ impl Cards {
             }
         };
         let full = SharedString::from(a.name.clone());
+        let tips = self.tips;
         let text = v_flex()
             .flex_1()
             .min_w_0()
@@ -249,8 +253,11 @@ impl Cards {
                     .id((SharedString::from(format!("{}-att-name", self.place)), i))
                     .min_w_0()
                     .text_sm()
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(window, cx)
+                    .when(tips, |d| {
+                        d.tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(full.clone())
+                                .build(window, cx)
+                        })
                     })
                     .child(div().min_w_0().truncate().child(SharedString::from(stem)))
                     .child(div().flex_none().child(SharedString::from(ext)))

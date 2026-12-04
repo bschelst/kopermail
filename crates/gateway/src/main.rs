@@ -13,7 +13,6 @@ mod logging;
 mod relay;
 mod server;
 mod setup;
-mod stale;
 mod status;
 mod tls;
 mod traffic;

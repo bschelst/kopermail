@@ -39,6 +39,11 @@ Kopermail never sees your password.
 ### Mail
 
 - Focused and Other, with an "Other mails" line in Focused
+- Focused and Other for imap, pop3 and Gmail too, decided on this computer: list and
+  newsletter headers, bulk and auto mail and no-reply senders go to Other, people in your
+  contacts, people you wrote to and replies in your threads stay in Focused. "Always move to
+  Focused" or "Always move to Other" in the right-click menu, and a switch per account in
+  Settings > Mail
 - Conversations fold into their newest mail. Click the count to open them under it, indented
   and newest first, with your own replies from Sent Items in between
 - Date groups, sender photos, and icons for attachments, @mentions, importance, replied and forwarded
@@ -57,9 +62,24 @@ Kopermail never sees your password.
 - Rules on the server: from, sent to, to or cc contains, "I'm in" To or Cc or as the only one,
   subject and body words, with addresses filled in as you type. Create rule... on a mail opens
   a new rule with its sender and subject already in
+- Rules for imap, pop3 and Gmail accounts that run in Kopermail, only while it is open: the
+  same conditions, then move, mark as read, flag, category, delete, to Focused or Other and stop
+  processing more rules. They run once on each new mail in the Inbox after a sync, offline too
+  (the changes wait for the connection), and Run rules now does the whole Inbox. Only mail that
+  came in after the first sync of the account counts as new, also after a cache clear. A rule on
+  the body or Cc waits until that text is there. A rule on the sender, a delete, or Focused for a
+  known person does not act on mail that failed the sender check
 - Automatic replies, undo send
 - Favorites with All inboxes over every account, the folder tree with counts, new and renamed folders
-- The search button next to an account filters its folder tree on a name, handy with many folders
+- Every account has a search button and a + next to its name: the search filters its folder
+  tree on a name (handy with many folders), the + makes a new folder. On an account that is
+  not open, they open it first
+- Sync now in the right click menu of a folder fetches the newest mail of only that folder,
+  not the whole mailbox. The status bar says how many came
+- Sync by itself every 5, 15, 30 or 60 minutes (Settings > Mail). Next to that an optional quick
+  look at only the Inbox every 1, 2 or 3 minutes, for the open account and the ones in the
+  background: one call per account, never two at once, and it skips an account while its full
+  sync runs. It is always shorter than the sync interval, a shorter sync turns it down or off
 - Search folders, kept locally: unread, flagged, important, from certain people, sent to me,
   categorized, larger than a size, older than a date, with attachments, or with certain words
 - The In-Place Archive of a Microsoft 365 account, to read (nothing is changed there)
@@ -88,11 +108,33 @@ Kopermail never sees your password.
   `.sh`, `.exe` and the like) are only downloaded. After the download the card says so, and
   you open such a file yourself from its folder
 - A long attachment name is cut at the start, so the extension and the size stay in view
+- Preview of a PDF attachment in the app (double click the card or Preview in its menu): the
+  pages scroll, zoom in and out or fit the width, page x of n, Open with program and Save as.
+  Pages are drawn by a renderer in Rust in a separate worker process of Kopermail, with a cap on
+  its memory and time, only the ones in view. A PDF that hangs or crashes only stops that worker.
+  Files over 50 MB, with a password or that it can't read get "This PDF can't be shown here"
+  with Open with program. Plain text files (`.txt`, `.log`, `.csv`, up to 16 MB) show in the same
+  preview in a fixed width font, without the hidden signs that can turn text around
 - Remote pictures stay blocked until you trust the sender
 - The sender line keeps the domain of the address whole and cuts the name first, because the
   domain is what gives a fake sender away. Click the sender for a small card with the full
   name and address, to select and copy, with Send mail, Copy address and Add to contacts. On a
   mail that failed the sender check, the card says which domain the mail claims to come from
+- A newsletter with a List-Unsubscribe header gets a small Unsubscribe link next to the sender.
+  After you confirm, Kopermail does the one-click unsubscribe of RFC 8058 itself (a POST over
+  https only, no cookies), or sends the unsubscribe mail from your account, or opens the page of
+  the list in your browser. Not on mail in Junk or mail that failed the sender check, because
+  there an unsubscribe tells the spammer your address is read. For a mail the question shows
+  where it goes, its subject and text, and says so plainly when that is another domain than
+  the sender's. In All inboxes it goes from the account the newsletter came to
+- A mail that asks for a read receipt shows a bar with Send receipt and Don't send, and it asks
+  only once per mail. Settings > Mail picks Ask every time, Never send or Always send. A receipt
+  never goes for mail in Junk, for mail that failed the sender check, or by itself when the
+  receipt address is not the one the mail came from or the sender check did not pass (most imap
+  servers write none, then it asks). The receipt is a standard RFC 8098 report
+- Outlook reactions on a mail of a work account show under the date, like 👍 2 ❤️ 1, in the
+  emoji style you picked. Hover one to see who reacted. Read only for now: setting a reaction
+  is not there yet. Outlook.com, imap and pop accounts have no reactions
 - Hover a link wrapped by Safe Links (Microsoft), urldefense (Proofpoint v2 and v3) or the
   Google redirect and the status bar shows the real target, marked as a protected link. The
   right click has Copy link for the real target and Copy protected link. A click still opens
@@ -170,20 +212,23 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
   to send it at the start of their next work hours (Schedule send) or to dismiss it
 - The quick access buttons of Outlook (Save, Undo, Redo and previous or next item) sit at the
   left of the compose header, and in the title bar when the mail has a window of its own
+- Request a read receipt in the Options tab, for one mail or (Settings > Mail) for every mail
 - Write in a tab of the main window or in a window of its own
 - Drafts are kept on the server, also for imap
 - When the server can not take a draft (offline, signed out, or refused), it is kept as a
-  local draft in the encrypted cache of that account. "Local drafts (n)" in the folder pane
-  opens a panel with each one: Open puts it back in a mail window, Delete asks first. When
-  the account is online again they go to Drafts on the server by themselves, without copies
-- Mail sent while an account is offline waits in the Outbox, in the encrypted cache, and goes out
-  when the account is online again, also after a restart. After a time-out the Sent Items are checked first, so a
-  retry does not send it twice
-- A mail the server refuses stays in the local Outbox. A notice says why, with Open again
-  (back in a mail window) and Retry. The status bar shows "Outbox (n)" while something waits
-- The Outbox also has a row in the folder pane. It and "Outbox (n)" in the status bar open a
-  panel with every mail that waits and why the server refused it. Open puts it back in a mail
-  window to send again, the bin deletes it
+  local draft in the encrypted cache of that account. Local drafts, under "On this computer"
+  at the bottom of the folder pane, lists them like a folder: a click on one puts it back in a
+  mail window. When the account is online again they go to Drafts on the server by
+  themselves, without copies
+- Mail sent while an account is offline waits in the Local outbox, in the encrypted cache, and
+  goes out when the account is online again, also after a restart. After a time-out the Sent
+  Items are checked first, so a retry does not send it twice
+- A mail the server refuses stays in the Local outbox. A notice says why, with Open again
+  (back in a mail window) and Retry. The status bar shows "Local outbox (n)" while something waits
+- The Local outbox is a folder under "On this computer", with its count (also 0). It lists every
+  mail that waits and why; a click puts it back in a mail window to change or send it.
+  "Local outbox (n)" in the status bar opens a panel with Open, Send now and Delete
+- After a send, Sent Items of that account is fetched again, so the mail is there when you look
 - A forward brings the files of the original along, as attachment cards in the new mail like
   Outlook does, and the pictures in the quote of a reply or forward come along too
 - The x on a mail you write always closes it. When the draft cannot be saved, you are asked
@@ -294,6 +339,19 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
   `.pst`, with attachments and the read and flag state
 - Both jobs run in the background, show how far they are and can be stopped
 
+### Export to .mbox
+
+- Right click a folder, Export to .mbox... writes that folder to one `.mbox` file. The menu of
+  every account has Export account to .mbox...: every folder becomes its own `.mbox`, in a new
+  folder with the same tree as the account
+- Works for Microsoft 365, Outlook.com, imap, pop3 and Gmail. The mails come from the server
+  as they are (raw MIME), in the mboxrd format Thunderbird and most mail tools read
+- It asks first with the number of mails and a rough size and time. The file is not
+  encrypted, the question says so
+- Runs in the background with a small card that shows how far it is and has Stop. Stop throws
+  the half file away. A mail that fails or is bigger than 64 MB is skipped, the end says how
+  many were written and skipped, and how many the server had when that differs
+
 <p align="center">
   <img src="docs/screenshots/pst-open.png" width="720" alt="An opened .pst in the folder pane, with one of its mails in the reading pane">
 </p>
@@ -379,6 +437,22 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
 - View account opens the account page that fits: My Account for work, account.microsoft.com
   for a personal account
 - Quiet hours per account: no notifications or sounds for an hour, until tomorrow, or for good
+- Account groups, like Work and Home. Settings > Account makes, renames, orders and deletes them,
+  and puts each account in one group or none. The folder pane shows the accounts under their group
+  heading, which folds and unfolds (it remembers) and shows the unread of its accounts on hover.
+  Accounts in no group come under Other accounts. Without groups the pane looks like before
+- A switcher at the top of the folder pane shows all accounts or one group. With a group picked,
+  All inboxes and the search in All mailboxes only cover that group. The open account always
+  stays in the pane, also under a folded heading. A group without any account to show says so,
+  with a link back to All accounts
+- A right click on All inboxes picks what it combines: all groups or one group. The title then
+  says which one, for example "All inboxes · Work"
+- Per group you choose if new mail notifies, so Work can stay quiet in the evening
+- Per group its own sync interval, or the same as the general one. The rows show in
+  Settings > Mail under Sync by itself, only when there are groups. A group that syncs only by
+  hand gets no quick inbox look either
+- Ctrl+K lists "Switch to group ..." for every group. Showing all accounts, the next or previous
+  group and groups 1 to 5 are in the keyboard shortcuts list, without a key until you give them one
 - The status bar shows how many accounts are connected. Its arrow opens the accounts panel:
   every account with a coloured dot, its state (connected, starting, waiting for sign-in,
   stopped and why) and a button that fits, Sign in, Sign out or Cancel. A stopped account also
@@ -473,6 +547,8 @@ and a button to clean up now.
   pile up. Popups go away after a time you choose
 - A meeting reminder shows as a card under the tab row, with Snooze, and Join when the
   meeting has a link. The bell at the top right keeps the new mail and reminders of this session
+- When someone reacts to a mail you sent (work account, mail of the last two weeks) you get a
+  notification and a bell entry, like "Ann reacted 👍 to your message"
 - A tray icon, start minimised
 
 ### Keyboard shortcuts
@@ -517,7 +593,8 @@ and a button to clean up now.
   to the organiser
 - In a new mail it rewrites the text you select, or improves the layout, and Ctrl+Z takes it
   back. Pictures and the quoted mail stay as they are
-- The panel sits next to the mail, under it, or floats
+- The panel sits next to the mail, under it, or floats. The floating card moves when you drag
+  its header, and a double click on the header puts it back at the bottom right
 - One switch in the settings turns it off completely
 
 <p align="center">
@@ -680,9 +757,9 @@ Every release on the [Releases page](https://github.com/bschelst/kopermail/relea
 | Platform | Files |
 |---|---|
 | Linux | `.AppImage`, `.deb`, `.rpm`, Arch `.pkg.tar.zst`, `.flatpak`, plain `.tar.gz` |
-| Windows | `.exe` for x64 and ARM64 |
+| Windows | `.zip` with `kopermail.exe`, for x64 and ARM64 (unzip it, then start the exe) |
 | macOS | `.zip` with `Kopermail.app` (Apple Silicon) |
-| Gateway | `kopermail-gateway-<version>-<os>`: `.tar.gz` for Linux and macOS, `.exe` for Windows x64 and ARM64 |
+| Gateway | `kopermail-gateway-<version>-<os>`: `.tar.gz` for Linux and macOS, `.zip` with the `.exe` for Windows x64 and ARM64 |
 
 For the Microsoft session you also need Microsoft Edge, Google Chrome or Chromium. A
 Firefox-based browser does not work there. An imap, pop3 or Gmail-only setup needs no
@@ -737,6 +814,8 @@ script). The macOS bundle comes from `scripts/build-macos.sh`.
   pop3 account only.
 - Changes on a personal Microsoft account (outlook.com) go through a new route that still has to
   prove itself on a live account, see Accounts above.
+- Setting an Outlook reaction yourself: Microsoft has no public API for it, so reactions are
+  read only.
 - Browsers installed as a Snap.
 - The Windows and macOS builds are new. We test them less than the Linux one, so tell us what breaks.
 

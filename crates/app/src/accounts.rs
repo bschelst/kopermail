@@ -18,6 +18,9 @@ use crate::state::Shell;
 pub const PRIMARY: &str = "primary";
 /// the folder id of the combined inbox in the folder pane
 pub const ALL_INBOXES: &str = "::all-inboxes";
+/// the local Outbox and Local drafts as a folder in the list, of all accounts
+pub const OUTBOX: &str = "::outbox";
+pub const LOCAL_DRAFTS: &str = "::local-drafts";
 
 /// An account that is not the active one right now.
 pub struct AccountRt {
@@ -762,6 +765,7 @@ impl Shell {
                         s.explain_shared_error(&id, &format!("{e:#}"));
                     }
                     Ok(_) => {
+                        s.after_local_sync(&id, cx);
                         s.announce_other(&id, since, cx);
                         s.fill_offline_folders(&id, cx);
                     }
@@ -776,7 +780,7 @@ impl Shell {
     }
 
     /// New mail of a background account into the bell and notifications.
-    fn announce_other(&mut self, id: &str, since: i64, cx: &mut Context<Self>) {
+    pub(crate) fn announce_other(&mut self, id: &str, since: i64, cx: &mut Context<Self>) {
         if since == 0 {
             return; // first sync: everything is "new", no flood of cards
         }
@@ -796,12 +800,9 @@ impl Shell {
             self.mail_owner.insert(m.id.clone(), id.to_owned());
         }
         let label = o.label();
-        // muted: the mail is there, but no notification, card or sound
-        if self
-            .settings
-            .general
-            .is_muted(id, chrono::Utc::now().timestamp())
-        {
+        let new = self.not_yet_announced(new);
+        // muted (or a quiet group): the mail is there, but no notification, card or sound
+        if !self.mail_may_notify(id) {
             return;
         }
         self.announce_mail(&new, Some(&label), cx);
@@ -902,6 +903,7 @@ impl Shell {
         let Some(i) = self.others.iter().position(|o| o.id == id) else {
             return;
         };
+        self.keep_group_scope(id, cx);
         // a mail in the undo send window keeps waiting: it knows its own account and
         // goes out trough that one, also after the switch
         let mut next = self.others.remove(i);
@@ -1022,7 +1024,16 @@ impl Shell {
         vault::secret_delete(&imap_secret_name(&id));
         vault::secret_delete(&crate::server_session::google_secret_name(&id));
         let id2 = id.clone();
-        self.update_settings(move |s| s.accounts.retain(|a| a.id != id2), cx);
+        self.update_settings(
+            move |s| {
+                s.accounts.retain(|a| a.id != id2);
+                // its local rules and sender choices go with it
+                s.local_mail.forget(&id2);
+                // and it leaves its group
+                s.account_groups = s.account_groups.without_account(&id2);
+            },
+            cx,
+        );
         // the browser needs a moment to let go of its profile
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -1047,7 +1058,9 @@ impl Shell {
         let mut all: Vec<MessageSummary> = Vec::new();
         self.mail_owner.clear();
         let focus = self.list_focus();
+        // only the accounts of the group the pane shows, and of the group All inboxes is set to
         if let Some(inbox) = self.inbox_id.clone()
+            && self.in_combined(&self.active_id)
             && let Ok(s) = self.store.lock()
         {
             for m in s.messages_in(&inbox, focus, limit).unwrap_or_default() {
@@ -1056,6 +1069,9 @@ impl Shell {
             }
         }
         for o in &self.others {
+            if !self.in_combined(&o.id) {
+                continue;
+            }
             let Some(inbox) = o.inbox() else {
                 continue;
             };

@@ -223,7 +223,13 @@ impl Shell {
                         }
                     }
                     Ok(Err(e)) => {
-                        tracing::warn!("onedrive sites: {e:#}");
+                        let text = format!("{e:#}");
+                        // a account that may not read followed sites is normal, no warning
+                        if text.contains("does not allow") {
+                            tracing::info!("onedrive sites: {text}");
+                        } else {
+                            tracing::warn!("onedrive sites: {text}");
+                        }
                         b.sites_error = Some(format!("{e:#}").chars().take(160).collect());
                     }
                     Err(e) => b.sites_error = Some(format!("{e}")),

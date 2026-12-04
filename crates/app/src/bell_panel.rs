@@ -219,7 +219,7 @@ impl Shell {
         let face = match it.target {
             BellTarget::Event(_) => "Meeting".to_owned(),
             BellTarget::Mail(_) => it.title.clone(),
-            BellTarget::Outbox(_) => "Outbox".to_owned(),
+            BellTarget::Outbox(_) => "Local outbox".to_owned(),
         };
         let target = it.target.clone();
         let hover = p.raised;

@@ -250,6 +250,8 @@ impl Shell {
             });
             changes.push(Change::new(id, PendingOp::Categories(next)));
         }
+        let ids: Vec<String> = changes.iter().map(|c: &Change| c.id.clone()).collect();
+        self.keep_local_choice(&ids);
         self.send_changes("Categorizing", changes, |_, _, _| {}, cx);
         self.refresh_lists(cx);
     }
@@ -262,6 +264,7 @@ impl Shell {
         let ids = self.targets();
         let sender = self.selected().map(|m| m.from_address.clone());
         self.local_each(&ids, |s, id| s.set_focused(id, focused));
+        self.keep_local_choice(&ids);
         self.selection.clear();
         self.refresh_lists(cx);
         let changes = ids
@@ -269,6 +272,14 @@ impl Shell {
             .map(|id| Change::new(id, PendingOp::Focused(focused)))
             .collect();
         self.send_changes("Moving between Focused and Other", changes, |_, _, _| {}, cx);
+        if always
+            && let Some(addr) = sender.as_ref().filter(|a| !a.is_empty())
+            && self.is_local_account(&self.active_id)
+        {
+            // imap and pop: kept here, there is no server side for it
+            self.always_focus_local(addr, focused, cx);
+            return;
+        }
         if always && let Some(addr) = sender.filter(|a| !a.is_empty()) {
             self.server(
                 "Always move this sender",
@@ -764,12 +775,11 @@ impl Shell {
     /// Sync every few minutes and wake snoozed mail, as long as the session lives.
     pub(crate) fn start_sync_timer(&mut self, cx: &mut Context<Self>) {
         self.sync_timer = Some(cx.spawn(async move |this, cx| {
-            let mut minutes = 0u32;
+            let mut beat = crate::auto_sync::Beat::default();
             loop {
                 cx.background_executor()
                     .timer(Duration::from_secs(60))
                     .await;
-                minutes += 1;
                 let alive = this.update(cx, |shell, cx| {
                     shell.wake_snoozed(cx);
                     // words added to the dictionary go into the settings
@@ -787,15 +797,7 @@ impl Shell {
                         );
                     }
                     shell.bell_tick(cx);
-                    let every = shell.settings.mail.sync_every_mins;
-                    if every > 0 && minutes >= every && shell.handle.is_some() {
-                        minutes = 0;
-                        shell.start_sync_with(Duration::ZERO, false, cx);
-                        // the accounts in the background on the same beat
-                        for i in 0..shell.others.len() {
-                            shell.sync_other(i, cx);
-                        }
-                    }
+                    shell.auto_sync_tick(&mut beat, cx);
                     cx.notify();
                 });
                 if alive.is_err() {
@@ -820,15 +822,25 @@ impl Shell {
             .ok()
             .and_then(|s| s.unread_since(&inbox, since, 20).ok())
             .unwrap_or_default();
-        if !self
-            .settings
-            .general
-            .is_muted(&self.active_id, chrono::Utc::now().timestamp())
-        {
+        let new = self.not_yet_announced(new);
+        if self.mail_may_notify(&self.active_id) {
             self.announce_mail(&new, None, cx);
             let me = self.active_id.clone();
             self.invite_popups_for(&new, &me, cx);
         }
+    }
+
+    /// Only the mails not told before; they count as told from now on. Kept small: a
+    /// mail older than the last few hundred is not new any more anyway.
+    pub(crate) fn not_yet_announced(
+        &mut self,
+        new: Vec<outlook_core::MessageSummary>,
+    ) -> Vec<outlook_core::MessageSummary> {
+        const KEEP: usize = 500;
+        if self.announced.len() > KEEP {
+            self.announced.clear();
+        }
+        new.into_iter().filter(|m| self.announced.insert(m.id.clone())).collect()
     }
 
     /// Bell, cards and the desktop notification for new mail. `account` is set for mail

@@ -114,6 +114,8 @@ pub(crate) struct ParkClock {
     /// the last reload for new tokens, per browser: one static for all accounts let
     /// the renew of one account wait on the other
     renewed: Option<Instant>,
+    /// a proxy blocks the park page, parking is off for this session
+    refused: bool,
 }
 
 impl ParkClock {
@@ -127,6 +129,7 @@ impl ParkClock {
             awake_since: now,
             told: false,
             renewed: None,
+            refused: false,
         }
     }
 
@@ -150,6 +153,8 @@ impl ParkClock {
             "no fresh outlook token".into()
         } else if page != PageKind::App {
             format!("the page is {page:?}, not the app")
+        } else if self.refused {
+            "a proxy blocks the park page, it is not tried any more".into()
         } else if self.fails > MAX_PARK_FAILS {
             format!("parking failed {} times, it is not tried any more", self.fails)
         } else if self.retry_at.is_some_and(|t| now < t) {
@@ -163,7 +168,12 @@ impl ParkClock {
 
     /// Once per awake stretch longer then STUCK_AWAKE: the reason, for the log.
     pub(crate) fn stuck_awake(&mut self, now: Instant, page: PageKind, signed_in: bool) -> Option<String> {
-        if self.told || now.saturating_duration_since(self.awake_since) < STUCK_AWAKE {
+        // a proxy that blocks parking was told once already when it happened, it is
+        // no fault to warn about every awake stretch
+        if self.told
+            || self.refused
+            || now.saturating_duration_since(self.awake_since) < STUCK_AWAKE
+        {
             return None;
         }
         let why = self.why_awake(now, page, signed_in)?;
@@ -220,6 +230,16 @@ impl ParkClock {
         self.fails += 1;
         self.last_use = now;
         self.retry_at = Some(now + PARK_RETRY * self.fails);
+    }
+
+    /// A proxy refused the park page (defender for cloud apps turns it in a blocked
+    /// download): it does the same every time, so no tries anymore this session.
+    pub(crate) fn park_refused(&mut self, now: Instant) {
+        self.parked = false;
+        self.fails = MAX_PARK_FAILS + 1;
+        self.refused = true;
+        self.last_use = now;
+        self.retry_at = None;
     }
 
     /// The tab is the app again, the quiet period starts now.
@@ -359,7 +379,15 @@ impl Parker {
                 tracing::info!("hidden outlook tab parked ({host})");
             }
             Err(e) => {
-                tracing::warn!("parking the hidden outlook tab failed ({host}): {e:#}");
+                let refused = format!("{e:#}").contains(CAME_AS_DOWNLOAD);
+                if refused {
+                    // a company proxy, it will not change: stop trying, say it once
+                    tracing::info!(
+                        "the proxy of {host} blocks the park page, the hidden outlook tab stays awake this session"
+                    );
+                } else {
+                    tracing::warn!("parking the hidden outlook tab failed ({host}): {e:#}");
+                }
                 // where is it now: still the app, or half way
                 let still_app = page_kind(&url_rx.borrow()) == PageKind::App;
                 if !still_app {
@@ -368,11 +396,18 @@ impl Parker {
                         .unwrap_or_else(|| self.start_url.to_string());
                     let _ = navigate(cdp, session, &back).await;
                 }
-                self.with_clock(|c| c.park_failed(Instant::now()));
+                if refused {
+                    self.with_clock(|c| c.park_refused(Instant::now()));
+                } else {
+                    self.with_clock(|c| c.park_failed(Instant::now()));
+                }
             }
         }
     }
 }
+
+/// the error of a navigation that the browser turned in a download
+const CAME_AS_DOWNLOAD: &str = "the page came as a download";
 
 fn host_only(url: &str) -> String {
     Url::parse(url)
@@ -387,7 +422,7 @@ async fn navigate(cdp: &Cdp, session: &str, url: &str) -> Result<()> {
         .await?;
     // a download (a proxy that blocks the page) or a network error
     if out["isDownload"].as_bool() == Some(true) {
-        bail!("the page came as a download");
+        bail!("{CAME_AS_DOWNLOAD}");
     }
     if let Some(err) = out["errorText"].as_str().filter(|e| !e.is_empty()) {
         bail!("navigation failed: {err}");
@@ -501,6 +536,22 @@ mod tests {
         let clock = ParkClock::new(start);
         assert!(!clock.due(start + Duration::from_secs(5), PageKind::App, true));
         assert!(clock.due(start + PARK_DELAY, PageKind::App, true));
+    }
+
+    #[test]
+    fn a_proxy_that_blocks_the_park_page_stops_the_tries_at_once() {
+        let start = Instant::now();
+        let mut clock = ParkClock::new(start);
+        let later = start + PARK_DELAY;
+        assert!(clock.start_park(later, PageKind::App, true));
+        clock.park_refused(later);
+        // also hours later: no new try, and the reason says why
+        let much_later = later + Duration::from_secs(24 * 3600);
+        assert!(!clock.due(much_later, PageKind::App, true));
+        let why = clock.why_awake(much_later, PageKind::App, true).unwrap_or_default();
+        assert!(why.contains("proxy"), "{why}");
+        // and no "awake for over 10 min" warning for it, it was said once
+        assert_eq!(clock.stuck_awake(much_later, PageKind::App, true), None);
     }
 
     #[test]

@@ -60,6 +60,12 @@ pub struct Settings {
     /// the sizes of the panes the user dragged
     #[serde(default)]
     pub panes: super::PaneSizes,
+    /// rules and Focused/Other of imap and pop accounts, they run in this app
+    #[serde(default)]
+    pub local_mail: super::LocalMail,
+    /// groups of accounts ("Work", "Home") for the folder pane
+    #[serde(default)]
+    pub account_groups: super::AccountGroups,
 }
 
 /// The google cloud "Desktop app" oauth client of the user. Only the id is here, the
@@ -796,6 +802,9 @@ pub struct Mail {
     pub undo_send_secs: u32,
     /// sync by itself every so many minutes, 0 = only by hand
     pub sync_every_mins: u32,
+    /// a quick look at only the inbox every so many minutes, 0 = off; always
+    /// shorter then the sync above
+    pub inbox_check_mins: u32,
     /// new mail is written as html (markdown), otherwise plain text
     pub compose_html: bool,
     pub signatures: Vec<Signature>,
@@ -840,6 +849,34 @@ pub struct Mail {
     /// where the search box looks, the last choice stays
     #[serde(default)]
     pub search_scope: SearchScope,
+    /// every new mail asks a read receipt (the compose button starts on)
+    #[serde(default)]
+    pub ask_read_receipt: bool,
+    /// what to do when a mail asks a read receipt
+    #[serde(default)]
+    pub send_receipts: ReceiptAnswer,
+}
+
+/// The answer on a mail that asks a read receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReceiptAnswer {
+    #[default]
+    Ask,
+    Never,
+    Always,
+}
+
+impl ReceiptAnswer {
+    pub const ALL: [ReceiptAnswer; 3] = [Self::Ask, Self::Never, Self::Always];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ask => "Ask every time",
+            Self::Never => "Never send",
+            Self::Always => "Always send",
+        }
+    }
 }
 
 /// Where the search box looks, like the scope list in outlook.
@@ -936,6 +973,7 @@ impl Default for Mail {
             focused_inbox: true,
             undo_send_secs: 5,
             sync_every_mins: 5,
+            inbox_check_mins: 0,
             compose_html: true,
             signatures: Vec::new(),
             signature_new: None,
@@ -956,6 +994,8 @@ impl Default for Mail {
             emoticons: true,
             emoji_recent: Vec::new(),
             search_scope: SearchScope::Mailbox,
+            ask_read_receipt: false,
+            send_receipts: ReceiptAnswer::Ask,
         }
     }
 }
@@ -1330,6 +1370,7 @@ impl Settings {
             dav: self.dav.clone(),
             lock: self.lock.clone(),
             search_folders: self.search_folders.clone(),
+            account_groups: self.account_groups.clone(),
             general: General {
                 account_order: self.general.account_order.clone(),
                 account_labels: self.general.account_labels.clone(),
@@ -1397,6 +1438,16 @@ impl Settings {
         commands.truncate(MAX_AGENT_COMMANDS);
         let (work_start, work_end) =
             clean_work_hours(self.general.work_start, self.general.work_end);
+        // the accounts a group may hold: the first one and the added ones
+        let known: Vec<String> = std::iter::once("primary".to_owned())
+            .chain(
+                self.accounts
+                    .iter()
+                    .filter(|a| ExtraAccount::valid_id(&a.id))
+                    .map(|a| a.id.clone()),
+            )
+            .collect();
+        let account_groups = self.account_groups.clone().sanitized(&known);
         Settings {
             general: General {
                 browser: self.general.browser.filter(|p| p.is_absolute()),
@@ -1519,8 +1570,11 @@ impl Settings {
             },
             dav: super::clean_dav(self.dav),
             panes: self.panes.sanitized(),
+            local_mail: self.local_mail.sanitized(),
+            account_groups,
             ..self
         }
+        .with_clean_sync()
     }
 }
 

@@ -148,6 +148,8 @@ impl Sender<'_> {
                 .min_w_0()
                 .text_sm()
                 .text_color(p.muted)
+                // "From:" like the To: and Cc: lines under it
+                .child(div().flex_none().pr_1().child("From:"))
                 .child(div().min_w_0().truncate().child(SharedString::from(local.to_owned())))
                 .child(div().flex_none().child(SharedString::from(domain.to_owned())))
                 .into_any_element(),

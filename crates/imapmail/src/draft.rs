@@ -420,6 +420,24 @@ fn outbox_mark(fields: &serde_json::Map<String, Value>) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Disposition-Notification-To (RFC 8098): the receiver is asked for a read receipt.
+#[derive(Clone)]
+struct ReceiptTo(String);
+
+impl lettre::message::header::Header for ReceiptTo {
+    fn name() -> lettre::message::header::HeaderName {
+        lettre::message::header::HeaderName::new_from_ascii_str("Disposition-Notification-To")
+    }
+
+    fn parse(s: &str) -> std::result::Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Self(s.trim().to_owned()))
+    }
+
+    fn display(&self) -> lettre::message::header::HeaderValue {
+        lettre::message::header::HeaderValue::new(Self::name(), self.0.clone())
+    }
+}
+
 fn build_from(name: &str, address: &str, d: &Draft, as_draft: bool, keep_bcc: bool) -> Result<Message> {
     let me: lettre::Address = address
         .parse()
@@ -458,6 +476,9 @@ fn build_from(name: &str, address: &str, d: &Draft, as_draft: bool, keep_bcc: bo
     }
     for m in mailboxes(d, "ReplyTo") {
         b = b.reply_to(m);
+    }
+    if d.fields.get("IsReadReceiptRequested").and_then(Value::as_bool) == Some(true) {
+        b = b.header(ReceiptTo(format!("<{address}>")));
     }
     // the outbox mark of the app goes in the Message-ID, a retry looks for it in Sent
     if let Some(mark) = outbox_mark(&d.fields) {
@@ -592,6 +613,19 @@ mod tests {
         assert!(raw.contains("multipart/related"));
         assert!(raw.contains("a.txt"));
         assert!(raw.to_ascii_lowercase().contains("content-id: <p1>"));
+        assert!(!raw.contains("Disposition-Notification-To"));
+    }
+
+    #[test]
+    fn a_read_receipt_is_asked_in_a_header() {
+        let mut ds = Drafts::default();
+        let id = ds
+            .create(json!({"Subject": "x", "IsReadReceiptRequested": true,
+                "ToRecipients": [{"EmailAddress": {"Address": "b@example.com"}}]}), None)
+            .unwrap();
+        let raw = String::from_utf8(build(&account(), ds.draft(&id).unwrap()).unwrap().formatted()).unwrap();
+        let me = account().address;
+        assert!(raw.contains(&format!("Disposition-Notification-To: <{me}>\r\n")), "{raw}");
     }
 
     #[test]

@@ -6,6 +6,7 @@ use outlook_core::{Folder, MessageBody, MessageSummary};
 use rusqlite::{Connection, OptionalExtension, params};
 
 mod local_drafts;
+mod local_marks;
 mod offline;
 mod outbox;
 mod pending;
@@ -13,6 +14,7 @@ mod query_search;
 mod search_filter;
 mod stats;
 pub use local_drafts::MAX_LOCAL_DRAFT_BYTES;
+pub use local_marks::MAX_LOCAL_PASS;
 pub use offline::{MAX_OFFLINE_FILE, OfflineCount};
 pub use outbox::MAX_OUTBOX_BYTES;
 pub use pending::{Added, MAX_PENDING, PendingOp, PendingRow, Place};
@@ -28,7 +30,7 @@ macro_rules! message_cols {
         "SELECT m.id, m.folder_id, m.subject, m.sender, m.preview, m.received, m.is_read,
     m.flagged, m.has_attachments, m.from_address, m.conversation_id, m.categories, m.focused,
     m.is_draft, m.high_importance, COALESCE(l.pinned, 0), m.mentioned,
-    m.recipients, m.invite, m.size, m.verb"
+    m.recipients, m.invite, m.size, m.verb, m.sender_auth"
     };
 }
 /// every message read goes through this
@@ -181,7 +183,8 @@ CREATE TABLE IF NOT EXISTS messages (
     recipients TEXT NOT NULL DEFAULT '',
     invite INTEGER NOT NULL DEFAULT 0,
     size INTEGER NOT NULL DEFAULT 0,
-    verb INTEGER NOT NULL DEFAULT 0
+    verb INTEGER NOT NULL DEFAULT 0,
+    sender_auth INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS local_state (
     id TEXT PRIMARY KEY,
@@ -463,18 +466,23 @@ impl Store {
             let mut st = tx.prepare(
                 "INSERT INTO messages (id, folder_id, subject, sender, preview, received, is_read, flagged,
                    has_attachments, from_address, conversation_id, categories, focused, is_draft,
-                   high_importance, mentioned, recipients, invite, size, verb)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+                   high_importance, mentioned, recipients, invite, size, verb, sender_auth)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
                  ON CONFLICT(id) DO UPDATE SET folder_id = excluded.folder_id, subject = excluded.subject,
                    sender = excluded.sender, preview = excluded.preview, received = excluded.received,
                    is_read = excluded.is_read, flagged = excluded.flagged,
                    has_attachments = excluded.has_attachments, from_address = excluded.from_address,
-                   conversation_id = excluded.conversation_id, categories = excluded.categories,
-                   focused = excluded.focused, is_draft = excluded.is_draft,
+                   conversation_id = excluded.conversation_id,
+                   categories = CASE WHEN EXISTS (SELECT 1 FROM local_marks k WHERE k.id = messages.id)
+                     THEN messages.categories ELSE excluded.categories END,
+                   focused = CASE WHEN EXISTS (SELECT 1 FROM local_marks k WHERE k.id = messages.id)
+                     THEN messages.focused ELSE excluded.focused END,
+                   is_draft = excluded.is_draft,
                    high_importance = excluded.high_importance, mentioned = excluded.mentioned,
                    recipients = excluded.recipients, invite = excluded.invite,
                    size = CASE WHEN excluded.size > 0 THEN excluded.size ELSE messages.size END,
-                   verb = excluded.verb",
+                   verb = excluded.verb,
+                   sender_auth = CASE WHEN excluded.sender_auth > 0 THEN excluded.sender_auth ELSE messages.sender_auth END",
             )?;
             for m in messages {
                 st.execute(params![
@@ -497,7 +505,8 @@ impl Store {
                     m.to,
                     m.invite,
                     m.size.min(i64::MAX as u64) as i64,
-                    m.verb
+                    m.verb,
+                    m.sender_auth
                 ])?;
             }
         }
@@ -974,7 +983,7 @@ impl Store {
     /// The outbox stays: those mails are not on the server yet.
     pub fn clear(&mut self) -> Result<()> {
         self.conn.execute_batch(
-            "DELETE FROM att_files; DELETE FROM att_lists; DELETE FROM bodies; DELETE FROM messages; DELETE FROM folders; DELETE FROM draft_proposals; DELETE FROM local_state;",
+            "DELETE FROM att_files; DELETE FROM att_lists; DELETE FROM bodies; DELETE FROM messages; DELETE FROM folders; DELETE FROM draft_proposals; DELETE FROM local_state; DELETE FROM local_marks;",
         )?;
         self.compact()
     }
@@ -1060,6 +1069,7 @@ fn migrate(conn: &Connection) -> Result<()> {
         ("messages", "invite", "INTEGER NOT NULL DEFAULT 0"),
         ("messages", "size", "INTEGER NOT NULL DEFAULT 0"),
         ("messages", "verb", "INTEGER NOT NULL DEFAULT 0"),
+        ("messages", "sender_auth", "INTEGER NOT NULL DEFAULT 0"),
         ("folders", "parent_id", "TEXT"),
         ("folders", "total", "INTEGER NOT NULL DEFAULT 0"),
         ("bodies", "html", "TEXT"),
@@ -1092,6 +1102,8 @@ fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(local_drafts::LOCAL_DRAFTS_TABLE)?;
     // changes made without a connection, they wait for the server (since 0.3.216)
     conn.execute_batch(pending::PENDING_TABLE)?;
+    // focus and rules done here for imap and pop mails
+    conn.execute_batch(local_marks::LOCAL_MARKS_TABLE)?;
     Ok(())
 }
 
@@ -1118,6 +1130,7 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageSummary> {
         invite: r.get(18)?,
         size: r.get::<_, i64>(19)?.max(0) as u64,
         verb: r.get(20)?,
+        sender_auth: r.get(21)?,
     })
 }
 

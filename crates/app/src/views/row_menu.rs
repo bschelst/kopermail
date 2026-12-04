@@ -60,6 +60,12 @@ pub(super) fn row_menu(
             m.map(|m| m.categories.clone()).unwrap_or_default(),
         )
     };
+    // in a Focused/Other inbox: this sender always to the one or the other, like outlook
+    let focus_of = {
+        let s = shell.read(cx);
+        (s.list_focus() != store::Focus::All)
+            .then(|| s.selected().is_none_or(|m| m.focused))
+    };
     let reply_kind = |make: fn(String) -> ComposeKind| {
         move |s: &mut Shell, cx: &mut Context<Shell>| {
             if let Some(id) = s.selected_message.clone() {
@@ -149,6 +155,22 @@ pub(super) fn row_menu(
             Some(IconName::ShieldBan),
             |s, cx| s.sweep(BulkAction::Move(MoveTarget::Junk), cx),
         ));
+    if let (false, Some(focused)) = (many, focus_of) {
+        menu = menu
+            .separator()
+            .item(item(
+                this,
+                if focused { "Move to Other" } else { "Move to Focused" },
+                Some(IconName::Inbox),
+                move |s, cx| s.set_focus_of_selected(!focused, false, cx),
+            ))
+            .item(item(this, "Always move to Focused", None, |s, cx| {
+                s.set_focus_of_selected(true, true, cx)
+            }))
+            .item(item(this, "Always move to Other", None, |s, cx| {
+                s.set_focus_of_selected(false, true, cx)
+            }));
+    }
     if !many {
         menu = menu
             .separator()

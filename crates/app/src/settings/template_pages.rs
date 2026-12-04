@@ -13,11 +13,29 @@ use crate::state::Shell;
 use crate::theme::Palette;
 use crate::ui;
 
-/// The quote list as it is kept: one trimmed quote per line, no empty lines.
+/// the most quotes kept, so the box and the settings file do not grow without end
+const MAX_QUOTES: usize = 200;
+/// the longest a single quote may be
+const MAX_QUOTE_LEN: usize = 500;
+
+/// One cleaned quote: no control characters and no angle brackets (so a quote can not
+/// carry html into a mail), trimmed and cut to MAX_QUOTE_LEN.
+fn clean_quote(line: &str) -> String {
+    line.chars()
+        .filter(|c| !c.is_control() && *c != '<' && *c != '>')
+        .take(MAX_QUOTE_LEN)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// The quote list as it is kept: one cleaned quote per line, no empty lines, at most
+/// MAX_QUOTES of them.
 fn tidy_quotes(text: &str) -> String {
     text.lines()
-        .map(str::trim)
+        .map(clean_quote)
         .filter(|l| !l.is_empty())
+        .take(MAX_QUOTES)
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -96,19 +114,33 @@ impl Shell {
             .gap_2()
             .child(div().pt_4().text_sm().text_color(p.muted).child("Your quotes"))
             .child(ui::caption(
-                "One quote per line. {{KM_Cookie}} in a template or signature puts a random \
-                 one of them in.",
+                "One quote per line, up to 200. {{KM_Cookie}} in a template or signature \
+                 puts a random one of them in.",
                 p,
             ))
             .child(gpui_kit::component::input::Textarea::new(area))
             .child(
-                h_flex().justify_end().child(
-                    Button::new("quotes-save")
-                        .label("Save quotes")
-                        .small()
-                        .primary()
-                        .on_click(cx.listener(|this, _, _, cx| this.save_quotes(cx))),
-                ),
+                h_flex()
+                    .justify_end()
+                    .items_center()
+                    .gap_3()
+                    // echo the "N quotes saved" notice here: the status bar that normally
+                    // shows it sits behind the settings overlay
+                    .children(
+                        self.notice
+                            .clone()
+                            .filter(|n| n.to_ascii_lowercase().contains("quote"))
+                            .map(|n| {
+                                div().text_sm().text_color(p.muted).child(SharedString::from(n))
+                            }),
+                    )
+                    .child(
+                        Button::new("quotes-save")
+                            .label("Save quotes")
+                            .small()
+                            .primary()
+                            .on_click(cx.listener(|this, _, _, cx| this.save_quotes(cx))),
+                    ),
             )
     }
 

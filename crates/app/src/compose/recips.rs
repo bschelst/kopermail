@@ -51,6 +51,55 @@ pub(crate) fn shown_name(entry: &str) -> String {
     t.trim_matches('"').to_owned()
 }
 
+/// A name for a bare address, from the senders in the caches of all accounts: a reply
+/// all showed "luc@x.com" while luc mailed us by name on a other account.
+pub(crate) fn known_name(
+    stores: &[std::sync::Arc<std::sync::Mutex<store::Store>>],
+    address: &str,
+) -> Option<String> {
+    let addr = address.trim();
+    if addr.is_empty() || !addr.contains('@') {
+        return None;
+    }
+    stores
+        .iter()
+        .filter_map(|st| st.lock().ok().and_then(|s| s.suggest_addresses(addr, 5).ok()))
+        .flatten()
+        .find_map(|entry| {
+            let bare = bare_address(&entry)?;
+            let name = shown_name(&entry);
+            (bare.eq_ignore_ascii_case(addr) && !name.eq_ignore_ascii_case(addr)).then_some(name)
+        })
+}
+
+/// The entries with a name where only the address was, when we know one.
+pub(crate) fn with_names(
+    list: &[String],
+    stores: &[std::sync::Arc<std::sync::Mutex<store::Store>>],
+) -> Vec<String> {
+    list.iter()
+        .map(|e| {
+            if e.contains('<') {
+                return e.clone();
+            }
+            match known_name(stores, e) {
+                Some(n) => named_entry(&n, e.trim()),
+                None => e.clone(),
+            }
+        })
+        .collect()
+}
+
+/// "Name <addr>", the name quoted when it has a , or ; (else it splits in two)
+fn named_entry(name: &str, addr: &str) -> String {
+    let clean: String = name.chars().filter(|c| !matches!(c, '<' | '>' | '"') && !c.is_control()).collect();
+    if clean.contains([',', ';']) {
+        format!("\"{clean}\" <{addr}>")
+    } else {
+        format!("{clean} <{addr}>")
+    }
+}
+
 /// The address for the tooltip and "Copy address", the text when it has none.
 pub(crate) fn address_of(entry: &str) -> String {
     bare_address(entry).unwrap_or_else(|| entry.trim()).to_owned()
@@ -209,6 +258,13 @@ mod tests {
     fn r(to: &[&str], cc: &[&str], bcc: &[&str]) -> Recipients {
         let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         Recipients::from_lists(&v(to), &v(cc), &v(bcc))
+    }
+
+    #[test]
+    fn a_known_name_goes_on_a_bare_address() {
+        assert_eq!(named_entry("Luc Gelders", "luc@x.com"), "Luc Gelders <luc@x.com>");
+        assert_eq!(named_entry("Doe, John", "j@x.com"), "\"Doe, John\" <j@x.com>");
+        assert_eq!(shown_name(&named_entry("Doe, John", "j@x.com")), "Doe, John");
     }
 
     #[test]

@@ -25,7 +25,13 @@ impl Shell {
         match &self.search_results {
             Some(r) => format!("Search results ({})", r.len()),
             None if self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES) => {
-                "All inboxes".into()
+                self.combined_title()
+            }
+            None if self.selected_folder.as_deref() == Some(crate::accounts::OUTBOX) => {
+                "Local outbox".into()
+            }
+            None if self.selected_folder.as_deref() == Some(crate::accounts::LOCAL_DRAFTS) => {
+                "Local drafts".into()
             }
             None if self.in_search_folder() => {
                 self.search_folder_title().unwrap_or_else(|| "Search folder".into())
@@ -468,6 +474,16 @@ impl Shell {
         use outlook_core::SessionState as S;
         if self.search_results.is_some() {
             return "Nothing found in the local cache.";
+        }
+        // these live on this computer only, the session and the cache don't matter
+        match self.selected_folder.as_deref() {
+            Some(crate::accounts::OUTBOX) => {
+                return "Nothing waits to be sent. Mail that can't go out right away waits here.";
+            }
+            Some(crate::accounts::LOCAL_DRAFTS) => {
+                return "No local drafts. A draft the server can't take is kept here.";
+            }
+            _ => {}
         }
         match self.session {
             _ if self.demo => "Empty folder.",

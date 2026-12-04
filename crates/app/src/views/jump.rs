@@ -134,6 +134,8 @@ pub(crate) enum Target {
     Event { id: String, start: i64 },
     Settings(Section),
     Command(Cmd),
+    /// show one account group (None: all accounts)
+    Group(Option<String>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -182,6 +184,8 @@ pub(crate) struct Sources {
     pub events: Vec<(String, String, i64, String)>,
     pub recent: Vec<Item>,
     pub now: i64,
+    /// account groups (id, name), empty without groups
+    pub groups: Vec<(String, String)>,
 }
 
 /// All words of the query are somewhere in the text, any case.
@@ -338,6 +342,19 @@ fn commands(q: &str, can_offline: bool) -> Vec<Item> {
         .collect()
 }
 
+/// "Switch to group Work" for every group, and back to all accounts.
+fn group_commands(groups: &[(String, String)], q: &str) -> Vec<Item> {
+    if groups.is_empty() {
+        return Vec::new();
+    }
+    let all = ("Show all accounts".to_owned(), None);
+    std::iter::once(all)
+        .chain(groups.iter().map(|(id, n)| (format!("Switch to group {n}"), Some(id.clone()))))
+        .filter(|(t, _)| q.is_empty() || hit(&format!("{t} account group"), q))
+        .map(|(t, id)| item(Group::Commands, &t, "", Look::Icon(IconName::Users), Target::Group(id)))
+        .collect()
+}
+
 const SECTIONS: [Section; 24] = [
     Section::General,
     Section::Notifications,
@@ -388,7 +405,7 @@ pub(crate) fn build(s: &Sources, q: &str, can_offline: bool, when: &dyn Fn(i64) 
         mails(s, when),
         events(s, q, when),
         settings(q),
-        commands(q, can_offline),
+        [group_commands(&s.groups, q), commands(q, can_offline)].concat(),
     ];
     for part in parts {
         out.extend(part.into_iter().take(GROUP_MAX));
@@ -469,7 +486,22 @@ mod tests {
             ],
             recent: Vec::new(),
             now: 1000,
+            groups: Vec::new(),
         }
+    }
+
+    #[test]
+    fn groups_are_commands_to_switch() {
+        let mut s = src();
+        assert!(!build(&s, "group", false, &when).iter().any(|i| matches!(i.target, Target::Group(_))));
+        s.groups = vec![("grp1".into(), "Work".into()), ("grp2".into(), "Home".into())];
+        let hits = build(&s, "work", false, &when);
+        let g: Vec<&Item> = hits.iter().filter(|i| matches!(i.target, Target::Group(_))).collect();
+        assert_eq!(g.len(), 1);
+        assert_eq!(g[0].title, "Switch to group Work");
+        assert_eq!(g[0].target, Target::Group(Some("grp1".into())));
+        let all = build(&s, "all accounts", false, &when);
+        assert!(all.iter().any(|i| i.target == Target::Group(None)));
     }
 
     #[test]

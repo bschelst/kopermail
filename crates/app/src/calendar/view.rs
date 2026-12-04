@@ -650,6 +650,45 @@ impl Shell {
 
     /// Whose calendar this is, with a list to take an other account (it becomes the open
     /// account, like a click on it in the folder pane, and the calendar stays).
+    /// "Groups: All" or "Groups: Work" next to All accounts, only with account groups:
+    /// the combined calendar of all groups or of one, like All inboxes
+    pub(super) fn cal_group_pick(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let groups = &self.settings.account_groups;
+        if groups.is_empty() {
+            return None;
+        }
+        let picks: Vec<(Option<String>, String)> = std::iter::once((None, "All groups".to_owned()))
+            .chain(groups.groups.iter().map(|g| (Some(g.id.clone()), g.name.clone())))
+            .collect();
+        let now = groups.calendar_group().map(|g| g.id.clone());
+        let label = match groups.calendar_group() {
+            Some(g) => format!("Groups: {}", g.name),
+            None => "Groups: All".to_owned(),
+        };
+        let this = cx.entity().downgrade();
+        Some(
+            Button::new("cal-group")
+                .icon(IconName::Users)
+                .label(label)
+                .small()
+                .ghost()
+                .tooltip("Which account group the combined calendar shows")
+                .dropdown_caret(true)
+                .dropdown_menu(move |menu, _, _| {
+                    picks.iter().fold(menu, |menu, (id, name)| {
+                        let (t, pick) = (this.clone(), id.clone());
+                        menu.item(PopupMenuItem::new(name.clone()).checked(*id == now).on_click(
+                            move |_, _, cx| {
+                                let pick = pick.clone();
+                                let _ = t.update(cx, |s, cx| s.set_calendar_group(pick, cx));
+                            },
+                        ))
+                    })
+                })
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn cal_account_pick(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let ids = self.ordered_accounts();
         let p = crate::theme::palette(cx);
@@ -719,7 +758,7 @@ impl Shell {
             if id == self.active_id {
                 continue;
             }
-            if self.others.iter().any(|o| o.id == id) {
+            if self.others.iter().any(|o| o.id == id) && self.in_calendar_group(&id) {
                 let color = self.calendar_color(&format!("acct:{id}"), p);
                 rows.push((id.clone(), self.account_name(&id), color));
             }

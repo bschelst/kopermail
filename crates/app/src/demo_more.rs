@@ -243,6 +243,7 @@ pub(crate) fn run(s: &mut Shell, open: &str, cx: &mut Context<Shell>) -> bool {
             crate::demo_accounts::waiting_sign_ins(s);
         }
         o if crate::demo_accounts::MODES.contains(&o) => crate::demo_accounts::setup(s, open),
+        o if crate::demo_groups::MODES.contains(&o) => crate::demo_groups::setup(s, o, cx),
         "template-reply" => {
             template_defaults_setup(s);
             if let Some(first) = s.visible_messages().first().map(|m| m.id.clone()) {
@@ -345,6 +346,9 @@ pub(crate) fn with_window(shell: &Entity<Shell>, open: &str, cx: &mut App) {
             "translate-pick" => s.open_lang_pick(window, cx),
             o if crate::demo_accounts::MODES.contains(&o) => {
                 crate::demo_accounts::with_window(s, &open, window, cx)
+            }
+            o if crate::demo_groups::MODES.contains(&o) => {
+                crate::demo_groups::with_window(s, o, window, cx)
             }
             _ => {}
         });

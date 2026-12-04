@@ -466,6 +466,16 @@ impl Shell {
                 ),
             );
         }
+        let mut receipts = div().flex().flex_wrap().gap_1();
+        for (i, v) in settings::ReceiptAnswer::ALL.into_iter().enumerate() {
+            receipts = receipts.child(
+                ui::segment(("receipts", i), v.label(), p, v == m.send_receipts).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.update_settings(|s| s.mail.send_receipts = v, cx)
+                    }),
+                ),
+            );
+        }
         div()
             .flex()
             .flex_col()
@@ -489,12 +499,13 @@ impl Shell {
             .child(self.toggle(
                 "focused-inbox",
                 "Focused Inbox",
-                Some("Focused and Other tabs in the inbox, sorted by the server"),
+                Some("Focused and Other tabs in the inbox. Microsoft 365 sorts them on the server"),
                 m.focused_inbox,
                 |s| s.mail.focused_inbox = !s.mail.focused_inbox,
                 p,
                 cx,
             ))
+            .children(self.local_focus_rows(p, cx))
             .child(self.toggle(
                 "compose-html",
                 "Write new mail as HTML",
@@ -503,6 +514,21 @@ impl Shell {
                 |s| s.mail.compose_html = !s.mail.compose_html,
                 p,
                 cx,
+            ))
+            .child(self.toggle(
+                "ask-receipt",
+                "Ask a read receipt on every mail",
+                Some("New mail starts with Request a read receipt on, you can still turn it off per mail"),
+                m.ask_read_receipt,
+                |s| s.mail.ask_read_receipt = !s.mail.ask_read_receipt,
+                p,
+                cx,
+            ))
+            .child(ui::row(
+                "Read receipts asked by others",
+                Some("Never sent for mail in Junk or from an unverified sender"),
+                receipts,
+                p,
             ))
             .child(ui::row(
                 "Undo send",
@@ -532,6 +558,7 @@ impl Shell {
                 ),
                 p,
             ))
+            .children(self.sync_extra_rows(p, cx))
             .child(ui::row(
                 "Save attachments in",
                 None,

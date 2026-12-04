@@ -15,6 +15,16 @@ pub(crate) trait Backend {
     /// after an error: the connection (if any) is made again next time
     fn reset(&mut self);
     async fn raw(&mut self, id: &str) -> Result<Vec<u8>>;
+    /// the whole mail for export and source, refused over MAX_MAIL (pop has its mails
+    /// local and capped at download already)
+    async fn raw_capped(&mut self, id: &str) -> Result<Vec<u8>> {
+        let raw = self.raw(id).await?;
+        let max = crate::pop::client::MAX_MAIL;
+        if raw.len() as u64 > max {
+            anyhow::bail!("the mail is bigger then {} MB", max / (1024 * 1024));
+        }
+        Ok(raw)
+    }
     async fn message(&mut self, id: &str) -> Result<Value>;
     async fn keep_sent(&mut self, bytes: &[u8]) -> Result<()>;
     /// a whole mail put into a folder as it is (a copy out of a .pst)
@@ -49,6 +59,9 @@ impl Backend for Imap {
     }
     async fn raw(&mut self, id: &str) -> Result<Vec<u8>> {
         Imap::raw(self, id).await
+    }
+    async fn raw_capped(&mut self, id: &str) -> Result<Vec<u8>> {
+        Imap::raw_capped(self, id).await
     }
     async fn message(&mut self, id: &str) -> Result<Value> {
         Imap::message(self, id).await

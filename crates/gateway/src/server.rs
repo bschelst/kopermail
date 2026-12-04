@@ -429,7 +429,7 @@ async fn run_browser(
         match session::launch_session(&exe, &profile, hello.headless, &hello.start, &extra).await {
             Err(e) if e.is::<session::HandedOff>() => {
                 // a left over browser on this profile took our start, end it and go once more
-                let n = crate::stale::end_browsers_on(&profile).await.unwrap_or_else(|err| {
+                let n = session::end_browsers_on(&profile).await.unwrap_or_else(|err| {
                     tracing::warn!("could not end the old browser of {}: {}", pseudo(label), scrub(&format!("{err:#}"), label));
                     0
                 });

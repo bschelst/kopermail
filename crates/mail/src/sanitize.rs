@@ -1,52 +1,32 @@
-//! The bit of html a user may type in the compose editor: layout tags and safe styles
-//! (indent, alignment, font, size, colours, tables). Everything else goes: scripts,
-//! event handlers, links and pictures from raw html (those come from markdown, checked),
-//! and css that can load something (url(), expression, @import).
+//! The html a user types or pastes in the compose editor, cleaned before it goes in a
+//! mail. Layout tags and safe styles stay (indent, alignment, font, size, colours,
+//! tables), everything else goes: scripts, event handlers, and css that can load
+//! something (url(), expression, @import). Links and pictures keep only safe schemes,
+//! checked again in `format`. The parsing is ammonia (html5ever), so a malformed tag can
+//! not slip past like it could past a hand written scanner.
 
-const TAGS: [&str; 30] = [
-    "div",
-    "span",
-    "p",
-    "br",
-    "u",
-    "b",
-    "strong",
-    "i",
-    "em",
-    "s",
-    "sub",
-    "sup",
-    "small",
-    "big",
-    "table",
-    "thead",
-    "tbody",
-    "tfoot",
-    "tr",
-    "td",
-    "th",
-    "ul",
-    "ol",
-    "li",
-    "blockquote",
-    "hr",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+
+use ammonia::Builder;
+
+/// tags that stay: what the editor makes from markdown (strong, em, lists, tables, links,
+/// pictures, code) and the layout tags a user may type.
+const TAGS: &[&str] = &[
+    "p", "br", "div", "span", "u", "b", "strong", "i", "em", "s", "del", "sub", "sup",
+    "small", "big", "code", "pre", "blockquote", "hr", "h1", "h2", "h3", "h4", "h5", "h6",
+    "ul", "ol", "li", "input", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "a",
+    "img",
 ];
-/// the contents of these never show
-const DROP_WITH_CONTENT: [&str; 6] = ["script", "style", "title", "head", "iframe", "object"];
-const ATTRS: [&str; 8] = [
-    "style",
-    "colspan",
-    "rowspan",
-    "align",
-    "valign",
-    "width",
-    "cellpadding",
-    "cellspacing",
+
+/// the contents of these never show (removed with what is inside)
+const DROP_WITH_CONTENT: &[&str] = &["script", "style", "title", "head", "iframe", "object"];
+
+/// attributes allowed on any tag (the layout ones), cleaned in the filter below
+const GENERIC_ATTRS: &[&str] = &[
+    "style", "colspan", "rowspan", "align", "valign", "width", "cellpadding", "cellspacing",
 ];
+
 const STYLES: [&str; 22] = [
     "color",
     "background-color",
@@ -109,179 +89,45 @@ fn clean_style(style: &str) -> String {
         .join(";")
 }
 
-fn clean_attr(name: &str, value: &str) -> Option<String> {
-    let name = name.to_ascii_lowercase();
-    if !ATTRS.contains(&name.as_str()) {
-        return None;
-    }
-    let value = if name == "style" {
-        clean_style(value)
-    } else {
-        // numbers, percent and simple words only
-        value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '%' || c == '.')
-            .then(|| value.to_owned())?
-    };
-    (!value.is_empty()).then(|| format!("{name}=\"{}\"", value.replace('"', "")))
+/// a plain layout value: letters, digits, percent or a dot (colspan, width, align, ...).
+/// None drops the attribute.
+fn clean_simple(v: &str) -> Option<String> {
+    (!v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '%' || c == '.'))
+        .then(|| v.to_owned())
 }
 
-/// attributes of a tag body like ` style="x" width=3`
-fn attrs(mut s: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    loop {
-        s = s.trim_start();
-        if s.is_empty() || out.len() > 20 {
-            return out;
-        }
-        let name_end = s
-            .find(|c: char| c == '=' || c.is_whitespace() || c == '/')
-            .unwrap_or(s.len());
-        let name = s[..name_end].to_owned();
-        s = s[name_end..].trim_start();
-        if name.is_empty() {
-            // a stray / or =, skip one char
-            s = &s[s.chars().next().map_or(0, char::len_utf8)..];
-            continue;
-        }
-        let mut value = String::new();
-        if let Some(rest) = s.strip_prefix('=') {
-            let rest = rest.trim_start();
-            match rest.chars().next() {
-                Some(q @ ('"' | '\'')) => {
-                    let body = &rest[1..];
-                    let end = body.find(q).unwrap_or(body.len());
-                    value = body[..end].to_owned();
-                    s = body.get(end + 1..).unwrap_or("");
-                }
-                _ => {
-                    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-                    value = rest[..end].to_owned();
-                    s = &rest[end..];
-                }
+/// A cleaner set up with our whitelist. Built per call, compose rendering is no hot loop.
+fn cleaner() -> Builder<'static> {
+    let tag_attributes: HashMap<&str, HashSet<&str>> = HashMap::from([
+        ("a", HashSet::from(["href", "title"])),
+        ("img", HashSet::from(["src", "alt", "title"])),
+        ("input", HashSet::from(["type", "disabled", "checked"])),
+    ]);
+    let mut b = Builder::default();
+    b.tags(TAGS.iter().copied().collect())
+        .clean_content_tags(DROP_WITH_CONTENT.iter().copied().collect())
+        .generic_attributes(GENERIC_ATTRS.iter().copied().collect())
+        .tag_attributes(tag_attributes)
+        // links get no rel added, pictures and links keep only safe schemes
+        .link_rel(None)
+        .url_schemes(["http", "https", "mailto", "cid"].into_iter().collect())
+        .attribute_filter(|_element, attribute, value| match attribute {
+            "style" => {
+                let c = clean_style(value);
+                (!c.is_empty()).then_some(Cow::Owned(c))
             }
-        }
-        out.push((name, value));
-    }
-}
-
-/// One `<...>` tag cleaned, or None when it goes.
-fn clean_tag(inner: &str) -> Option<String> {
-    let (closing, body) = match inner.strip_prefix('/') {
-        Some(b) => (true, b),
-        None => (false, inner),
-    };
-    let body = body.trim_end_matches('/').trim();
-    let name_end = body.find(char::is_whitespace).unwrap_or(body.len());
-    let name = body[..name_end].to_ascii_lowercase();
-    if !TAGS.contains(&name.as_str()) {
-        return None;
-    }
-    if closing {
-        return Some(format!("</{name}>"));
-    }
-    let kept: Vec<String> = attrs(&body[name_end..])
-        .iter()
-        .filter_map(|(k, v)| clean_attr(k, v))
-        .collect();
-    Some(if kept.is_empty() {
-        format!("<{name}>")
-    } else {
-        format!("<{name} {}>", kept.join(" "))
-    })
-}
-
-fn escape_text(s: &str, out: &mut String) {
-    for c in s.chars() {
-        match c {
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            _ => out.push(c),
-        }
-    }
-}
-
-/// `<name` followed by the end of the name, so `<head` does not hit `<header`.
-fn find_tag(lower: &str, open: &str, from: usize) -> Option<usize> {
-    let mut at = from;
-    while let Some(i) = lower[at..].find(open) {
-        let pos = at + i;
-        let next = lower[pos + open.len()..].chars().next();
-        if next.is_none_or(|c| c.is_whitespace() || c == '>' || c == '/') {
-            return Some(pos);
-        }
-        at = pos + open.len();
-    }
-    None
-}
-
-/// Remove script, style and the like with what is inside, over the whole text. Markdown
-/// cuts html in pieces, so per piece the content in between would get through.
-pub fn drop_blocks(src: &str) -> String {
-    let mut out = src.to_owned();
-    for tag in DROP_WITH_CONTENT {
-        loop {
-            let lower = out.to_ascii_lowercase();
-            let Some(start) = find_tag(&lower, &format!("<{tag}"), 0) else {
-                break;
-            };
-            let end = find_tag(&lower, &format!("</{tag}"), start)
-                .and_then(|e| lower[e..].find('>').map(|g| e + g + 1))
-                .unwrap_or(out.len());
-            out.replace_range(start..end, "");
-        }
-    }
-    out
+            "colspan" | "rowspan" | "align" | "valign" | "width" | "cellpadding"
+            | "cellspacing" => clean_simple(value).map(Cow::Owned),
+            // href, src, alt, title and the input flags: kept as is, urls are checked by
+            // url_schemes here and by format::strip_bad_* after
+            _ => Some(Cow::Borrowed(value)),
+        });
+    b
 }
 
 /// Raw html from the editor, safe to put in a mail.
 pub fn sanitize(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut rest = raw;
-    let mut dropping: Option<String> = None;
-    while let Some(lt) = rest.find('<') {
-        if dropping.is_none() {
-            escape_text(&rest[..lt], &mut out);
-        }
-        let after = &rest[lt + 1..];
-        if let Some(c) = after.strip_prefix("!--") {
-            rest = c.find("-->").map_or("", |e| &c[e + 3..]);
-            continue;
-        }
-        let Some(gt) = after.find('>') else {
-            // an unclosed < is text
-            if dropping.is_none() {
-                escape_text(&rest[lt..], &mut out);
-            }
-            return out;
-        };
-        let inner = &after[..gt];
-        rest = &after[gt + 1..];
-        let lname = inner
-            .trim_start_matches('/')
-            .split(|c: char| c.is_whitespace() || c == '/')
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if let Some(d) = &dropping {
-            if inner.starts_with('/') && &lname == d {
-                dropping = None;
-            }
-            continue;
-        }
-        if DROP_WITH_CONTENT.contains(&lname.as_str()) && !inner.starts_with('/') {
-            dropping = Some(lname);
-            continue;
-        }
-        if let Some(tag) = clean_tag(inner) {
-            out.push_str(&tag);
-        }
-    }
-    if dropping.is_none() {
-        escape_text(rest, &mut out);
-    }
-    out
+    cleaner().clean(raw).to_string()
 }
 
 #[cfg(test)]
@@ -289,17 +135,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layout_stays() {
-        let s = sanitize(
-            "<div style=\"margin-left:40px; text-align:center\">x</div><span style='color:#c50f1f;font-size:18px'>y</span><u>z</u>",
+    fn layout_and_styles_stay() {
+        assert_eq!(
+            sanitize("<div style=\"margin-left:40px; text-align:center\">x</div>"),
+            "<div style=\"margin-left:40px;text-align:center\">x</div>"
         );
         assert_eq!(
-            s,
-            "<div style=\"margin-left:40px;text-align:center\">x</div><span style=\"color:#c50f1f;font-size:18px\">y</span><u>z</u>"
+            sanitize("<span style='color:#c50f1f;font-size:18px'>y</span>"),
+            "<span style=\"color:#c50f1f;font-size:18px\">y</span>"
         );
-        assert_eq!(
-            sanitize("<td colspan=2 width=\"50%\">a</td>"),
-            "<td colspan=\"2\" width=\"50%\">a</td>"
+        assert_eq!(sanitize("<u>z</u>"), "<u>z</u>");
+        // a table cell keeps its span and width (inside a table, like real mail)
+        assert!(
+            sanitize("<table><tr><td colspan=2 width=\"50%\">a</td></tr></table>")
+                .contains("<td colspan=\"2\" width=\"50%\">a</td>")
         );
     }
 
@@ -308,7 +157,7 @@ mod tests {
         for (bad, must_not) in [
             ("<script>alert(1)</script>ok", "alert"),
             ("<img src=x onerror=alert(1)>", "onerror"),
-            ("<a href=\"javascript:alert(1)\">x</a>", "href"),
+            ("<a href=\"javascript:alert(1)\">x</a>", "javascript"),
             (
                 "<div style=\"background:url(https://track/p.gif)\">x</div>",
                 "url(",
@@ -327,10 +176,21 @@ mod tests {
             assert!(!s.to_ascii_lowercase().contains(must_not), "{bad} -> {s}");
         }
         assert_eq!(sanitize("<script>x</script>ok"), "ok");
+    }
+
+    #[test]
+    fn whole_document_is_balanced_and_text_is_escaped() {
+        // ammonia closes what the editor left open, so pieces glued back together are whole
         assert_eq!(
-            drop_blocks("a<SCRIPT src=x>b</script >c<header>d</header>"),
-            "ac<header>d</header>"
+            sanitize("<div style=\"color:#000\">a</div>"),
+            "<div style=\"color:#000\">a</div>"
         );
+        // a stray < is text, not the start of a tag
         assert_eq!(sanitize("a < b"), "a &lt; b");
+        // display is only kept for the safe values
+        assert_eq!(
+            sanitize("<div style=\"display:inline-block\">x</div>"),
+            "<div style=\"display:inline-block\">x</div>"
+        );
     }
 }

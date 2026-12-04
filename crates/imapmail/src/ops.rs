@@ -382,23 +382,40 @@ impl Imap {
         {
             return Ok(bytes.clone());
         }
-        let bytes = self.fetch_raw(id).await?;
+        let bytes = self.fetch_raw(id, None).await?;
         self.last_raw = (bytes.len() <= RAW_KEEP_MAX)
             .then(|| (id.to_owned(), std::time::Instant::now(), bytes.clone()));
         Ok(bytes)
     }
 
-    async fn fetch_raw(&mut self, id: &str) -> Result<Vec<u8>> {
+    /// The whole mail as text for export and source, at most MAX_MAIL bytes.
+    pub async fn raw_capped(&mut self, id: &str) -> Result<Vec<u8>> {
+        self.fetch_raw(id, Some(crate::pop::client::MAX_MAIL)).await
+    }
+
+    async fn fetch_raw(&mut self, id: &str, cap: Option<u64>) -> Result<Vec<u8>> {
         let (r, s) = self.open(id).await?;
+        // with a cap only a part of one byte over it is asked: a server that lies about
+        // the size can not make us load a mail of gigabytes
+        let what = match cap {
+            Some(max) => format!("(UID BODY.PEEK[]<0.{}>)", max + 1),
+            None => "(UID BODY.PEEK[])".to_owned(),
+        };
         let fetched: Vec<_> = s
-            .uid_fetch(r.uid.to_string(), "(UID BODY.PEEK[])")
+            .uid_fetch(r.uid.to_string(), what)
             .await?
             .try_collect()
             .await?;
-        fetched
+        let body = fetched
             .iter()
-            .find_map(|f| f.body().map(<[u8]>::to_vec))
-            .context("the mail is not on the server anymore")
+            .find_map(|f| f.body())
+            .context("the mail is not on the server anymore")?;
+        if let Some(max) = cap
+            && body.len() as u64 > max
+        {
+            anyhow::bail!("the mail is bigger then {} MB", max / (1024 * 1024));
+        }
+        Ok(body.to_vec())
     }
 
     /// A sent mail into Sent (marked read). No Sent folder: nothing, the mail did go out.

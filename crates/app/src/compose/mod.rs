@@ -187,6 +187,8 @@ pub struct ComposeView {
     signatures: Vec<Signature>,
     templates: Vec<Template>,
     store: Arc<Mutex<Store>>,
+    /// the caches of all accounts, for the names of bare addresses
+    name_stores: Vec<Arc<Mutex<Store>>>,
     handle: Option<SessionHandle>,
     account: String,
     rt: Arc<Runtime>,
@@ -212,6 +214,8 @@ pub struct ComposeView {
 }
 
 pub struct ComposeInit {
+    /// a new mail asks a read receipt (Settings > Mail)
+    pub read_receipt: bool,
     /// a tab in the main window (the default), else its own window
     pub embedded: bool,
     /// new mail is signed by default (Settings > PGP), when there is a key
@@ -255,6 +259,8 @@ pub struct ComposeInit {
     pub emoji_recent: Vec<String>,
     /// opened from the local drafts: its row there, autosave updates that one
     pub local_row: Option<i64>,
+    /// the caches of all accounts, names for bare addresses in To and Cc
+    pub name_stores: Vec<Arc<Mutex<Store>>>,
 }
 
 const SAVE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -590,13 +596,20 @@ impl ComposeView {
                 body,
                 html: init.html,
                 attachments: if quote.is_some() { big_original(init.original.as_ref()) } else { Vec::new() },
+                read_receipt: init.read_receipt,
                 ..Draft::default()
             };
             (d, None)
         });
         let join = |l: &[String]| l.join("; ");
         // the people become tokens, the inputs are for typing more
-        let recips = recips::Recipients::from_lists(&draft.to, &draft.cc, &draft.bcc);
+        // a bare address gets the name we know from earlier mail, like outlook does
+        let (to_n, cc_n, bcc_n) = (
+            recips::with_names(&draft.to, &init.name_stores),
+            recips::with_names(&draft.cc, &init.name_stores),
+            recips::with_names(&draft.bcc, &init.name_stores),
+        );
+        let recips = recips::Recipients::from_lists(&to_n, &cc_n, &bcc_n);
         let to = input(window, cx, "", "");
         let cc = input(window, cx, "", "");
         let bcc = input(window, cx, "", "");
@@ -821,6 +834,7 @@ impl ComposeView {
             default_sig: init.signature.clone(),
             spell_touched: false,
             local_row: init.local_row,
+            name_stores: init.name_stores.clone(),
         };
         view.register_local_row(cx);
         if let Some(t) = &init.template {
@@ -1034,6 +1048,10 @@ impl ComposeView {
             }
             let _ = this.update_in(cx, |view, window, cx| {
                 let (to, cc) = found;
+                let (to, cc) = (
+                    recips::with_names(&to, &view.name_stores),
+                    recips::with_names(&cc, &view.name_stores),
+                );
                 // what the user typed in the mean time stays, the found ones go first
                 let _ = window;
                 let join = |a: Vec<String>, b: &[String]| {
@@ -2263,6 +2281,7 @@ impl Shell {
             self.folder_ranks.get(&m.folder_id) != Some(&4) && self.reader_allows_remote(&m.id)
         });
         let init = ComposeInit {
+            read_receipt: mail_settings.ask_read_receipt,
             embedded: !in_window,
             pgp_default,
             smime_default,
@@ -2293,6 +2312,7 @@ impl Shell {
             emoticons: mail_settings.emoticons,
             emoji_recent: mail_settings.emoji_recent.clone(),
             local_row: self.local.opening.take(),
+            name_stores: self.name_stores(),
         };
         if !in_window {
             // a tab in the main window, made in the next frame (that needs the window)

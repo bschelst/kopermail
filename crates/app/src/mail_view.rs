@@ -174,6 +174,12 @@ const PICTURES_AT_ONCE: usize = 6;
 static PICTURE_PROXY: tokio::sync::OnceCell<session::PictureProxy> =
     tokio::sync::OnceCell::const_new();
 
+/// The same way out for an other request of a mail (the one click unsubscribe):
+/// public addresses only.
+pub(crate) async fn public_proxy() -> anyhow::Result<&'static session::PictureProxy> {
+    PICTURE_PROXY.get_or_try_init(session::PictureProxy::start).await
+}
+
 /// The mail with its internet pictures put in as data: urls. A picture that fails is
 /// left out (it shows as a gap, like a blocked one).
 async fn with_web_pictures(html: &str) -> anyhow::Result<String> {

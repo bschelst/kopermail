@@ -10,6 +10,8 @@ use crate::parse::{parse_folder_tree, parse_messages};
 
 pub(crate) const API: &str = "/api/beta/me";
 /// outlook well-known folder names, in the order they show in the folder list
+/// the rank of Sent Items in WELL_KNOWN
+const SENT_RANK: u32 = 2;
 const WELL_KNOWN: [&str; 6] = [
     "inbox",
     "drafts",
@@ -32,6 +34,8 @@ pub struct SyncLimits {
     /// walk the whole folder tree. Without it the cached tree is used, a big mailbox
     /// has hundreds of folders and that is one request per folder with subfolders.
     pub full_tree: bool,
+    /// ask the reaction count of the mails in Sent Items (work accounts only)
+    pub sent_reactions: bool,
 }
 
 impl Default for SyncLimits {
@@ -43,6 +47,7 @@ impl Default for SyncLimits {
             messages_per_folder: 50,
             depth: 6,
             full_tree: true,
+            sent_reactions: false,
         }
     }
 }
@@ -54,6 +59,43 @@ pub struct SyncReport {
     /// folders whose message list failed, the rest still synced
     pub failed_folders: usize,
     pub first_error: Option<String>,
+    /// the reaction count of the newest sent mails, when asked (sent_reactions)
+    pub sent_reactions: Option<Vec<SentReactionCount>>,
+}
+
+/// A mail in Sent Items with its number of reactions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentReactionCount {
+    pub id: String,
+    pub subject: String,
+    /// unix seconds
+    pub sent: i64,
+    pub count: u32,
+}
+
+/// The reaction counts out of a Sent Items list answer.
+pub(crate) fn sent_counts(list: &serde_json::Value) -> Vec<SentReactionCount> {
+    use crate::parse::{clean_field, field};
+    let Some(items) = field(list, "value").and_then(serde_json::Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .take(store::MAX_PAGE as usize)
+        .filter_map(|m| {
+            let id = clean_field(m, "Id", 512);
+            let sent = field(m, "ReceivedDateTime")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())?
+                .timestamp();
+            (!id.is_empty()).then(|| SentReactionCount {
+                count: crate::reactions::total_of(m).unwrap_or(0),
+                subject: clean_field(m, "Subject", 300),
+                id,
+                sent,
+            })
+        })
+        .collect()
 }
 
 /// Folder ids are base64 with / + =, so they must be escaped in the path.
@@ -101,6 +143,22 @@ pub(crate) async fn list_json(api: &impl MailApi, path: &str) -> Result<serde_js
 /// the size of each mail comes as an extended property (there is no Size field)
 const SIZE_EXPAND: &str = "&$expand=SingleValueExtendedProperties($filter=PropertyId%20eq%20'Integer%200x0E08'%20or%20PropertyId%20eq%20'Integer%200x1081')";
 
+/// SIZE_EXPAND with the reaction count, for Sent Items of a work account
+fn sent_expand() -> String {
+    format!(
+        "{}%20or%20PropertyId%20eq%20'{}')",
+        SIZE_EXPAND.trim_end_matches(')'),
+        crate::reactions::COUNT_PROP
+            .replace(' ', "%20")
+            .replace('{', "%7B")
+            .replace('}', "%7D")
+    )
+}
+
+fn sent_messages_path(folder_id: &str, top: u32) -> String {
+    messages_path(folder_id, top).replace(SIZE_EXPAND, &sent_expand())
+}
+
 pub(crate) fn messages_path(folder_id: &str, top: u32) -> String {
     format!(
         "{API}/mailfolders/{}/messages?$top={top}&$select={SUMMARY_FIELDS}{SIZE_EXPAND}&$orderby=ReceivedDateTime%20desc",
@@ -110,7 +168,9 @@ pub(crate) fn messages_path(folder_id: &str, top: u32) -> String {
 
 /// The list without the extra parts a server may not know (mentions, size).
 fn plain(path: &str) -> String {
-    path.replace(MENTIONS, "").replace(SIZE_EXPAND, "")
+    path.replace(MENTIONS, "")
+        .replace(&sent_expand(), "")
+        .replace(SIZE_EXPAND, "")
 }
 
 const FOLDER_FIELDS: &str =
@@ -397,7 +457,16 @@ async fn sync_messages(
         } else {
             top
         };
-        let listed = list_json(api, &messages_path(&folder.id, top)).await;
+        let sent = limits.sent_reactions && rank_of(&folder.id) == SENT_RANK;
+        let path = if sent {
+            sent_messages_path(&folder.id, top)
+        } else {
+            messages_path(&folder.id, top)
+        };
+        let listed = list_json(api, &path).await;
+        if sent && let Ok(b) = &listed {
+            report.sent_reactions = Some(sent_counts(b));
+        }
         let parsed = listed.and_then(|b| parse_messages(&b, &folder.id));
         match parsed {
             Ok(msgs) => {
@@ -471,6 +540,28 @@ mod tests {
         let names: Vec<_> = s.folders().unwrap().into_iter().map(|f| f.name).collect();
         assert_eq!(names, ["Inbox", "Broken"]);
         assert_eq!(s.messages("in/box=", 10).unwrap()[0].subject, "Hi");
+    }
+
+    #[test]
+    fn sent_items_get_the_reaction_count() {
+        let p = sent_messages_path("sent", 50);
+        assert!(p.contains("0x0E08") && p.contains("ReactionsCount") && !p.contains(' '));
+        // the plain list leaves both out
+        assert!(!plain(&p).contains("$expand"));
+        assert!(!messages_path("sent", 50).contains("ReactionsCount"));
+        let list = json!({"value": [
+            {"Id": "a", "Subject": "Plan", "ReceivedDateTime": "2026-11-27T10:00:00Z",
+             "SingleValueExtendedProperties": [
+                {"PropertyId": crate::reactions::COUNT_PROP, "Value": "2"}]},
+            {"Id": "b", "ReceivedDateTime": "2026-11-27T10:00:00Z"},
+            {"Id": "c", "ReceivedDateTime": "no date"},
+            {"Subject": "no id", "ReceivedDateTime": "2026-11-27T10:00:00Z"}
+        ]});
+        let c = sent_counts(&list);
+        assert_eq!(c.len(), 2);
+        assert_eq!((c[0].id.as_str(), c[0].count, c[0].subject.as_str()), ("a", 2, "Plan"));
+        assert_eq!(c[1].count, 0);
+        assert!(sent_counts(&json!([])).is_empty());
     }
 
     #[test]

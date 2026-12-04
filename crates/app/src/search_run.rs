@@ -245,7 +245,7 @@ impl Shell {
         self.search_in_background(text, None, cx);
     }
 
-    fn search_in_background(
+    pub(crate) fn search_in_background(
         &mut self,
         text: String,
         wait: Option<Duration>,
@@ -267,8 +267,10 @@ impl Shell {
             .then(|| self.scope_folder())
             .flatten();
         let others: Vec<(String, Arc<Mutex<Store>>)> = if scope == SearchScope::All {
+            // with a group picked: only its accounts
             self.others
                 .iter()
+                .filter(|o| self.in_group_scope(&o.id))
                 .map(|o| (o.id.clone(), o.store.clone()))
                 .collect()
         } else {

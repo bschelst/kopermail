@@ -32,6 +32,10 @@ pub struct RulesForm {
     pub list: Vec<Rule>,
     pub loaded: bool,
     pub edit: Option<RuleEdit>,
+    /// imap or pop: the rules are kept and run in this app, not on a server
+    pub local: bool,
+    /// the account the list is of
+    pub account: String,
 }
 
 pub struct RuleEdit {
@@ -52,6 +56,9 @@ pub struct RuleEdit {
     pub mark_read: bool,
     pub flag: bool,
     pub stop: bool,
+    /// only local rules: to Focused (true) or Other (false)
+    pub focus: Option<bool>,
+    pub categories: Entity<InputState>,
     /// addresses for the field that has the focus, like the To of a mail
     pub suggestions: Vec<String>,
     pub suggest_for: Option<RuleAddress>,
@@ -239,11 +246,23 @@ impl Shell {
     }
 
     pub fn open_rules(&mut self, cx: &mut Context<Self>) {
+        let local = self.is_local_account(&self.active_id);
+        let account = self.active_id.clone();
+        // an other account was opened since: its own list
+        if self.forms.rules.as_ref().is_some_and(|f| f.account != account) {
+            self.forms.rules = None;
+        }
         let form = self.forms.rules.get_or_insert(RulesForm {
             list: Vec::new(),
             loaded: false,
             edit: None,
+            local,
+            account,
         });
+        if local {
+            self.reload_rules(cx);
+            return;
+        }
         if form.loaded || self.demo {
             return;
         }
@@ -251,6 +270,21 @@ impl Shell {
     }
 
     pub fn reload_rules(&mut self, cx: &mut Context<Self>) {
+        if self.forms.rules.as_ref().is_some_and(|f| f.local) {
+            let list: Vec<Rule> = self
+                .settings
+                .local_mail
+                .rules_of(&self.active_id)
+                .iter()
+                .enumerate()
+                .map(|(i, r)| crate::local_rules::to_rule(r, i))
+                .collect();
+            if let Some(f) = self.forms.rules.as_mut() {
+                f.list = list;
+                f.loaded = true;
+            }
+            return;
+        }
         self.server(
             "Loading rules",
             |h| async move { mail::mailbox::rules(&h).await },
@@ -309,6 +343,8 @@ impl Shell {
             mark_read: r.mark_read,
             flag: r.flag,
             stop: r.stop,
+            focus: r.focus,
+            categories: line(window, cx, "e.g. Shops, Bills", r.categories.join(", ")),
             suggestions: Vec::new(),
             suggest_for: None,
             lookup: None,
@@ -363,10 +399,15 @@ impl Shell {
             delete: e.delete,
             mark_read: e.mark_read,
             flag: e.flag,
-            categories: Vec::new(),
+            categories: words(&read(&e.categories)),
             stop: e.stop,
             complex: false,
+            focus: e.focus,
         };
+        if self.forms.rules.as_ref().is_some_and(|f| f.local) {
+            self.save_local_rule(rule, cx);
+            return;
+        }
         // check here so a bad rule gives a message before any call
         if let Err(err) = mail::mailbox::check_rule(&rule) {
             self.notice = Some(format!("{err:#}"));
@@ -391,6 +432,17 @@ impl Shell {
     }
 
     pub fn toggle_rule(&mut self, id: String, enabled: bool, cx: &mut Context<Self>) {
+        if self.forms.rules.as_ref().is_some_and(|f| f.local) {
+            self.change_local_rules(
+                move |list| {
+                    if let Some(r) = list.iter_mut().find(|r| r.id == id) {
+                        r.enabled = enabled;
+                    }
+                },
+                cx,
+            );
+            return;
+        }
         if let Some(r) = self
             .forms
             .rules
@@ -419,6 +471,10 @@ impl Shell {
     }
 
     fn delete_rule_now(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.forms.rules.as_ref().is_some_and(|f| f.local) {
+            self.change_local_rules(move |list| list.retain(|r| r.id != id), cx);
+            return;
+        }
         self.server(
             "Deleting the rule",
             move |h| async move { mail::mailbox::delete_rule(&h, &id).await },

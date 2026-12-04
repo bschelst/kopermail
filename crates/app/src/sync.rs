@@ -50,9 +50,12 @@ impl Shell {
         if full_tree {
             self.last_full_tree = Some(std::time::Instant::now());
         }
+        // reactions only exist on work accounts (not outlook.com, imap or pop)
+        let sent_reactions = self.kind_of(&self.active_id) == settings::AccountKind::Microsoft;
         let limits = SyncLimits {
             messages_per_folder: 50,
             full_tree,
+            sent_reactions,
             ..SyncLimits::default()
         };
         let task = self.rt.spawn(async move {
@@ -60,7 +63,11 @@ impl Shell {
             mail::sync(&handle, &store, limits).await
         });
         cx.spawn(async move |this, cx| {
-            let outcome = task.await;
+            let mut outcome = task.await;
+            let reacted = match &mut outcome {
+                Ok(Ok(r)) => r.sent_reactions.take(),
+                _ => None,
+            };
             let _ = this.update(cx, |shell, cx| {
                 shell.sync = match outcome {
                     Ok(Ok(r)) if r.failed_folders == 0 => {
@@ -81,7 +88,13 @@ impl Shell {
                 shell.reload_from_store();
                 if matches!(shell.sync, SyncStatus::Done(_)) {
                     shell.fill_short_list(cx);
+                    // imap and pop: Focused/Other and the rules of this app on the new mail
+                    let open = shell.active_id.clone();
+                    shell.after_local_sync(&open, cx);
                     shell.notify_new_mail(since, cx);
+                    if let Some(counts) = reacted {
+                        shell.check_sent_reactions(counts, cx);
+                    }
                     shell.auto_cleanup(cx);
                     // offline folders: what came new is fetched whole
                     let active = shell.active_id.clone();

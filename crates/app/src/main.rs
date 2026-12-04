@@ -1,14 +1,19 @@
 extern crate gpui_kit as gpui;
 
 mod account_edit;
+mod account_groups;
 mod att_actions;
 mod att_cards;
 mod hover_card;
 mod picviewer;
+mod docviewer;
+mod demo_docs;
+mod mbox_export;
 mod demo_pictures;
 mod account_menu;
 mod account_pick;
 mod accounts;
+mod auto_sync;
 mod perf;
 mod gateway;
 mod lock_guard;
@@ -27,6 +32,8 @@ mod compose;
 mod compose_tabs;
 mod demo;
 mod demo_accounts;
+mod demo_groups;
+mod demo_local;
 mod demo_cal;
 mod demo_more;
 mod devlog;
@@ -46,6 +53,7 @@ mod invite;
 mod invite_popup;
 mod langs;
 mod list_view;
+mod local_rules;
 mod lock;
 mod lock_pattern;
 mod mail_ops;
@@ -81,6 +89,8 @@ mod smime_store;
 mod smime_ui;
 mod print;
 mod quick_steps;
+mod reactions_note;
+mod receipt;
 mod remind;
 mod ribbon;
 mod settings;
@@ -100,6 +110,7 @@ mod todo;
 mod todo_view;
 mod tray;
 mod ui;
+mod unsubscribe;
 mod undo;
 mod views;
 
@@ -135,6 +146,7 @@ fn open_store(paths: &Paths, demo: bool) -> Result<(store::Store, CacheInfo)> {
     if demo {
         let mut s = store::Store::open_in_memory()?;
         demo::seed(&mut s, chrono::Utc::now().timestamp())?;
+        demo_docs::seed(&mut s);
         let info = CacheInfo {
             encrypted: false,
             key_in_file: false,
@@ -169,6 +181,34 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
             if open.starts_with("compose") {
                 s.open_compose(mail::ComposeKind::New, cx);
             }
+        }
+        // the mail with outlook reactions; "reaction-note" also the card of a new one,
+        // "reaction-bell" the bell open with it
+        "reactions" | "reaction-note" | "reaction-bell" => {
+            s.open_message("demo-2".into(), cx);
+            if open != "reactions" {
+                s.reaction_note(
+                    "Ann Peeters",
+                    Some(mail::reactions::ReactionKind::Like),
+                    Some("ann.peeters@example.com".into()),
+                    "demo-2",
+                    "Office closed on Friday",
+                    cx,
+                );
+                if open == "reaction-bell" {
+                    s.bell.toasts.clear();
+                    s.bell_panel = true;
+                }
+            }
+        }
+        // the newsletter with its Unsubscribe link, or the mail that asks a receipt
+        "unsubscribe" | "receipt" | "receipt-other" => {
+            let id = match open.as_str() {
+                "unsubscribe" => "demo-7",
+                "receipt" => "demo-3",
+                _ => "demo-4",
+            };
+            s.open_message(id.into(), cx);
         }
         // through open_section below, it makes the search box of the settings too
         "settings" | "storage" | "storage-kept" | "storage-cleanup" | "about" => {}
@@ -311,6 +351,8 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
                 }],
                 loaded: true,
                 edit: None,
+                local: false,
+                account: s.active_id.clone(),
             });
         }
         // the lock screen, to look at it (no real pin: nothing unlocks it in the demo)
@@ -462,6 +504,7 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
         other if crate::demo_more::run(s, other, cx) => {}
         other if crate::demo_stress::run(s, other, cx) => {}
         other if crate::demo_pictures::run(s, other, cx) => {}
+        other if crate::demo_docs::run(s, other, cx) => {}
         other if crate::settings::gateway_demo::run(s, other, cx) => {}
         // a mail the server refused, its card with Open again and Retry
         "outbox-refused" => s.demo_refused(cx),
@@ -472,11 +515,14 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
         "local-drafts-12" => s.demo_local_drafts(12, cx),
         // the welcome popup of a new install, which account first
         "onboarding" => s.onboarding = true,
+        // an imap account with Focused/Other and rules that run here
+        o if crate::demo_local::MODES.contains(&o) => crate::demo_local::setup(s, o, cx),
         _ => tracing::warn!("unknown --demo-open value"),
     });
     crate::demo_more::with_window(shell, &open, cx);
     crate::caldav::demo::with_window(shell, &open, cx);
     crate::settings::gateway_demo::with_window(shell, &open, cx);
+    crate::demo_local::with_window(shell, &open, cx);
     let section = match open.as_str() {
         "settings" => settings::Section::Appearance,
         "storage" => settings::Section::Storage,
@@ -664,6 +710,11 @@ fn skip_frame_generation_layer() {
 }
 
 fn main() -> Result<()> {
+    // the PDF preview runs in this binary started again as a worker: before any
+    // window, log or setting, it only talks over stdin and stdout
+    if std::env::args_os().nth(1).is_some_and(|a| a == docpreview::WORKER_ARG) {
+        std::process::exit(docpreview::run_worker());
+    }
     perf::start();
     // only print, no window and no second browser on the profile of the running one
     if std::env::args().any(|a| a == "--version" || a == "-V") {
@@ -765,6 +816,7 @@ fn main() -> Result<()> {
                 }
             };
             if demo {
+                shell.update(cx, |s, _| s.invites.extend(demo::list_extras()));
                 demo_open(&shell, cx);
                 perf::step("demo filled");
             } else {

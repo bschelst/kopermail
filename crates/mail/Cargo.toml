@@ -17,6 +17,7 @@ store.workspace = true
 tracing.workspace = true
 html2text = "0.16"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+ammonia = "4"
 
 [dev-dependencies]
 tempfile.workspace = true

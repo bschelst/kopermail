@@ -8,10 +8,11 @@ use gpui::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 
 use crate::local_drafts::LocalDraft;
-use crate::outbox_panel::{count_row, panel_frame, recipients_text};
+use crate::outbox_panel::{count_row, empty_row, panel_frame, recipients_text};
 use crate::state::Shell;
 use crate::theme::Palette;
 
@@ -92,31 +93,53 @@ impl Shell {
             .into_any_element()
     }
 
-    /// "Local drafts  n" under the Outbox row, only while there are some
+    /// "Local drafts  n" under the Outbox row, always there so it can be found
     pub(crate) fn local_drafts_folder_row(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let n = self.local.list.len();
-        if n == 0 {
-            return None;
-        }
+        let color = if n == 0 { p.muted } else { p.accent };
+        let on = self.selected_folder.as_deref() == Some(crate::accounts::LOCAL_DRAFTS)
+            && self.search_results.is_none();
         Some(
-            count_row("local-drafts-folder", IconName::Pencil, "Local drafts", n, p.accent, self.local.panel, p)
+            count_row("local-drafts-folder", IconName::Pencil, "Local drafts", n, color, on, p)
                 .on_click(cx.listener(|s, _, _, cx| {
-                    s.local.panel = !s.local.panel;
-                    s.outbox_panel = false;
-                    cx.notify();
+                    s.open_local_box(crate::accounts::LOCAL_DRAFTS, cx)
                 }))
+                .context_menu({
+                    let this = cx.entity().downgrade();
+                    move |menu, _, _| {
+                        let (a, b) = (this.clone(), this.clone());
+                        menu.item(PopupMenuItem::new("Open").icon(IconName::FolderOpen).on_click(
+                            move |_, _, cx| {
+                                let _ = a.update(cx, |s, cx| {
+                                    s.open_local_box(crate::accounts::LOCAL_DRAFTS, cx)
+                                });
+                            },
+                        ))
+                        .item(
+                            PopupMenuItem::new("Save to Drafts now")
+                                .icon(IconName::Upload)
+                                .on_click(move |_, _, cx| {
+                                    let _ = b.update(cx, |s, cx| s.local_drafts_upload_all(cx));
+                                }),
+                        )
+                    }
+                })
                 .into_any_element(),
         )
     }
 
     pub(crate) fn local_drafts_panel_layer(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.local.panel || self.local.list.is_empty() {
+        if !self.local.panel {
             return None;
         }
         // newest first, the one just written is on top
         let mut order: Vec<&LocalDraft> = self.local.list.iter().collect();
         order.sort_by(|a, b| b.updated.cmp(&a.updated).then(b.row.cmp(&a.row)));
-        let rows = order.iter().enumerate().map(|(i, d)| self.local_draft_row(i, d, p, cx)).collect();
+        let mut rows: Vec<AnyElement> =
+            order.iter().enumerate().map(|(i, d)| self.local_draft_row(i, d, p, cx)).collect();
+        if rows.is_empty() {
+            rows.push(empty_row("No local drafts. A draft lands here when the server can't take it.", p));
+        }
         let close = Button::new("ld-close").icon(IconName::Close).small().ghost().on_click(cx.listener(
             |s, _, _, cx| {
                 s.local.panel = false;

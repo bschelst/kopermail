@@ -342,6 +342,10 @@ impl Shell {
         };
         let card = crate::hover_card::layer("r", &m.id, |a, _| crate::hover_card::known_of(self, a), cx.entity().downgrade(), self.scale, p, cx);
         let addr_row = who.addr_row(p);
+        // Unsubscribe right after the address, like the big mail sites; on the name line
+        // when there is no address line
+        let unsub = self.unsubscribe_link(&m.id, p, cx).map(IntoElement::into_any_element);
+        let (unsub_line, unsub_addr) = if addr_row.is_some() { (None, unsub) } else { (unsub, None) };
         let sender = h_flex()
             .flex_1()
             .min_w_0()
@@ -361,7 +365,8 @@ impl Shell {
                         .text_color(p.danger)
                         .child("Unverified"),
                 )
-            });
+            })
+            .children(unsub_line);
         let hidden = actions_hidden(self.head_w.get() - SENDER_KEEP, self.ai_on());
         let date = div()
             .flex_none()
@@ -389,7 +394,15 @@ impl Shell {
                     .child(self.quick_actions(m, hidden, p, cx)),
             )
             // the address under the name over the whole width, its domain always whole
-            .children(addr_row)
+            .children(addr_row.map(|a| {
+                // Unsubscribe at the right end, above the date, out of the way of the address
+                h_flex()
+                    .min_w_0()
+                    .gap_3()
+                    .items_center()
+                    .child(div().flex_1().min_w_0().child(a))
+                    .children(unsub_addr)
+            }))
             .child(
                 h_flex()
                     .gap_3()
@@ -402,7 +415,15 @@ impl Shell {
                             .text_color(p.muted)
                             .children(self.people_block(cx)),
                     )
-                    .child(date),
+                    // the reactions under the date, like outlook
+                    .child(
+                        v_flex()
+                            .flex_none()
+                            .items_end()
+                            .gap_1()
+                            .child(date)
+                            .children(self.reactions_line(&m.id, p, cx)),
+                    ),
             );
         // the subject is above the card, see reader_body
         let header = v_flex()

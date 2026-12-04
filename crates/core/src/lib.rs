@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod focus;
 pub mod search_query;
+pub mod sender_auth;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Folder {
@@ -61,6 +63,9 @@ pub struct MessageSummary {
     /// what I did with it last: 0 nothing, 1 replied, 2 forwarded
     #[serde(default)]
     pub verb: u8,
+    /// sender check of the receiving server, see `sender_auth`: 0 not known, 1 passed, 2 failed
+    #[serde(default)]
+    pub sender_auth: u8,
 }
 
 fn yes() -> bool {
@@ -92,6 +97,7 @@ impl Default for MessageSummary {
             invite: false,
             size: 0,
             verb: 0,
+            sender_auth: 0,
         }
     }
 }

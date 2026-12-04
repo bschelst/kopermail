@@ -378,16 +378,26 @@ jobs:
               missing+=("$label")
             fi
           }
+          # windows: the exe in a zip, a bare exe from the web gets warnings in edge
+          take_zip() {
+            local src="$1" dest="$2" label="$3"
+            if [[ -f "$src" ]]; then
+              zip -j -X -q "$dest" "$src"
+            else
+              echo "missing $label" >&2
+              missing+=("$label")
+            fi
+          }
           if [[ -f dist/kopermail-linux-amd64/kopermail ]]; then
             chmod +x dist/kopermail-linux-amd64/kopermail
             tar -czf "release/kopermail-$ver-linux-amd64.tar.gz" -C dist/kopermail-linux-amd64 kopermail
           else
             missing+=("linux-amd64")
           fi
-          take dist/kopermail-windows-amd64/kopermail.exe "release/kopermail-$ver-windows-amd64.exe" "windows-amd64"
-          take dist/kopermail-windows-arm64/kopermail.exe "release/kopermail-$ver-windows-arm64.exe" "windows-arm64"
+          take_zip dist/kopermail-windows-amd64/kopermail.exe "release/kopermail-$ver-windows-amd64.zip" "windows-amd64"
+          take_zip dist/kopermail-windows-arm64/kopermail.exe "release/kopermail-$ver-windows-arm64.zip" "windows-arm64"
           take dist/kopermail-macos/kopermail-macos.zip "release/kopermail-$ver-macos-arm64.zip" "macos"
-          # the gateway: tarballs keep the executable bit, windows gets the exe
+          # the gateway: tarballs keep the executable bit, windows gets the exe in a zip
           for os in linux-amd64 macos-arm64; do
             bin="dist/kopermail-gateway-$os/kopermail-gateway"
             if [[ -f "$bin" ]]; then
@@ -397,8 +407,8 @@ jobs:
               missing+=("gateway-$os")
             fi
           done
-          take dist/kopermail-gateway-windows-amd64/kopermail-gateway.exe "release/kopermail-gateway-$ver-windows-amd64.exe" "gateway-windows-amd64"
-          take dist/kopermail-gateway-windows-arm64/kopermail-gateway.exe "release/kopermail-gateway-$ver-windows-arm64.exe" "gateway-windows-arm64"
+          take_zip dist/kopermail-gateway-windows-amd64/kopermail-gateway.exe "release/kopermail-gateway-$ver-windows-amd64.zip" "gateway-windows-amd64"
+          take_zip dist/kopermail-gateway-windows-arm64/kopermail-gateway.exe "release/kopermail-gateway-$ver-windows-arm64.zip" "gateway-windows-arm64"
           shopt -s nullglob
           packages=(dist/kopermail-linux-packages/*)
           if (( ${#packages[@]} )); then

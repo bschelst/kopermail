@@ -30,9 +30,12 @@ pub(crate) fn prompt(quoted: &str, notes: &str) -> String {
         "Write a short, friendly reply to the mail below, in the language of that mail."
             .to_owned()
     } else {
+        // the writer's own text decides the language: a dutch note on a english mail
+        // came back in english, that was not asked
         format!(
-            "Write a reply to the mail below, in the language of that mail. Use these notes \
-             of the writer for what the reply must say:\n{notes}"
+            "Write a reply to the mail below, in the language of the writer's notes (not the \
+             language of the quoted mail). Use these notes of the writer for what the reply \
+             must say:\n{notes}"
         )
     };
     format!(
@@ -50,6 +53,7 @@ mod tests {
     fn notes_go_in_the_prompt_and_an_empty_one_asks_for_a_short_reply() {
         let p = prompt("From: a@example.com\nHi", "  ok for friday ");
         assert!(p.contains("ok for friday"), "{p}");
+        assert!(p.contains("language of the writer's notes"), "{p}");
         assert!(p.ends_with("From: a@example.com\nHi"), "{p}");
         let p = prompt("From: a@example.com\nHi", "   ");
         assert!(p.starts_with("Write a short, friendly reply"), "{p}");

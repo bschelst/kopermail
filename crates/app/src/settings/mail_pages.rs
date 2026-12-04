@@ -262,17 +262,22 @@ impl Shell {
     }
 
     pub(super) fn page_rules(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let local = self.forms.rules.as_ref().is_some_and(|f| f.local);
         let mut page = v_flex()
             .gap_2()
             .child(ui::heading("Rules", p))
             .child(ui::caption(
-                "Inbox rules run on the server. Rules with parts this app does not know are shown, but only Microsoft 365 on the web can change them.",
+                if local {
+                    "These rules run in Kopermail, only while it is open. They sort new mail in the Inbox, in this order."
+                } else {
+                    "Inbox rules run on the server. Rules with parts this app does not know are shown, but only Microsoft 365 on the web can change them."
+                },
                 p,
             ));
         let Some(form) = &self.forms.rules else {
             return page.child(ui::caption("Loading...", p));
         };
-        if !form.loaded && !self.demo {
+        if !form.loaded && !self.demo && !local {
             page = page.child(ui::caption(
                 if matches!(self.session, outlook_core::SessionState::Ready { .. }) {
                     "Loading..."
@@ -284,7 +289,18 @@ impl Shell {
         }
         // while a rule is open in the editor there is no second new one
         page = page.when(form.edit.is_none(), |page| page.child(
-            h_flex().justify_end().gap_2().child(
+            h_flex().justify_end().gap_2()
+            .when(local && !form.list.is_empty(), |d| d.child(
+                Button::new("rule-run")
+                    .label("Run rules now")
+                    .small()
+                    .outline()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.ask_run_rules_now(cx);
+                        cx.notify();
+                    })),
+            ))
+            .child(
                 Button::new("rule-new")
                     .label("New rule")
                     .small()
@@ -340,7 +356,18 @@ impl Shell {
                 does.push("mark read".into());
             }
             if r.flag {
-                does.push("high importance".into());
+                does.push(if local { "flag" } else { "high importance" }.into());
+            }
+            if !r.categories.is_empty() {
+                does.push(format!("category {}", r.categories.join(", ")));
+            }
+            match r.focus {
+                Some(true) => does.push("to Focused".into()),
+                Some(false) => does.push("to Other".into()),
+                None => {}
+            }
+            if r.stop && local {
+                does.push("stop".into());
             }
             if !r.forward_to.is_empty() {
                 does.push(format!("forward to {}", r.forward_to.join(", ")));
@@ -382,6 +409,15 @@ impl Shell {
                                     ))
                                 }),
                         )
+                        .when(local && i > 0, |d| {
+                            let id = r.id.clone();
+                            d.child(ui::button(("rule-up", i), "Up", p, false).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.move_local_rule_up(id.clone(), cx);
+                                    cx.notify();
+                                }),
+                            ))
+                        })
                         .when(!r.complex, |d| {
                             d.child(ui::button(("rule-edit", i), "Edit", p, false).on_click(
                                 cx.listener(move |this, _, window, cx| {
@@ -482,6 +518,36 @@ impl Shell {
                 p,
             )
         };
+        let local = self.forms.rules.as_ref().is_some_and(|f| f.local);
+        let focus = e.focus;
+        let focus_label = |f: Option<bool>| match f {
+            None => "Leave Focused or Other",
+            Some(true) => "Move to Focused",
+            Some(false) => "Move to Other",
+        };
+        let this = cx.entity().downgrade();
+        let focus_menu = Button::new("rule-focus")
+            .label(focus_label(focus))
+            .small()
+            .outline()
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                [None, Some(true), Some(false)].into_iter().fold(menu, |menu, f| {
+                    let t = this.clone();
+                    menu.item(PopupMenuItem::new(focus_label(f)).checked(f == focus).on_click(
+                        move |_, _, cx| {
+                            let _ = t.update(cx, |s, cx| {
+                                if let Some(e) =
+                                    s.forms.rules.as_mut().and_then(|f| f.edit.as_mut())
+                                {
+                                    e.focus = f;
+                                }
+                                cx.notify();
+                            });
+                        },
+                    ))
+                })
+            });
         let this = cx.entity().downgrade();
         let me = e.me;
         let me_menu = Button::new("rule-me")
@@ -546,14 +612,14 @@ impl Shell {
                     ))
                     .child(flag(
                         "rule-imp",
-                        "Set high importance",
+                        if local { "Flag it" } else { "Set high importance" },
                         e.flag,
                         |e| e.flag = !e.flag,
                         cx,
                     ))
                     .child(flag(
                         "rule-delete",
-                        "Delete it",
+                        if local { "Delete it (to Deleted Items)" } else { "Delete it" },
                         e.delete,
                         |e| e.delete = !e.delete,
                         cx,
@@ -566,7 +632,12 @@ impl Shell {
                         cx,
                     )),
             )
-            .child(address("Forward to", RuleAddress::ForwardTo, cx))
+            .when(local, |d| {
+                d.child(field("Categories", &e.categories))
+                    .child(ui::row("Focused Inbox", None, focus_menu, p))
+            })
+            // forwarding needs the server, a local rule does not send mail
+            .when(!local, |d| d.child(address("Forward to", RuleAddress::ForwardTo, cx)))
             // on or off is about the whole rule, not one of the actions
             .child(
                 ui::toggle_row(

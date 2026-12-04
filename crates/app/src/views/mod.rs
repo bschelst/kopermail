@@ -2,6 +2,7 @@
 
 mod archive_pane;
 mod pst_dialog;
+mod mbox_card;
 mod pst_pane;
 pub(crate) mod avatar;
 pub(crate) mod boxtext;
@@ -9,6 +10,7 @@ pub(crate) mod conv;
 pub(crate) mod drag;
 pub(crate) mod find;
 pub(crate) mod folders;
+mod group_pane;
 mod folder_filter;
 pub(crate) mod folder_pick;
 pub(crate) mod people_fit;
@@ -33,6 +35,7 @@ mod rail;
 mod plain_select;
 pub(crate) mod reader;
 mod reader_head;
+mod reactions_line;
 pub(crate) mod reader_subject;
 mod rich;
 mod row_menu;

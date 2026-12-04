@@ -4,7 +4,6 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use gpui::{Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div};
-use gpui_kit::component::{Disableable as _, Sizable as _};
 use settings::{EmojiLook, EmojiStyle, MAX_TONE};
 
 use crate::state::Shell;
@@ -56,7 +55,7 @@ pub(crate) fn pick_font(style: EmojiStyle, installed: &[String]) -> (Option<&'st
 }
 
 /// The installed families, asked once: the system takes a while to list them.
-fn font_names(cx: &gpui::App) -> &'static [String] {
+pub(crate) fn font_names(cx: &gpui::App) -> &'static [String] {
     static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     NAMES.get_or_init(|| cx.text_system().all_font_names())
 }
@@ -80,7 +79,7 @@ impl Shell {
     pub(crate) fn emoji_rows(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let look = self.settings.appearance.emoji;
         let names = font_names(cx);
-        let mut styles = div().flex().gap_1();
+        let mut styles = div().flex().items_center().gap_1();
         for (i, st) in EmojiStyle::ALL.iter().copied().enumerate() {
             styles = styles.child(ui::segment(("emoji-style", i), st.label(), p, look.style == st).on_click(
                 cx.listener(move |this, _, _, cx| {
@@ -96,13 +95,13 @@ impl Shell {
             && !crate::emoji_font_get::done()
         {
             let busy = crate::emoji_font_get::busy();
-            styles = styles.child(
-                gpui_kit::component::button::Button::new("emoji-font-get")
-                    .label(if busy { "Installing..." } else { "Install Noto Emoji (2 MB)" })
-                    .small()
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, _, cx| this.install_emoji_font(cx))),
-            );
+            // the same box look as the Colour / Black & white segments next to it
+            let label = if busy { "Installing..." } else { "Install Noto Emoji (2 MB)" };
+            let mut get = ui::segment("emoji-font-get", label, p, false);
+            if !busy {
+                get = get.on_click(cx.listener(|this, _, _, cx| this.install_emoji_font(cx)));
+            }
+            styles = styles.child(get);
         }
         let note = match (font, fell_back) {
             (Some(f), false) => format!("Drawn with {f}. A change shows after a restart of Kopermail."),
@@ -122,29 +121,33 @@ impl Shell {
         };
         // the hands in the mail text family: its fallback finds the colour emoji font.
         // The ui font drew boxes, and naming the emoji font itself does too
-        let mut tones = div().flex().flex_wrap().gap_1();
-        if let Some(f) = crate::compose::emoji_part::known_text_family() {
-            tones = tones.font_family(f);
-        }
-        for t in 0..=MAX_TONE {
-            tones = tones.child(
-                ui::segment(("emoji-tone", t as usize), toned(TONE_SAMPLE, t), p, look.tone() == t)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        set_tone(t);
-                        this.update_settings(|s| s.appearance.emoji.tone = t, cx);
-                    })),
-            );
-        }
-        div()
+        let mut out = div()
             .flex()
             .flex_col()
-            .child(ui::row("Emoji", Some(&note), styles, p))
-            .child(ui::row(
+            .child(ui::row("Emoji", Some(&note), styles, p));
+        // skin tone only applies to colour emoji; in black & white it does nothing
+        if look.style == EmojiStyle::Colour {
+            let mut tones = div().flex().flex_wrap().gap_1();
+            if let Some(f) = crate::compose::emoji_part::known_text_family() {
+                tones = tones.font_family(f);
+            }
+            for t in 0..=MAX_TONE {
+                tones = tones.child(
+                    ui::segment(("emoji-tone", t as usize), toned(TONE_SAMPLE, t), p, look.tone() == t)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            set_tone(t);
+                            this.update_settings(|s| s.appearance.emoji.tone = t, cx);
+                        })),
+                );
+            }
+            out = out.child(ui::row(
                 "Skin tone",
                 Some("For hands and people put in from the emoji picker"),
                 tones,
                 p,
-            ))
+            ));
+        }
+        out
     }
 }
 

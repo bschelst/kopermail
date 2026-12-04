@@ -197,6 +197,13 @@ impl Shell {
             events,
             recent: self.jump.recent.clone(),
             now: chrono::Utc::now().timestamp(),
+            groups: self
+                .settings
+                .account_groups
+                .groups
+                .iter()
+                .map(|g| (g.id.clone(), g.name.clone()))
+                .collect(),
         }
     }
 
@@ -289,6 +296,10 @@ impl Shell {
             }
             Target::Settings(s) => self.open_section(s, window, cx),
             Target::Command(c) => self.jump_command(c, window, cx),
+            Target::Group(g) => {
+                self.go_module(View::Mail, window, cx);
+                self.choose_group(g, cx);
+            }
         }
         cx.notify();
     }

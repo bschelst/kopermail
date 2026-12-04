@@ -45,7 +45,15 @@ actions!(
         Module5,
         Module6,
         Module7,
-        ShowShortcuts
+        ShowShortcuts,
+        GroupAll,
+        GroupNext,
+        GroupPrev,
+        Group1,
+        Group2,
+        Group3,
+        Group4,
+        Group5
     ]
 );
 
@@ -259,9 +267,9 @@ impl Shell {
             let refused = self.outbox_refused();
             let raised = p.raised;
             let label = if refused > 0 {
-                format!("Outbox ({n}), {refused} not sent")
+                format!("Local outbox ({n}), {refused} not sent")
             } else {
-                format!("Outbox ({n})")
+                format!("Local outbox ({n})")
             };
             bar = bar.child(
                 div()
@@ -280,7 +288,7 @@ impl Shell {
                     .child(label)
                     .tooltip(|window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(
-                            "Mail that waits in the local Outbox. Click to see it, open it again, send it now or delete it",
+                            "Mail that waits in the Local outbox. Click to see it, open it again, send it now or delete it",
                         )
                         .build(window, cx)
                     }),
@@ -505,8 +513,8 @@ impl Shell {
         let right = h_flex()
             .gap_2()
             .occlude()
-            .child(self.bell_button(p, cx))
             .children(who)
+            .child(self.bell_button(p, cx))
             .child(
                 Button::new("open-settings")
                     .icon(gpui_kit::assets::IconName::Settings)
@@ -776,6 +784,15 @@ impl Shell {
             }))
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| this.jump_to_search(window, cx)))
             .on_action(cx.listener(|this, _: &QuickJump, window, cx| this.open_jump(window, cx)))
+            // account groups, no keys out of the box: a user can give them one
+            .on_action(cx.listener(|this, _: &GroupAll, _, cx| this.choose_group(None, cx)))
+            .on_action(cx.listener(|this, _: &GroupNext, _, cx| this.step_group(true, cx)))
+            .on_action(cx.listener(|this, _: &GroupPrev, _, cx| this.step_group(false, cx)))
+            .on_action(cx.listener(|this, _: &Group1, _, cx| this.choose_group_nr(0, cx)))
+            .on_action(cx.listener(|this, _: &Group2, _, cx| this.choose_group_nr(1, cx)))
+            .on_action(cx.listener(|this, _: &Group3, _, cx| this.choose_group_nr(2, cx)))
+            .on_action(cx.listener(|this, _: &Group4, _, cx| this.choose_group_nr(3, cx)))
+            .on_action(cx.listener(|this, _: &Group5, _, cx| this.choose_group_nr(4, cx)))
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "escape" {
                     this.escape_pressed(cx);
@@ -830,8 +847,10 @@ impl Shell {
             .children(self.search_folder_dialog_layer(&p, cx))
             .children(self.pst_dialog_layer(&p, cx))
             .children(self.jump_layer(&p, window, cx))
+            .children(self.mbox_card_layer(&p, cx))
             .children(self.dialog_layer(&p, cx))
             .children(self.viewer_layer(cx))
+            .children(self.doc_viewer_layer(cx))
     }
 }
 
@@ -1034,6 +1053,19 @@ impl Render for Shell {
         self.apply_search_ai(window, cx);
         if self.lock.locked {
             return self.lock_screen(window, cx);
+        }
+        // the Outbox or Local drafts open: their list follows the lists here, they
+        // change in many places (a send, a save) without a reload of the folder
+        if self.in_local_box() && self.search_results.is_none() {
+            let rows = self.local_box_rows();
+            // not the time: an Outbox row has none of its own, it takes now
+            let same = rows.len() == self.messages.len()
+                && rows.iter().zip(&self.messages).all(|(a, b)| {
+                    a.id == b.id && a.subject == b.subject && a.preview == b.preview && a.to == b.to
+                });
+            if !same {
+                self.messages = rows;
+            }
         }
         // every mouse move and key press counts as being there (auto lock)
         gpui::div()

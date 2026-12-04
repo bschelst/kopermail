@@ -1,31 +1,37 @@
 //! User settings, stored as json in the config dir.
 
+mod account_groups;
 mod dav;
 mod emoji;
 mod folder_prefs;
 mod list_columns;
+mod local_rules;
 mod model;
 mod panes;
 mod pgp;
 mod search_folders;
 mod shortcuts;
 mod smime;
+mod sync_plan;
 mod templates;
 
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+pub use account_groups::*;
 pub use dav::*;
 pub use emoji::*;
 pub use folder_prefs::*;
 pub use list_columns::*;
+pub use local_rules::*;
 pub use model::*;
 pub use panes::*;
 pub use pgp::*;
 pub use search_folders::*;
 pub use shortcuts::*;
 pub use smime::*;
+pub use sync_plan::*;
 pub use templates::*;
 
 const FILE_NAME: &str = "settings.json";
