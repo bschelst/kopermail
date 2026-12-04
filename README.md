@@ -364,7 +364,8 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
 - Day, work week, week and month, and a split view per calendar
 - A second time zone, public holidays for Belgium, the Netherlands, Luxembourg, Germany, France, the UK and the US
 - Add and remove calendars, shared calendars, a filter
-- The meetings of all accounts in one calendar
+- The meetings of all accounts in one calendar, or of one account group (Groups in the ribbon).
+  When the open account is not in the group you pick, the calendar moves to an account that is
 - CalDAV calendars next to the Outlook ones, see Calendars and contacts below
 - Answer invitations, a chip with your next meeting, reminders
 - Drag over the half hours you want, or click one and Shift+click another. A double click, New
@@ -400,6 +401,12 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
 - Contacts with favorites, sorting by first or last name, edit and delete
 - CardDAV address books next to your Outlook contacts
 - The org chart: managers, peers and reports, with title, office, phone and location. Click through or look someone up
+- Hover a name in a mail for the people card, like new Outlook: photo, job title and department,
+  the Teams status, out of office, contact details and the manager. Click the manager for their
+  card. Work accounts only, the directory and the status come from Microsoft 365
+- A coloured dot with the Teams status (available, busy, away, offline) on the people card and
+  on your own picture at the top. The status is asked again every two minutes. Settings >
+  General, Teams presence, switches it off, then nothing is asked at all
 
 <p align="center">
   <img src="docs/screenshots/people.png" width="720" alt="The People page: contacts in A to Z groups and the contact card at the right">
@@ -420,6 +427,8 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
 - Home with cards of your latest files and the recent list, filtered by kind or by name and person
 - My files with its folders, and the files others shared with you
 - Open a file with its program, download it, or open it in the browser
+- On a personal account (outlook.com) Microsoft refuses OneDrive to the session, the page says
+  so instead of staying empty
 
 ### Accounts
 
@@ -434,6 +443,9 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
 - Pop3 takes the mails off the server into this computer. You choose to keep a copy on the
   server, to remove it after some days, or to remove it when you delete it here
 - Your own order, names and colours
+- Org Explorer, OneDrive, To Do and People belong to one account. With more accounts a button
+  in the tab line of the page (on every tab, at the right) picks which one. The calendar has
+  the same button in the same place
 - View account opens the account page that fits: My Account for work, account.microsoft.com
   for a personal account
 - Quiet hours per account: no notifications or sounds for an hour, until tomorrow, or for good
@@ -508,7 +520,7 @@ the sign-in, and Kopermail keeps the sign-in in the keyring.
 #### Calendars and contacts (CalDAV and CardDAV)
 
 Calendars and address books of Nextcloud, Radicale, Baikal, SOGo, iCloud, Fastmail and other
-servers show next to the Outlook ones in Calendar and People. Add one in Settings > Account,
+servers show next to the Outlook ones in Calendar and People. Add one in Settings > Calendar,
 Calendars & contacts: give the server address, or only your mail address and Kopermail finds
 the server. Then pick the calendars and address books to show. An imap or pop3 account can lend
 its login. They sync at the start, every few minutes and when you ask, and a copy stays in the
@@ -667,8 +679,12 @@ shows the exact values for Kopermail with a copy button. In a terminal on any sy
 `kopermail-gateway setup` asks the same questions. Both write the same files as `init` and
 `user add`.
 
-Then in Kopermail, under Settings > Gateway, fill in the address, the fingerprint, the user
-and the password. Press Test connection, and switch on the accounts that need it. The
+Then in Kopermail, under Settings > Gateways, fill in the address, the fingerprint, the user
+and the password. Press Test connection, and switch on the accounts that need it. You can have
+up to five gateways, each with a name, for example one per customer. One is the default for
+new accounts, and every account picks its own. Two gateways can not share the same address
+and port. The password sits in the system keyring, and when you change the address or the
+fingerprint of a gateway Kopermail asks for it again. The
 address and the fingerprint are also in `connection.txt` in the data folder (tray: Show
 connection details).
 
