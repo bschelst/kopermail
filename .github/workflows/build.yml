@@ -6,7 +6,6 @@ name: Build
 
 # Builds run for tags (the release assets); pushes are tested in test.yml.
 # A `v*` tag also publishes a GitHub release; a tag with `-` (v0.2.0-rc.1) is a pre-release.
-# nightly.yml starts it with workflow_dispatch on a nightly tag.
 on:
   push:
     tags: ['*']

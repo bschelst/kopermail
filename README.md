@@ -702,9 +702,6 @@ When no mail was opened for 5 minutes it closes again, which gives back some 450
 helpers. On X11 the frame timer stops when nothing on screen changes, like it does on
 Wayland, so an idle window stops drawing frames.
 
-Nightly builds of `main` are tagged `v<next>-nightly.<date>` and marked as pre-release. The
-seven newest stay up.
-
 ## Build from source
 
 You need a recent stable Rust toolchain. On Debian or Ubuntu, install the headers first:

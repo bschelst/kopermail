@@ -2,10 +2,23 @@
 name: Test
 
 # Tests gate pushes to main and pull requests; releases build from tags in build.yml.
+# a push or pull request that only touch docs or screenshots dont run the tests, they can not change from it
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES'
+      - '.gitignore'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES'
+      - '.gitignore'
   workflow_dispatch:
 
 permissions:
@@ -19,20 +32,6 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  scripts:
-    name: Release scripts
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          # no git token left on disk for the steps after it
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-
-      - name: Tests
-        run: cd .github/scripts && python3 -m unittest -v
-
   linux:
     name: Linux
     runs-on: ubuntu-latest
