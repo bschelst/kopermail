@@ -281,6 +281,13 @@ impl Shell {
             if new.address.is_empty() {
                 // all fields cleared: no gateway here anymore, its password goes too
                 crate::gateway::delete_password(id);
+            } else if t.password.is_empty()
+                && (!settings::same_address(&new.address, &saved.address)
+                    || new.fingerprint != saved.fingerprint)
+                && !saved.address.is_empty()
+            {
+                // the kept password may not go to an other server without asking
+                return Err("An other address or fingerprint needs the password again".into());
             } else if !t.password.is_empty() {
                 crate::gateway::set_password(id, &t.password)
                     .map_err(|e| format!("The password could not go in the keyring: {e}"))?;

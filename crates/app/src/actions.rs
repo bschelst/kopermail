@@ -56,7 +56,11 @@ impl Shell {
                 match outcome {
                     Ok(Ok(v)) => then(shell, v, cx),
                     Ok(Err(e)) => {
-                        tracing::warn!("{what} failed: {e:#}");
+                        // the answer of the server can hold addresses or subjects: in the
+                        // normal log only up to the status, the rest in debug
+                        let full = format!("{e:#}");
+                        tracing::warn!("{what} failed: {}", log_safe(&full));
+                        tracing::debug!("{what} failed: {full}");
                         shell.notice = Some(format!("{what} failed: {e:#}"));
                     }
                     Err(e) => shell.notice = Some(format!("{what} crashed: {e}")),
@@ -396,5 +400,28 @@ mod server_folder_tests {
         assert!(!is_server_folder(&format!("{}x", mail::archive::FOLDER_PREFIX)));
         assert!(!is_server_folder(""));
         assert!(is_server_folder("AAMkAGI2TG93AAA="));
+    }
+}
+
+/// An error up to its http status ("/x gave http 400"), the server text after it cut.
+fn log_safe(err: &str) -> &str {
+    const MARK: &str = "gave http ";
+    match err.find(MARK) {
+        Some(i) => {
+            let end = i + MARK.len();
+            let digits = err[end..].bytes().take_while(u8::is_ascii_digit).count();
+            &err[..end + digits]
+        }
+        // no server answer in it (a timeout, no network): all of it
+        None => err,
+    }
+}
+
+#[cfg(test)]
+mod log_safe_tests {
+    #[test]
+    fn the_server_text_stays_out_of_the_log() {
+        assert_eq!(super::log_safe("POST /contacts gave http 400: {\"error\":\"a@b.com\"}"), "POST /contacts gave http 400");
+        assert_eq!(super::log_safe("timeout: the page did not answer"), "timeout: the page did not answer");
     }
 }

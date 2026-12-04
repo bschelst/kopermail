@@ -261,8 +261,10 @@ pub fn regional_loki_in(answer: &str, page_host: &str) -> Option<String> {
     let mut from = 0;
     while let Some(i) = text[from..].find(TAIL).map(|i| i + from) {
         from = i + TAIL.len();
-        let start = text[..i]
-            .rfind(|c: char| !c.is_ascii_lowercase())
+        // on bytes: a letter outside ascii before it may not cut a char in two
+        let start = text.as_bytes()[..i]
+            .iter()
+            .rposition(|b| !b.is_ascii_lowercase())
             .map_or(0, |j| j + 1);
         let host = format!("{}{TAIL}", &text[start..i]);
         let host = if page_host.ends_with(".mcas.ms") { format!("{host}.mcas.ms") } else { host };
@@ -811,6 +813,8 @@ mod tests {
         // no region in it, or a region that is no region
         assert_eq!(regional_loki_in(r#"{"u":"https://loki.delve.office.com"}"#, "outlook.office.com"), None);
         assert_eq!(regional_loki_in("toolongregion.loki.delve.office.com", "outlook.office.com"), None);
+        // a non ascii letter in front is no panic, only no region
+        assert_eq!(regional_loki_in("é.loki.delve.office.com éabc.loki.delve.office.com", "outlook.office.com").as_deref(), Some("abc.loki.delve.office.com"));
         // the config only goes to the path we know
         assert!(loki_path(LOKI_CONFIG).is_some());
         assert!(loki_path(&format!("{LOKI_CONFIG}?x=1")).is_none());

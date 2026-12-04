@@ -196,10 +196,16 @@ pub fn to_pic(bytes: &[u8]) -> Option<Arc<Pic>> {
     if bytes.len() > 4 * 1024 * 1024 {
         return None;
     }
-    let img = image::load_from_memory(bytes).ok()?;
-    if img.width() > 4096 || img.height() > 4096 {
+    // the size from the header first: a small file that says it is huge is not decoded
+    let (w, h) = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    if w > 4096 || h > 4096 {
         return None;
     }
+    let img = image::load_from_memory(bytes).ok()?;
     // a square from the middle, the circle crops it like outlook
     let side = img.width().min(img.height());
     let x = (img.width() - side) / 2;
