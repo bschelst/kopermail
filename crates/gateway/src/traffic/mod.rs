@@ -276,8 +276,9 @@ impl Traffic {
         }
     }
 
-    /// All users together, for the tests: kopermail itself only gets snapshot_for
-    #[cfg(test)]
+    /// All users together: for the statistics window of the tray on windows (the
+    /// admin of the gateway itself), and the tests. Kopermail only gets snapshot_for
+    #[cfg(any(test, windows))]
     pub fn snapshot(&self, now: u64) -> GatewayStats {
         let inner = self.lock();
         let conns = inner.live.values().map(conn_stat).collect();
@@ -392,7 +393,7 @@ mod tests {
         assert!(nobody.conns.is_empty());
         assert_eq!(nobody.since_start, Bytes::default());
         assert_eq!(nobody.today(), Bytes::default());
-        // all together still adds up
+        // the tray of the gateway (windows) still sees all
         assert_eq!(t.snapshot(T0).since_start, Bytes::new(510, 0));
     }
 
