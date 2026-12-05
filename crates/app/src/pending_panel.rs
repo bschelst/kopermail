@@ -169,13 +169,15 @@ pub(crate) fn panel(
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .child(div().truncate().text_sm().child(SharedString::from(r.title.clone())))
+                        // wraps on two lines iso cut off, a long subject or reason stays readable
+                        .child(div().line_clamp(2).text_ellipsis().text_sm().child(SharedString::from(r.title.clone())))
                         .child(
                             div()
                                 .id(("pending-detail", i))
-                                .truncate()
+                                .line_clamp(3)
+                                .text_ellipsis()
                                 .text_xs()
-                                .text_color(if err.is_some() { p.warning } else { p.muted })
+                                .text_color(if err.is_some() { p.warning_text() } else { p.muted })
                                 .child(SharedString::from(r.detail.clone()))
                                 .when_some(err, |d, e| {
                                     let e = SharedString::from(e);

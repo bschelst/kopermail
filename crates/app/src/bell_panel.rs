@@ -12,6 +12,7 @@ use gpui::{
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 
 use crate::bell::{BellFilter, BellItem, BellTarget};
@@ -22,8 +23,34 @@ impl Shell {
     /// The bell: the panel opens and closes, what was new is seen now.
     pub(crate) fn toggle_bell_panel(&mut self, cx: &mut Context<Self>) {
         self.bell_panel = !self.bell_panel;
+        if self.bell_panel && self.demo {
+            self.fill_demo_bell();
+        }
         self.bell.unseen = 0;
         cx.notify();
+    }
+
+    /// The demo has no new mail coming in: made-up notifications of the mails in the
+    /// list, more then fit, so the panel shows how it scrolls.
+    fn fill_demo_bell(&mut self) {
+        if !self.bell.items.is_empty() {
+            return;
+        }
+        let now = chrono::Utc::now().timestamp();
+        let mails: Vec<_> = self.messages.iter().take(6).cloned().collect();
+        let rows: Vec<_> = mails.iter().cycle().take(12).enumerate().collect();
+        // oldest first in, so the newest is on top
+        for (i, m) in rows.into_iter().rev() {
+            let ago = i64::try_from(i).unwrap_or(0) * 47 * 60;
+            self.bell.push(crate::bell::BellItem {
+                when: now - ago,
+                title: m.from.clone(),
+                text: m.subject.clone(),
+                target: crate::bell::BellTarget::Mail(m.id.clone()),
+                mention: m.mentioned,
+                from_address: None,
+            });
+        }
     }
 
     pub(crate) fn bell_panel_view(
@@ -81,8 +108,10 @@ impl Shell {
                     .id("bell-list")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .child(body),
+                    .child(body)
+                    // a scrollbar to see and drag, the list had only the wheel and
+                    // nothing said there was more under it
+                    .overflow_y_scrollbar(),
             );
         // the whole window under it: a click outside (also on the bell) closes it
         let layer = div()

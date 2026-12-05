@@ -28,6 +28,18 @@ pub struct Palette {
     pub warning: Hsla,
 }
 
+impl Palette {
+    /// The warning color for text. On a light background the orange of the theme is
+    /// to light to read, there it gets darker (same hue). Dark themes keep it.
+    pub fn warning_text(&self) -> Hsla {
+        if self.bg.l > 0.5 {
+            Hsla { l: self.warning.l.min(0.36), a: 1.0, ..self.warning }
+        } else {
+            self.warning
+        }
+    }
+}
+
 #[cfg(test)]
 impl Palette {
     pub fn for_tests() -> Self {
@@ -276,6 +288,16 @@ mod tests {
         assert!(parse_portal_answer("v u 1\n"));
         assert!(!parse_portal_answer("v u 0"));
         assert!(!parse_portal_answer(""));
+    }
+
+    #[test]
+    fn warning_text_is_darker_only_on_light() {
+        let orange = hsla(0.08, 0.9, 0.55, 1.0);
+        let light = Palette { bg: hsla(0.0, 0.0, 1.0, 1.0), warning: orange, ..Palette::for_tests() };
+        assert!(light.warning_text().l <= 0.36);
+        assert_eq!(light.warning_text().h, orange.h);
+        let dark = Palette { bg: hsla(0.0, 0.0, 0.1, 1.0), ..light };
+        assert_eq!(dark.warning_text(), orange);
     }
 
     #[test]

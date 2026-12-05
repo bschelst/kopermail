@@ -46,13 +46,31 @@ fn preset(domain: &str) -> Option<(&'static str, &'static str, u16)> {
     Some(match domain {
         "gmail.com" | "googlemail.com" => ("imap.gmail.com", "smtp.gmail.com", 465),
         "icloud.com" | "me.com" | "mac.com" => ("imap.mail.me.com", "smtp.mail.me.com", 587),
-        "yahoo.com" | "ymail.com" => ("imap.mail.yahoo.com", "smtp.mail.yahoo.com", 465),
+        d if is_yahoo_domain(d) => ("imap.mail.yahoo.com", "smtp.mail.yahoo.com", 465),
+        // aol runs on the systems of yahoo, but with servers of its own
+        "aol.com" | "aim.com" => ("imap.aol.com", "smtp.aol.com", 465),
         "fastmail.com" | "fastmail.fm" => ("imap.fastmail.com", "smtp.fastmail.com", 465),
         "gmx.com" | "gmx.net" | "gmx.de" => ("imap.gmx.com", "mail.gmx.com", 587),
         "zoho.com" => ("imap.zoho.com", "smtp.zoho.com", 465),
         "proton.me" | "protonmail.com" => ("127.0.0.1", "127.0.0.1", 1025),
         _ => return None,
     })
+}
+
+/// yahoo.com, ymail, rocketmail and the country ones (yahoo.co.uk, yahoo.fr, ...).
+/// Not yahoo.co.jp: that is a other company with other servers
+fn is_yahoo_domain(domain: &str) -> bool {
+    if matches!(domain, "ymail.com" | "rocketmail.com") {
+        return true;
+    }
+    // yahoo.<tld>, yahoo.co.<cc> or yahoo.com.<cc>: only short parts, so no yahoo.evil.org
+    let Some(rest) = domain.strip_prefix("yahoo.") else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('.').collect();
+    domain != "yahoo.co.jp"
+        && parts.len() <= 2
+        && parts.iter().all(|p| (2..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_lowercase()))
 }
 
 /// the pop3 server of a known provider, from its imap server (icloud has none)
@@ -123,16 +141,26 @@ impl Shell {
 
     /// The add form for gmail: imap with the gmail servers filled in.
     pub fn open_gmail_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_preset_form("gmail.com", window, cx);
+    }
+
+    /// The add form for yahoo, its servers filled in. It needs a app password.
+    pub fn open_yahoo_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_preset_form("yahoo.com", window, cx);
+    }
+
+    /// The imap add form with the servers of a known `domain` already in.
+    fn open_preset_form(&mut self, domain: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.open_mail_form(false, window, cx);
-        let Some(f) = self.imap_form.as_mut() else {
+        let (Some(f), Some((imap, smtp, port))) = (self.imap_form.as_mut(), preset(domain)) else {
             return;
         };
-        f.gmail = true;
+        f.gmail = domain == "gmail.com";
         let fill = [
-            (f.address.clone(), "@gmail.com".to_owned(), true),
-            (f.imap_host.clone(), "imap.gmail.com".to_owned(), false),
-            (f.smtp_host.clone(), "smtp.gmail.com".to_owned(), false),
-            (f.smtp_port.clone(), "465".to_owned(), false),
+            (f.address.clone(), format!("@{domain}"), true),
+            (f.imap_host.clone(), imap.to_owned(), false),
+            (f.smtp_host.clone(), smtp.to_owned(), false),
+            (f.smtp_port.clone(), port.to_string(), false),
         ];
         for (e, v, hint) in fill {
             if hint {
@@ -537,6 +565,15 @@ mod tests {
         assert_eq!(domain_of(" Me@GMail.com ").as_deref(), Some("gmail.com"));
         assert_eq!(preset("gmail.com").map(|p| p.0), Some("imap.gmail.com"));
         assert_eq!(preset("example.org"), None);
+        for d in ["yahoo.com", "yahoo.co.uk", "yahoo.fr", "ymail.com", "rocketmail.com"] {
+            assert_eq!(preset(d).map(|p| p.0), Some("imap.mail.yahoo.com"), "{d}");
+        }
+        // yahoo japan is an other company
+        assert_eq!(preset("yahoo.co.jp"), None);
+        assert_eq!(preset("yahoo.evil.org"), None);
+        assert_eq!(preset("yahoo.com.br").map(|p| p.0), Some("imap.mail.yahoo.com"));
+        assert_eq!(preset("aol.com").map(|p| (p.0, p.1)), Some(("imap.aol.com", "smtp.aol.com")));
+        assert_eq!(pop_host_of("imap.aol.com").as_deref(), Some("pop.aol.com"));
         assert_eq!(domain_of("nope"), None);
         assert_eq!(pop_host_of("imap.gmail.com").as_deref(), Some("pop.gmail.com"));
         assert_eq!(pop_host_of("imap.mail.me.com"), None);

@@ -337,12 +337,46 @@ impl Shell {
                     d.child(self.add_shared_button(cx))
                 })
                 .child(
-                    Button::new("acct-add-imap")
-                        .icon(gpui_kit::assets::IconName::Mail)
-                        .label("Add other account (Gmail, iCloud, IMAP, POP3)")
+                    Button::new("acct-add-gmail")
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(gmail_logo())
+                                .child("Add Gmail account"),
+                        )
                         .small()
                         .outline()
-                        .tooltip("An account on any IMAP or POP3 server, Gmail also with Google sign-in")
+                        .tooltip("Gmail over IMAP, the servers of Google filled in. Sign in with Google or an app password")
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.open_gmail_form(window, cx)),
+                        ),
+                )
+                .child(
+                    Button::new("acct-add-yahoo")
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(yahoo_logo())
+                                .child("Add Yahoo account"),
+                        )
+                        .small()
+                        .outline()
+                        .tooltip("Yahoo over IMAP, the servers filled in. Needs a app password of your Yahoo account")
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.open_yahoo_form(window, cx)),
+                        ),
+                )
+                .child(
+                    Button::new("acct-add-imap")
+                        .icon(gpui_kit::assets::IconName::Mail)
+                        .label("Add other account (iCloud, IMAP, POP3)")
+                        .small()
+                        .outline()
+                        .tooltip("An account on any IMAP or POP3 server")
                         .on_click(
                             cx.listener(|this, _, window, cx| this.open_imap_form(window, cx)),
                         ),
@@ -371,6 +405,8 @@ fn kind_badge(kind: &settings::AccountKind, p: &Palette) -> Div {
                 "iCloud".to_owned()
             } else if h.contains("yahoo") {
                 "Yahoo".to_owned()
+            } else if h.ends_with("aol.com") {
+                "AOL".to_owned()
             } else if h.ends_with("fastmail.com") {
                 "Fastmail".to_owned()
             } else {
@@ -401,6 +437,26 @@ fn kind_badge(kind: &settings::AccountKind, p: &Palette) -> Div {
         .text_color(p.muted)
         .child(logo)
         .child(div().truncate().child(label))
+}
+
+type Logo = std::sync::LazyLock<std::sync::Arc<gpui::Image>>;
+
+/// A svg logo for a add button. The svg has a small size of its own, else it is
+/// drawn at the size of its view box.
+fn svg_logo(bytes: &'static [u8]) -> std::sync::Arc<gpui::Image> {
+    std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, bytes.to_vec()))
+}
+
+/// The mark of gmail on its button, like the squares of microsoft on theirs.
+fn gmail_logo() -> gpui::Img {
+    static LOGO: Logo = Logo::new(|| svg_logo(include_bytes!("../../../../assets/icons/gmail.svg")));
+    gpui::img(LOGO.clone()).w(px(16.)).h(px(12.)).flex_none()
+}
+
+/// The "Y!" of yahoo on its button.
+fn yahoo_logo() -> gpui::Img {
+    static LOGO: Logo = Logo::new(|| svg_logo(include_bytes!("../../../../assets/icons/yahoo.svg")));
+    gpui::img(LOGO.clone()).size(px(14.)).flex_none()
 }
 
 /// The four squares of microsoft, small, for the badges and the add buttons.

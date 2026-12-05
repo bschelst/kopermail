@@ -88,7 +88,7 @@ impl Shell {
                         .label(label)
                         .xsmall()
                         .ghost()
-                        .text_color(if warn { p.warning } else { p.accent })
+                        .text_color(if warn { p.warning_text() } else { p.accent })
                         .tooltip(summary(&self.pending_ops)),
                 )
                 .content(move |_, _, _| crate::pending_panel::panel(&rows, &this, &pal))
