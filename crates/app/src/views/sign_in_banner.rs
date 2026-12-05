@@ -165,8 +165,13 @@ impl Shell {
     }
 
     pub(crate) fn sign_in_banner(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
-        let waiting = self.waiting_sign_ins();
+        let waiting: Vec<Waiting> = self
+            .waiting_sign_ins()
+            .into_iter()
+            .filter(|w| !self.sign_in_hidden.contains(&w.id))
+            .collect();
         let first = waiting.first()?;
+        let ids: Vec<String> = waiting.iter().map(|w| w.id.clone()).collect();
         let title = format!("Sign in needed for {}", who_text(&first.name, &first.address));
         let max = chips_for(crate::ribbon::width());
         let more: Vec<&Waiting> = waiting.iter().skip(1).take(max).collect();
@@ -248,7 +253,18 @@ impl Shell {
                             div().text_xs().text_color(p.muted).child(hint),
                         ),
                 )
-                .child(div().flex_none().child(self.sign_in_button(&first.id, false, cx))),
+                .child(div().flex_none().child(self.sign_in_button(&first.id, false, cx)))
+                .child(
+                    Button::new("sign-in-close")
+                        .icon(IconName::Close)
+                        .ghost()
+                        .small()
+                        .tooltip("Hide this bar, Sign in stays in the account status")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.sign_in_hidden.extend(ids.iter().cloned());
+                            cx.notify();
+                        })),
+                ),
         )
     }
 }

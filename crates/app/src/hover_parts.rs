@@ -43,7 +43,7 @@ pub(crate) fn presence_label(pr: &mail::presence::Presence) -> Option<String> {
 }
 
 /// The colour of the dot, the ones teams uses.
-fn presence_rgb(a: &mail::presence::Availability) -> Option<u32> {
+pub(crate) fn presence_rgb(a: &mail::presence::Availability) -> Option<u32> {
     use mail::presence::Availability as A;
     match a {
         A::Available => Some(0x6BB700),

@@ -223,9 +223,22 @@ pub async fn user_photo(api: &impl MailApi, address: &str) -> Result<Option<Vec<
     let graph = format!("{}v1.0/users/{enc}/photos/96x96/$value", session::GRAPH);
     match photo(api, graph).await {
         Ok(found) => Ok(found),
-        // graph refused too: the error of outlook says more when that one failed
+        // outlook answered (no photo) and graph is not there: no photo, not a error
+        // that is asked again and again
+        // but a expired sign-in or a server in trouble is a failure, tried again soon,
+        // not "no photo" that is kept a day
+        Err(e) if outlook.is_ok() && !retry_later(&e) => {
+            tracing::debug!("photo over graph: {e:#}");
+            Ok(None)
+        }
+        // both failed: the error of outlook says more
         Err(e) => outlook.and(Err(e)),
     }
+}
+
+/// 401 and 5xx: the photo may well be there, ask again later.
+fn retry_later(e: &anyhow::Error) -> bool {
+    crate::api::http_status(e).is_some_and(|s| s == 401 || s >= 500)
 }
 
 async fn photo(api: &impl MailApi, path: String) -> Result<Option<Vec<u8>>> {
@@ -234,16 +247,32 @@ async fn photo(api: &impl MailApi, path: String) -> Result<Option<Vec<u8>>> {
     let text = match api.raw(session::FetchRequest::get_binary(path)).await {
         Ok(t) => t,
         // 404 is just "no photo"
-        Err(e) if e.to_string().contains("404") => return Ok(None),
+        Err(e) if crate::api::http_status(&e) == Some(404) => {
+            tracing::debug!("photo: none (404)");
+            return Ok(None);
+        }
         Err(e) => return Err(e),
     };
+    // base64 is 4/3 of the bytes: a too big answer is not decoded at all
+    if text.len() > MAX_PHOTO / 3 * 4 + 16 {
+        tracing::info!("photo: too big ({} bytes of base64)", text.len());
+        return Ok(None);
+    }
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(text.trim())
         .map_err(|e| anyhow::anyhow!("photo is no base64: {e}"))?;
     if bytes.is_empty() || bytes.len() > MAX_PHOTO {
+        tracing::info!("photo: empty or too big ({} bytes)", bytes.len());
         return Ok(None);
     }
-    Ok(crate::attachments::image_type(&bytes).map(|_| bytes))
+    match crate::attachments::image_type(&bytes) {
+        Some(_) => Ok(Some(bytes)),
+        None => {
+            // a page of a proxy in place of the picture: only the size, no content in the log
+            tracing::info!("photo: the answer is no picture ({} bytes)", bytes.len());
+            Ok(None)
+        }
+    }
 }
 
 /// A moved message gets a new id on the server, that one is returned when the answer has it.

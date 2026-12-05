@@ -415,6 +415,9 @@ pub struct General {
     pub start_minimized: bool,
     /// the teams status (coloured dot) of colleagues and of yourself, work accounts only
     pub show_presence: bool,
+    /// photos of people (sender, hover card, contacts), from the server and kept
+    /// encrypted in the cache
+    pub show_photos: bool,
     /// address of the last signed in account. Only used to click that account when
     /// microsoft asks "pick an account" in the hidden browser.
     pub account: Option<String>,
@@ -549,6 +552,7 @@ impl Default for General {
             headless: true,
             start_minimized: false,
             show_presence: true,
+            show_photos: true,
             account: None,
             close_to_tray: true,
             combined_inbox: true,

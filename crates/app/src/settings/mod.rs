@@ -102,7 +102,7 @@ impl Section {
     /// Words a search in the settings finds this page by, besides its name.
     fn keywords(self) -> &'static str {
         match self {
-            Self::General => "browser hidden start tray close holidays combined inbox calendar statistics stats presence teams status online dot",
+            Self::General => "browser hidden start tray close holidays combined inbox calendar statistics stats presence teams status online dot photo photos picture avatar clear",
             Self::Notifications => "sound bell popup desktop preview quiet mute",
             Self::Appearance => {
                 "theme dark light colour color scheme font size zoom compact ribbon picture header name title"

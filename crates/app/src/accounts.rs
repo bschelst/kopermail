@@ -676,6 +676,7 @@ impl Shell {
             let ready = matches!(s, SessionState::Ready { .. });
             self.others[i].session = s;
             if ready {
+                self.sign_in_hidden.remove(id);
                 self.sync_other(i, cx);
                 // what waited for this account goes now, also when it is not the open one
                 self.flush_outbox_for(id, cx);
@@ -908,6 +909,12 @@ impl Shell {
             return;
         };
         self.keep_group_scope(id, cx);
+        // teams status and directory belong to one tenant: an other account starts clean,
+        // late answers of the old one are dropped by the generation of the dots
+        self.dots.reset();
+        self.photos.forget_disk();
+        self.account_gen = self.account_gen.wrapping_add(1);
+        self.dir_cards = Default::default();
         // a mail in the undo send window keeps waiting: it knows its own account and
         // goes out trough that one, also after the switch
         let mut next = self.others.remove(i);

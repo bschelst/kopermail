@@ -31,6 +31,9 @@ const CHEVRON_W: f32 = 24.;
 const SLACK: f32 = 6.;
 /// room a cut last name needs to be worth showing (a few letters and the "...")
 const MIN_PART: f32 = 56.;
+/// the teams dot before a name and its gap
+const DOT: f32 = 8.;
+const DOT_W: f32 = DOT + 4.;
 
 /// One To or Cc line: the label and the names to show (display name, else the address).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -39,6 +42,8 @@ pub(crate) struct PeopleLine {
     pub names: Vec<String>,
     /// the address of each name, for the contact card
     pub addrs: Vec<String>,
+    /// the colour of the teams dot of each name, None: no dot
+    pub dots: Vec<Option<u32>>,
 }
 
 impl PeopleLine {
@@ -51,7 +56,19 @@ impl PeopleLine {
                 (if name.is_empty() { addr.clone() } else { name }, addr)
             })
             .unzip();
-        (!names.is_empty()).then_some(Self { label, names, addrs })
+        let dots = vec![None; names.len()];
+        (!names.is_empty()).then_some(Self { label, names, addrs, dots })
+    }
+
+    /// The teams dots of the names, from `dot` by address.
+    pub(crate) fn with_dots(mut self, dot: impl Fn(&str) -> Option<u32>) -> Self {
+        self.dots = self.addrs.iter().map(|a| dot(a)).collect();
+        self
+    }
+
+    /// the room the dots of the first `shown` names take
+    fn dots_w(&self, shown: usize) -> f32 {
+        self.dots.iter().take(shown).filter(|d| d.is_some()).count() as f32 * DOT_W
     }
 
     pub(crate) fn text(&self, shown: usize) -> String {
@@ -85,7 +102,8 @@ pub(crate) fn fit_count(line: &PeopleLine, avail: f32, measure: &dyn Fn(&str) ->
     let mut best = 1;
     for (k, name) in line.names.iter().enumerate() {
         let before = used + if k > 0 { sep } else { 0. };
-        used = before + measure(name);
+        let dot = if line.dots.get(k).copied().flatten().is_some() { DOT_W } else { 0. };
+        used = before + dot + measure(name);
         let shown = k + 1;
         if used + tail_of(n - shown) <= avail {
             best = shown;
@@ -174,7 +192,7 @@ fn measure<V: 'static>(
                 .collect();
             let all_shown = lines.iter().zip(&counts).enumerate().all(|(i, (l, n))| {
                 let room = if i == 0 { w - CHEVRON_W } else { w };
-                *n >= l.names.len() && width_of(&l.text(*n)) <= room - SLACK
+                *n >= l.names.len() && width_of(&l.text(*n)) + l.dots_w(*n) <= room - SLACK
             });
             let changed = {
                 let mut st = cell.borrow_mut();
@@ -297,13 +315,22 @@ fn names_row<V: 'static>(
         let last = k + 1 == n;
         let name = l.names[k].clone();
         let addr = l.addrs.get(k).cloned().unwrap_or_default();
+        // the teams dot, like outlook, outside the name so the underline skips it
+        let dot = l.dots.get(k).copied().flatten().map(|rgb| {
+            div()
+                .flex_none()
+                .size(px(DOT))
+                .mr(px(DOT_W - DOT))
+                .rounded_full()
+                .bg(gpui::rgb(rgb))
+        });
         let el = div()
             .id(SharedString::from(format!("{id}-{line}-{k}")))
             .cursor_pointer()
             .hover(|s| s.underline())
             .map(|d| if last && !wrap { d.min_w_0().truncate() } else { d.flex_none() })
             .child(SharedString::from(if last { name.clone() } else { format!("{name}{SEP}") }));
-        row = row.child(crate::hover_card::hover_name(
+        let named = crate::hover_card::hover_name(
             el,
             hover.place.clone(),
             name,
@@ -311,7 +338,13 @@ fn names_row<V: 'static>(
             hover.mail.clone(),
             false,
             cx,
-        ));
+        );
+        row = match dot {
+            // open, the names wrap: dot and name as one piece, never apart on two lines
+            Some(dot) if wrap => row.child(h_flex().flex_none().items_center().child(dot).child(named)),
+            Some(dot) => row.child(dot).child(named),
+            None => row.child(named),
+        };
     }
     row.into_any_element()
 }
@@ -330,6 +363,7 @@ mod tests {
             label: "To",
             names: (0..n).map(|i| format!("Person {i:02}")).collect(),
             addrs: Vec::new(),
+            dots: Vec::new(),
         }
     }
 
@@ -371,10 +405,21 @@ mod tests {
             label: "Cc",
             names: vec!["Pieter-Jan Oosterhuis".into(), "X".repeat(120), "Ann Lee".into()],
             addrs: Vec::new(),
+            dots: Vec::new(),
         };
         assert_eq!(fit_count(&l, 600., &w), 2);
         // too narrow for a useful start: the first one alone
         assert_eq!(fit_count(&l, 260., &w), 1);
+    }
+
+    #[test]
+    fn the_dots_take_room() {
+        let plain = line(100);
+        let dotted = PeopleLine { dots: vec![Some(0x6BB700); 100], ..line(100) };
+        // with a dot before every name fewer names fit on the same width
+        assert!(fit_count(&dotted, 900., &w) < fit_count(&plain, 900., &w));
+        assert_eq!(dotted.dots_w(3), 3. * DOT_W);
+        assert_eq!(plain.dots_w(3), 0.);
     }
 
     #[test]

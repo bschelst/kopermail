@@ -255,6 +255,21 @@ async fn manager_of(api: &impl MailApi, base: &str) -> Result<Option<Person>> {
     }
 }
 
+/// Only the entra object id of one address, one request over graph. For the teams
+/// dots of the reading pane, where the whole org chain per person is far too much.
+/// Ok(None): graph knows no such person (a outside address).
+pub async fn object_id(api: &impl MailApi, who: &str) -> Result<Option<String>> {
+    let base = base_on(Route::Graph, Some(who))?;
+    match get(api, format!("{base}?$select=id")).await {
+        Ok(v) => {
+            let id = clean_field(&v, "id", 64);
+            Ok((!id.is_empty()).then_some(id))
+        }
+        Err(e) if http_status(&e) == Some(404) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// The org around `who` (None is the user self): managers up to 10 levels, peers and
 /// reports. Downcast the error to OrgUnavailable to know the api can not do it.
 pub async fn chain(api: &impl MailApi, who: Option<&str>) -> Result<OrgView> {

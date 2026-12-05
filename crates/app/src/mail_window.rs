@@ -602,7 +602,13 @@ impl MailWindow {
                         h_flex()
                             .gap_3()
                             .items_start()
-                            .child(crate::views::avatar::avatar(&m.from, photo, 40., self.scale))
+                            .child({
+                                // the teams status in the corner, like the reading pane
+                                let face = crate::views::avatar::avatar(&m.from, photo, 40., self.scale);
+                                let rgb = self.shell.upgrade().and_then(|sh| sh.read(cx).dot_rgb(&addr));
+                                self.ask_dots(vec![addr.clone()], cx);
+                                crate::presence_dots::with_dot(face, rgb, p.surface)
+                            })
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -717,6 +723,17 @@ impl MailWindow {
 const W_FILES_FIRST: usize = 6;
 
 impl MailWindow {
+    /// Ask the teams dots of these addresses at the shell, after this draw.
+    fn ask_dots(&self, addrs: Vec<String>, cx: &mut Context<Self>) {
+        if addrs.is_empty() {
+            return;
+        }
+        let shell = self.shell.clone();
+        cx.defer(move |cx| {
+            let _ = shell.update(cx, |s, cx| s.want_dots(&addrs, cx));
+        });
+    }
+
     /// To and Cc like the reader: one line each with "+N more", or all of them in a box
     /// that scrolls. 200 people were a wall over the whole window before.
     fn people(&self, b: &outlook_core::MessageBody, p: &crate::theme::Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -728,6 +745,21 @@ impl MailWindow {
         if lines.is_empty() {
             return div().into_any_element();
         }
+        // the teams dots before the names, from the shell like in the reading pane
+        let lines: Vec<_> = match self.shell.upgrade() {
+            Some(sh) => {
+                let s = sh.read(cx);
+                lines.into_iter().map(|l| l.with_dots(|a| s.dot_rgb(a))).collect()
+            }
+            None => lines,
+        };
+        self.ask_dots(
+            lines
+                .iter()
+                .flat_map(|l| l.addrs.iter().take(crate::presence_dots::MAX_PER_LINE).cloned())
+                .collect(),
+            cx,
+        );
         let toggle = Button::new("w-people")
             .icon(if open { IconName::ChevronUp } else { IconName::ChevronDown })
             .xsmall()

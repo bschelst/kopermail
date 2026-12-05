@@ -112,6 +112,11 @@ pub struct Shell {
     pub(crate) mail_x_key: std::cell::RefCell<Option<String>>,
     /// when Sign in was clicked per account, the button says "Opening..." a while
     pub(crate) sign_in_clicked: std::collections::HashMap<String, std::time::Instant>,
+    /// accounts whose sign-in bar was closed, it comes back after their next sign-in
+    pub(crate) sign_in_hidden: std::collections::HashSet<String>,
+    /// raised on every account switch: a late answer of an other account is dropped,
+    /// also after a switch back to it (A, B, A)
+    pub(crate) account_gen: u64,
     pub messages: Vec<MessageSummary>,
     pub selected_message: Option<String>,
     /// full text of the selected message, None while loading or not opened yet
@@ -338,6 +343,8 @@ pub struct Shell {
     pub photos: crate::views::avatar::Photos,
     /// directory profile and out of office for the hover card, work accounts only
     pub(crate) dir_cards: crate::hover_dir::DirCache,
+    /// the teams dots of the reading pane
+    pub(crate) dots: crate::presence_dots::DotCache,
     /// the picture viewer over the window, None when closed
     pub(crate) viewer: Option<gpui::Entity<crate::picviewer::PictureViewer>>,
     /// the preview of a PDF or text attachment, None when closed
@@ -506,6 +513,8 @@ impl Shell {
             mail_x: gpui::ScrollHandle::new(),
             mail_x_key: std::cell::RefCell::new(None),
             sign_in_clicked: Default::default(),
+            sign_in_hidden: Default::default(),
+            account_gen: 0,
             messages: Vec::new(),
             selected_message: None,
             body: None,
@@ -631,6 +640,7 @@ impl Shell {
             own_presence_timer: false,
             photos: Default::default(),
             dir_cards: Default::default(),
+            dots: Default::default(),
             viewer: None,
             doc_viewer: None,
             mbox_job: None,
@@ -678,6 +688,7 @@ impl Shell {
             session_task: None,
             pump: None,
         };
+        shell.photos.set_off(!shell.settings.general.show_photos);
         shell.header_image = settings_header_image(&shell.settings);
         shell.reload_from_store();
         // keyboard shortcuts work from the start, without a click first
@@ -1086,6 +1097,7 @@ impl Shell {
         change(&mut self.settings);
         self.settings = std::mem::take(&mut self.settings).sanitized();
         crate::compose::set_dark_page(self.settings.mail.compose_dark_page);
+        self.photos.set_off(!self.settings.general.show_photos);
         // the demo works on defaults in memory, the real file stays as it is
         if !self.demo
             && let Err(e) = settings::save(&self.paths.settings, &self.settings)
@@ -1322,6 +1334,9 @@ impl Shell {
             SessionEvent::State(s) => {
                 let ready = matches!(s, SessionState::Ready { .. });
                 self.session = s;
+                if ready {
+                    self.sign_in_hidden.remove(&self.active_id);
+                }
                 self.repair_shared_owners(cx);
                 self.bind_shared_all();
                 // the calendar said "not signed in": now it can load

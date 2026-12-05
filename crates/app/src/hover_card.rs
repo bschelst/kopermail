@@ -221,6 +221,8 @@ pub(crate) struct Known {
     pub manager_title: String,
     /// the teams presence, work accounts only
     pub presence: Option<mail::presence::Presence>,
+    /// the directory is still being asked
+    pub looking: bool,
 }
 
 /// What the contacts, the directory (work accounts) and the demo know of an address.
@@ -255,6 +257,7 @@ pub(crate) fn known_of(s: &Shell, addr: &str) -> Known {
         manager_photo,
         manager_title,
         presence: s.presence_of(addr).cloned(),
+        looking: !s.demo && s.dir_cards.is_asking(addr),
     }
 }
 
@@ -457,7 +460,11 @@ fn card<V: 'static>(
                     .pb_3()
                     .text_xs()
                     .text_color(p.muted)
-                    .child("Nothing more is known about this person."),
+                    .child(if k.looking {
+                        "Looking this person up..."
+                    } else {
+                        "Nothing more is known about this person."
+                    }),
             )
         })
         .child(toggle)

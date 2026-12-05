@@ -332,6 +332,9 @@ impl Shell {
             name
         };
         let avatar = super::avatar::avatar(&name, self.photos.get(&addr), 40., self.scale);
+        // the teams status of the sender in the corner of the photo, like outlook
+        let avatar = crate::presence_dots::with_dot(avatar, self.dot_rgb(&addr), crate::theme::palette(cx).surface);
+        self.ask_dots(&addr, cx);
         let unverified = self
             .invites
             .get(&m.id)
@@ -475,6 +478,21 @@ impl Shell {
     }
 
 
+    /// Ask the teams dots after this draw (the draw itself may not change the shell).
+    fn ask_dots_of(&self, addrs: Vec<String>, cx: &mut Context<Self>) {
+        if !self.presence_on() || addrs.is_empty() {
+            return;
+        }
+        let this = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = this.update(cx, |s, cx| s.want_dots(&addrs, cx));
+        });
+    }
+
+    fn ask_dots(&self, addr: &str, cx: &mut Context<Self>) {
+        self.ask_dots_of(vec![addr.to_owned()], cx);
+    }
+
     /// To, Cc and Bcc: as many names as fit on a line, the chevron right after the
     /// first line. Open: all of them in a box that scrolls.
     fn people_block(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -485,12 +503,19 @@ impl Shell {
                 [("To", &b.to), ("Cc", &b.cc), ("Bcc", &b.bcc)]
                     .into_iter()
                     .filter_map(|(label, list)| super::people_fit::PeopleLine::new(label, list))
+                    .map(|l| l.with_dots(|a| self.dot_rgb(a)))
                     .collect()
             })
             .unwrap_or_default();
         if lines.is_empty() {
             return None;
         }
+        // the teams status of the people on the lines, the first ones (what shows)
+        let addrs: Vec<String> = lines
+            .iter()
+            .flat_map(|l| l.addrs.iter().take(crate::presence_dots::MAX_PER_LINE).cloned())
+            .collect();
+        self.ask_dots_of(addrs, cx);
         let expanded = self.header_expanded;
         let chevron = Button::new("hdr-expand")
             .icon(if expanded {

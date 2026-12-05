@@ -14,6 +14,7 @@ mod local_marks;
 mod offline;
 mod outbox;
 mod pending;
+mod photos;
 mod query_search;
 mod search_filter;
 mod stats;
@@ -21,6 +22,7 @@ pub use local_drafts::MAX_LOCAL_DRAFT_BYTES;
 pub use local_marks::MAX_LOCAL_PASS;
 pub use offline::{MAX_OFFLINE_FILE, OfflineCount};
 pub use outbox::MAX_OUTBOX_BYTES;
+pub use photos::{CachedPhoto, KEEP_PHOTO_SECS, MAX_PHOTO_ADDRESS, MAX_PHOTO_BYTES};
 pub use pending::{Added, MAX_PENDING, PendingOp, PendingRow, Place};
 pub use search_filter::LocalFilter;
 pub use stats::{BUCKET_SECS, FolderUsage, MAX_SENDERS, SenderCount};
@@ -987,7 +989,7 @@ impl Store {
     /// The outbox stays: those mails are not on the server yet.
     pub fn clear(&mut self) -> Result<()> {
         self.conn.execute_batch(
-            "DELETE FROM att_files; DELETE FROM att_lists; DELETE FROM bodies; DELETE FROM messages; DELETE FROM folders; DELETE FROM draft_proposals; DELETE FROM local_state; DELETE FROM local_marks;",
+            "DELETE FROM att_files; DELETE FROM att_lists; DELETE FROM bodies; DELETE FROM messages; DELETE FROM folders; DELETE FROM draft_proposals; DELETE FROM local_state; DELETE FROM local_marks; DELETE FROM photos;",
         )?;
         self.compact()
     }
@@ -1108,6 +1110,8 @@ fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(pending::PENDING_TABLE)?;
     // focus and rules done here for imap and pop mails
     conn.execute_batch(local_marks::LOCAL_MARKS_TABLE)?;
+    // person photos kept between starts (since 0.4.16)
+    conn.execute_batch(photos::PHOTOS_TABLE)?;
     Ok(())
 }
 

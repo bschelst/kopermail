@@ -17,6 +17,8 @@ use crate::state::Shell;
 
 /// how long a answer of the directory is good
 const TTL: Duration = Duration::from_secs(30 * 60);
+/// a empty answer (the session was still starting, a error) is asked again sooner
+const EMPTY_TTL: Duration = Duration::from_secs(60);
 /// most persons kept, the oldest goes first
 const CAP: usize = 500;
 /// out of office text on the card, in chars
@@ -46,6 +48,8 @@ pub(crate) struct DirCard {
     pub presence: Option<mail::presence::Presence>,
     presence_at: Option<Instant>,
     at: Instant,
+    /// the directory gave nothing, it is asked again after EMPTY_TTL
+    empty: bool,
 }
 
 /// The answers by lowercase address, and the addresses asked right now.
@@ -60,13 +64,18 @@ fn key_of(addr: &str) -> String {
 }
 
 fn fresh(c: &DirCard, now: Instant) -> bool {
-    now.saturating_duration_since(c.at) < TTL
+    now.saturating_duration_since(c.at) < if c.empty { EMPTY_TTL } else { TTL }
 }
 
 impl DirCache {
     /// The answer for the address when it is not too old.
     pub(crate) fn get(&self, addr: &str, now: Instant) -> Option<&DirCard> {
         self.cards.get(&key_of(addr)).filter(|c| fresh(c, now))
+    }
+
+    /// The directory is being asked for this address right now.
+    pub(crate) fn is_asking(&self, addr: &str) -> bool {
+        self.asking.contains(&key_of(addr))
     }
 
     /// True when the address must be asked now, it counts as asking from then on.
@@ -84,7 +93,7 @@ impl DirCache {
     }
 
     /// The answer came (also a empty one, so a failing address is not asked again and again).
-    pub(crate) fn done(&mut self, addr: &str, info: CardInfo, away: Option<Away>, now: Instant) {
+    pub(crate) fn done(&mut self, addr: &str, info: CardInfo, away: Option<Away>, found: bool, now: Instant) {
         let key = key_of(addr);
         self.asking.remove(&key);
         self.cards.retain(|_, c| fresh(c, now));
@@ -97,7 +106,8 @@ impl DirCache {
                 None => break,
             }
         }
-        self.cards.insert(key, DirCard { info, away, aad: None, presence: None, presence_at: None, at: now });
+        let empty = !found && away.is_none();
+        self.cards.insert(key, DirCard { info, away, aad: None, presence: None, presence_at: None, at: now, empty });
     }
 
     /// The object id and the presence of a address that has a answer already.
@@ -208,8 +218,12 @@ async fn lookup(h: &SessionHandle, who: &str) -> (CardInfo, Option<Away>, Option
             let id = Some(v.person.id.clone()).filter(|i| !i.is_empty());
             (capped(merge_org(CardInfo::default(), &v)), id)
         }
-        Ok(_) => (CardInfo::default(), None),
+        Ok(_) => {
+            tracing::info!("hover card directory: the answer was about an other person");
+            (CardInfo::default(), None)
+        }
         Err(e) => {
+            // debug: the error can carry text of the server
             tracing::debug!("hover card directory: {e:#}");
             (CardInfo::default(), None)
         }
@@ -293,6 +307,7 @@ impl Shell {
             return;
         }
         let w = who.clone();
+        let generation = self.account_gen;
         let task = self.rt.spawn(async move {
             let (info, away, aad) = lookup(&h, &w).await;
             let presence = match &aad {
@@ -308,8 +323,12 @@ impl Shell {
             });
             let boss = info.manager.as_ref().map(|(_, a)| a.clone());
             let _ = this.update(cx, |s, cx| {
+                // an other account meanwhile: the answer is of the old tenant
+                if s.account_gen != generation {
+                    return;
+                }
                 let now = Instant::now();
-                s.dir_cards.done(&who, info, away, now);
+                s.dir_cards.done(&who, info, away, aad.is_some(), now);
                 s.dir_cards.set_presence(&who, aad, presence, now);
                 // the photo of the manager for the Organisation part
                 if let Some(b) = boss {
@@ -326,10 +345,14 @@ impl Shell {
     /// Only the presence again, the rest of the card is still fresh.
     fn refresh_presence(&mut self, h: SessionHandle, who: String, aad: String, cx: &mut Context<Self>) {
         let w = who.clone();
+        let generation = self.account_gen;
         let task = self.rt.spawn(async move { presence_of(&h, &w, &aad).await });
         cx.spawn(async move |this, cx| {
             let presence = task.await.ok().flatten();
             let _ = this.update(cx, |s, cx| {
+                if s.account_gen != generation {
+                    return;
+                }
                 s.dir_cards.set_presence(&who, None, presence, Instant::now());
                 cx.notify();
             });
@@ -347,13 +370,23 @@ mod tests {
     }
 
     #[test]
+    fn a_empty_answer_is_asked_again_soon() {
+        let mut c = DirCache::default();
+        let t0 = Instant::now();
+        assert!(c.start("bob@example.com", t0));
+        c.done("bob@example.com", info(""), None, false, t0);
+        assert!(!c.start("bob@example.com", t0 + Duration::from_secs(10)));
+        assert!(c.start("bob@example.com", t0 + EMPTY_TTL + Duration::from_secs(1)));
+    }
+
+    #[test]
     fn asks_once_and_keeps_until_ttl() {
         let mut c = DirCache::default();
         let t0 = Instant::now();
         assert!(c.start("Ann@Example.com", t0));
         // same address in other case: already asking
         assert!(!c.start("ann@example.com", t0));
-        c.done("ann@example.com", info("Lead"), None, t0);
+        c.done("ann@example.com", info("Lead"), None, true, t0);
         assert_eq!(c.get("ANN@example.com", t0).map(|d| d.info.title.as_str()), Some("Lead"));
         assert!(!c.start("ann@example.com", t0 + Duration::from_secs(60)));
         // too old: gone and asked again
@@ -367,11 +400,11 @@ mod tests {
         let mut c = DirCache::default();
         let t0 = Instant::now();
         for i in 0..CAP {
-            c.done(&format!("p{i}@example.com"), info(""), None, t0 + Duration::from_millis(i as u64));
+            c.done(&format!("p{i}@example.com"), info(""), None, true, t0 + Duration::from_millis(i as u64));
         }
         assert_eq!(c.len(), CAP);
         let now = t0 + Duration::from_secs(1);
-        c.done("new@example.com", info(""), None, now);
+        c.done("new@example.com", info(""), None, true, now);
         assert_eq!(c.len(), CAP);
         assert!(c.get("p0@example.com", now).is_none());
         assert!(c.get("p1@example.com", now).is_some());

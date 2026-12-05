@@ -11,6 +11,7 @@ mod att_cards;
 mod hover_card;
 mod hover_dir;
 mod hover_parts;
+mod presence_dots;
 mod picviewer;
 mod docviewer;
 mod demo_docs;

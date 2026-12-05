@@ -75,6 +75,17 @@ impl Shell {
             .child(self.toggle("close-tray", "Close to tray", Some("The close button keeps Kopermail running in the system tray, Quit is in the tray menu"), g.close_to_tray, |s| s.general.close_to_tray = !s.general.close_to_tray, p, cx))
             .child(self.toggle("statistics", "Statistics page", Some("Statistics of your accounts and the cached mail, in the left bar. Off: no item and no counting"), g.statistics, |s| s.general.statistics = !s.general.statistics, p, cx))
             .child(self.toggle("presence", "Teams presence", Some("A coloured dot with the Teams status of colleagues and of yourself, only for work accounts"), g.show_presence, |s| s.general.show_presence = !s.general.show_presence, p, cx))
+            .child(self.toggle("photos", "Photos of people", Some("The profile photo of senders and colleagues, else their initials. Kept encrypted in the cache so they show at once after a start"), g.show_photos, |s| s.general.show_photos = !s.general.show_photos, p, cx))
+            .child(ui::row(
+                "Saved photos",
+                Some("Remove the photos kept on this computer for all accounts, they are asked again when needed"),
+                gpui_kit::component::button::Button::new("photos-clear")
+                    .label("Clear")
+                    .small()
+                    .outline()
+                    .on_click(cx.listener(|this, _, _, cx| this.clear_saved_photos(cx))),
+                p,
+            ))
             .child(self.file_buttons(p, cx))
             .child(ui::row(
                 "Reset all settings",

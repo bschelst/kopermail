@@ -1258,6 +1258,8 @@ fn maybe_park(page: &PageCtx, url_rx: &watch::Receiver<String>, signed_in: bool)
 /// A request that comes while the session is still starting waits this long for outlook
 /// to be open and to have the token it needs.
 const READY_WAIT: Duration = Duration::from_secs(90);
+/// a graph request waits this long for a graph token of the page, then fails
+const GRAPH_WAIT: Duration = Duration::from_secs(10);
 
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
@@ -1345,6 +1347,11 @@ fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<Strin
                     // presence waits for nothing: the page did not ask loki yet
                     if loki && page_host().is_some() {
                         bail!("presence not available yet");
+                    }
+                    // graph: the token only comes when the page itself calls graph, behind
+                    // the defender proxy that is often never. Not 90 seconds waiting for it
+                    if graph && page_host().is_some() && start.elapsed() > GRAPH_WAIT {
+                        bail!("no graph token in this session, outlook did not finish loading the parts that use graph");
                     }
                     if !graph
                         && !loki

@@ -408,7 +408,7 @@ mod server_folder_tests {
 }
 
 /// An error up to its http status ("/x gave http 400"), the server text after it cut.
-fn log_safe(err: &str) -> &str {
+pub(crate) fn log_safe(err: &str) -> &str {
     const MARK: &str = "gave http ";
     match err.find(MARK) {
         Some(i) => {
