@@ -140,10 +140,8 @@ impl Shell {
     /// as soon as View or Help was open. None: not such a page, or only one account.
     pub(crate) fn page_account_pick(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         use crate::state::View;
-        // the calendar shows the open account, same place as the other pages
-        if self.view == View::Calendar {
-            return self.has_more_accounts().then(|| self.cal_account_pick(cx));
-        }
+        // not in the calendar: that one follows the open account, the profile picture
+        // at the top already switches it
         let (page, key, chosen, pick): (Page, &'static str, Option<&str>, Pick) = match self.view {
             View::Org => (Page::Org, "org-account", self.org.account.as_deref(), pick_org),
             View::Drive => (Page::Drive, "drive-account", self.drive.account.as_deref(), pick_drive),

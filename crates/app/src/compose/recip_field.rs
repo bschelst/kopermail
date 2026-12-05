@@ -233,9 +233,7 @@ impl ComposeView {
             .then(|| self.suggestions.first().cloned())
             .flatten();
         match first {
-            Some(pick) => {
-                self.recips.add(f, &pick);
-            }
+            Some(pick) => self.add_picked(f, &pick, cx),
             None => {
                 self.recips.add_text(f, &text);
             }

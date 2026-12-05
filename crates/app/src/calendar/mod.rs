@@ -15,6 +15,7 @@ mod ics;
 mod layout;
 mod menu;
 mod people;
+mod schedule;
 mod ribbon;
 mod teams;
 mod view;

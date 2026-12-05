@@ -17,6 +17,8 @@ pub const MAX_RULE_NAME: usize = 255;
 pub const MAX_RULE_WORDS: usize = 50;
 pub const MAX_RULE_WORD: usize = 255;
 pub const MAX_FOCUS_SENDERS: usize = 5000;
+/// ignored conversations kept per account, the oldest go first
+pub const MAX_IGNORED: usize = 500;
 const MAX_ID: usize = 64;
 
 /// Where I have to be in the recipients, like the "I'm in" of the server rules.
@@ -70,6 +72,9 @@ pub struct LocalMail {
     /// unix seconds per account: the rules run on its own on mail received after this
     /// only, older mail goes through "Run rules now"
     pub rules_since: BTreeMap<String, i64>,
+    /// conversation ids per account that are ignored: their mail goes to Deleted Items,
+    /// also new mail. Oldest first. Works for every kind of account
+    pub ignored: BTreeMap<String, Vec<String>>,
 }
 
 fn clean_text(s: &str, max: usize) -> String {
@@ -140,6 +145,11 @@ impl LocalMail {
         self.focus_senders.remove(account);
         self.focus_off.retain(|a| a != account);
         self.rules_since.remove(account);
+        self.ignored.remove(account);
+    }
+
+    pub fn ignored_of(&self, account: &str) -> &[String] {
+        self.ignored.get(account).map_or(&[], Vec::as_slice)
     }
 
     pub fn sanitized(self) -> Self {
@@ -186,11 +196,31 @@ impl LocalMail {
             .into_iter()
             .filter(|(k, t)| good_account(k) && *t > 0)
             .collect();
+        let ignored = self
+            .ignored
+            .into_iter()
+            .filter(|(k, _)| good_account(k))
+            .map(|(k, list)| {
+                let mut seen = std::collections::HashSet::new();
+                let mut list: Vec<String> = list
+                    .into_iter()
+                    .map(|c| c.trim().to_owned())
+                    .filter(|c| !c.is_empty() && c.len() <= 1024 && !c.chars().any(char::is_control))
+                    .filter(|c| seen.insert(c.clone()))
+                    .collect();
+                // the newest stay
+                let extra = list.len().saturating_sub(MAX_IGNORED);
+                list.drain(..extra);
+                (k, list)
+            })
+            .filter(|(_, list)| !list.is_empty())
+            .collect();
         Self {
             rules,
             focus_senders,
             focus_off,
             rules_since,
+            ignored,
         }
     }
 }

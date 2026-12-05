@@ -462,6 +462,7 @@ impl Shell {
                         any,
                         |s, cx| s.move_targets(MoveTarget::Inbox, cx),
                     ))
+                    .item(menu_act(&this, "Block sender…", any, |s, cx| s.block_sender(cx)))
                 })
         };
         let sweep = {

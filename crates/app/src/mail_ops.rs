@@ -294,7 +294,7 @@ impl Shell {
         }
     }
 
-    fn run_bulk(
+    pub(crate) fn run_bulk(
         &mut self,
         what: &'static str,
         folder: String,

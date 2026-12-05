@@ -832,6 +832,9 @@ pub struct Mail {
     pub compose_dark_page: bool,
     /// quotes for %KM_Cookie in templates, one per line
     pub cookies: String,
+    /// contact groups: one name in To, Cc or Bcc for a few people
+    #[serde(default)]
+    pub contact_groups: Vec<crate::ContactGroup>,
     /// :) and friends turn into an emoji while typing a mail
     #[serde(default = "yes")]
     pub emoticons: bool,
@@ -983,6 +986,7 @@ impl Default for Mail {
             spell_by_recipient: Default::default(),
             compose_dark_page: true,
             cookies: String::new(),
+            contact_groups: Vec::new(),
             emoticons: true,
             emoji_recent: Vec::new(),
             search_scope: SearchScope::Mailbox,
@@ -1121,6 +1125,7 @@ impl Mail {
             templates,
             template_defaults,
             cookies: crate::folder_prefs::clean_cookies(self.cookies),
+            contact_groups: crate::clean_groups(self.contact_groups),
             ..self
         }
     }

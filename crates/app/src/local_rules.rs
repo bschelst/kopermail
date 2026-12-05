@@ -295,6 +295,8 @@ impl Shell {
     /// the Inbox, then the rules on them. The first time only the focus, old mail is
     /// no new mail.
     pub(crate) fn after_local_sync(&mut self, account: &str, cx: &mut Context<Self>) {
+        // every kind of account: new mail of a ignored conversation goes away
+        self.ignore_after_sync(account, cx);
         if !self.is_local_account(account) {
             return;
         }

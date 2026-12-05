@@ -693,18 +693,6 @@ impl Shell {
         )
     }
 
-    pub(crate) fn cal_account_pick(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let ids = self.ordered_accounts();
-        let p = crate::theme::palette(cx);
-        let pick: crate::account_menu::OnPick = std::rc::Rc::new(|s, id, cx| {
-            s.switch_account(&id, cx);
-            s.open_calendar(cx);
-            cx.notify();
-        });
-        self.account_menu("cal-account", &ids, &self.active_id, pick, &p, cx)
-            .unwrap_or_else(|| div().into_any_element())
-    }
-
     /// A heading in the left pane that folds what is under it, with its chevron.
     fn cal_fold_head(
         &self,
@@ -1794,6 +1782,7 @@ impl Shell {
             .children(self.cal_repeat_row(p, cx))
             .child(label("People"))
             .child(self.cal_people_field(p, cx))
+            .children(self.sched_view(p, cx))
             .child(label("Location"))
             .child(Input::new(&f.place).small())
             .child(self.cal_description(&f.description, p, cx))

@@ -314,6 +314,39 @@ pub(crate) fn suggest_token(text: &str) -> Option<String> {
     (token.chars().count() >= 2 && !done).then(|| token.to_owned())
 }
 
+/// A contact group in the suggestions starts with this, a pick of it adds the members.
+pub(crate) const GROUP_MARK: &str = "Group · ";
+
+/// The contact groups whose name fits the typed part, as suggestion lines.
+pub(crate) fn group_matches(groups: &[settings::ContactGroup], token: &str) -> Vec<String> {
+    let t = token.trim().to_lowercase();
+    if t.is_empty() {
+        return Vec::new();
+    }
+    groups
+        .iter()
+        .filter(|g| g.name.to_lowercase().contains(&t))
+        .take(SUGGESTIONS as usize)
+        .map(|g| format!("{GROUP_MARK}{} ({})", g.name, g.members.len()))
+        .collect()
+}
+
+/// The members of the group a suggestion line stands for, None for a normal line.
+pub(crate) fn group_members(groups: &[settings::ContactGroup], line: &str) -> Option<Vec<String>> {
+    let rest = line.strip_prefix(GROUP_MARK)?;
+    let name = rest.rsplit_once(" (").map_or(rest, |(n, _)| n);
+    groups.iter().find(|g| g.name == name).map(|g| g.members.clone())
+}
+
+/// The people of a group in one short line: the names, else the addresses.
+pub(crate) fn group_line(members: &[String]) -> String {
+    let names: Vec<String> = members.iter().take(4).map(|m| recips::shown_name(m)).collect();
+    match members.len().saturating_sub(names.len()) {
+        0 => names.join(", "),
+        more => format!("{} and {more} more", names.join(", ")),
+    }
+}
+
 /// The finds of the server after the own ones, no address two times.
 pub(crate) fn merge_found(list: &mut Vec<String>, found: Vec<String>) {
     let key = |r: &str| mail::bare_address(r).unwrap_or(r).to_ascii_lowercase();
@@ -928,10 +961,16 @@ impl ComposeView {
             self.suggestions = Vec::new();
             return;
         };
-        self.suggestions = cached_suggestions(&self.store, &token);
+        // the contact groups first, then the people
+        self.suggestions = Vec::new();
         if let Some(shell) = self.shell.upgrade() {
-            let mine = contact_matches(&shell.read(cx).people.list, &token);
+            let s = shell.read(cx);
+            self.suggestions = group_matches(&s.settings.mail.contact_groups, &token);
+            merge_found(&mut self.suggestions, cached_suggestions(&self.store, &token));
+            let mine = contact_matches(&s.people.list, &token);
             merge_found(&mut self.suggestions, mine);
+        } else {
+            self.suggestions = cached_suggestions(&self.store, &token);
         }
         merge_found(&mut self.suggestions, demo_matches(self.demo, &token));
         let (Some(h), false) = (self.handle.clone(), self.demo) else {
@@ -997,11 +1036,31 @@ impl ComposeView {
         list
     }
 
+    /// A picked suggestion as recipient. A group: all its people, by click and by Enter.
+    pub(super) fn add_picked(&mut self, field: AddressField, pick: &str, cx: &mut Context<Self>) {
+        let members = self
+            .shell
+            .upgrade()
+            .and_then(|s| group_members(&s.read(cx).settings.mail.contact_groups, pick));
+        match members {
+            Some(list) => {
+                for m in list {
+                    self.recips.add(field, &m);
+                }
+            }
+            // a group line that is no group anymore (changed in between): add nothing
+            None if pick.starts_with(GROUP_MARK) => {}
+            None => {
+                self.recips.add(field, pick);
+            }
+        }
+    }
+
     fn pick_suggestion(&mut self, pick: String, window: &mut Window, cx: &mut Context<Self>) {
         let field = self.suggest_for.unwrap_or(AddressField::To);
         let state = self.field_input(field);
         // the typed part goes, the picked person is a token
-        self.recips.add(field, &pick);
+        self.add_picked(field, &pick, cx);
         state.update(cx, |s, cx| {
             s.set_value("", window, cx);
             s.focus(window, cx);
@@ -1788,12 +1847,23 @@ impl ComposeView {
             .bg(p.raised)
             .text_color(p.text)
             .shadow_md();
+        let groups = self
+            .shell
+            .upgrade()
+            .map(|sh| sh.read(cx).settings.mail.contact_groups.clone())
+            .unwrap_or_default();
         for (i, s) in self.suggestions.iter().enumerate() {
             let pick = s.clone();
             let hover = p.selected;
-            let name = recips::shown_name(s);
-            let addr = recips::address_of(s);
-            let photo = self.photo_of(&addr, cx);
+            // a group: under its name who is in it, not the name two times
+            let (name, addr, photo) = match group_members(&groups, s) {
+                Some(members) => (s.clone(), group_line(&members), None),
+                None => {
+                    let addr = recips::address_of(s);
+                    let photo = self.photo_of(&addr, cx);
+                    (recips::shown_name(s), addr, photo)
+                }
+            };
             list = list.child(
                 div()
                     .id(("suggestion", i))
@@ -2498,5 +2568,32 @@ mod cached_tests {
         // name same as the address: no "a <a>"
         let o = original("lead@x.com", "lead@x.com");
         assert_eq!(cached_recipients(Some(&o), &kind, "").0, ["lead@x.com"]);
+    }
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+
+    #[test]
+    fn the_line_under_a_group_names_its_people() {
+        let few = vec!["Ana <a@x.com>".to_owned(), "b@x.com".to_owned()];
+        assert_eq!(group_line(&few), "Ana, b@x.com");
+        let many: Vec<String> = (0..6).map(|i| format!("p{i}@x.com")).collect();
+        assert_eq!(group_line(&many), "p0@x.com, p1@x.com, p2@x.com, p3@x.com and 2 more");
+    }
+
+    #[test]
+    fn a_group_is_suggested_and_gives_its_people() {
+        let groups = vec![settings::ContactGroup {
+            name: "Team (old)".into(),
+            members: vec!["ana@x.com".into(), "Bob <bob@x.com>".into()],
+        }];
+        let lines = group_matches(&groups, "tea");
+        assert_eq!(lines, ["Group · Team (old) (2)"]);
+        assert_eq!(group_members(&groups, &lines[0]).unwrap().len(), 2);
+        // a normal person is no group
+        assert_eq!(group_members(&groups, "Ana <ana@x.com>"), None);
+        assert!(group_matches(&groups, "zzz").is_empty());
     }
 }

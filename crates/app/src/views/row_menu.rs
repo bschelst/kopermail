@@ -159,6 +159,22 @@ pub(super) fn row_menu(
             Some(IconName::ShieldBan),
             |s, cx| s.sweep(BulkAction::Move(MoveTarget::Junk), cx),
         ));
+    // block and ignore work on one mail, with more picked it is not clear which one
+    if !many {
+        menu = menu.item(item(
+            this,
+            "Block sender…",
+            Some(IconName::Ban),
+            |s, cx| s.block_sender(cx),
+        ));
+        let ignored = shell.read(cx).selected_is_ignored();
+        menu = menu.item(item(
+            this,
+            if ignored { "Stop ignoring conversation" } else { "Ignore conversation…" },
+            Some(IconName::BellOff),
+            |s, cx| s.toggle_ignore_conversation(cx),
+        ));
+    }
     if let (false, Some(focused)) = (many, focus_of) {
         menu = menu
             .separator()

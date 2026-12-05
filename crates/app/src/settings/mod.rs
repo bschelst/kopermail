@@ -21,6 +21,7 @@ pub(crate) use storage_page::human_size;
 mod mail_pages;
 mod pages;
 mod account_list;
+mod contact_groups_page;
 mod group_list;
 mod pages_more;
 mod storage_page;
@@ -356,7 +357,7 @@ impl Shell {
             Section::General => self.page_general(p, cx),
             Section::Notifications => self.page_notifications(p, cx),
             Section::Appearance => self.page_appearance(p, cx),
-            Section::Mail => self.page_mail(p, cx),
+            Section::Mail => self.page_mail(p, cx).child(self.contact_groups_section(p, cx)),
             Section::Signatures => self.page_signatures(p, cx),
             Section::AutoReplies => self.page_auto_replies(p, cx),
             Section::Rules => self.page_rules(p, cx),
@@ -532,6 +533,7 @@ impl Shell {
             Section::Rules => self.open_rules(cx),
             Section::Pgp => self.open_pgp_settings(window, cx),
             Section::Signatures => self.open_quotes(window, cx),
+            Section::Mail => self.open_contact_groups(window, cx),
             Section::Shortcuts => self.open_shortcuts(window, cx),
             Section::Gateway => self.open_gateway_settings(window, cx),
             _ => {}

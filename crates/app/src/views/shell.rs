@@ -502,10 +502,10 @@ impl Shell {
             let page = account_page(&self.kind_of(&self.active_id));
             let this = cx.entity().downgrade();
             // the other accounts, a click makes one the active one
-            let others: Vec<(String, String, u32)> = self
+            let others: Vec<(String, String)> = self
                 .others
                 .iter()
-                .map(|o| (o.id.clone(), o.label(), o.unread_count))
+                .map(|o| (o.id.clone(), o.label()))
                 .collect();
             // only the round picture, no button box around it
             Button::new("account-menu")
@@ -959,7 +959,7 @@ fn account_menu(
     menu: gpui_kit::component::menu::PopupMenu,
     name: &str,
     addr: &str,
-    others: &[(String, String, u32)],
+    others: &[(String, String)],
     big: BigAvatar,
     page: Option<&'static str>,
     this: gpui::WeakEntity<Shell>,
@@ -986,18 +986,21 @@ fn account_menu(
     let mut menu = crate::ui::long_menu(menu).min_w(px(300.)).item(header).separator();
     if !others.is_empty() {
         menu = menu.label("Other accounts");
-        for (id, label, unread) in others {
+        // only the name, no unread count: those big numbers said nothing usefull
+        for (id, label) in others {
             let (t, id) = (this.clone(), id.clone());
-            let text = if *unread > 0 {
-                format!("{label}  ({unread})")
-            } else {
-                label.clone()
-            };
             menu = menu.item(
-                PopupMenuItem::new(text)
+                PopupMenuItem::new(label.clone())
                     .icon(gpui_kit::assets::IconName::User)
                     .on_click(move |_, _, cx| {
-                        let _ = t.update(cx, |s, cx| s.switch_account(&id, cx));
+                        let _ = t.update(cx, |s, cx| {
+                            s.switch_account(&id, cx);
+                            // the calendar has no account box of his own anymore: load the new one here
+                            if s.view == crate::state::View::Calendar {
+                                s.open_calendar(cx);
+                            }
+                            cx.notify();
+                        });
                     }),
             );
         }

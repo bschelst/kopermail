@@ -41,7 +41,9 @@ pub struct EventForm {
     /// calendar id of the event being changed, so an acct: one saves trough its own account
     pub editing_cal: String,
     /// minutes from start to end, kept when the start is changed (like outlook)
-    length: i64,
+    pub(super) length: i64,
+    /// the grid of the scheduling assistant, None until asked
+    pub(super) avail: Option<super::schedule::Avail>,
     /// a series (only for a new event)
     pub repeat: Repeat,
     /// the last day of the series, empty: no end
@@ -130,7 +132,7 @@ fn time_select(
     })
 }
 
-fn picked_time(sel: &TimeSelect, cx: &gpui::App) -> Option<NaiveTime> {
+pub(super) fn picked_time(sel: &TimeSelect, cx: &gpui::App) -> Option<NaiveTime> {
     sel.read(cx).selected_value().and_then(|v| parse_time(v))
 }
 
@@ -287,6 +289,7 @@ impl Shell {
             editing: None,
             editing_cal: String::new(),
             length,
+            avail: None,
             repeat: Repeat::Never,
             until,
             attendees: Vec::new(),

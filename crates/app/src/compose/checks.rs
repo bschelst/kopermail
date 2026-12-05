@@ -26,12 +26,30 @@ pub(super) fn quote_line(line: &str) -> bool {
         || t.starts_with('>')
 }
 
-/// "see the attached file", "in de bijlage" and the like.
+/// "see the attached file", "in de bijlage", "im Anhang", "ci-joint" and the like.
 pub(super) fn mentions_attachment(text: &str) -> bool {
-    own_part(text)
+    let words: Vec<String> = own_part(text)
         .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
-        .any(|w| w.starts_with("attach") || w.starts_with("bijlage") || w == "bijgevoegd")
+        .collect();
+    let one = |w: &str| {
+        w.starts_with("attach")
+            || w == "enclosed"
+            || w.starts_with("bijlage")
+            || w == "bijgevoegd"
+            || w.starts_with("anhang")
+            || w == "anbei"
+            || w.starts_with("angehängt")
+            || w.starts_with("adjunt")
+            || matches!(w, "allegato" | "allegati" | "allegata" | "allegate")
+    };
+    // french needs two words, "joint" alone is also english
+    let two = |a: &str, b: &str| {
+        matches!(a, "pièce" | "pièces" | "piece" | "pieces" | "ci")
+            && matches!(b, "joint" | "jointe" | "jointes" | "joints")
+    };
+    words.iter().any(|w| one(w)) || words.windows(2).any(|p| two(&p[0], &p[1]))
 }
 
 /// What to ask before sending, empty when all is fine.
@@ -60,6 +78,16 @@ mod tests {
         assert!(!mentions_attachment("Just a short note"));
         // part of an other word is no match
         assert!(!mentions_attachment("nobijlage reattach"));
+        assert!(mentions_attachment("Die Rechnung ist im Anhang"));
+        assert!(mentions_attachment("Anbei das Protokoll"));
+        assert!(mentions_attachment("Veuillez trouver ci-joint le contrat"));
+        assert!(mentions_attachment("voir la pièce jointe"));
+        assert!(mentions_attachment("Te envío el archivo adjunto"));
+        assert!(mentions_attachment("in allegato il file"));
+        assert!(!mentions_attachment("the allegations were denied"));
+        assert!(mentions_attachment("Please find enclosed the offer"));
+        // joint alone is english, no file meant
+        assert!(!mentions_attachment("a joint venture"));
     }
 
     #[test]

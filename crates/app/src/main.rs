@@ -61,6 +61,8 @@ mod invite;
 mod invite_popup;
 mod langs;
 mod list_view;
+mod block_sender;
+mod ignore_conversation;
 mod local_rules;
 mod lock;
 mod lock_pattern;

@@ -82,6 +82,8 @@ pub struct Shell {
     pub shortcuts_ui: crate::keymap::PageState,
     /// the "Your quotes" field of Settings > Signatures & templates
     pub quotes_area: Option<Entity<gpui_kit::component::input::TextareaState>>,
+    /// the contact groups box of Settings > Mail
+    pub groups_area: Option<Entity<gpui_kit::component::input::TextareaState>>,
     pub session: SessionState,
     pub endpoints: BTreeSet<ObservedEndpoint>,
     /// the page of "Endpoints seen" in Settings > Developer, from 0
@@ -496,6 +498,7 @@ impl Shell {
             settings_search_sub: None,
             shortcuts_ui: Default::default(),
             quotes_area: None,
+            groups_area: None,
             session: SessionState::Idle,
             endpoints: BTreeSet::new(),
             endpoint_page: 0,
