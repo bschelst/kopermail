@@ -23,8 +23,10 @@ use crate::filter::{behind_cloud_app_proxy, is_login_host, is_outlook_host};
 pub(crate) const PARK_DELAY: Duration = Duration::from_secs(90);
 /// the static page the tab parks on: the icon of owa, a plain image of 8 kB without
 /// login. Not robots.txt, outlook sends that one to /mail/?realm=robots.txt (the
-/// whole app again)
-const PARK_PATH: &str = "/owa/favicon.ico";
+/// whole app again).
+/// The second one when a proxy refuses the first: defender for cloud apps makes of
+/// the icon a blocked download, but shows this static error page of outlook
+const PARK_PATHS: [&str; 2] = ["/owa/favicon.ico", "/mail/olkerror.html"];
 /// a wake that takes longer goes on anyway, the request then waits for its token
 const WAKE_WAIT: Duration = Duration::from_secs(45);
 /// the park page must be there within this, else parking counts as failed
@@ -70,7 +72,7 @@ pub(crate) fn page_kind(url: &str) -> PageKind {
     if u.scheme() != "https" || !outlook_app_host(&host) {
         return PageKind::Other;
     }
-    if u.path() == PARK_PATH {
+    if PARK_PATHS.contains(&u.path()) {
         PageKind::Parked
     } else {
         PageKind::App
@@ -85,12 +87,12 @@ fn outlook_origin(url: &str) -> Option<String> {
         .then(|| format!("https://{host}"))
 }
 
-/// The park page on the same origin as the app page `url`.
-pub(crate) fn park_url(url: &str) -> Option<String> {
+/// The park page `path` on the same origin as the app page `url`.
+pub(crate) fn park_url(url: &str, path: &str) -> Option<String> {
     (page_kind(url) == PageKind::App)
         .then(|| outlook_origin(url))
         .flatten()
-        .map(|o| format!("{o}{PARK_PATH}"))
+        .map(|o| format!("{o}{path}"))
 }
 
 /// The app on the same origin as the parked page, so its cache is found again: the
@@ -118,8 +120,10 @@ pub(crate) struct ParkClock {
     /// the last reload for new tokens, per browser: one static for all accounts let
     /// the renew of one account wait on the other
     renewed: Option<Instant>,
-    /// a proxy blocks the park page, parking is off for this session
+    /// a proxy blocks every park page, parking is off for this session
     refused: bool,
+    /// which of PARK_PATHS: the next one after a proxy refused one
+    page: usize,
 }
 
 impl ParkClock {
@@ -134,7 +138,13 @@ impl ParkClock {
             told: false,
             renewed: None,
             refused: false,
+            page: 0,
         }
+    }
+
+    /// The park page to try now.
+    pub(crate) fn park_path(&self) -> &'static str {
+        PARK_PATHS.get(self.page).copied().unwrap_or(PARK_PATHS[0])
     }
 
     /// True when a reload for new tokens may go now, and counts it.
@@ -202,6 +212,17 @@ impl ParkClock {
         self.last_use = now;
     }
 
+    /// A request on a token of the cache: the tab may not navigate while it runs, but
+    /// it does not need the outlook app, so the quiet period goes on. A inbox check
+    /// every minute kept all tabs awake for ever before.
+    pub(crate) fn hold_light(&mut self) {
+        self.holds += 1;
+    }
+
+    pub(crate) fn release_light(&mut self) {
+        self.holds = self.holds.saturating_sub(1);
+    }
+
     /// Time to park: outlook works in the tab (signed in, its own token), nobody holds
     /// it and it was quiet long enough. Never on a login page or a page in between.
     pub(crate) fn due(&self, now: Instant, page: PageKind, signed_in: bool) -> bool {
@@ -237,13 +258,21 @@ impl ParkClock {
     }
 
     /// A proxy refused the park page (defender for cloud apps turns it in a blocked
-    /// download): it does the same every time, so no tries anymore this session.
-    pub(crate) fn park_refused(&mut self, now: Instant) {
+    /// download): it does the same every time. True when there is a next page to try,
+    /// else no tries anymore this session.
+    pub(crate) fn park_refused(&mut self, now: Instant) -> bool {
         self.parked = false;
+        if self.page + 1 < PARK_PATHS.len() {
+            self.page += 1;
+            self.last_use = now;
+            self.retry_at = None;
+            return true;
+        }
         self.fails = MAX_PARK_FAILS + 1;
         self.refused = true;
         self.last_use = now;
         self.retry_at = None;
+        false
     }
 
     /// The tab is the app again, the quiet period starts now.
@@ -264,12 +293,19 @@ pub(crate) struct Parker {
     start_url: Arc<str>,
 }
 
-/// Holds the tab awake while it lives.
-pub(crate) struct Hold(Parker);
+/// Holds the tab awake while it lives. A light one only keeps it from navigating.
+pub(crate) struct Hold {
+    parker: Parker,
+    light: bool,
+}
 
 impl Drop for Hold {
     fn drop(&mut self) {
-        self.0.with_clock(|c| c.release(Instant::now()));
+        if self.light {
+            self.parker.with_clock(ParkClock::release_light);
+        } else {
+            self.parker.with_clock(|c| c.release(Instant::now()));
+        }
     }
 }
 
@@ -305,7 +341,13 @@ impl Parker {
 
     pub(crate) fn hold(&self) -> Hold {
         self.with_clock(|c| c.hold(Instant::now()));
-        Hold(self.clone())
+        Hold { parker: self.clone(), light: false }
+    }
+
+    /// For a request that can go on the token of the cache, parked or not.
+    pub(crate) fn hold_light(&self) -> Hold {
+        self.with_clock(ParkClock::hold_light);
+        Hold { parker: self.clone(), light: true }
     }
 
     fn is_parked(&self) -> bool {
@@ -365,7 +407,8 @@ impl Parker {
         };
         let current = url_rx.borrow().clone();
         let kind = page_kind(&current);
-        let Some(target) = park_url(&current) else {
+        let path = self.with_clock(|c| c.park_path());
+        let Some(target) = park_url(&current, path) else {
             return;
         };
         if !self.with_clock(|c| c.start_park(Instant::now(), kind, signed_in)) {
@@ -385,10 +428,7 @@ impl Parker {
             Err(e) => {
                 let refused = format!("{e:#}").contains(CAME_AS_DOWNLOAD);
                 if refused {
-                    // a company proxy, it will not change: stop trying, say it once
-                    tracing::info!(
-                        "the proxy of {host} blocks the park page, the hidden outlook tab stays awake this session"
-                    );
+                    tracing::info!("the proxy of {host} blocks the park page {path}");
                 } else {
                     tracing::warn!("parking the hidden outlook tab failed ({host}): {e:#}");
                 }
@@ -401,7 +441,13 @@ impl Parker {
                     let _ = navigate(cdp, session, &back).await;
                 }
                 if refused {
-                    self.with_clock(|c| c.park_refused(Instant::now()));
+                    // a company proxy, it will not change: the next page, or stop
+                    // trying and say it once
+                    if !self.with_clock(|c| c.park_refused(Instant::now())) {
+                        tracing::info!(
+                            "the proxy of {host} blocks every park page, the hidden outlook tab stays awake this session"
+                        );
+                    }
                 } else {
                     self.with_clock(|c| c.park_failed(Instant::now()));
                 }
@@ -504,15 +550,17 @@ mod tests {
     #[test]
     fn park_and_wake_stay_on_the_same_origin() {
         assert_eq!(
-            park_url("https://outlook.office.com/mail/inbox/id/AAx?x=1").as_deref(),
+            park_url("https://outlook.office.com/mail/inbox/id/AAx?x=1", PARK_PATHS[0]).as_deref(),
             Some("https://outlook.office.com/owa/favicon.ico")
         );
         assert_eq!(
-            park_url("https://outlook.office.com.mcas.ms/mail/").as_deref(),
-            Some("https://outlook.office.com.mcas.ms/owa/favicon.ico")
+            park_url("https://outlook.office.com.mcas.ms/mail/", PARK_PATHS[1]).as_deref(),
+            Some("https://outlook.office.com.mcas.ms/mail/olkerror.html")
         );
-        assert_eq!(park_url("https://login.microsoftonline.com/x"), None);
-        assert_eq!(park_url("https://outlook.office.com/owa/favicon.ico"), None);
+        assert_eq!(park_url("https://login.microsoftonline.com/x", PARK_PATHS[0]), None);
+        assert_eq!(park_url("https://outlook.office.com/owa/favicon.ico", PARK_PATHS[0]), None);
+        // the second page counts as parked too, not as the app
+        assert_eq!(page_kind("https://outlook.office.com.mcas.ms/mail/olkerror.html"), PageKind::Parked);
         let work = crate::START_URL;
         let personal = crate::PERSONAL_START_URL;
         assert_eq!(
@@ -543,12 +591,40 @@ mod tests {
     }
 
     #[test]
+    fn requests_on_a_cached_token_do_not_keep_the_tab_awake() {
+        let start = Instant::now();
+        let mut clock = ParkClock::new(start);
+        // a inbox check every minute, each on the token of the cache
+        for m in 1..=3 {
+            let _ = m;
+            clock.hold_light();
+            // not while it runs: the tab may not navigate under a request
+            assert!(!clock.due(start + PARK_DELAY * 2, PageKind::App, true));
+            clock.release_light();
+        }
+        assert!(clock.due(start + PARK_DELAY, PageKind::App, true));
+        // a request that needed the app starts the quiet period again
+        clock.hold(start + PARK_DELAY);
+        clock.release(start + PARK_DELAY);
+        assert!(!clock.due(start + PARK_DELAY + Duration::from_secs(5), PageKind::App, true));
+    }
+
+    #[test]
     fn a_proxy_that_blocks_the_park_page_stops_the_tries_at_once() {
         let start = Instant::now();
         let mut clock = ParkClock::new(start);
         let later = start + PARK_DELAY;
+        assert_eq!(clock.park_path(), PARK_PATHS[0]);
         assert!(clock.start_park(later, PageKind::App, true));
-        clock.park_refused(later);
+        // the icon refused: the error page of outlook is next, after the quiet period
+        assert!(clock.park_refused(later));
+        assert_eq!(clock.park_path(), PARK_PATHS[1]);
+        assert!(!clock.due(later, PageKind::App, true));
+        let next = later + PARK_DELAY;
+        assert!(clock.start_park(next, PageKind::App, true));
+        // that one refused too: no more pages
+        assert!(!clock.park_refused(next));
+        let later = next;
         // also hours later: no new try, and the reason says why
         let much_later = later + Duration::from_secs(24 * 3600);
         assert!(!clock.due(much_later, PageKind::App, true));

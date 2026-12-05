@@ -627,8 +627,8 @@ and a button to clean up now.
 Kopermail signs in to Microsoft 365 through a real browser. Many organisations only accept
 that sign-in from certain places: a managed or compliant device, one operating system
 (Windows), the company network or a known IP range (named locations), or a device with its
-own sign-in token, like an Entra-joined Windows PC with single sign-on. Your Linux or Mac
-laptop is then refused, or asked for MFA again and again.
+own sign-in token, like an Entra-joined Windows PC with single sign-on. Your own Linux or Mac
+PC is then refused, or asked for MFA again and again.
 
 `kopermail-gateway` fixes that by running the browser on a machine that is allowed: a company
 Windows PC, or a VM on the company network. Kopermail stays on your own desktop and drives
@@ -640,12 +640,12 @@ that browser from a distance, over TLS 1.3 with a pinned certificate plus a user
 
 It helps in a few more ways:
 
-- The session browser and its processes run on the gateway machine, not on your laptop. The
+- The session browser and its processes run on the gateway machine, not on your PC. The
   render browser that draws your mails still runs locally.
 - One allowed machine can serve several Kopermail users. Each user gets a browser profile of
   their own, and each account of that user its own profile under it.
 - The browser profile with the company session stays on the gateway machine. It never lands
-  on your personal laptop. Kopermail itself still keeps its tokens in memory and your mail in
+  on your personal PC. Kopermail itself still keeps its tokens in memory and your mail in
   its encrypted cache, as it always does.
 
 The gateway does not get around a security policy. It uses a device your organisation

@@ -6,6 +6,8 @@
 //! folders, mark all read, sweep a sender, and the server side search.
 
 use anyhow::{Context, Result, bail};
+use futures_util::StreamExt as _;
+use futures_util::stream::FuturesOrdered;
 use outlook_core::MessageSummary;
 use serde_json::{Value, json};
 use session::{FetchRequest, Method};
@@ -17,6 +19,8 @@ use crate::sync::{API, SUMMARY_FIELDS, encode_segment};
 
 /// one run never touches more than this, a sweep of a huge folder goes in rounds
 pub const MAX_BULK: usize = 500;
+/// bulk requests that run at the same time
+const BULK_PARALLEL: usize = 4;
 const PAGE: u32 = 100;
 const MAX_FOLDER_NAME: usize = 255;
 const MAX_QUERY: usize = 200;
@@ -174,7 +178,7 @@ impl BulkProgress {
     }
 }
 
-/// One by one, the rest goes on when one fails.
+/// A few at a time (BULK_PARALLEL), the rest goes on when one fails.
 pub async fn apply(api: &impl MailApi, ids: &[String], action: &BulkAction) -> BulkReport {
     apply_counted(api, ids, action, &BulkProgress::default()).await
 }
@@ -191,13 +195,19 @@ pub async fn apply_counted(
     // a round of a bigger run: the total only grows (it may be known up front)
     let after = progress.handled.load(Ordering::Relaxed) + ids.len().min(MAX_BULK);
     progress.total.fetch_max(after, Ordering::Relaxed);
-    for id in ids.iter().take(MAX_BULK) {
+    // a few at the same time, the answers come back in the order of `ids`. A named
+    // async fn and no closure in a stream: that one lost its lifetimes in the Send
+    // check where the app spawns this
+    let mut todo = ids.iter().take(MAX_BULK);
+    let mut running = FuturesOrdered::new();
+    loop {
+        while running.len() < BULK_PARALLEL {
+            let Some(id) = todo.next() else { break };
+            running.push_back(apply_one(api, id, action));
+        }
+        let Some((id, r)) = running.next().await else { break };
+        // counted when it is done, the bar ran before the real work out
         progress.handled.fetch_add(1, Ordering::Relaxed);
-        let r = match action {
-            BulkAction::MarkRead => set_read(api, id, true).await,
-            BulkAction::Delete { permanent } => delete(api, id, *permanent).await,
-            BulkAction::Move(t) => move_to(api, id, t).await.map(|_| ()),
-        };
         match r {
             Ok(()) => {
                 report.done.push(id.clone());
@@ -214,6 +224,20 @@ pub async fn apply_counted(
         }
     }
     report
+}
+
+/// One mail of a bulk run.
+async fn apply_one<'a, A: MailApi>(
+    api: &'a A,
+    id: &'a String,
+    action: &'a BulkAction,
+) -> (&'a String, Result<()>) {
+    let r = match action {
+        BulkAction::MarkRead => set_read(api, id, true).await,
+        BulkAction::Delete { permanent } => delete(api, id, *permanent).await,
+        BulkAction::Move(t) => move_to(api, id, t).await.map(|_| ()),
+    };
+    (id, r)
 }
 
 /// Mark all read, empty a folder, sweep a sender: pick, then apply.

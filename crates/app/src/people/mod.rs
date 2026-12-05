@@ -686,17 +686,23 @@ impl Shell {
         };
         let dir = self.download_dir();
         let path = dir.join(name);
-        self.notice = Some(
-            match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text)) {
-                Ok(()) => format!(
-                    "{} contacts saved in {}",
-                    self.people.list.len(),
-                    path.display()
-                ),
-                Err(e) => format!("Export failed: {e}"),
-            },
-        );
-        cx.notify();
+        let count = self.people.list.len();
+        // write on the background, the notice comes when it is done
+        let to = path.clone();
+        let job = cx
+            .background_executor()
+            .spawn(async move { std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&to, text)) });
+        cx.spawn(async move |this, cx| {
+            let written = job.await;
+            let _ = this.update(cx, |s, cx| {
+                s.notice = Some(match written {
+                    Ok(()) => format!("{count} contacts saved in {}", path.display()),
+                    Err(e) => format!("Export failed: {e}"),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Pick a .vcf file and make a contact of every card in it.

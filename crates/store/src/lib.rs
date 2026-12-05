@@ -51,8 +51,11 @@ const SELECT_PINNED: &str = concat!(
     " FROM local_state l CROSS JOIN messages m ON m.id = l.id"
 );
 /// page cache per connection in KiB (negative = KiB for sqlite), every page from disk
-/// is decrypted again so the default 2 MB costs a lot on a big cache
-const CACHE_KIB: i64 = 64 * 1024;
+/// is decrypted again so the default 2 MB costs a lot on a big cache. Not more,
+/// there are several connections per account and a few accounts
+const CACHE_KIB: i64 = 16 * 1024;
+/// page cache of a read-only connection, these do short reads only
+const READER_CACHE_KIB: i64 = 4 * 1024;
 /// snoozed messages stay hidden until their time
 const VISIBLE: &str = "(l.snooze_until IS NULL OR l.snooze_until <= unixepoch())";
 const SEP: char = '\u{1e}';
@@ -152,6 +155,7 @@ impl ReaderSpec {
             conn.execute_batch(&format!("PRAGMA key = \"x'{key}'\";"))?;
         }
         conn.pragma_update(None, "query_only", true)?;
+        conn.pragma_update(None, "cache_size", -READER_CACHE_KIB)?;
         conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
             r.get::<_, i64>(0)
         })
@@ -1701,5 +1705,13 @@ mod tests {
     fn page_cache_is_raised() {
         let s = Store::open_in_memory().unwrap();
         assert_eq!(s.pragma_number("cache_size").unwrap(), -CACHE_KIB);
+    }
+
+    #[test]
+    fn reader_has_a_small_page_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("c.db")).unwrap();
+        let r = s.reader_spec().unwrap().open().unwrap();
+        assert_eq!(r.pragma_number("cache_size").unwrap(), -READER_CACHE_KIB);
     }
 }

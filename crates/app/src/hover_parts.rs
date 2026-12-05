@@ -43,6 +43,9 @@ pub(crate) fn presence_label(pr: &mail::presence::Presence) -> Option<String> {
 }
 
 /// The colour of the dot, the ones teams uses.
+/// the colour of teams and outlook for "out of office", it wins over the status
+pub(crate) const OUT_OF_OFFICE_RGB: u32 = 0xB4009E;
+
 pub(crate) fn presence_rgb(a: &mail::presence::Availability) -> Option<u32> {
     use mail::presence::Availability as A;
     match a {
@@ -55,15 +58,13 @@ pub(crate) fn presence_rgb(a: &mail::presence::Availability) -> Option<u32> {
 }
 
 /// The dot in the corner of the photo, with a ring in the colour of the card.
-pub(crate) fn presence_dot(pr: &mail::presence::Presence, p: &Palette) -> Option<AnyElement> {
-    presence_dot_sized(pr, p, 16.)
+pub(crate) fn presence_dot(rgb: u32, p: &Palette) -> AnyElement {
+    presence_dot_sized(rgb, p, 16.)
 }
 
 /// The same dot in an other size, the small avatar at the top has a small one.
-pub(crate) fn presence_dot_sized(pr: &mail::presence::Presence, p: &Palette, size: f32) -> Option<AnyElement> {
-    let rgb = presence_rgb(&pr.availability)?;
-    Some(
-        div()
+pub(crate) fn presence_dot_sized(rgb: u32, p: &Palette, size: f32) -> AnyElement {
+    div()
             .absolute()
             .bottom_0()
             .right_0()
@@ -72,8 +73,7 @@ pub(crate) fn presence_dot_sized(pr: &mail::presence::Presence, p: &Palette, siz
             .border_2()
             .border_color(p.surface)
             .bg(gpui::rgb(rgb))
-            .into_any_element(),
-    )
+            .into_any_element()
 }
 
 /// "Job title • Department", only the parts that are there.

@@ -12,6 +12,7 @@ mod hover_card;
 mod hover_dir;
 mod hover_parts;
 mod presence_dots;
+mod mem_trim;
 mod picviewer;
 mod docviewer;
 mod demo_docs;
@@ -782,6 +783,7 @@ fn main() -> Result<()> {
         settings.mail.own_words.clone(),
     );
     perf::step("settings and spelling");
+    mem_trim::start();
     let (store, cache_info) = open_store(&paths, demo)?;
     perf::step("store open");
     // the session and the mcp server need tokio, gpui has its own executor

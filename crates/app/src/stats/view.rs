@@ -15,6 +15,7 @@ use gpui::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 
 use super::charts::{self, BarRow};
@@ -288,7 +289,6 @@ impl Shell {
                     .id("stats-scroll")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     // on a wide screen the page stood left with a big empty right side:
                     // now a card in the middle with a soft shadow
                     .flex()
@@ -311,7 +311,9 @@ impl Shell {
                             .gap_8()
                             .child(self.stats_header(p, cx))
                             .child(content),
-                    ),
+                    )
+                    // a real scrollbar to see and drag, the page had none
+                    .overflow_y_scrollbar(),
             )
     }
 

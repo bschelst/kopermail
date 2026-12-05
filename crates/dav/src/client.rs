@@ -21,6 +21,16 @@ use crate::xml::{Multistatus, parse_multistatus};
 use crate::{DavError, MAX_BODY, Result};
 
 const MAX_REDIRECTS: usize = 5;
+/// the biggest body we send (a PROPFIND/REPORT or a event or contact)
+pub const MAX_SEND: usize = 16 * 1024 * 1024;
+
+/// The body to send, once in memory: a clone of Bytes is only a refcount.
+fn send_body(b: String) -> Result<bytes::Bytes> {
+    if b.len() > MAX_SEND {
+        return Err(DavError::SendTooBig);
+    }
+    Ok(bytes::Bytes::from(b))
+}
 
 /// User name and password of a dav server. The password is wiped when it goes and
 /// never shows in a Debug print.
@@ -114,7 +124,7 @@ impl DavClient {
         verb: &str,
         url: &Url,
         headers: &[(&'static str, String)],
-        body: Option<&(String, &'static str)>,
+        body: Option<&(bytes::Bytes, &'static str)>,
         auth: bool,
     ) -> Result<(reqwest::Response, bool)> {
         let mut rq = self.http.request(method(verb)?, url.clone());
@@ -137,7 +147,7 @@ impl DavClient {
         verb: &str,
         url: &Url,
         headers: &[(&'static str, String)],
-        body: Option<(String, &'static str)>,
+        body: Option<(bytes::Bytes, &'static str)>,
     ) -> Result<Answer> {
         check(url)?;
         let (mut resp, mut authed) = self.send_once(verb, url, headers, body.as_ref(), self.knows(url)).await?;
@@ -191,6 +201,7 @@ impl DavClient {
         depth: Option<&str>,
         body: Option<String>,
     ) -> Result<Answer> {
+        let body = body.map(send_body).transpose()?;
         let mut at = url.clone();
         let headers: Vec<(&'static str, String)> = depth.map(|d| ("Depth", d.to_owned())).into_iter().collect();
         for _ in 0..=MAX_REDIRECTS {
@@ -242,6 +253,7 @@ impl DavClient {
             Cond::New => ("If-None-Match", "*".to_owned()),
             Cond::Match(etag) => ("If-Match", etag.clone()),
         };
+        let body = send_body(body)?;
         let ans = self.send("PUT", url, &[header], Some((body, content_type))).await?;
         match ans.status {
             200 | 201 | 204 => Ok(ans.etag.filter(|e| !e.starts_with("W/"))),
@@ -303,6 +315,12 @@ mod tests {
         let l = Login::new("me", "geheim");
         let s = format!("{l:?}");
         assert!(s.contains("me") && !s.contains("geheim"));
+    }
+
+    #[test]
+    fn too_big_body_is_not_sent() {
+        assert!(send_body("x".repeat(10)).is_ok());
+        assert!(matches!(send_body("x".repeat(MAX_SEND + 1)), Err(DavError::SendTooBig)));
     }
 
     #[test]

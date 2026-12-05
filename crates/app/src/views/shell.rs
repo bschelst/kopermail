@@ -487,7 +487,7 @@ impl Shell {
             let face = if name.trim().is_empty() { addr } else { name };
             let avatar = super::avatar::avatar(face, self.account_photo.clone(), 28., self.scale);
             // your own teams status in the corner, like teams and new outlook
-            let avatar = match self.presence_of(addr).and_then(|pr| crate::hover_parts::presence_dot_sized(pr, p, 11.)) {
+            let avatar = match self.dot_rgb(addr).map(|rgb| crate::hover_parts::presence_dot_sized(rgb, p, 11.)) {
                 Some(dot) => div().relative().child(avatar).child(dot).into_any_element(),
                 None => avatar,
             };

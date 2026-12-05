@@ -51,7 +51,7 @@ pub struct OrgState {
 
 /// The charts of one account seen before, kept in the cache folder of the app, so a
 /// chart shows at once (also after a restart) and is asked again in the background.
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct OrgCache {
     /// graph is the route that works for this account
     #[serde(default)]
@@ -100,7 +100,16 @@ fn write_cache(acct: &str, c: &OrgCache) {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(&path, serde_json::to_vec(c)?)?;
+        // a temp file of its own and then rename: two writes at the same time (they
+        // run in the background now) gave else a half file
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = path.with_extension(format!("tmp{}-{n}", std::process::id()));
+        std::fs::write(&tmp, serde_json::to_vec(c)?)?;
+        if let Err(e) = std::fs::rename(&tmp, &path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
         Ok(())
     };
     if let Err(e) = write() {
@@ -135,6 +144,25 @@ impl Shell {
             ));
             return;
         };
+        // the cache file is read once per account, off the ui thread (can be big)
+        if !self.org.cache.contains_key(&acct) {
+            self.org.loading = true;
+            let read_acct = acct.clone();
+            let read = cx
+                .background_executor()
+                .spawn(async move { read_cache(&read_acct) });
+            cx.spawn(async move |this, cx| {
+                let c = read.await;
+                let _ = this.update(cx, |s, cx| {
+                    s.org.loading = false;
+                    s.org.cache.entry(acct).or_insert(c);
+                    s.load_org(who, remember, cx);
+                });
+            })
+            .detach();
+            cx.notify();
+            return;
+        }
         if remember {
             self.org.history.push(self.org.current.clone());
         }
@@ -150,7 +178,7 @@ impl Shell {
             .org
             .cache
             .entry(acct.clone())
-            .or_insert_with(|| read_cache(&acct));
+            .or_default();
         let graph_known = cached.graph;
         if let Some((ts, v)) = cached.views.get(&key) {
             self.org.view = Some(v.clone());
@@ -191,7 +219,12 @@ impl Shell {
                                 None => break,
                             };
                         }
-                        write_cache(&cache_acct, c);
+                        // json + disk write on a other thread, not in the ui
+                        let snap = c.clone();
+                        let to = cache_acct.clone();
+                        cx.background_executor()
+                            .spawn(async move { write_cache(&to, &snap) })
+                            .detach();
                         s.org.view = Some(v);
                         s.org.current = who;
                         s.org.via_graph = graph;

@@ -1297,9 +1297,10 @@ fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<Strin
     let (cdp, session, parker) = (page.cdp.clone(), page.session.clone(), page.parker.clone());
     let loki_host = page.loki.clone();
     spawn_here(async move {
-        // the tab may not park while this runs, and a parked one wakes first
-        let _hold = parker.hold();
-        parker.ensure_awake(&cdp, &session, &url_rx).await;
+        // the tab may not navigate while this runs. With a fresh token of the cache
+        // it goes in the parked tab too, only without one outlook must wake (below)
+        let _light = parker.hold_light();
+        let mut woke: Option<crate::park::Hold> = None;
         let result = async {
             // a piece of an upload goes to a whole url and without the token: any
             // api token of the page is fine to pass the wait below
@@ -1337,6 +1338,12 @@ fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<Strin
             };
             // a 401: the token is over. Once more with a new one, the page gets it
             for attempt in 0..2 {
+                // no fresh token, or it was refused (401): the outlook app must run for
+                // a new one. That keeps it awake for the quiet period after
+                if woke.is_none() && (attempt > 0 || ready().is_none()) {
+                    woke = Some(parker.hold());
+                    parker.ensure_awake(&cdp, &session, &url_rx).await;
+                }
                 // at start the page is still loading: wait for it instead of failing.
                 // Only stale tokens there: the page loads again and makes new ones
                 let start = Instant::now();

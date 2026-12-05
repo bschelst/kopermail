@@ -191,6 +191,9 @@ pub fn search(path: &Path, slot: usize, query: &str, max: usize, cancel: &Cancel
     }
     let store = open_store(path)?;
     let mut out = Vec::new();
+    // all hits counted, `out` keeps only the newest ones (pruned on the way)
+    let mut found = 0usize;
+    let keep = max.max(1).saturating_mul(2);
     for f in folders(path)? {
         cancel.check()?;
         let Ok(folder) = store.open_folder(f.nid) else { continue };
@@ -199,16 +202,48 @@ pub fn search(path: &Path, slot: usize, query: &str, max: usize, cancel: &Cancel
         let folder_id = crate::folder_id(slot, f.nid);
         for row in table.rows_matrix() {
             cancel.check()?;
-            let hay = [SUBJECT, SENT_REPR_NAME, SENDER_EMAIL, DISPLAY_TO].map(|id| cols.text(row, id)).join(" ").to_lowercase();
-            if words.iter().all(|w| hay.contains(w.as_str())) {
+            // per field, no joined copy; only a non ascii field is lowercased
+            let hay = [SUBJECT, SENT_REPR_NAME, SENDER_EMAIL, DISPLAY_TO].map(|id| {
+                let t = cols.text(row, id);
+                if t.is_ascii() { t } else { t.to_lowercase() }
+            });
+            if words.iter().all(|w| hay.iter().any(|h| contains_blind(h, w))) {
                 out.push(summary(slot, &folder_id, row.id(), &|id| cols.get(row, id)));
+                found += 1;
+                if out.len() > keep {
+                    out.sort_by_key(|m| std::cmp::Reverse(m.received));
+                    out.truncate(max);
+                }
             }
         }
-        if out.len() >= max.saturating_mul(4) {
+        if found >= max.saturating_mul(4) {
             break;
         }
     }
     out.sort_by_key(|m| std::cmp::Reverse(m.received));
     out.truncate(max);
     Ok(out)
+}
+
+/// `hay` has `word` (already lowercase) in it, ascii case blind. A non ascii hay
+/// comes here lowercased already, so its other bytes match as they are.
+fn contains_blind(hay: &str, word: &str) -> bool {
+    let (h, w) = (hay.as_bytes(), word.as_bytes());
+    if w.is_empty() {
+        return true;
+    }
+    h.len() >= w.len() && h.windows(w.len()).any(|win| win.eq_ignore_ascii_case(w))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::contains_blind;
+
+    #[test]
+    fn blind_contains() {
+        assert!(contains_blind("Hello World", "world"));
+        assert!(contains_blind("ÉCOLE été".to_lowercase().as_str(), "école"));
+        assert!(!contains_blind("abc", "abcd"));
+        assert!(!contains_blind("Hello", "wor"));
+    }
 }

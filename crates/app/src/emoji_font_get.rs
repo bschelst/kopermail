@@ -81,13 +81,18 @@ async fn download(dir: std::path::PathBuf) -> Result<(), String> {
         }
         out.extend_from_slice(&chunk);
     }
-    checked(&out)?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    // first a temporary name, a broken write never looks like a font
-    let part = dir.join(format!("{FILE}.part"));
-    std::fs::write(&part, &out).map_err(|e| e.to_string())?;
-    std::fs::rename(&part, dir.join(FILE)).map_err(|e| e.to_string())?;
-    Ok(())
+    // the checksum and the disk work are blocking, not on the async workers
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        checked(&out)?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        // first a temporary name, a broken write never looks like a font
+        let part = dir.join(format!("{FILE}.part"));
+        std::fs::write(&part, &out).map_err(|e| e.to_string())?;
+        std::fs::rename(&part, dir.join(FILE)).map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 impl Shell {

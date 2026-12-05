@@ -103,13 +103,22 @@ impl Shell {
         let name = mail::attachments::safe_file_name(&format!("{}.ics", e.subject));
         let dir = self.download_dir();
         let path = dir.join(&name);
-        self.notice = Some(
-            match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text)) {
-                Ok(()) => format!("Saved {}", path.display()),
-                Err(err) => format!("Saving the .ics failed: {err}"),
-            },
-        );
-        cx.notify();
+        // disk work not on the ui thread
+        let to = path.clone();
+        let job = cx
+            .background_executor()
+            .spawn(async move { std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&to, text)) });
+        cx.spawn(async move |this, cx| {
+            let written = job.await;
+            let _ = this.update(cx, |s, cx| {
+                s.notice = Some(match written {
+                    Ok(()) => format!("Saved {}", path.display()),
+                    Err(err) => format!("Saving the .ics failed: {err}"),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 

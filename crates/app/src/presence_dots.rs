@@ -28,6 +28,10 @@ const CAP: usize = 500;
 pub(crate) const MAX_PER_LINE: usize = 6;
 /// most lookups running at the same time, over all mails
 const MAX_IN_FLIGHT: usize = 6;
+/// the automatic reply is turned on and off seldom, asked again after this
+const AWAY_TTL: Duration = Duration::from_secs(15 * 60);
+/// most addresses in one getMailTips, the server takes 100
+const MAX_AWAY_BATCH: usize = 50;
 
 #[derive(Default)]
 pub(crate) struct DotCache {
@@ -38,6 +42,11 @@ pub(crate) struct DotCache {
     /// the last failed try, a good status stays shown after it
     failed: HashMap<String, Instant>,
     asking: HashSet<String>,
+    /// automatic reply on (out of office) per address, from getMailTips
+    away: HashMap<String, (bool, Instant)>,
+    /// a getMailTips runs, or failed short ago (then the time of it)
+    away_busy: bool,
+    away_failed: Option<Instant>,
     /// raised on a account switch: answers of a lookup from before are dropped
     generation: u64,
 }
@@ -75,6 +84,45 @@ impl DotCache {
     fn id_of(&self, key: &str, now: Instant) -> Option<Option<String>> {
         let (id, at) = self.ids.get(key)?;
         (now.saturating_duration_since(*at) < ID_TTL).then(|| id.clone())
+    }
+
+    /// The automatic reply of an address when it is known and not old.
+    fn away_of(&self, key: &str, now: Instant) -> Option<bool> {
+        let (on, at) = self.away.get(key)?;
+        (now.saturating_duration_since(*at) < AWAY_TTL).then_some(*on)
+    }
+
+    /// The addresses whose automatic reply must be asked now, in one request.
+    fn away_due(&self, keys: &[String], now: Instant) -> Vec<String> {
+        if self.away_busy
+            || self.away_failed.is_some_and(|t| now.saturating_duration_since(t) < FAILED_TTL)
+        {
+            return Vec::new();
+        }
+        let mut out: Vec<String> = keys
+            .iter()
+            .filter(|k| self.away_of(k, now).is_none())
+            .cloned()
+            .collect();
+        out.sort();
+        out.dedup();
+        out.truncate(MAX_AWAY_BATCH);
+        out
+    }
+
+    fn store_away(&mut self, asked: &[String], on: Option<HashSet<String>>, now: Instant) {
+        self.away_busy = false;
+        let Some(on) = on else {
+            self.away_failed = Some(now);
+            return;
+        };
+        self.away_failed = None;
+        if self.away.len() >= CAP {
+            self.away.clear();
+        }
+        for k in asked {
+            self.away.insert(k.clone(), (on.contains(k), now));
+        }
     }
 
     fn store(&mut self, key: String, id: Option<Option<String>>, p: Option<Presence>, now: Instant) {
@@ -132,11 +180,20 @@ impl Shell {
             return None;
         }
         let key = mail::bare_address(addr)?.to_ascii_lowercase();
+        let now = Instant::now();
         // the hover card may know it already
         let p = self
             .presence_of(&key)
-            .or_else(|| self.dots.presence_of(&key, Instant::now()))?;
-        crate::hover_parts::presence_rgb(&p.availability)
+            .or_else(|| self.dots.presence_of(&key, now));
+        // out of office wins, like teams: the automatic reply (the card or getMailTips)
+        // or the flag of teams itself
+        let away = self.dir_card(&key).is_some_and(|c| c.away.is_some())
+            || self.dots.away_of(&key, now) == Some(true)
+            || p.is_some_and(|p| p.out_of_office || p.activity.eq_ignore_ascii_case("OutOfOffice"));
+        if away {
+            return Some(crate::hover_parts::OUT_OF_OFFICE_RGB);
+        }
+        crate::hover_parts::presence_rgb(&p?.availability)
     }
 
     /// Ask the presence of these addresses in the background, the ones that are due.
@@ -150,6 +207,11 @@ impl Shell {
         };
         let now = Instant::now();
         let generation = self.dots.generation;
+        let keys: Vec<String> = addrs
+            .iter()
+            .filter_map(|a| mail::bare_address(a).map(str::to_ascii_lowercase))
+            .collect();
+        self.want_away(&keys, &h, now, cx);
         for addr in addrs {
             let Some(key) = mail::bare_address(addr).map(str::to_ascii_lowercase) else {
                 continue;
@@ -180,6 +242,50 @@ impl Shell {
             })
             .detach();
         }
+    }
+}
+
+impl Shell {
+    /// The automatic replies of these addresses, all in one getMailTips.
+    fn want_away(&mut self, keys: &[String], h: &session::SessionHandle, now: Instant, cx: &mut Context<Self>) {
+        let ask = self.dots.away_due(keys, now);
+        if ask.is_empty() {
+            return;
+        }
+        self.dots.away_busy = true;
+        let generation = self.dots.generation;
+        let (h, list) = (h.clone(), ask.clone());
+        let task = self.rt.spawn(async move { mail::mailtips::out_of_office(&h, &list).await });
+        cx.spawn(async move |this, cx| {
+            let on = match task.await {
+                Ok(Ok(answer)) => Some(
+                    answer
+                        .into_iter()
+                        .filter(|(_, o)| o.is_some())
+                        .map(|(a, _)| a.to_ascii_lowercase())
+                        .collect::<HashSet<String>>(),
+                ),
+                Ok(Err(e)) => {
+                    tracing::debug!("presence dot out of office: {e:#}");
+                    None
+                }
+                Err(e) => {
+                    tracing::debug!("presence dot out of office crashed: {e}");
+                    None
+                }
+            };
+            let _ = this.update(cx, |s, cx| {
+                if s.dots.generation != generation {
+                    return;
+                }
+                let any = on.as_ref().is_some_and(|o| !o.is_empty());
+                s.dots.store_away(&ask, on, Instant::now());
+                if any {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 }
 
@@ -273,6 +379,33 @@ mod tests {
         c.store("ext@other.com".into(), Some(None), None, t0);
         assert!(!c.due("ext@other.com", t0 + FAILED_TTL + Duration::from_secs(1)));
         assert!(c.due("ext@other.com", t0 + ID_TTL + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn out_of_office_is_asked_in_one_go_and_kept() {
+        let mut c = DotCache::default();
+        let t0 = Instant::now();
+        let keys = vec!["a@x.com".to_owned(), "b@x.com".to_owned(), "a@x.com".to_owned()];
+        let ask = c.away_due(&keys, t0);
+        assert_eq!(ask, vec!["a@x.com".to_owned(), "b@x.com".to_owned()]);
+        c.away_busy = true;
+        assert!(c.away_due(&keys, t0).is_empty());
+        c.store_away(&ask, Some(HashSet::from(["a@x.com".to_owned()])), t0);
+        assert_eq!(c.away_of("a@x.com", t0), Some(true));
+        assert_eq!(c.away_of("b@x.com", t0), Some(false));
+        assert!(c.away_due(&keys, t0).is_empty());
+        assert_eq!(c.away_due(&keys, t0 + AWAY_TTL).len(), 2);
+    }
+
+    #[test]
+    fn a_failed_out_of_office_waits_a_minute() {
+        let mut c = DotCache::default();
+        let t0 = Instant::now();
+        let keys = vec!["a@x.com".to_owned()];
+        c.away_busy = true;
+        c.store_away(&keys, None, t0);
+        assert!(c.away_due(&keys, t0 + Duration::from_secs(10)).is_empty());
+        assert_eq!(c.away_due(&keys, t0 + FAILED_TTL).len(), 1);
     }
 
     #[test]

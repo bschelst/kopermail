@@ -49,6 +49,8 @@ pub enum DavError {
     Invalid(String),
     #[error("the answer of the server is too big")]
     TooBig,
+    #[error("what should be sent to the server is too big (over 16 MB)")]
+    SendTooBig,
     #[error("no calendar or address book found there")]
     NothingFound,
 }

@@ -221,6 +221,8 @@ pub(crate) struct Known {
     pub manager_title: String,
     /// the teams presence, work accounts only
     pub presence: Option<mail::presence::Presence>,
+    /// the colour of the dot: the status, or out of office when the auto reply is on
+    pub dot: Option<u32>,
     /// the directory is still being asked
     pub looking: bool,
 }
@@ -257,6 +259,7 @@ pub(crate) fn known_of(s: &Shell, addr: &str) -> Known {
         manager_photo,
         manager_title,
         presence: s.presence_of(addr).cloned(),
+        dot: s.dot_rgb(addr),
         looking: !s.demo && s.dir_cards.is_asking(addr),
     }
 }
@@ -331,7 +334,7 @@ fn card<V: 'static>(
                 .flex_none()
                 .size(px(AVATAR))
                 .child(crate::views::avatar::avatar(&shown_name, k.photo.clone(), AVATAR, scale))
-                .children(k.presence.as_ref().and_then(|pr| crate::hover_parts::presence_dot(pr, p))),
+                .children(k.dot.map(|rgb| crate::hover_parts::presence_dot(rgb, p))),
         )
         .child(
             v_flex()

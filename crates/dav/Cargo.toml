@@ -6,6 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# one request body shared over the redirects and the login retry, no copies
+bytes = "1"
 # icalendar parsing with recurrence and time zones, vcards we read ourself (simple)
 calcard = { version = "0.3.14", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
