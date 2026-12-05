@@ -285,9 +285,9 @@ impl Shell {
                     .gap_4()
                     .child(ui::caption(
                         if self.demo {
-                            "Demo: made-up numbers. Only how much goes through is counted, never what.".to_owned()
+                            "Demo: made-up numbers. Only your own connections, and only how much goes through, never what.".to_owned()
                         } else {
-                            format!("Live from {addr}, updated {when}. Only how much goes through is counted, never what.")
+                            format!("Live from {addr}, updated {when}. Only your own connections, and only how much goes through, never what.")
                         },
                         p,
                     ))

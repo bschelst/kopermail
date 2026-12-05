@@ -15,6 +15,10 @@
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-555" alt="Platforms">
 </p>
 
+<p align="center">
+  <a href="https://kopermail.com"><img src="https://img.shields.io/badge/Visit-kopermail.com-c0652e?style=for-the-badge" alt="Visit kopermail.com"></a>
+</p>
+
 Kopermail is a desktop mail client that looks and works like Outlook on the web, without
 living in a browser tab. Your mail sits in an encrypted local cache, so it opens straight away
 and stays readable offline.

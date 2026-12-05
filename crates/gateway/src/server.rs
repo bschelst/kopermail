@@ -185,11 +185,12 @@ async fn traffic_ticker(shared: Arc<Shared>) {
 }
 
 /// The statistics after a sign-in with `stats` in the hello: Ok, then one long line.
-async fn send_stats(shared: &Shared, tls: &mut TlsStream<TcpStream>) -> Result<()> {
+async fn send_stats(shared: &Shared, user: &str, tls: &mut TlsStream<TcpStream>) -> Result<()> {
     use tokio::io::AsyncWriteExt as _;
     use session::remote::stats::MAX_STATS_LINE;
     proto::write_json(tls, &Reply::Ok).await?;
-    let stats = shared.traffic.snapshot(crate::traffic::unix_now()).bounded();
+    // only the numbers of the one who asks, never those of the other users
+    let stats = shared.traffic.snapshot_for(user, crate::traffic::unix_now()).bounded();
     let mut line = serde_json::to_vec(&stats)?;
     if line.len() > MAX_STATS_LINE {
         anyhow::bail!("the statistics got too long");
@@ -357,7 +358,7 @@ async fn handle(
 
     if hello.stats {
         // read only: no browser, no slot, nothing changes on the gateway
-        send_stats(shared, &mut tls).await?;
+        send_stats(shared, &hello.user, &mut tls).await?;
         tracing::debug!("{} read the statistics", hello.user);
         return Ok(());
     }

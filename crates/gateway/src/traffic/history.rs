@@ -51,6 +51,10 @@ impl<T: Clone> Ring<T> {
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct DaysFile {
     pub days: Vec<DayTotal>,
+    /// the same per user, under the pseudonym of the name (never the name itself).
+    /// A file of a older gateway has none
+    #[serde(default)]
+    pub users: std::collections::BTreeMap<String, Vec<DayTotal>>,
 }
 
 pub struct History {

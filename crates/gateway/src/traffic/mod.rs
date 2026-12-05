@@ -21,6 +21,24 @@ pub use history::{DaysFile, History, Ring};
 
 /// seconds the rate of a connection is the average of
 const RATE_SECS: usize = 3;
+/// most users whose numbers are kept, a gateway has a hand full
+const MAX_USERS: usize = 256;
+
+/// The numbers of one user: kopermail gets only its own, an other user is none of
+/// its business
+#[derive(Default)]
+struct PerUser {
+    history: History,
+    /// counted after the last tick, by this user's connections
+    pending: Bytes,
+    since_start: Bytes,
+    served: u64,
+}
+
+/// The key of a user in the per-user numbers, also on disk: no name in the file
+fn user_key(user: &str) -> String {
+    crate::logging::pseudo(user)
+}
 
 /// The counters of one connection, the relay adds to them.
 #[derive(Debug, Default)]
@@ -74,6 +92,30 @@ struct Inner {
     pending: Bytes,
     since_start: Bytes,
     served: u64,
+    /// per user_key
+    users: BTreeMap<String, PerUser>,
+}
+
+impl Inner {
+    /// The numbers of a user, made when new. None when there are too many users.
+    fn user_mut(&mut self, user: &str) -> Option<&mut PerUser> {
+        let key = user_key(user);
+        if !self.users.contains_key(&key) && self.users.len() >= MAX_USERS {
+            return None;
+        }
+        Some(self.users.entry(key).or_default())
+    }
+}
+
+fn conn_stat(l: &Live) -> ConnStat {
+    ConnStat {
+        user: l.user.clone(),
+        account: crate::logging::pseudo(&l.label),
+        peer: l.peer.to_string(),
+        since: l.since,
+        bytes: l.meter.read(),
+        rate: l.rate(),
+    }
 }
 
 pub struct Traffic {
@@ -99,7 +141,7 @@ impl Traffic {
     /// numbers are nice to have, never a reason not to start.
     pub fn load(file: Option<PathBuf>) -> Self {
         let now = unix_now();
-        let days = file
+        let saved = file
             .as_ref()
             .and_then(|f| match std::fs::read(f) {
                 Ok(data) => serde_json::from_slice::<DaysFile>(&data)
@@ -111,15 +153,24 @@ impl Traffic {
                     None
                 }
             })
-            .map(|d| d.days)
             .unwrap_or_default();
+        let users = saved
+            .users
+            .into_iter()
+            .take(MAX_USERS)
+            .map(|(key, days)| {
+                let history = History::with_days(days, now);
+                (key, PerUser { history, ..PerUser::default() })
+            })
+            .collect();
         Self {
             inner: Mutex::new(Inner {
                 live: BTreeMap::new(),
-                history: History::with_days(days, now),
+                history: History::with_days(saved.days, now),
                 pending: Bytes::default(),
                 since_start: Bytes::default(),
                 served: 0,
+                users,
             }),
             started: now,
             file,
@@ -135,6 +186,9 @@ impl Traffic {
         let meter = Arc::new(Meter::default());
         let mut inner = self.lock();
         inner.served += 1;
+        if let Some(u) = inner.user_mut(user) {
+            u.served += 1;
+        }
         inner.live.insert(
             id,
             Live {
@@ -157,6 +211,9 @@ impl Traffic {
             let now = l.meter.read();
             let rest = Bytes::new(now.inn.saturating_sub(l.seen.inn), now.out.saturating_sub(l.seen.out));
             inner.pending = inner.pending.plus(rest);
+            if let Some(u) = inner.users.get_mut(&user_key(&l.user)) {
+                u.pending = u.pending.plus(rest);
+            }
         }
     }
 
@@ -164,17 +221,29 @@ impl Traffic {
     /// changed and a minute ended, then it is time to save them.
     pub fn tick(&self, now: u64) -> bool {
         let mut inner = self.lock();
-        let mut delta = std::mem::take(&mut inner.pending);
-        for l in inner.live.values_mut() {
+        let Inner { live, history, pending, since_start, users, .. } = &mut *inner;
+        let mut delta = std::mem::take(pending);
+        for l in live.values_mut() {
             let m = l.meter.read();
             let d = Bytes::new(m.inn.saturating_sub(l.seen.inn), m.out.saturating_sub(l.seen.out));
             l.seen = m;
             l.recent.push(d);
             delta = delta.plus(d);
+            if let Some(u) = users.get_mut(&user_key(&l.user)) {
+                u.pending = u.pending.plus(d);
+            }
         }
-        inner.since_start = inner.since_start.plus(delta);
-        inner.history.record(now, delta);
-        now.is_multiple_of(60) && inner.history.days_dirty
+        *since_start = since_start.plus(delta);
+        history.record(now, delta);
+        // every user, also without traffic: its rings go on with zeros
+        let mut users_dirty = false;
+        for u in users.values_mut() {
+            let d = std::mem::take(&mut u.pending);
+            u.since_start = u.since_start.plus(d);
+            u.history.record(now, d);
+            users_dirty |= u.history.days_dirty;
+        }
+        now.is_multiple_of(60) && (history.days_dirty || users_dirty)
     }
 
     /// Write the daily totals (small, a few KB at most).
@@ -182,12 +251,21 @@ impl Traffic {
         let Some(file) = &self.file else { return };
         let data = {
             let mut inner = self.lock();
-            if !inner.history.days_dirty {
+            if !inner.history.days_dirty && !inner.users.values().any(|u| u.history.days_dirty) {
                 return;
             }
             inner.history.days_dirty = false;
+            for u in inner.users.values_mut() {
+                u.history.days_dirty = false;
+            }
             DaysFile {
                 days: inner.history.per_day(),
+                users: inner
+                    .users
+                    .iter()
+                    .map(|(key, u)| (key.clone(), u.history.per_day()))
+                    .filter(|(_, days)| !days.is_empty())
+                    .collect(),
             }
         };
         let written = serde_json::to_vec(&data)
@@ -198,20 +276,11 @@ impl Traffic {
         }
     }
 
+    /// All users together, for the tests: kopermail itself only gets snapshot_for
+    #[cfg(test)]
     pub fn snapshot(&self, now: u64) -> GatewayStats {
         let inner = self.lock();
-        let conns = inner
-            .live
-            .values()
-            .map(|l| ConnStat {
-                user: l.user.clone(),
-                account: crate::logging::pseudo(&l.label),
-                peer: l.peer.to_string(),
-                since: l.since,
-                bytes: l.meter.read(),
-                rate: l.rate(),
-            })
-            .collect();
+        let conns = inner.live.values().map(conn_stat).collect();
         GatewayStats {
             now,
             started: self.started,
@@ -221,6 +290,25 @@ impl Traffic {
             per_minute: inner.history.per_minute(),
             per_day: inner.history.per_day(),
             since_start: inner.since_start,
+        }
+    }
+
+    /// What kopermail of `user` gets: its own connections and traffic, nothing of the
+    /// other users of this gateway (no names, no addresses, no totals of all).
+    pub fn snapshot_for(&self, user: &str, now: u64) -> GatewayStats {
+        let inner = self.lock();
+        let conns = inner.live.values().filter(|l| l.user == user).map(conn_stat).collect();
+        let empty = PerUser::default();
+        let u = inner.users.get(&user_key(user)).unwrap_or(&empty);
+        GatewayStats {
+            now,
+            started: self.started,
+            served: u.served,
+            conns,
+            per_second: u.history.per_second(),
+            per_minute: u.history.per_minute(),
+            per_day: u.history.per_day(),
+            since_start: u.since_start,
         }
     }
 }
@@ -281,6 +369,53 @@ mod tests {
         // a broken file: start empty, no error
         std::fs::write(&file, "{nope").unwrap();
         assert!(Traffic::load(Some(file)).snapshot(now).per_day.is_empty());
+    }
+
+    #[test]
+    fn a_user_only_sees_its_own_numbers() {
+        let t = Traffic::load(None);
+        t.open(1, "bart", "primary", ip(), SystemTime::now()).add_in(10);
+        t.open(2, "anna", "work", "10.0.0.7".parse().unwrap(), SystemTime::now()).add_in(500);
+        t.tick(T0);
+        let bart = t.snapshot_for("bart", T0);
+        assert_eq!(bart.conns.len(), 1);
+        assert_eq!(bart.conns[0].user, "bart");
+        assert_eq!(bart.served, 1);
+        assert_eq!(bart.since_start, Bytes::new(10, 0));
+        assert_eq!(bart.today(), Bytes::new(10, 0));
+        // nothing of anna in it, not her name, address or bytes
+        let text = serde_json::to_string(&bart).unwrap();
+        assert!(!text.contains("anna") && !text.contains("10.0.0.7"), "{text}");
+        assert_eq!(t.snapshot_for("anna", T0).since_start, Bytes::new(500, 0));
+        // a user without any connection gets an empty answer, no totals of the others
+        let nobody = t.snapshot_for("piet", T0);
+        assert!(nobody.conns.is_empty());
+        assert_eq!(nobody.since_start, Bytes::default());
+        assert_eq!(nobody.today(), Bytes::default());
+        // all together still adds up
+        assert_eq!(t.snapshot(T0).since_start, Bytes::new(510, 0));
+    }
+
+    #[test]
+    fn per_user_days_survive_a_restart_without_names_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("traffic.json");
+        let t = Traffic::load(Some(file.clone()));
+        t.open(1, "bart", "primary", ip(), SystemTime::now()).add_in(7);
+        let now = unix_now();
+        t.tick(now);
+        t.save();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("bart"), "{text}");
+        let again = Traffic::load(Some(file));
+        assert_eq!(again.snapshot_for("bart", now).today(), Bytes::new(7, 0));
+        assert_eq!(again.snapshot_for("anna", now).today(), Bytes::default());
+    }
+
+    #[test]
+    fn a_file_of_a_older_gateway_still_loads() {
+        let d: DaysFile = serde_json::from_str(r#"{"days":[]}"#).unwrap();
+        assert!(d.users.is_empty());
     }
 
     #[test]
