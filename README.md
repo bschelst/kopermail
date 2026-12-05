@@ -23,6 +23,55 @@ It signs in to Microsoft the same way you do: through a Chromium-based browser t
 starts and drives itself. So there is no app registration in your tenant, no admin consent, and
 Kopermail never sees your password.
 
+## At a glance
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <b>Works like Outlook</b><br>
+      <sub>Focused and Other, conversations, categories, flags, snooze and a columns layout, as you know them from Outlook.</sub>
+    </td>
+    <td width="33%" valign="top">
+      <b>No app registration</b><br>
+      <sub>Signs in through a browser it drives itself. No admin consent in your tenant, and it never sees your password.</sub>
+    </td>
+    <td width="33%" valign="top">
+      <b>Encrypted and offline</b><br>
+      <sub>Mail lives in a SQLCipher cache with its key in the system keyring. It opens at once, also without network.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <b>All your accounts</b><br>
+      <sub>Microsoft 365, Outlook.com, Gmail, imap and pop3 side by side, shared mailboxes included.</sub>
+    </td>
+    <td valign="top">
+      <b>More than mail</b><br>
+      <sub>Calendar, People, To Do and OneDrive in the same window.</sub>
+    </td>
+    <td valign="top">
+      <b>Signed and encrypted</b><br>
+      <sub>S/MIME and PGP: sign what you send, read signed and encrypted mail. S/MIME also encrypts.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <b>Your old archives</b><br>
+      <sub>Open Outlook .pst files read-only, export folders to .mbox.</sub>
+    </td>
+    <td valign="top">
+      <b>Company PC as gateway</b><br>
+      <sub>When your company only trusts its own devices, <code>kopermail-gateway</code> runs the session there.</sub>
+    </td>
+    <td valign="top">
+      <b>AI on your terms</b><br>
+      <sub>Summaries and draft replies through a command-line tool you pick. A local MCP server can only propose drafts.</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="right"><sub>Everything else is in the <a href="#features">full feature list</a>.</sub></p>
+
 <p align="center">
   <img src="docs/screenshots/main.png" width="860" alt="The main window: folders, the message list and a mail in the reading pane">
 </p>
