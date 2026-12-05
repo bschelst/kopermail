@@ -634,12 +634,9 @@ laptop is then refused, or asked for MFA again and again.
 Windows PC, or a VM on the company network. Kopermail stays on your own desktop and drives
 that browser from a distance, over TLS 1.3 with a pinned certificate plus a user and password.
 
-```
-your laptop                        allowed machine (company PC or VM)
-+-----------+    TLS 1.3, pinned   +------------------+     +---------+     +---------------+
-| Kopermail | -------------------> | kopermail-gateway| --> | browser | --> | Microsoft 365 |
-+-----------+    user + password   +------------------+     +---------+     +---------------+
-```
+<p align="center">
+  <img src="assets/diagrams/gateway.svg" width="900" alt="Kopermail on your PC connects over TLS 1.3 with a pinned certificate, a user and a password to kopermail-gateway on an allowed machine. The gateway runs the browser with the company session, and that browser talks to Microsoft 365.">
+</p>
 
 It helps in a few more ways:
 

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 20 1000 236" width="1000" height="236" role="img" aria-labelledby="t d">
+  <title id="t">How kopermail-gateway connects</title>
+  <desc id="d">Kopermail on your PC connects over TLS 1.3 with a pinned certificate and a user and password to kopermail-gateway on an allowed machine. The gateway runs the session browser, which talks to Microsoft 365.</desc>
+  <style>
+    .zone  { fill: none; stroke: #c9c4bf; stroke-width: 1; stroke-dasharray: 5 5; }
+    .zlbl  { fill: #7a736d; font: 600 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: 1.6px; }
+    .box   { fill: #ffffff; stroke: #cfc9c3; stroke-width: 1; }
+    .brand { fill: #fbf0e8; stroke: #c0652e; stroke-width: 1.5; }
+    .ttl   { fill: #1d1b19; font: 700 18px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .mono  { fill: #1d1b19; font: 700 15px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .sub   { fill: #6f6862; font: 400 12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .line  { stroke: #8f8780; stroke-width: 1.5; fill: none; }
+    .tls   { stroke: #c0652e; stroke-width: 2; fill: none; }
+    .head  { fill: #8f8780; }
+    .headb { fill: #c0652e; }
+    .cap   { fill: #c0652e; font: 600 12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .capm  { fill: #6f6862; font: 400 12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .lockbg { fill: #ffffff; stroke: #c0652e; stroke-width: 1.5; }
+    .lock  { fill: #c0652e; }
+    .shack { fill: none; stroke: #c0652e; stroke-width: 1.8; }
+    @media (prefers-color-scheme: dark) {
+      .zone  { stroke: #4a4643; }
+      .zlbl  { fill: #9c958f; }
+      .box   { fill: #1b1a19; stroke: #4a4643; }
+      .brand { fill: #2a1c13; stroke: #d9773f; }
+      .ttl, .mono { fill: #ece8e4; }
+      .sub, .capm { fill: #a39c96; }
+      .line  { stroke: #7d7670; }
+      .head  { fill: #7d7670; }
+      .tls   { stroke: #d9773f; }
+      .headb, .lock { fill: #d9773f; }
+      .cap   { fill: #e08a55; }
+      .lockbg { fill: #1b1a19; stroke: #d9773f; }
+      .shack { stroke: #d9773f; }
+    }
+  </style>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path class="head" d="M0,1 L10,5 L0,9 z"/>
+    </marker>
+    <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="headb" d="M0,1 L10,5 L0,9 z"/>
+    </marker>
+  </defs>
+
+  <!-- your laptop -->
+  <rect class="zone" x="20" y="40" width="230" height="196" rx="12"/>
+  <text class="zlbl" x="40" y="68">YOUR PC</text>
+  <rect class="brand" x="45" y="110" width="180" height="84" rx="8"/>
+  <text class="ttl" x="135" y="148" text-anchor="middle">Kopermail</text>
+  <text class="sub" x="135" y="171" text-anchor="middle">your mail, encrypted cache</text>
+
+  <!-- the tls link -->
+  <line class="tls" x1="225" y1="152" x2="408" y2="152" marker-end="url(#ahb)"/>
+  <text class="cap" x="316" y="128" text-anchor="middle">TLS 1.3, pinned</text>
+  <text class="capm" x="316" y="186" text-anchor="middle">user + password</text>
+  <circle class="lockbg" cx="316" cy="152" r="13"/>
+  <path class="shack" d="M311.5,150 v-3.5 a4.5,4.5 0 0 1 9,0 v3.5"/>
+  <rect class="lock" x="309" y="149.5" width="14" height="10" rx="2"/>
+
+  <!-- allowed machine -->
+  <rect class="zone" x="380" y="40" width="440" height="196" rx="12"/>
+  <text class="zlbl" x="400" y="68">ALLOWED MACHINE: COMPANY PC OR VM</text>
+  <rect class="box" x="410" y="110" width="180" height="84" rx="8"/>
+  <text class="mono" x="500" y="148" text-anchor="middle">kopermail-gateway</text>
+  <text class="sub" x="500" y="171" text-anchor="middle">one profile per user</text>
+
+  <line class="line" x1="590" y1="152" x2="628" y2="152" marker-end="url(#ah)"/>
+
+  <rect class="box" x="630" y="110" width="165" height="84" rx="8"/>
+  <text class="ttl" x="712" y="148" text-anchor="middle">Browser</text>
+  <text class="sub" x="712" y="171" text-anchor="middle">the company session</text>
+
+  <!-- microsoft 365 -->
+  <line class="line" x1="795" y1="152" x2="843" y2="152" marker-end="url(#ah)"/>
+  <rect class="box" x="845" y="110" width="140" height="84" rx="8"/>
+  <text class="ttl" x="915" y="148" text-anchor="middle" style="font-size:16px">Microsoft 365</text>
+  <text class="sub" x="915" y="171" text-anchor="middle">mail, calendar</text>
+</svg>
