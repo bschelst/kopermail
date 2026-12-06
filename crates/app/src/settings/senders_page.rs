@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Settings > Account, Send from: the other From addresses of the open account, one
-//! per line. The From button of a new mail offers them.
+//! per line. The From button of a new mail offers them. Only for accounts that send
+//! over smtp (imap, pop3, Gmail), outlook sends from the mailbox itself.
 
 use gpui::{AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div, prelude::FluentBuilder as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -65,6 +66,10 @@ impl Shell {
         let Some((id, area)) = &self.send_from_area else {
             return div();
         };
+        // a Microsoft account sends from its mailbox, an other From only works over smtp
+        if !self.is_local_account(id) {
+            return div();
+        }
         let who = self
             .own_addresses(id)
             .into_iter()
@@ -77,10 +82,10 @@ impl Shell {
             .child(ui::section_title("Send from", p))
             .child(ui::caption(
                 format!(
-                    "Other From addresses of {who}, one per line: an alias or a mailbox you may send \
-                     as. A new mail has them under its From button, a reply starts from the address \
-                     the mail came to. The mail server decides: Microsoft 365 needs the alias on \
-                     your mailbox or Send As rights, Gmail needs it under Send mail as."
+                    "Other From addresses of {who}, one per line, like an alias of your mail box. \
+                     A new mail has them under its From button, a reply starts from the address \
+                     the mail came to. The mail server must allow the address, \
+                     Gmail needs it under Send mail as."
                 ),
                 p,
             ))

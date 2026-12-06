@@ -2415,7 +2415,12 @@ impl Shell {
             demo: self.demo,
             shell: cx.entity().downgrade(),
             me,
-            senders: mail_settings.send_from.get(&from).cloned().unwrap_or_default(),
+            // only over smtp (imap, pop3, Gmail): outlook sends from the mailbox itself
+            senders: if self.is_local_account(&from) {
+                mail_settings.send_from.get(&from).cloned().unwrap_or_default()
+            } else {
+                Vec::new()
+            },
             account: from,
             web_pictures,
             emoticons: mail_settings.emoticons,
