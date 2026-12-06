@@ -89,10 +89,14 @@ pub async fn send_raw(account: &Account, login: &Login, raw: &[u8]) -> Result<Ve
     if to.is_empty() {
         bail!("add at least one recipient");
     }
-    let from: lettre::Address = account
-        .address
-        .parse()
-        .context("the account address is not valid")?;
+    // the From of the mail itself, an alias can be picked there; else the account
+    let own = m
+        .from()
+        .and_then(|l| l.first())
+        .and_then(|a| a.address())
+        .map(str::to_owned)
+        .unwrap_or_else(|| account.address.clone());
+    let from: lettre::Address = own.parse().context("the From address is not valid")?;
     let envelope = lettre::address::Envelope::new(Some(from), to).context("bad envelope")?;
     let bytes = without_bcc(raw);
     transport(account, login)?
@@ -104,10 +108,12 @@ pub async fn send_raw(account: &Account, login: &Login, raw: &[u8]) -> Result<Ve
 
 /// Send it over smtp: 465 is tls from the start, any other port STARTTLS (required).
 pub async fn send(account: &Account, login: &Login, m: &Message) -> Result<()> {
+    let from = m.envelope().from().map(ToString::to_string).unwrap_or_default();
     transport(account, login)?
         .send(m.clone())
         .await
-        .context("the mail server did not take the mail (smtp)")?;
+        // an alias the server does not allow fails here, so the address is in the text
+        .with_context(|| format!("the mail server did not take the mail from {from} (smtp)"))?;
     Ok(())
 }
 

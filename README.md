@@ -332,6 +332,10 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
 - Contact groups in Settings > Mail, one per line: a name, a colon and the people. Type the name
   in To, Cc or Bcc and pick it, then everybody of the group is added. The suggestion names the
   first people of the group
+- Other From addresses per account (an alias, or a mailbox you may send as) in Settings >
+  Account, Send from. A new mail picks one under its From button, and a reply starts from the
+  address the mail came to. The server decides: Microsoft 365 needs the alias on your mailbox or
+  Send As rights, Gmail needs it under Send mail as
 
 <p align="center">
   <img src="docs/screenshots/compose-table.png" width="720" alt="A new mail with a table of three columns, one cell with a bullet list">

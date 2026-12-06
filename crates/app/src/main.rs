@@ -551,6 +551,7 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
         "about" => settings::Section::About,
         "rules" => settings::Section::Rules,
         "privacy" => settings::Section::Privacy,
+        "send-from" => settings::Section::Account,
         "autoreplies" => settings::Section::AutoReplies,
         "signatures" => settings::Section::Signatures,
         "mail-settings" | "dict-picker" => settings::Section::Mail,
@@ -751,6 +752,13 @@ fn main() -> Result<()> {
         let mut s = ::settings::Settings::default();
         // a made-up address, else the labels read "your account" in lower case
         s.general.account = Some("you@example.com".into());
+        // --demo-open=send-from: an other From address on the account
+        if std::env::args().any(|a| a == "--demo-open=send-from") {
+            s.mail.send_from.insert(
+                crate::accounts::PRIMARY.to_owned(),
+                vec!["Info desk <info@example.com>".into(), "sales@example.com".into()],
+            );
+        }
         // --demo-light: the light look, to check screens without the system theme
         if std::env::args().any(|a| a == "--demo-light") {
             s.appearance.shade = ::settings::Shade::Light;

@@ -133,7 +133,19 @@ fn message(d: &Draft, p: &Parts) -> Result<Value> {
     if !d.reply_to.is_empty() {
         m["ReplyTo"] = json!(mailboxes(&d.reply_to)?);
     }
+    if let Some(f) = owa_from(d)? {
+        m["From"] = f;
+    }
     Ok(m)
+}
+
+/// An other From address (alias) as the web app wants it, None for the account itself.
+fn owa_from(d: &Draft) -> Result<Option<Value>> {
+    let Some(f) = d.from.as_deref().filter(|f| !f.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let mailbox = mailboxes(std::slice::from_ref(&f.to_owned()))?.remove(0);
+    Ok(Some(json!({ "__type": "SingleRecipientType:#Exchange", "Mailbox": mailbox })))
 }
 
 fn importance(d: &Draft) -> &'static str {
@@ -233,7 +245,7 @@ pub(crate) fn update_flag(id: &str, status: &str, style: UriStyle) -> Value {
 /// The fields of a saved draft written again.
 pub(crate) fn update_draft(id: &str, d: &Draft, p: &Parts, style: UriStyle) -> Result<Value> {
     let m = |k: &str, v: Value| json!({ "__type": "Message:#Exchange", k: v });
-    let updates = vec![
+    let mut updates = vec![
         set_field("item:Subject", style, m("Subject", json!(p.subject))),
         set_field("item:Body", style, m("Body", body_content(p.body, p.body_html))),
         set_field("message:ToRecipients", style, m("ToRecipients", json!(mailboxes(p.to)?))),
@@ -241,6 +253,9 @@ pub(crate) fn update_draft(id: &str, d: &Draft, p: &Parts, style: UriStyle) -> R
         set_field("message:BccRecipients", style, m("BccRecipients", json!(mailboxes(&d.bcc)?))),
         set_field("item:Importance", style, m("Importance", json!(importance(d)))),
     ];
+    if let Some(f) = owa_from(d)? {
+        updates.push(set_field("message:From", style, m("From", f)));
+    }
     Ok(update(id, updates, Disposition::SaveOnly))
 }
 
@@ -422,6 +437,17 @@ mod tests {
         assert_eq!(m["BccRecipients"][0]["RoutingType"], "SMTP");
         assert_eq!(m["Body"]["BodyType"], "HTML");
         assert!(m.get("ReplyTo").is_none());
+    }
+
+    #[test]
+    fn an_alias_is_the_from() {
+        let d = Draft { from: Some("Info <info@example.com>".into()), ..draft() };
+        let v = create_item(&ComposeKind::New, &d, &parts(&d), Disposition::SaveOnly).unwrap();
+        let m = &v["Body"]["Items"][0];
+        assert_eq!(m["From"]["Mailbox"]["EmailAddress"], "info@example.com");
+        let u = update_draft("a", &d, &parts(&d), UriStyle::Ews).unwrap();
+        assert!(u.to_string().contains("info@example.com"));
+        assert!(m.get("From").is_some() && message(&draft(), &parts(&draft())).unwrap().get("From").is_none());
     }
 
     #[test]

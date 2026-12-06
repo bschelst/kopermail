@@ -22,6 +22,7 @@ mod mail_pages;
 mod pages;
 mod account_list;
 mod contact_groups_page;
+mod senders_page;
 mod privacy_page;
 mod group_list;
 mod pages_more;
@@ -541,6 +542,7 @@ impl Shell {
             Section::Pgp => self.open_pgp_settings(window, cx),
             Section::Signatures => self.open_quotes(window, cx),
             Section::Mail => self.open_contact_groups(window, cx),
+            Section::Account => self.open_send_from(window, cx),
             Section::Shortcuts => self.open_shortcuts(window, cx),
             Section::Gateway => self.open_gateway_settings(window, cx),
             _ => {}

@@ -84,6 +84,9 @@ pub struct Shell {
     pub quotes_area: Option<Entity<gpui_kit::component::input::TextareaState>>,
     /// the contact groups box of Settings > Mail
     pub groups_area: Option<Entity<gpui_kit::component::input::TextareaState>>,
+    /// the Send from box of Settings > Account: the account it was filled for and the box.
+    /// The account is kept, a switch while it is open does not save it on the other one
+    pub send_from_area: Option<(String, Entity<gpui_kit::component::input::TextareaState>)>,
     pub session: SessionState,
     pub endpoints: BTreeSet<ObservedEndpoint>,
     /// the page of "Endpoints seen" in Settings > Developer, from 0
@@ -499,6 +502,7 @@ impl Shell {
             shortcuts_ui: Default::default(),
             quotes_area: None,
             groups_area: None,
+            send_from_area: None,
             session: SessionState::Idle,
             endpoints: BTreeSet::new(),
             endpoint_page: 0,

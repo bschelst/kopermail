@@ -443,10 +443,18 @@ impl lettre::message::header::Header for ReceiptTo {
 }
 
 fn build_from(name: &str, address: &str, d: &Draft, as_draft: bool, keep_bcc: bool) -> Result<Message> {
-    let me: lettre::Address = address
+    let account_me: lettre::Address = address
         .parse()
         .context("the account address is not valid")?;
-    let from = Mailbox::new(Some(name.to_owned()).filter(|n| !n.is_empty()), me.clone());
+    // an other From of the account (alias), picked in the compose window. A From that
+    // is there but can not be read stops it, else it went out from the wrong address
+    let from = match d.fields.get("From").filter(|v| !v.is_null()) {
+        Some(v) => mailbox(v).context("the From address is not valid")?,
+        None => Mailbox::new(Some(name.to_owned()).filter(|n| !n.is_empty()), account_me),
+    };
+    let me = from.email.clone();
+    // a read receipt comes back to the address it was sent from
+    let receipt_to = me.to_string();
     let domain = me.domain().to_owned();
     let mut b = Message::builder().from(from).subject(
         d.fields
@@ -482,7 +490,7 @@ fn build_from(name: &str, address: &str, d: &Draft, as_draft: bool, keep_bcc: bo
         b = b.reply_to(m);
     }
     if d.fields.get("IsReadReceiptRequested").and_then(Value::as_bool) == Some(true) {
-        b = b.header(ReceiptTo(format!("<{address}>")));
+        b = b.header(ReceiptTo(format!("<{receipt_to}>")));
     }
     // the outbox mark of the app goes in the Message-ID, a retry looks for it in Sent
     if let Some(mark) = outbox_mark(&d.fields) {
@@ -630,6 +638,27 @@ mod tests {
         let raw = String::from_utf8(build(&account(), ds.draft(&id).unwrap()).unwrap().formatted()).unwrap();
         let me = account().address;
         assert!(raw.contains(&format!("Disposition-Notification-To: <{me}>\r\n")), "{raw}");
+    }
+
+    #[test]
+    fn an_alias_goes_in_from_and_gets_the_receipt() {
+        let mut ds = Drafts::default();
+        let id = ds
+            .create(json!({"Subject": "x", "IsReadReceiptRequested": true,
+                "From": {"EmailAddress": {"Name": "Info", "Address": "info@example.com"}},
+                "ToRecipients": [{"EmailAddress": {"Address": "b@example.com"}}]}), None)
+            .unwrap();
+        let m = build(&account(), ds.draft(&id).unwrap()).unwrap();
+        let raw = String::from_utf8(m.formatted()).unwrap();
+        assert!(raw.contains("From: Info <info@example.com>\r\n"), "{raw}");
+        assert!(raw.contains("Disposition-Notification-To: <info@example.com>\r\n"), "{raw}");
+        assert_eq!(m.envelope().from().map(ToString::to_string).as_deref(), Some("info@example.com"));
+        // a From that can not be read stops it
+        let bad = ds
+            .create(json!({"From": {"EmailAddress": {"Address": "nope"}},
+                "ToRecipients": [{"EmailAddress": {"Address": "b@example.com"}}]}), None)
+            .unwrap();
+        assert!(build(&account(), ds.draft(&bad).unwrap()).is_err());
     }
 
     #[test]

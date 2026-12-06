@@ -168,6 +168,8 @@ pub struct Draft {
     /// the mark of a mail in the outbox, set once when it first goes out. It goes on
     /// the server draft (and in the Message-ID) so a retry can see it was sent already
     pub outbox_id: Option<String>,
+    /// an other From address of the account (alias, send as), None is the account itself
+    pub from: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -279,6 +281,26 @@ impl Draft {
 }
 
 /// "Ann <ann@x.com>" or "ann@x.com" to the bare address, None when it is no address.
+/// The name of "Name <address>", without quotes, empty for a bare address.
+pub fn display_name(raw: &str) -> String {
+    let raw = raw.trim();
+    match raw.rfind('<') {
+        Some(i) if raw.ends_with('>') => raw[..i].trim().trim_matches('"').trim().to_owned(),
+        _ => String::new(),
+    }
+}
+
+/// The From of a draft in the outlook shape, from "Name <address>" or an address.
+pub fn from_json(raw: &str) -> Result<Value> {
+    let addr = bare_address(raw).with_context(|| format!("not a mail address in From: {raw}"))?;
+    let name: String = display_name(raw).chars().filter(|c| !c.is_control()).take(200).collect();
+    Ok(if name.is_empty() {
+        json!({ "EmailAddress": { "Address": addr } })
+    } else {
+        json!({ "EmailAddress": { "Name": name, "Address": addr } })
+    })
+}
+
 pub fn bare_address(raw: &str) -> Option<&str> {
     let raw = raw.trim();
     let addr = match (raw.rfind('<'), raw.ends_with('>')) {
@@ -500,7 +522,7 @@ pub(crate) fn patch_json(d: &Draft, r: &DraftRef) -> Result<Value> {
         .map(String::as_str)
         .take(MAX_CATEGORIES)
         .collect();
-    Ok(json!({
+    let mut v = json!({
         "Subject": subject,
         "Body": body_json(d, &r.quoted_html)?,
         "ToRecipients": recipient_list(&to, "To")?,
@@ -512,7 +534,12 @@ pub(crate) fn patch_json(d: &Draft, r: &DraftRef) -> Result<Value> {
         "IsDeliveryReceiptRequested": d.delivery_receipt,
         "Categories": categories,
         "SingleValueExtendedProperties": props,
-    }))
+    });
+    // an alias or send as: the server says no when the account may not use it
+    if let Some(f) = d.from.as_deref().filter(|f| !f.trim().is_empty()) {
+        v["From"] = from_json(f)?;
+    }
+    Ok(v)
 }
 
 fn post(path: String, body: Value) -> FetchRequest {
@@ -937,7 +964,7 @@ pub async fn discard(api: &impl MailApi, draft_id: &str) -> Result<()> {
 /// to edit, formatting is lost then.
 pub async fn load_draft(api: &impl MailApi, id: &str) -> Result<(Draft, DraftRef)> {
     let path = format!(
-        "{}?$select=Subject,ToRecipients,CcRecipients,BccRecipients,ReplyTo,Body,Importance,IsReadReceiptRequested,IsDeliveryReceiptRequested,Categories",
+        "{}?$select=Subject,ToRecipients,CcRecipients,BccRecipients,ReplyTo,From,Body,Importance,IsReadReceiptRequested,IsDeliveryReceiptRequested,Categories",
         message_path(id)
     );
     let v = api
@@ -974,6 +1001,12 @@ pub async fn load_draft(api: &impl MailApi, id: &str) -> Result<(Draft, DraftRef
                     .collect()
             })
             .unwrap_or_default(),
+        // an alias stays the From when the draft is opened again; the compose window
+        // keeps it only when it is still an address of the account
+        from: {
+            let one = json!({ "From": [field(&v, "From").cloned().unwrap_or(Value::Null)] });
+            crate::parse::recipients(&one, "From").into_iter().next().filter(|f| !f.is_empty())
+        },
         ..Draft::default()
     };
     // the id it answers with: the same on outlook, on imap a draft made from the
@@ -1031,6 +1064,17 @@ fn with_pictures(
 mod tests {
     use super::*;
     use crate::actions::tests::{Recorder, block_on};
+
+    #[test]
+    fn an_alias_goes_along_as_from() {
+        let d = Draft { from: Some("\"Info Desk\" <info@example.com>".into()), ..Draft::default() };
+        let p = patch_json(&d, &DraftRef::default()).unwrap();
+        assert_eq!(p["From"]["EmailAddress"]["Address"], "info@example.com");
+        assert_eq!(p["From"]["EmailAddress"]["Name"], "Info Desk");
+        assert!(patch_json(&Draft::default(), &DraftRef::default()).unwrap().get("From").is_none());
+        let bad = Draft { from: Some("not an address".into()), ..Draft::default() };
+        assert!(patch_json(&bad, &DraftRef::default()).is_err());
+    }
 
     #[test]
     fn a_reopened_draft_gets_its_pictures_back() {

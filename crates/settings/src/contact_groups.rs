@@ -23,7 +23,7 @@ pub struct ContactGroup {
 
 /// A member is fine when it is one address, bare or as `Name <address>`, and no line
 /// breaks or controls. Nothing may come after the `>`.
-fn good_member(m: &str) -> bool {
+pub(crate) fn good_member(m: &str) -> bool {
     let addr = match (m.find('<'), m.rfind('>')) {
         (Some(a), Some(b)) if a < b && m[b + 1..].trim().is_empty() => &m[a + 1..b],
         (None, None) => m,

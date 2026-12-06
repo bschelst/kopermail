@@ -838,6 +838,9 @@ pub struct Mail {
     /// contact groups: one name in To, Cc or Bcc for a few people
     #[serde(default)]
     pub contact_groups: Vec<crate::ContactGroup>,
+    /// other From addresses per account id (aliases, send as)
+    #[serde(default)]
+    pub send_from: std::collections::BTreeMap<String, Vec<String>>,
     /// :) and friends turn into an emoji while typing a mail
     #[serde(default = "yes")]
     pub emoticons: bool,
@@ -990,6 +993,7 @@ impl Default for Mail {
             compose_dark_page: true,
             cookies: String::new(),
             contact_groups: Vec::new(),
+            send_from: Default::default(),
             emoticons: true,
             emoji_recent: Vec::new(),
             search_scope: SearchScope::Mailbox,
@@ -1129,6 +1133,7 @@ impl Mail {
             template_defaults,
             cookies: crate::folder_prefs::clean_cookies(self.cookies),
             contact_groups: crate::clean_groups(self.contact_groups),
+            send_from: crate::clean_senders(self.send_from),
             ..self
         }
     }

@@ -6,7 +6,7 @@
 //! Options; then Send and Discard; then To with Cc and Bcc at its end, and the subject.
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement as _, ParentElement, SharedString, Styled, div,
+    AnyElement, Context, Div, IntoElement as _, ParentElement, Styled, div,
     prelude::*,
 };
 use gpui_kit::assets::IconName;
@@ -643,12 +643,7 @@ impl ComposeView {
         // at the right of the subject, like outlook
         let row = h_flex().gap_1().px_4().py_2().items_center();
         // like outlook: Send and From on the left, the rest on the right
-        let from = (!self.from_label.is_empty()).then(|| {
-            div()
-                .pl_3()
-                .text_sm()
-                .child(SharedString::from(format!("From: {}", self.from_label)))
-        });
+        let from = self.sender_picker(cx);
         // Send itself is the big button left of To, like outlook. In a tab the quick
         // buttons lead, a window has them in its title bar
         let quick = self.embedded.then(|| self.quick_buttons(cx).mr_2());

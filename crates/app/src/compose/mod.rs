@@ -27,6 +27,7 @@ mod uploads;
 mod focus_field;
 mod draft_pics;
 mod draft_reply;
+mod from_part;
 mod page_scroll;
 pub(crate) mod layout;
 mod picture_bar;
@@ -89,6 +90,10 @@ pub struct ComposeView {
     pub(crate) embedded: bool,
     /// the address the mail goes out from, shown next to Send
     from_label: String,
+    /// the other From addresses of the account (Settings > Account, Send from)
+    senders: Vec<String>,
+    /// one of `senders` picked as From, None is the account itself
+    from: Option<String>,
     /// the Draw tab: pens and the canvas
     draw: draw::DrawState,
     /// signed or encrypted with PGP (Options tab)
@@ -255,6 +260,8 @@ pub struct ComposeInit {
     pub me: String,
     /// the account it is written from, its session is looked up again before a save
     pub account: String,
+    /// its other From addresses (aliases, send as)
+    pub senders: Vec<String>,
     /// the reader shows the web pictures of the original: they come along in the quote
     pub web_pictures: bool,
     /// :) to an emoji while typing (Settings > Mail)
@@ -282,7 +289,7 @@ fn kind_title(kind: &ComposeKind, editing: bool) -> &'static str {
 /// Cheap fingerprint for "did anything change since the last save". Files by name and size.
 fn fingerprint(d: &Draft) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (&d.to, &d.cc, &d.bcc, &d.reply_to, &d.subject, &d.body).hash(&mut h);
+    (&d.to, &d.cc, &d.bcc, &d.reply_to, &d.subject, &d.body, &d.from).hash(&mut h);
     (
         d.html,
         d.read_receipt,
@@ -768,6 +775,12 @@ impl ComposeView {
         let editing = dref.is_some();
         let saved_print = editing.then(|| fingerprint(&draft));
         let from_label = init.me.clone();
+        // a saved mail keeps its From, a reply starts from the address the mail came to
+        let picked_from = from_part::known_sender(&init.senders, draft.from.as_deref()).or_else(|| {
+            let body = init.original.as_ref().and_then(|(_, b)| b.as_ref());
+            body.filter(|_| !matches!(init.kind, ComposeKind::New))
+                .and_then(|b| from_part::sender_for_reply(&init.senders, &b.to, &b.cc))
+        });
         let mut view = Self {
             embedded: init.embedded,
             pgp: init.pgp_default.filter(|_| draft.smime.is_none()),
@@ -776,6 +789,8 @@ impl ComposeView {
             smime_book: init.smime_book.clone(),
             smime_warn: None,
             from_label,
+            senders: init.senders.clone(),
+            from: picked_from,
             draw: draw::DrawState::opened(
                 // the demo can show the Draw tab without a click
                 init.demo && std::env::args().any(|a| a == "--demo-open=compose-draw"),
@@ -1111,6 +1126,14 @@ impl ComposeView {
             }
             let _ = this.update_in(cx, |view, window, cx| {
                 let (to, cc) = found;
+                // a reply all leaves out the other addresses of the account too, but
+                // not the one it answers to (a reply on an own mail sent from an alias)
+                let all = matches!(view.kind, ComposeKind::ReplyAll(_));
+                let own: Vec<String> = view.senders.iter().map(|s| settings::sender_address(s)).collect();
+                let mine = |r: &String| all && own.contains(&settings::sender_address(r));
+                let to: Vec<String> =
+                    to.into_iter().enumerate().filter(|(i, r)| *i == 0 || !mine(r)).map(|(_, r)| r).collect();
+                let cc: Vec<String> = cc.into_iter().filter(|r| !mine(r)).collect();
                 let (to, cc) = (
                     recips::with_names(&to, &view.name_stores),
                     recips::with_names(&cc, &view.name_stores),
@@ -1210,6 +1233,12 @@ impl ComposeView {
             smime: self.smime.and_then(|m| m.some()),
             // the outbox gives a new mark when it goes out, this mail was not sent yet
             outbox_id: None,
+            // with other addresses the account itself is written out too: a draft saved
+            // with an alias before goes back to the account then, the server and the
+            // imap draft keep a From that is left out
+            from: self.from.clone().or_else(|| {
+                (!self.senders.is_empty() && !self.from_label.is_empty()).then(|| self.from_label.clone())
+            }),
             // a picture deleted from the text is no attachment anymore
             attachments: {
                 let used = self.editor.read(cx).picture_ids();
@@ -2320,9 +2349,14 @@ impl Shell {
             .map(|s| s.text.clone());
         let editing = prefill.as_ref().is_some_and(|(_, r)| r.is_some());
         let me = if from == self.active_id {
+            // the main account also before its session is there (offline, demo)
+            let saved = (from == crate::accounts::PRIMARY)
+                .then(|| self.settings.general.account.clone())
+                .flatten();
             self.account
                 .as_ref()
                 .map(|(_, a)| a.clone())
+                .or(saved)
                 .unwrap_or_default()
         } else {
             self.others
@@ -2381,6 +2415,7 @@ impl Shell {
             demo: self.demo,
             shell: cx.entity().downgrade(),
             me,
+            senders: mail_settings.send_from.get(&from).cloned().unwrap_or_default(),
             account: from,
             web_pictures,
             emoticons: mail_settings.emoticons,
