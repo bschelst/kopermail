@@ -190,6 +190,9 @@ impl Shell {
             );
         }
         col = col.child(bar);
+        if view.trackers.count > 0 && !view.text_only {
+            col = col.child(self.trackers_line(&view.trackers, p));
+        }
 
         let drawn = view.current().filter(|_| !view.text_only).cloned();
         if let Some(d) = drawn {
@@ -265,7 +268,7 @@ impl Shell {
                             if this.mail_dragged {
                                 return;
                             }
-                            this.open_link(&url, cx);
+                            this.open_mail_link(&url, cx);
                             cx.notify();
                         })),
                 );
@@ -759,6 +762,9 @@ impl Shell {
         if let Some(w) = self.sender_warning(&m.id, p, cx) {
             content = content.child(w);
         }
+        // the address field, else the address in "Name <address>"
+        let from = if m.from_address.is_empty() { &m.from } else { &m.from_address };
+        content = content.children(self.sender_safety_bars(from, p));
         if let Some(card) = self.invite_card(&m.id, p, cx) {
             content = content.child(card);
         }

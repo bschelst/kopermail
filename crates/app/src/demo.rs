@@ -126,7 +126,12 @@ pub fn seed(store: &mut Store, now: i64) -> store::Result<()> {
             is_read: *read,
             flagged: *flagged,
             has_attachments: *att,
-            from_address: format!("{}@example.com", from.to_lowercase().replace(' ', ".")),
+            // the billing mail is a phishing one: rn in place of m, to show the warnings
+            from_address: if *from == "Cloud Billing" {
+                PHISH_SENDER.into()
+            } else {
+                format!("{}@example.com", from.to_lowercase().replace(' ', "."))
+            },
             conversation_id: if i < 2 {
                 "demo-thread".into()
             } else {
@@ -247,7 +252,31 @@ pub fn demo_reactions() -> mail::reactions::Reactions {
 }
 
 /// A made-up body, html for the first mail so the rich reader shows in screenshots.
+/// the sender of the made-up phishing mail, it only looks like example.com
+const PHISH_SENDER: &str = "billing@exarnple.com";
+
+/// A phishing mail: the link text says example.com, the link goes somewhere else.
+fn phish_html(preview: &str) -> String {
+    format!(
+        "<div style='font-family:Segoe UI,Arial,sans-serif'><p>Dear customer,</p><p>{preview}</p>\
+         <p>Pay before Friday to keep your account: \
+         <a href='https://billing-portal.example.net/pay?id=8812'>www.example.com/billing</a></p>\
+         <p>Cloud Billing</p></div>"
+    )
+}
+
 pub fn body_for(m: &MessageSummary) -> MessageBody {
+    if m.from_address == PHISH_SENDER {
+        let html = phish_html(&m.preview);
+        return MessageBody {
+            id: m.id.clone(),
+            to: vec!["you@example.com".into()],
+            from: format!("{} <{}>", m.from, m.from_address),
+            text: mail::format::html_to_text(&html),
+            html: Some(html),
+            ..MessageBody::default()
+        };
+    }
     let html = (m.id == "demo-0").then(|| {
         format!(
             "<div style='font-family:Segoe UI,Arial,sans-serif'>\
@@ -260,10 +289,11 @@ pub fn body_for(m: &MessageSummary) -> MessageBody {
              <th align='left'>Due</th></tr>\
              <tr><td>Scope freeze</td><td>Team Lead</td><td style='color:#c50f1f'><b>Thursday</b></td></tr>\
              <tr><td>Estimates</td><td>Everyone</td><td>Wednesday</td></tr></table>\
-             <p style='margin:22px 0'><a href='https://example.com/plan' \
+             <p style='margin:22px 0'><a href='https://example.com/plan?utm_source=mail&amp;utm_campaign=sprint' \
              style='background:#0f6cbd;color:#fff;padding:10px 18px;text-decoration:none;\
              border-radius:4px'>Open the plan</a></p>\
-             <p>Thanks,<br><i>Team Lead</i></p></div>",
+             <p>Thanks,<br><i>Team Lead</i></p>\
+             <img src='https://t.example.com/open.gif?u=1' width='1' height='1'></div>",
             m.preview
         )
     });

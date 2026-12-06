@@ -36,6 +36,9 @@ const RESIZE_STEP: u32 = 24;
 /// px_8 left and right of the content
 const CONTENT_PAD: f32 = 64.;
 
+/// how long a link warning stands before a click on the same link opens it
+const WARN_READ: std::time::Duration = std::time::Duration::from_millis(600);
+
 pub struct MailWindow {
     pub(crate) msg: MessageSummary,
     body: Option<MessageBody>,
@@ -56,6 +59,11 @@ pub struct MailWindow {
     renderer: SharedRenderer,
     browser: Option<std::path::PathBuf>,
     load_remote: bool,
+    /// tracker protection: no spy pixels in this window either
+    no_trackers: bool,
+    /// a link whose text says an other site: (its url, the warning). A second click on
+    /// the same link opens it, this window has no ask dialog of its own
+    link_warned: Option<(String, String, std::time::Instant)>,
     scale: f32,
     time_fmt: settings::TimeFormat,
     _watch: Option<gpui::Subscription>,
@@ -179,6 +187,7 @@ impl MailWindow {
         let Some(body) = self.body.clone() else {
             return;
         };
+        let body = crate::mail_view::tracker_free(body, self.no_trackers).0;
         let allow = self.remote || self.load_remote;
         let opts = RenderOptions {
             width: self.mark_drawn_width(),
@@ -322,7 +331,28 @@ impl MailWindow {
                             return;
                         }
                         let u = url.clone();
+                        let html = w.body.as_ref().and_then(|b| b.html.clone());
+                        let warn = w
+                            .shell
+                            .upgrade()
+                            .and_then(|s| s.read(cx).link_mismatch(&u, html.as_deref()));
+                        let same = w.link_warned.as_ref().filter(|(l, _, _)| *l == u);
+                        // the second click of a double click is too fast to have read it
+                        if same.is_some_and(|(_, _, at)| at.elapsed() < WARN_READ) {
+                            return;
+                        }
+                        let again = same.is_some();
+                        if let (Some((shown, real)), false) = (warn, again) {
+                            let text = format!(
+                                "This link says {shown} but opens {real}. Click it again to open it anyway."
+                            );
+                            w.link_warned = Some((u, text, std::time::Instant::now()));
+                            cx.notify();
+                            return;
+                        }
+                        w.link_warned = None;
                         let _ = w.shell.update(cx, |s, cx| s.open_link(&u, cx));
+                        cx.notify();
                     })),
             );
         }
@@ -676,6 +706,17 @@ impl MailWindow {
                         ),
                 )
             })
+            .when_some(self.link_warned.as_ref(), |d, (_, text, _)| {
+                d.child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .text_sm()
+                        .text_color(p.danger)
+                        .child(IconName::TriangleAlert)
+                        .child(SharedString::from(text.clone())),
+                )
+            })
             .child(self.page(&p, cx));
         if let Some(e) = &self.error {
             content = content.child(
@@ -834,6 +875,8 @@ impl Shell {
             renderer: self.renderer.clone(),
             browser: self.settings.general.browser.clone(),
             load_remote: self.settings.mail.load_remote_images,
+            no_trackers: self.settings.privacy.block_trackers,
+            link_warned: None,
             scale: self.scale,
             time_fmt: self.settings.regional.time_format,
             _watch: None,

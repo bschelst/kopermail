@@ -14,6 +14,7 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::{Sizable as _, h_flex};
 
 use crate::state::Shell;
+use crate::theme::Palette;
 
 /// state of the reader subject plus if its last frame was cut at 2 lines
 pub struct SubjectView {
@@ -90,6 +91,39 @@ impl Shell {
                             cx.notify();
                         })),
                 )
+            })
+    }
+}
+
+/// most hosts named in the tooltip, more makes it a wall of text
+const SHOWN_HOSTS: usize = 8;
+
+impl Shell {
+    /// "3 trackers blocked" above the mail, the hosts in the tooltip.
+    pub(super) fn trackers_line(
+        &self,
+        b: &mail::trackers::Blocked,
+        p: &Palette,
+    ) -> gpui::Stateful<gpui::Div> {
+        let text = match b.count {
+            1 => "1 tracker blocked in this mail".to_owned(),
+            n => format!("{n} trackers blocked in this mail"),
+        };
+        let mut hosts = b.hosts.iter().take(SHOWN_HOSTS).cloned().collect::<Vec<_>>().join(", ");
+        if b.hosts.len() > SHOWN_HOSTS {
+            hosts.push_str(", ...");
+        }
+        let tip = gpui::SharedString::from(format!("Spy pictures from {hosts}, they were not loaded"));
+        h_flex()
+            .id("trackers-blocked")
+            .gap_1()
+            .items_center()
+            .text_xs()
+            .text_color(p.muted)
+            .child(gpui_kit::assets::IconName::ShieldBan)
+            .child(text)
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
             })
     }
 }

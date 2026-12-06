@@ -42,6 +42,7 @@ mod sync;
 mod testkit;
 pub mod todo;
 pub mod transfer;
+pub mod trackers;
 pub mod unsubscribe;
 pub mod upload_progress;
 

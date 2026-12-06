@@ -22,6 +22,7 @@ mod mail_pages;
 mod pages;
 mod account_list;
 mod contact_groups_page;
+mod privacy_page;
 mod group_list;
 mod pages_more;
 mod storage_page;
@@ -49,6 +50,7 @@ pub enum Section {
     Signatures,
     AutoReplies,
     Rules,
+    Privacy,
     Pgp,
     Smime,
     Storage,
@@ -80,6 +82,7 @@ impl Section {
             Self::Signatures => I::SquarePen,
             Self::AutoReplies => I::Reply,
             Self::Rules => I::List,
+            Self::Privacy => I::ShieldBan,
             Self::Pgp => I::ShieldAlert,
             Self::Smime => I::ShieldCheck,
             Self::Storage => I::Archive,
@@ -114,6 +117,7 @@ impl Section {
             Self::Signatures => "signature template snippet quotes cookie",
             Self::AutoReplies => "out of office away vacation holiday automatic reply",
             Self::Rules => "rule filter move inbox",
+            Self::Privacy => "privacy security tracker trackers tracking pixel spy links utm clean block phishing look-alike lookalike external sender warning",
             Self::Pgp => "encrypt sign key gpg openpgp",
             Self::Smime => "encrypt sign certificate smime s/mime p12 pfx x509",
             Self::Storage => "storage disk usage space size cache location account local file",
@@ -158,6 +162,7 @@ impl Section {
             Self::Signatures => "Signatures & templates",
             Self::AutoReplies => "Automatic replies",
             Self::Rules => "Rules",
+            Self::Privacy => "Privacy & security",
             Self::Pgp => "Encryption (PGP)",
             Self::Smime => "Encryption (S/MIME)",
             Self::Storage => "Disk usage",
@@ -215,6 +220,7 @@ const GROUPS: [(&str, &[Section]); 7] = [
             Section::Signatures,
             Section::AutoReplies,
             Section::Rules,
+            Section::Privacy,
             Section::Pgp,
             Section::Smime,
         ],
@@ -361,6 +367,7 @@ impl Shell {
             Section::Signatures => self.page_signatures(p, cx),
             Section::AutoReplies => self.page_auto_replies(p, cx),
             Section::Rules => self.page_rules(p, cx),
+            Section::Privacy => self.page_privacy(p, cx),
             Section::Pgp => self.page_pgp(p, cx),
             Section::Smime => self.page_smime(p, cx),
             Section::Regional => self.page_regional(p, cx),

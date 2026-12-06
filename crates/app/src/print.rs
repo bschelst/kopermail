@@ -332,7 +332,10 @@ impl Shell {
             self.settings.general.browser.clone(),
             self.handle.clone(),
         );
+        // the paper copy has no spy pixels either, also from a mail window
+        let no_trackers = self.settings.privacy.block_trackers;
         async move {
+            let b = crate::mail_view::tracker_free(b, no_trackers).0;
             let head = Header::of(&m, &b);
             let body = mail_body(cell, browser, handle, b, allow).await;
             page(&head, &body, dialog)

@@ -671,7 +671,13 @@ impl Shell {
 
     /// Only links that passed format::safe_link get here.
     pub fn open_link(&mut self, url: &str, cx: &mut Context<Self>) {
-        match mail::format::safe_link(url) {
+        // tracker protection: utm_ and click ids out before the browser sees it
+        let url = if self.settings.privacy.clean_links {
+            mail::trackers::clean_link(url)
+        } else {
+            url.to_owned()
+        };
+        match mail::format::safe_link(&url) {
             Some(u) => cx.open_url(&u),
             None => self.notice = Some("That link was blocked".into()),
         }

@@ -71,6 +71,9 @@ pub struct Settings {
     /// groups of accounts ("Work", "Home") for the folder pane
     #[serde(default)]
     pub account_groups: super::AccountGroups,
+    /// tracker protection, off by default
+    #[serde(default)]
+    pub privacy: super::Privacy,
 }
 
 /// The google cloud "Desktop app" oauth client of the user. Only the id is here, the

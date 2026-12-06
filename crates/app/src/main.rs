@@ -63,6 +63,7 @@ mod langs;
 mod list_view;
 mod block_sender;
 mod ignore_conversation;
+mod sender_safety;
 mod local_rules;
 mod lock;
 mod lock_pattern;
@@ -338,6 +339,15 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
             }
         }
         "autoreplies" | "signatures" | "mail-settings" => {}
+        // Settings > Privacy with both switches on, the demo mails show their count
+        "privacy" => {
+            s.settings.privacy = ::settings::Privacy {
+                block_trackers: true,
+                clean_links: true,
+                external_banner: true,
+                ..::settings::Privacy::default()
+            };
+        }
         // Settings > Agents, with the AI switch on or off
         "agents" | "agents-off" => {
             s.settings.agents.enabled = open == "agents";
@@ -540,6 +550,7 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
         "storage-cleanup" => settings::Section::StorageCleanup,
         "about" => settings::Section::About,
         "rules" => settings::Section::Rules,
+        "privacy" => settings::Section::Privacy,
         "autoreplies" => settings::Section::AutoReplies,
         "signatures" => settings::Section::Signatures,
         "mail-settings" | "dict-picker" => settings::Section::Mail,

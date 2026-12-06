@@ -111,6 +111,12 @@ Kopermail never sees your password.
 - Page Up, Page Down, Home and End move through the message list, and the list scrolls along
   with the selected mail
 - Flag and complete, categories, pin, snooze, archive, move, sweep, report as junk
+- Block sender... in the right click menu of a mail: a rule sends their mail to Junk from now
+  on, and their mails in the open folder go there at once. On the server for Microsoft 365, in
+  Kopermail for imap, pop3 and Gmail. It is a normal rule, so it shows on the Rules page
+- Ignore conversation..., like Outlook: the mails of the conversation go to Deleted Items and new
+  mail of it goes there too. Your sent mail, drafts and what is in Archive or Junk stay. Stop
+  ignoring conversation on one of its mails takes it off the list
 - Quick steps on the Home ribbon (done, flag and read, read and delete) and Mark all as read
 - Rules on the server: from, sent to, to or cc contains, "I'm in" To or Cc or as the only one,
   subject and body words, with addresses filled in as you type. Create rule... on a mail opens
@@ -320,6 +326,12 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
 - A language per mail: the chip with the flag under the text picks the spelling language of
   that mail. Kopermail remembers it per person, so the next mail to them starts in it
 - PGP: read signed and encrypted mail, sign what you send. S/MIME: see below
+- Forgot the attachment? When the text says attached, enclosed, bijlage, Anhang, adjunto,
+  allegato or pièce jointe and no file is there, Kopermail asks before it sends. The quoted mail
+  you answer does not count
+- Contact groups in Settings > Mail, one per line: a name, a colon and the people. Type the name
+  in To, Cc or Bcc and pick it, then everybody of the group is added. The suggestion names the
+  first people of the group
 
 <p align="center">
   <img src="docs/screenshots/compose-table.png" width="720" alt="A new mail with a table of three columns, one cell with a bullet list">
@@ -429,6 +441,10 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
   then moves by the same time. A CalDAV series always moves as a whole for now
 - The event panel has a close button, and Esc closes it too
 - A date picker and time lists in the event form, in your date and time format
+- The scheduling assistant in the event form: the half hours of the day, busy or free, for you
+  and every attendee. Click a half hour to move the meeting there, or First free time for the
+  first spot where everyone can. Work accounts only, the free and busy times come from
+  Microsoft 365
 - New Teams meeting from the New event menu, edit your own meetings from the panel
 - Repeating events: every day, workday, week, month or year, with an end date or without
 - Right click on any event: join, answer, edit, duplicate, save as .ics, cancel
@@ -804,6 +820,20 @@ check without an extension.
 
   <img src="docs/screenshots/lock.png" width="380" alt="The lock screen with the PIN field">
 - Mail is rendered with scripts off and remote content blocked until you allow it per sender.
+- Settings > Privacy & security. Block trackers takes the spy pixels out of a mail before it is
+  drawn, also after Show pictures, and the mail says how many it blocked. Clean links takes
+  utm_source, fbclid, gclid and the like out of a link before your browser opens it. Both are
+  off until you switch them on. It is a guess on the mail itself: tiny or hidden pictures and
+  known tracking services. A tracker in a background of the mail still loads when you show the
+  pictures
+- Phishing warnings, on from the start: a link whose text says one site but goes to another
+  asks first, and mail from a domain that only looks like yours or a known brand (rnicrosoft.com,
+  paypa1.com, punycode) gets a red bar. An External sender bar on mail from outside your
+  organisation can be switched on, for work accounts with their own domain
+
+  <img src="docs/screenshots/privacy.png" width="720" alt="Settings, Privacy & security: Block trackers, Clean links and the three phishing warnings">
+
+  <img src="docs/screenshots/phishing.png" width="720" alt="The question before a link that says example.com but opens billing-portal.example.net, over a mail from exarnple.com with the Look-alike sender bar">
 - The logs mask addresses and tokens, and never hold mail text. When outlook.com refuses a
   change, the normal log only gets the error code of the server, not its answer.
 - `cargo audit` is clean, apart from three advisories in crypto crates that the `pgp` crate

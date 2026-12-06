@@ -359,7 +359,7 @@ fn group_commands(groups: &[(String, String)], q: &str) -> Vec<Item> {
         .collect()
 }
 
-const SECTIONS: [Section; 24] = [
+const SECTIONS: [Section; 25] = [
     Section::General,
     Section::Notifications,
     Section::Appearance,
@@ -367,6 +367,7 @@ const SECTIONS: [Section; 24] = [
     Section::Signatures,
     Section::AutoReplies,
     Section::Rules,
+    Section::Privacy,
     Section::Pgp,
     Section::Smime,
     Section::Storage,

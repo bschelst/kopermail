@@ -104,9 +104,14 @@ pub struct MailView {
     pub error: Option<String>,
     /// the mail has pictures from the internet that are blocked now
     pub blocked: bool,
+    /// the spy pixels taken out of the shown mail (tracker protection)
+    pub trackers: mail::trackers::Blocked,
     /// show the simple text view instead
     pub text_only: bool,
     cache: Vec<Arc<Drawn>>,
+    /// up by one when the drawn mails are forgotten, a drawing from before goes not
+    /// in the cache then
+    era: u64,
     /// the newest mails are being drawn ahead
     predrawing: bool,
     /// what still waits to be drawn ahead, the first goes first
@@ -130,6 +135,7 @@ impl MailView {
         self.busy = false;
         self.error = None;
         self.blocked = false;
+        self.trackers = mail::trackers::Blocked::default();
     }
 
     /// The drawn mail is too wide or too narrow for the pane now.
@@ -140,6 +146,23 @@ impl MailView {
                 .current()
                 .is_some_and(|d| d.asked.abs_diff(want) > WIDTH_SLACK)
     }
+}
+
+/// The mail without its spy pixels when tracker protection is on, and what went out.
+/// Every way a mail gets drawn (reader, drawing ahead, print, own window) goes over
+/// this, else a pixel loads there after all.
+pub(crate) fn tracker_free(
+    body: outlook_core::MessageBody,
+    on: bool,
+) -> (outlook_core::MessageBody, mail::trackers::Blocked) {
+    let Some(html) = body.html.as_deref().filter(|_| on) else {
+        return (body, mail::trackers::Blocked::default());
+    };
+    let (clean, blocked) = mail::trackers::strip(html);
+    if blocked.count == 0 {
+        return (body, blocked);
+    }
+    (outlook_core::MessageBody { html: Some(clean), ..body }, blocked)
 }
 
 /// The page of one mail as the renderer gets it: inline pictures from the attachments.
@@ -468,12 +491,22 @@ fn native_drawing(page: htmldraw::Page) -> Drawing {
 }
 
 impl Shell {
+    /// Drawn mails are old after a change of tracker protection: draw again.
+    pub(crate) fn forget_drawn(&mut self) {
+        self.mail_view.cache.clear();
+        self.mail_view.key = None;
+        self.mail_view.drawn = None;
+        self.mail_view.era += 1;
+    }
+
     /// Draw the opened mail. `allow_remote` is the Show pictures click.
     pub(crate) fn render_mail(&mut self, allow_remote: bool, cx: &mut Context<Self>) {
         self.sync_drawing_engine();
         let Some(body) = self.body.clone() else {
             return;
         };
+        let (body, trackers) = tracker_free(body, self.settings.privacy.block_trackers);
+        self.mail_view.trackers = trackers;
         // junk never loads by itself, also not with the setting on
         let auto = (self.settings.mail.load_remote_images && !self.in_junk(&body.id))
             || self.sender_trusted(&body.id);
@@ -518,6 +551,7 @@ impl Shell {
         let second = (has_inline || quick)
             .then(|| (body.clone(), handle.clone(), cell.clone(), browser.clone()));
         let kept_store = self.store.clone();
+        let era = self.mail_view.era;
         let task = self.rt.spawn(async move {
             let t = std::time::Instant::now();
             let page = mail::format::for_render(body.html.as_deref(), &body.text, &[]);
@@ -547,7 +581,7 @@ impl Shell {
                 Err(e) => tracing::warn!("render task: {e}"),
             }
             let _ = this.update(cx, |shell, cx| {
-                if shell.mail_view.key.as_ref() != Some(&key) {
+                if shell.mail_view.key.as_ref() != Some(&key) || shell.mail_view.era != era {
                     return;
                 }
                 shell.mail_view.busy = false;
@@ -596,6 +630,10 @@ impl Shell {
                 return;
             };
             let _ = this.update(cx, |shell, cx| {
+                // tracker protection changed meanwhile: this drawing has the old rule
+                if shell.mail_view.era != era {
+                    return;
+                }
                 let drawn = Drawn::new(key2.clone(), d, width);
                 shell.mail_view.cache.retain(|d| d.key != drawn.key);
                 shell.mail_view.cache.push(drawn.clone());
@@ -809,11 +847,12 @@ impl Shell {
                             s.settings.general.browser.clone(),
                             s.scale,
                             s.rt.clone(),
+                            (s.settings.privacy.block_trackers, s.mail_view.era),
                         ));
                     }
                     None
                 });
-                let Ok(Some((id, allow, width, store, handle, cell, browser, scale, rt))) = next
+                let Ok(Some((id, allow, width, store, handle, cell, browser, scale, rt, (no_trackers, era)))) = next
                 else {
                     break;
                 };
@@ -830,7 +869,8 @@ impl Shell {
                             b
                         }
                     };
-                    let page = page_of(&body, handle.as_ref(), Some(&*store)).await;
+                    let (shown, _) = tracker_free(body.clone(), no_trackers);
+                    let page = page_of(&shown, handle.as_ref(), Some(&*store)).await;
                     let opts = RenderOptions {
                         width,
                         scale,
@@ -849,6 +889,9 @@ impl Shell {
                 };
                 let (id, mail) = mail;
                 let alive = this.update(cx, |s, _| {
+                    if s.mail_view.era != era {
+                        return;
+                    }
                     let key = (id, allow);
                     s.mail_view.cache.retain(|d| d.key != key);
                     s.mail_view.cache.push(Drawn::new(key, mail, width));
