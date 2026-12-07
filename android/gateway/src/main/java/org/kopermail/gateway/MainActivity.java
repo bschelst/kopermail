@@ -259,6 +259,7 @@ public final class MainActivity extends Activity {
         s.addView(buttons, spaced(full()));
         s.addView(mobileSwitch(), spaced(full()));
         s.addView(lockSwitch(), spaced(full()));
+        s.addView(bootSwitch(), spaced(full()));
         return s;
     }
 
@@ -275,6 +276,27 @@ public final class MainActivity extends Activity {
             main.postDelayed(this::refresh, 300);
         });
         return mobile;
+    }
+
+    /** off by default. with the fingerprint lock on, the phone only asks to start it */
+    private View bootSwitch() {
+        Switch boot = new Switch(this);
+        boot.setText("Start the gateway when the phone restarts. With the fingerprint lock on, "
+                + "a notification asks to start it");
+        boot.setTextSize(14);
+        boot.setTextColor(INK);
+        boot.setChecked(BootStart.wanted(this));
+        boot.setOnCheckedChangeListener((v, on) -> {
+            if (on == BootStart.wanted(this)) return;
+            // the same lock as the start button: else a switch starts what the button guards
+            v.setChecked(!on);
+            guarded(on ? "Start the gateway after a restart" : "Stop starting after a restart",
+                    () -> {
+                        BootStart.setWanted(this, on);
+                        v.setChecked(on);
+                    });
+        });
+        return boot;
     }
 
     private View lockSwitch() {
@@ -323,6 +345,7 @@ public final class MainActivity extends Activity {
     private View userSection() {
         LinearLayout s = page();
         line(s, "Kopermail signs in to the gateway with one of these (Settings > Gateway).", 13, MUTED);
+        heading(s, "Existing users", false);
         userList = new LinearLayout(this);
         userList.setOrientation(LinearLayout.VERTICAL);
         s.addView(userList, full());
@@ -353,6 +376,7 @@ public final class MainActivity extends Activity {
                 });
             }, "gateway-user").start();
         }));
+        heading(s, "Add a user or change a password", true);
         s.addView(name, full());
         s.addView(pass, full());
         s.addView(add, right(spaced(wrap())));
@@ -418,6 +442,21 @@ public final class MainActivity extends Activity {
     private static void enable(Button b, boolean on) {
         b.setEnabled(on);
         b.setAlpha(on ? 1f : 0.4f);
+    }
+
+    /** a small title of a part of the page, with a thin line above when `rule` */
+    private void heading(LinearLayout parent, String text, boolean rule) {
+        if (rule) {
+            View r = new View(this);
+            r.setBackgroundColor(Color.rgb(214, 218, 226));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+            lp.setMargins(0, dp(16), 0, dp(4));
+            parent.addView(r, lp);
+        }
+        TextView t = line(parent, text.toUpperCase(Locale.ROOT), 12, ACCENT);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.06f);
+        t.setPadding(0, dp(rule ? 4 : 12), 0, dp(4));
     }
 
     private TextView line(LinearLayout parent, String text, int size, int color) {
