@@ -6311,6 +6311,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "html2text",
+ "libc",
  "outlook-core",
  "pulldown-cmark",
  "serde",

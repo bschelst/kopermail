@@ -106,7 +106,7 @@ pub fn socket_path() -> PathBuf {
 /// of someone else with that name is never used.
 #[cfg(unix)]
 fn own_dir() -> Result<(PathBuf, u32)> {
-    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _};
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
     let dir = socket_dir();
     if let Err(e) = std::fs::DirBuilder::new().mode(0o700).create(&dir)
         && e.kind() != std::io::ErrorKind::AlreadyExists
@@ -117,15 +117,12 @@ fn own_dir() -> Result<(PathBuf, u32)> {
     if !meta.is_dir() {
         bail!("{} is no folder", dir.display());
     }
-    // ours? a file we make in it is ours for sure, compare the owner with that
-    let probe = dir.join(".owner");
-    let _ = std::fs::write(&probe, b"");
-    let me = std::fs::metadata(&probe).map(|m| m.uid()).context("the folder of the link is not ours")?;
-    let _ = std::fs::remove_file(&probe);
+    // ours? compared with who we run as, nothing is written in it before this check
+    // SAFETY: geteuid only reads the user id of this process, it can not fail
+    let me = unsafe { libc::geteuid() };
     if meta.uid() != me || meta.mode() & 0o077 != 0 {
         bail!("{} is not only ours, the link is not used", dir.display());
     }
-    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
     Ok((dir, me))
 }
 
