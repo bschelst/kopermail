@@ -14,6 +14,7 @@ serde.workspace = true
 serde_json.workspace = true
 base64 = "0.23"
 session.workspace = true
+tokio.workspace = true
 store.workspace = true
 tracing.workspace = true
 html2text = "0.16"

@@ -6318,6 +6318,7 @@ dependencies = [
  "session",
  "store",
  "tempfile",
+ "tokio",
  "tracing",
 ]
 
@@ -11735,6 +11736,7 @@ dependencies = [
  "mail",
  "outlook-core",
  "ratatui",
+ "serde_json",
  "session",
  "settings",
  "store",

@@ -2,16 +2,22 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The work behind the screen for one account: its session (local browser or the
-//! gateway), the sync and the loading of mails. All of it runs on the runtime, the
-//! screen only gets a [`Msg`] back, so it never waits on the network.
+//! The work behind the screen for one account: its session, the sync and the loading
+//! of mails. When the window app runs and has the account open, its session is used
+//! (one session per account: a second browser or gateway connection does not work);
+//! else the tui starts its own, local browser or gateway. All of it runs on the
+//! runtime, the screen only gets a [`Msg`] back, so it never waits on the network.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
-use mail::{ComposeKind, Draft, SyncLimits};
+use anyhow::Result;
+use mail::link::{AppState, LinkApi};
+use mail::{ComposeKind, Draft, MailApi, SyncLimits};
 use outlook_core::{MessageBody, SessionState};
-use session::{SessionEvent, SessionHandle, TokenCache};
+use serde_json::Value;
+use session::{FetchRequest, SessionEvent, SessionHandle, TokenCache};
 use store::Store;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{self, UnboundedSender};
@@ -45,6 +51,11 @@ pub enum Msg {
         account: String,
         result: Result<(), String>,
     },
+    /// the session is the one of the window app (true), or our own
+    Via {
+        account: String,
+        app: bool,
+    },
     /// the answer of Test on the gateway screen
     Probed {
         gateway: String,
@@ -52,9 +63,75 @@ pub enum Msg {
     },
 }
 
+/// how often the state of the app is asked while its session is used
+const APP_POLL: Duration = Duration::from_secs(10);
+
+/// The session the requests go to: our own, or the one of the app.
+#[derive(Clone)]
+pub enum Api {
+    Own(SessionHandle),
+    App(LinkApi),
+}
+
+// same shape as the trait, an async fn would hide the Send bound
+#[allow(clippy::manual_async_fn)]
+impl MailApi for Api {
+    fn get_json(&self, path: &str) -> impl Future<Output = Result<Value>> + Send {
+        async move {
+            match self {
+                Api::Own(h) => MailApi::get_json(h, path).await,
+                Api::App(l) => l.get_json(path).await,
+            }
+        }
+    }
+
+    fn request(&self, req: FetchRequest) -> impl Future<Output = Result<Option<Value>>> + Send {
+        async move {
+            match self {
+                Api::Own(h) => MailApi::request(h, req).await,
+                Api::App(l) => l.request(req).await,
+            }
+        }
+    }
+
+    fn personal(&self) -> bool {
+        match self {
+            Api::Own(h) => MailApi::personal(h),
+            Api::App(l) => l.personal(),
+        }
+    }
+
+    fn fetch_status(&self, req: FetchRequest) -> impl Future<Output = Result<(u16, String)>> + Send {
+        async move {
+            match self {
+                Api::Own(h) => MailApi::fetch_status(h, req).await,
+                Api::App(l) => l.fetch_status(req).await,
+            }
+        }
+    }
+
+    fn raw(&self, req: FetchRequest) -> impl Future<Output = Result<String>> + Send {
+        async move {
+            match self {
+                Api::Own(h) => MailApi::raw(h, req).await,
+                Api::App(l) => l.raw(req).await,
+            }
+        }
+    }
+}
+
+fn app_state(s: &AppState) -> SessionState {
+    if s.ready {
+        SessionState::Ready { hosts: Vec::new() }
+    } else {
+        // the app signs in, or waits on the user: it is its job, here we wait
+        SessionState::Starting
+    }
+}
+
 pub struct Engine {
     account: String,
-    handle: SessionHandle,
+    api: Arc<RwLock<Api>>,
     store: Arc<Mutex<Store>>,
     rt: Handle,
     tx: UnboundedSender<Msg>,
@@ -75,45 +152,46 @@ impl Engine {
         tx: UnboundedSender<Msg>,
     ) -> Self {
         let cfg = acc.session_config(browser);
-        let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
         let (handle, commands) = session::handle();
         let account = acc.id.clone();
+        let api = Arc::new(RwLock::new(Api::Own(handle.clone())));
 
-        let (run_tx, run_id) = (tx.clone(), account.clone());
-        let run = rt.spawn(async move {
-            if let Err(e) = session::run(cfg, TokenCache::default(), ev_tx, commands).await {
-                tracing::warn!("session ended: {e:#}");
-                let state = SessionState::Failed(text(&e));
-                let _ = run_tx.send(Msg::Session {
-                    account: run_id,
-                    state,
-                });
-            }
-        });
-
-        let (pump_tx, pump_id) = (tx.clone(), account.clone());
-        let pump = rt.spawn(async move {
-            while let Some(ev) = ev_rx.recv().await {
-                // the endpoints are for the window app (pictures), not needed here
-                if let SessionEvent::State(state) = ev {
-                    let msg = Msg::Session {
-                        account: pump_id.clone(),
-                        state,
-                    };
-                    if pump_tx.send(msg).is_err() {
-                        break;
+        let (task_api, task_tx, id) = (api.clone(), tx.clone(), account.clone());
+        let task = rt.spawn(async move {
+            let send = |m: Msg| task_tx.send(m).is_ok();
+            if let Some((link, first)) = LinkApi::find(&id).await {
+                tracing::info!("the session of the window app is used");
+                *task_api.write().unwrap_or_else(|e| e.into_inner()) = Api::App(link.clone());
+                send(Msg::Via { account: id.clone(), app: true });
+                send(Msg::Session { account: id.clone(), state: app_state(&first) });
+                let mut last = first.ready;
+                loop {
+                    tokio::time::sleep(APP_POLL).await;
+                    match link.state().await {
+                        Ok(Some((s, _))) => {
+                            if s.ready != last {
+                                last = s.ready;
+                                send(Msg::Session { account: id.clone(), state: app_state(&s) });
+                            }
+                        }
+                        // the app closed or left the account: from here on our own
+                        _ => break,
                     }
                 }
+                tracing::info!("the window app is gone, the own session starts");
+                *task_api.write().unwrap_or_else(|e| e.into_inner()) = Api::Own(handle);
+                send(Msg::Via { account: id.clone(), app: false });
             }
+            own_session(cfg, commands, &id, &task_tx).await;
         });
 
         Self {
             account,
-            handle,
+            api,
             store,
             rt,
             tx,
-            tasks: vec![run, pump],
+            tasks: vec![task],
         }
     }
 
@@ -169,7 +247,7 @@ impl Engine {
         {
             tracing::warn!("read mark not cached: {e:#}");
         }
-        let h = self.handle.clone();
+        let h = self.api();
         let id = id.to_owned();
         self.rt.spawn(async move {
             if let Err(e) = mail::set_read(&h, &id, true).await {
@@ -209,14 +287,53 @@ impl Engine {
         });
     }
 
-    fn parts(&self) -> (SessionHandle, Arc<Mutex<Store>>, UnboundedSender<Msg>, String) {
+    fn api(&self) -> Api {
+        self.api.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn parts(&self) -> (Api, Arc<Mutex<Store>>, UnboundedSender<Msg>, String) {
         (
-            self.handle.clone(),
+            self.api(),
             self.store.clone(),
             self.tx.clone(),
             self.account.clone(),
         )
     }
+}
+
+/// Our own session (local browser or gateway) with its events to the screen, until it
+/// ends or the account is left (the task is stopped then).
+async fn own_session(
+    cfg: session::SessionConfig,
+    commands: session::CommandReceiver,
+    id: &str,
+    tx: &UnboundedSender<Msg>,
+) {
+    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+    let pump = async {
+        while let Some(ev) = ev_rx.recv().await {
+            // the endpoints are for the window app (pictures), not needed here
+            if let SessionEvent::State(state) = ev {
+                let msg = Msg::Session {
+                    account: id.to_owned(),
+                    state,
+                };
+                if tx.send(msg).is_err() {
+                    break;
+                }
+            }
+        }
+    };
+    let run = async {
+        if let Err(e) = session::run(cfg, TokenCache::default(), ev_tx, commands).await {
+            tracing::warn!("session ended: {e:#}");
+            let _ = tx.send(Msg::Session {
+                account: id.to_owned(),
+                state: SessionState::Failed(text(&e)),
+            });
+        }
+    };
+    tokio::join!(run, pump);
 }
 
 impl Drop for Engine {

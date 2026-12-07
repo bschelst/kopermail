@@ -65,6 +65,7 @@ mod block_sender;
 mod ignore_conversation;
 mod sender_safety;
 mod local_rules;
+mod link;
 mod lock;
 mod lock_pattern;
 mod mail_ops;

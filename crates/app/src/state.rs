@@ -418,6 +418,8 @@ pub struct Shell {
     pub mcp_token_set: mcp::TokenSet,
     /// the mailboxes the server may read from, kept up to date with the accounts
     pub mcp_accounts: mcp::Accounts,
+    /// the sessions the terminal version may borrow, kept up to date like the above
+    pub link: mail::link::Registry,
     pub notice: Option<String>,
     /// the status lines of late (notices, sync), newest last; the panel above the status bar
     pub(crate) status_log: crate::views::status_log::StatusLog,
@@ -694,6 +696,7 @@ impl Shell {
             mcp_tokens: Vec::new(),
             mcp_token_set: Default::default(),
             mcp_accounts: Default::default(),
+            link: Default::default(),
             notice: None,
             status_log: Default::default(),
             sync: SyncStatus::Idle,
@@ -715,6 +718,7 @@ impl Shell {
             shell.start_mcp(cx);
         }
         shell.start_renderer_upkeep();
+        shell.start_link();
         shell
     }
 
@@ -1423,6 +1427,7 @@ impl Shell {
             store: o.store.clone(),
         }));
         *self.mcp_accounts.write().unwrap_or_else(|e| e.into_inner()) = list;
+        self.publish_link();
     }
 
     fn sync_token_set(&self) {

@@ -14,6 +14,7 @@ pub mod contacts;
 pub mod extras;
 pub mod folders;
 pub mod kql;
+pub mod link;
 pub mod local_rules;
 pub mod format;
 pub mod mailbox;

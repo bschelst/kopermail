@@ -1,0 +1,379 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The link between the window app and the terminal version: when the app runs, the
+//! tui uses the sessions of the app in stead of starting a second one. A second
+//! browser on the same profile or a second connection to the gateway for the same
+//! account does not work, one session per account is the rule.
+//!
+//! A unix socket in a folder only the user can open, and the other side must be the
+//! same user (peer credentials). One question per connection: a line of json in, a
+//! line of json out.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use session::{FetchRequest, SessionHandle};
+
+use crate::api::MailApi;
+
+/// a line bigger then this is refused: a mail with big attachments still fits
+const MAX_LINE: u64 = 96 * 1024 * 1024;
+/// longer then the session itself waits on the server, so its own error comes first
+const ANSWER_LIMIT: Duration = Duration::from_secs(180);
+/// the app is there or not: a local socket answers at once
+const CONNECT_LIMIT: Duration = Duration::from_secs(2);
+const MAX_ACCOUNT_ID: usize = 128;
+
+/// The session of a account as the app has it on the moment.
+#[derive(Clone)]
+pub struct Linked {
+    pub handle: SessionHandle,
+    /// signed in and ready for requests
+    pub ready: bool,
+    /// the state in words, for the status line of the tui
+    pub state: String,
+}
+
+/// Account id to its session, kept up to date by the app.
+pub type Registry = Arc<RwLock<HashMap<String, Linked>>>;
+
+#[derive(Serialize, Deserialize)]
+enum Ask {
+    State { account: String },
+    GetJson { account: String, path: String },
+    Request { account: String, req: FetchRequest },
+    FetchStatus { account: String, req: FetchRequest },
+    Raw { account: String, req: FetchRequest },
+}
+
+impl Ask {
+    fn account(&self) -> &str {
+        match self {
+            Ask::State { account }
+            | Ask::GetJson { account, .. }
+            | Ask::Request { account, .. }
+            | Ask::FetchStatus { account, .. }
+            | Ask::Raw { account, .. } => account,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+enum Answer {
+    State { ready: bool, personal: bool, state: String },
+    Json(Value),
+    MaybeJson(Option<Value>),
+    Status(u16, String),
+    Text(String),
+    /// the app has no session for this account
+    NoAccount,
+    Err(String),
+}
+
+/// The folder of the socket: the runtime dir of the user (only the user, gone at
+/// logout), else a folder of our own in the temp dir.
+#[cfg(unix)]
+fn socket_dir() -> PathBuf {
+    match std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|d| d.is_dir()) {
+        Some(d) => d.join("kopermail"),
+        None => std::env::temp_dir().join(format!("kopermail-{}", user_name())),
+    }
+}
+
+#[cfg(unix)]
+fn user_name() -> String {
+    std::env::var("USER")
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(32)
+        .collect()
+}
+
+#[cfg(unix)]
+pub fn socket_path() -> PathBuf {
+    socket_dir().join("link.sock")
+}
+
+/// The folder made (or checked) so only we can open it: ours and mode 0700. A folder
+/// of someone else with that name is never used.
+#[cfg(unix)]
+fn own_dir() -> Result<(PathBuf, u32)> {
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _};
+    let dir = socket_dir();
+    if let Err(e) = std::fs::DirBuilder::new().mode(0o700).create(&dir)
+        && e.kind() != std::io::ErrorKind::AlreadyExists
+    {
+        return Err(e).context("cannot make the folder of the link");
+    }
+    let meta = std::fs::symlink_metadata(&dir).context("the folder of the link is gone")?;
+    if !meta.is_dir() {
+        bail!("{} is no folder", dir.display());
+    }
+    // ours? a file we make in it is ours for sure, compare the owner with that
+    let probe = dir.join(".owner");
+    let _ = std::fs::write(&probe, b"");
+    let me = std::fs::metadata(&probe).map(|m| m.uid()).context("the folder of the link is not ours")?;
+    let _ = std::fs::remove_file(&probe);
+    if meta.uid() != me || meta.mode() & 0o077 != 0 {
+        bail!("{} is not only ours, the link is not used", dir.display());
+    }
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    Ok((dir, me))
+}
+
+// ---- the side of the app ----
+
+/// Serves the sessions in `registry` until the task is stopped. When a other copy of
+/// the app serves already, this one does not (the tui then uses the other).
+#[cfg(unix)]
+pub async fn serve(registry: Registry) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (_, me) = own_dir()?;
+    let path = socket_path();
+    if tokio::net::UnixStream::connect(&path).await.is_ok() {
+        tracing::info!("link: an other copy of the app serves already");
+        return Ok(());
+    }
+    // a socket of a app that ended
+    let _ = std::fs::remove_file(&path);
+    let listener = tokio::net::UnixListener::bind(&path).context("cannot open the link socket")?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    tracing::info!("link: the terminal version can use the sessions of this app");
+    loop {
+        let (stream, _) = match listener.accept().await {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::debug!("link: accept failed: {e}");
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                continue;
+            }
+        };
+        // the folder is ours already, the peer is checked anyway
+        match stream.peer_cred() {
+            Ok(c) if c.uid() == me => {}
+            _ => {
+                tracing::warn!("link: a connection of a other user is refused");
+                continue;
+            }
+        }
+        let registry = registry.clone();
+        tokio::spawn(async move {
+            if let Err(e) = answer_one(stream, &registry).await {
+                tracing::debug!("link: {e:#}");
+            }
+        });
+    }
+}
+
+#[cfg(not(unix))]
+pub async fn serve(_registry: Registry) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn answer_one(stream: tokio::net::UnixStream, registry: &Registry) -> Result<()> {
+    use tokio::io::AsyncWriteExt as _;
+    let (read, mut write) = stream.into_split();
+    let line = read_line(read).await?;
+    let answer = match serde_json::from_str::<Ask>(&line) {
+        Ok(ask) => handle(ask, registry).await,
+        Err(e) => Answer::Err(format!("not understood: {e}")),
+    };
+    let mut out = serde_json::to_vec(&answer)?;
+    out.push(b'\n');
+    write.write_all(&out).await?;
+    write.shutdown().await?;
+    Ok(())
+}
+
+async fn handle(ask: Ask, registry: &Registry) -> Answer {
+    let account = ask.account();
+    if account.is_empty() || account.len() > MAX_ACCOUNT_ID {
+        return Answer::Err("bad account id".into());
+    }
+    let linked = registry
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(account)
+        .cloned();
+    let Some(l) = linked else { return Answer::NoAccount };
+    let h = &l.handle;
+    let done = |r: Result<Answer>| r.unwrap_or_else(|e| Answer::Err(format!("{e:#}")));
+    match ask {
+        Ask::State { .. } => Answer::State {
+            ready: l.ready,
+            personal: h.is_personal(),
+            state: l.state,
+        },
+        _ if !l.ready => Answer::Err(format!("the app is not signed in yet: {}", l.state)),
+        Ask::GetJson { path, .. } => done(h.get_json(&path).await.map(Answer::Json)),
+        Ask::Request { req, .. } => done(h.request(req).await.map(Answer::MaybeJson)),
+        Ask::FetchStatus { req, .. } => done(MailApi::fetch_status(h, req).await.map(|(s, b)| Answer::Status(s, b))),
+        Ask::Raw { req, .. } => done(MailApi::raw(h, req).await.map(Answer::Text)),
+    }
+}
+
+async fn read_line(read: impl tokio::io::AsyncRead + Unpin) -> Result<String> {
+    use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
+    let mut line = String::new();
+    let n = tokio::io::BufReader::new(read.take(MAX_LINE)).read_line(&mut line).await?;
+    if n == 0 {
+        bail!("the other side closed");
+    }
+    if !line.ends_with('\n') {
+        bail!("the line is too long or cut off");
+    }
+    Ok(line)
+}
+
+// ---- the side of the tui ----
+
+/// The session of a account in the running app.
+#[derive(Clone)]
+pub struct LinkApi {
+    account: String,
+    personal: bool,
+}
+
+/// What the app says about a account.
+pub struct AppState {
+    pub ready: bool,
+    pub state: String,
+}
+
+impl LinkApi {
+    /// The app and its session of this account; None when the app does not run or
+    /// has no such account (then the tui starts its own).
+    pub async fn find(account: &str) -> Option<(LinkApi, AppState)> {
+        let api = LinkApi {
+            account: account.to_owned(),
+            personal: false,
+        };
+        let state = api.state().await.ok()??;
+        let api = LinkApi {
+            personal: state.1,
+            ..api
+        };
+        Some((api, state.0))
+    }
+
+    /// How the session of the app is on the moment, None: the app dropped the account.
+    pub async fn state(&self) -> Result<Option<(AppState, bool)>> {
+        match self.ask(Ask::State { account: self.account.clone() }).await? {
+            Answer::State { ready, personal, state } => Ok(Some((AppState { ready, state }, personal))),
+            Answer::NoAccount => Ok(None),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    #[cfg(unix)]
+    async fn ask(&self, ask: Ask) -> Result<Answer> {
+        use tokio::io::AsyncWriteExt as _;
+        let (_, _) = own_dir()?;
+        let stream = tokio::time::timeout(CONNECT_LIMIT, tokio::net::UnixStream::connect(socket_path()))
+            .await
+            .context("the app does not answer")?
+            .context("the app does not run")?;
+        let (read, mut write) = stream.into_split();
+        let mut line = serde_json::to_vec(&ask)?;
+        line.push(b'\n');
+        write.write_all(&line).await?;
+        let answer = tokio::time::timeout(ANSWER_LIMIT, read_line(read))
+            .await
+            .context("the app did not answer in time")??;
+        serde_json::from_str(&answer).context("the answer of the app is not understood")
+    }
+
+    #[cfg(not(unix))]
+    async fn ask(&self, _ask: Ask) -> Result<Answer> {
+        bail!("the link to the app is only on linux and mac for now")
+    }
+}
+
+fn unexpected(a: Answer) -> anyhow::Error {
+    match a {
+        Answer::Err(e) => anyhow::anyhow!(e),
+        Answer::NoAccount => anyhow::anyhow!("the app has this account not open any more"),
+        _ => anyhow::anyhow!("the app gave a other answer then asked"),
+    }
+}
+
+impl MailApi for LinkApi {
+    fn get_json(&self, path: &str) -> impl Future<Output = Result<Value>> + Send {
+        let ask = Ask::GetJson { account: self.account.clone(), path: path.to_owned() };
+        async move {
+            match self.ask(ask).await? {
+                Answer::Json(v) => Ok(v),
+                other => Err(unexpected(other)),
+            }
+        }
+    }
+
+    fn request(&self, req: FetchRequest) -> impl Future<Output = Result<Option<Value>>> + Send {
+        let ask = Ask::Request { account: self.account.clone(), req };
+        async move {
+            match self.ask(ask).await? {
+                Answer::MaybeJson(v) => Ok(v),
+                other => Err(unexpected(other)),
+            }
+        }
+    }
+
+    fn personal(&self) -> bool {
+        self.personal
+    }
+
+    fn fetch_status(&self, req: FetchRequest) -> impl Future<Output = Result<(u16, String)>> + Send {
+        let ask = Ask::FetchStatus { account: self.account.clone(), req };
+        async move {
+            match self.ask(ask).await? {
+                Answer::Status(s, b) => Ok((s, b)),
+                other => Err(unexpected(other)),
+            }
+        }
+    }
+
+    fn raw(&self, req: FetchRequest) -> impl Future<Output = Result<String>> + Send {
+        let ask = Ask::Raw { account: self.account.clone(), req };
+        async move {
+            match self.ask(ask).await? {
+                Answer::Text(t) => Ok(t),
+                other => Err(unexpected(other)),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_question_goes_over_as_one_line_and_back() {
+        let ask = Ask::Request {
+            account: "primary".into(),
+            req: FetchRequest::get("/api/v2.0/me/mailfolders"),
+        };
+        let line = serde_json::to_string(&ask).unwrap();
+        assert!(!line.contains('\n'));
+        let back: Ask = serde_json::from_str(&line).unwrap();
+        assert_eq!(back.account(), "primary");
+    }
+
+    #[tokio::test]
+    async fn a_unknown_account_gets_no_session() {
+        let reg: Registry = Arc::default();
+        let a = handle(Ask::State { account: "nobody".into() }, &reg).await;
+        assert!(matches!(a, Answer::NoAccount));
+        let a = handle(Ask::State { account: String::new() }, &reg).await;
+        assert!(matches!(a, Answer::Err(_)));
+    }
+}

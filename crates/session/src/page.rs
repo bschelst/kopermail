@@ -18,7 +18,7 @@ pub const MAX_BODY_CHARS: usize = 8 * 1024 * 1024;
 const PAGE_ABORT_MS: u64 = 75_000;
 const RUST_TIMEOUT: Duration = Duration::from_secs(90);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Method {
     Get,
     Post,
@@ -40,7 +40,7 @@ impl Method {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct FetchRequest {
     pub method: Method,
     /// path on the page origin, like `/api/beta/me/mailfolders?$top=50`
@@ -60,7 +60,7 @@ pub struct FetchRequest {
 }
 
 /// A picture to send as the body: only PUT to the photo of a contact, see `fetch_in_page`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ImageBody {
     /// the bytes, base64
     pub data: String,
@@ -99,7 +99,7 @@ fn is_contact_photo(path: &str) -> bool {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Chunk {
     /// the bytes, base64
     pub data: String,

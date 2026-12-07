@@ -271,6 +271,9 @@ impl Store {
 
     fn init(conn: Connection, reader: Option<ReaderSpec>) -> Result<Self> {
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // the window app and the terminal version can write at the same time: the
+        // second waits a moment for the lock in stead of failing with "locked"
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "cache_size", -CACHE_KIB)?;
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(offline::OFFLINE_SCHEMA)?;

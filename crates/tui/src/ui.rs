@@ -240,6 +240,8 @@ fn status(f: &mut Frame, app: &App, area: Rect) {
             format!("{} ({})", a.label, a.kind_name()),
             if app.demo {
                 "demo"
+            } else if app.via_app {
+                "via the app"
             } else if a.gateway.is_some() {
                 "gateway"
             } else {

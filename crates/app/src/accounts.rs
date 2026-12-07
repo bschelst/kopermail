@@ -665,6 +665,12 @@ impl Shell {
 
     /// An event of some account's session: the active one goes the usual way.
     pub fn account_event(&mut self, id: &str, ev: SessionEvent, cx: &mut Context<Self>) {
+        self.on_account_event(id, ev, cx);
+        // the terminal version sees the new state (signed in, a new session) at once
+        self.publish_link();
+    }
+
+    fn on_account_event(&mut self, id: &str, ev: SessionEvent, cx: &mut Context<Self>) {
         if id == self.active_id {
             self.on_session_event_pub(ev, cx);
             return;

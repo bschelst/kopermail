@@ -116,6 +116,8 @@ pub struct App {
     /// the terminal sends clicks and the wheel; off, the terminal can select text
     pub mouse: bool,
     pub areas: Areas,
+    /// the session is borrowed from the window app, it runs at the same time
+    pub via_app: bool,
 }
 
 impl App {
@@ -136,6 +138,7 @@ impl App {
             gateways: None,
             mouse: false,
             areas: Areas::default(),
+            via_app: false,
             store: None,
             accounts,
             active: 0,
@@ -171,6 +174,7 @@ impl App {
         };
         self.engine = None;
         self.store = None;
+        self.via_app = false;
         // a mail being written belongs to the account it started in
         self.confirm = None;
         self.edit = None;
@@ -377,6 +381,14 @@ impl App {
                 self.prepared(kind, result)
             }
             Msg::Sent { account, result } if account == active => self.sent(result),
+            Msg::Via { account, app } if account == active => {
+                self.via_app = app;
+                self.status = if app {
+                    "the session of the Kopermail app is used, both can run".into()
+                } else {
+                    "the Kopermail app closed, an own session starts".into()
+                };
+            }
             Msg::Probed { gateway, result } => {
                 if let Some(s) = self.gateways.as_mut() {
                     s.tested.insert(gateway, result);
