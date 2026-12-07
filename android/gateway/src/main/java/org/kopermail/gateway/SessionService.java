@@ -112,6 +112,24 @@ public class SessionService extends Service {
             + "['get','create'].forEach(function(n){var f=c[n];if(typeof f!=='function')return;"
             + "c[n]=function(o){if(o&&o.publicKey&&o.mediation!=='conditional')"
             + "mark();return f.apply(c,arguments);};});})();";
+    // ---- a stuck service worker ----
+    // Seen on the phone with teams: the page was controlled by a service worker that was
+    // not running any more, every fetch of the page failed at once with "Failed to
+    // fetch" (same origin too), a reload did not help. Only unregister + reload did, the
+    // app made a new worker then that worked. So after each load of outlook or teams:
+    // one small fetch, and when that one fails like that while online the workers go.
+    // Once in 10 minutes at most, so a real network problem never makes a reload loop.
+    private static final String HEAL_WORKER = "(function(){"
+            + "var sw=navigator.serviceWorker;if(!sw||!sw.controller||!navigator.onLine)return;"
+            + "var k='__kopermailSwHeal',last=+(sessionStorage.getItem(k)||0);"
+            + "if(Date.now()-last<600000)return;"
+            + "fetch(location.origin+'/favicon.ico',{cache:'no-store'}).catch(function(e){"
+            + "if(!(e instanceof TypeError)||!navigator.onLine)return;"
+            + "sessionStorage.setItem(k,String(Date.now()));"
+            + "sw.getRegistrations().then(function(rs){"
+            + "return Promise.all(rs.map(function(r){return r.unregister();}));"
+            + "}).then(function(){location.reload();});});})();";
+
     /** the page asked a passkey since the last sign-in, also when no page was open */
     static volatile boolean passkeyAsked;
 
@@ -192,6 +210,7 @@ public class SessionService extends Service {
                 closeAfterSignIn(url);
                 // only on sign-in pages, outlook itself never needs it
                 if (!showsMail(url)) v.evaluateJavascript(WATCH_PASSKEY, null);
+                else v.evaluateJavascript(HEAL_WORKER, null);
             }
 
             @Override public void doUpdateVisitedHistory(WebView v, String url, boolean reload) {
