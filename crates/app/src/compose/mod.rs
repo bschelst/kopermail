@@ -1085,10 +1085,11 @@ impl ComposeView {
         cx.notify();
     }
 
-    /// A reply shows who it goes to, like outlook. Until the answer is there the server
-    /// fills the recipients itself, so a failed lookup still sends to the sender.
-    /// Offline (no session, server not reachable) the people come from the cached mail,
-    /// else a reply had an empty To and looked like it did nothing.
+    /// A reply shows who it goes to, like outlook. The cached mail fills To and Cc at
+    /// once, the server answer (reply-to, the exact lists) replaces them when it comes.
+    /// That took up to 30 seconds on a slow session, with a empty To all that time.
+    /// Until the answer is there the server fills the recipients itself, so a failed
+    /// lookup still sends to the sender.
     fn fill_reply_recipients(
         &mut self,
         me: &str,
@@ -1101,6 +1102,8 @@ impl ComposeView {
             ComposeKind::ReplyAll(id) => (id.clone(), true),
             _ => return,
         };
+        // the cached people now, remembered so the server answer can take their place
+        let early = self.put_reply_people(cached, &[], cx);
         let h = self.handle.clone();
         let me = me.to_owned();
         let task = self.rt.spawn(async move {
@@ -1110,53 +1113,63 @@ impl ComposeView {
             }
         });
         cx.spawn_in(window, async move |this, cx| {
-            let (found, exact) = match task.await {
-                Ok(Ok(v)) => (v, true),
+            let found = match task.await {
+                Ok(Ok(v)) => v,
                 Ok(Err(e)) => {
-                    tracing::warn!("reply recipients not found, the cached mail is used: {e:#}");
-                    (cached, false)
+                    tracing::warn!("reply recipients not found, the cached mail stays: {e:#}");
+                    return;
                 }
                 Err(e) => {
                     tracing::warn!("reply recipients task: {e}");
-                    (cached, false)
+                    return;
                 }
             };
             if found.0.is_empty() && found.1.is_empty() {
                 return;
             }
-            let _ = this.update_in(cx, |view, window, cx| {
-                let (to, cc) = found;
-                // a reply all leaves out the other addresses of the account too, but
-                // not the one it answers to (a reply on an own mail sent from an alias)
-                let all = matches!(view.kind, ComposeKind::ReplyAll(_));
-                let own: Vec<String> = view.senders.iter().map(|s| settings::sender_address(s)).collect();
-                let mine = |r: &String| all && own.contains(&settings::sender_address(r));
-                let to: Vec<String> =
-                    to.into_iter().enumerate().filter(|(i, r)| *i == 0 || !mine(r)).map(|(_, r)| r).collect();
-                let cc: Vec<String> = cc.into_iter().filter(|r| !mine(r)).collect();
-                let (to, cc) = (
-                    recips::with_names(&to, &view.name_stores),
-                    recips::with_names(&cc, &view.name_stores),
-                );
-                // what the user typed in the mean time stays, the found ones go first
-                let _ = window;
-                let join = |a: Vec<String>, b: &[String]| {
-                    let mut seen = std::collections::HashSet::new();
-                    a.into_iter()
-                        .chain(b.iter().cloned())
-                        .filter(|r| seen.insert(recips::key_of(r)))
-                        .collect::<Vec<_>>()
-                };
-                view.recips.to = join(to, &view.recips.to);
-                view.recips.cc = join(cc, &view.recips.cc);
-                view.recipients_changed(cx);
-                if exact {
-                    view.exact_recipients = true;
-                }
+            let _ = this.update(cx, |view, cx| {
+                view.put_reply_people(found, &early, cx);
+                view.exact_recipients = true;
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Puts the people of a reply in To and Cc, first. `replaces` are the keys of people
+    /// put there before by this (the cached ones): those go, what the user typed stays.
+    /// Gives the keys of the people it put.
+    fn put_reply_people(
+        &mut self,
+        (to, cc): (Vec<String>, Vec<String>),
+        replaces: &[String],
+        cx: &mut Context<Self>,
+    ) -> Vec<String> {
+        if to.is_empty() && cc.is_empty() {
+            return Vec::new();
+        }
+        // a reply all leaves out the other addresses of the account too, but
+        // not the one it answers to (a reply on an own mail sent from an alias)
+        let all = matches!(self.kind, ComposeKind::ReplyAll(_));
+        let own: Vec<String> = self.senders.iter().map(|s| settings::sender_address(s)).collect();
+        let mine = |r: &String| all && own.contains(&settings::sender_address(r));
+        let to: Vec<String> =
+            to.into_iter().enumerate().filter(|(i, r)| *i == 0 || !mine(r)).map(|(_, r)| r).collect();
+        let cc: Vec<String> = cc.into_iter().filter(|r| !mine(r)).collect();
+        let (to, cc) = (recips::with_names(&to, &self.name_stores), recips::with_names(&cc, &self.name_stores));
+        let put: Vec<String> = to.iter().chain(&cc).map(|r| recips::key_of(r)).collect();
+        let join = |a: Vec<String>, b: &[String]| {
+            let mut seen = std::collections::HashSet::new();
+            a.into_iter()
+                .chain(b.iter().filter(|r| !replaces.contains(&recips::key_of(r))).cloned())
+                .filter(|r| seen.insert(recips::key_of(r)))
+                .collect::<Vec<_>>()
+        };
+        self.recips.to = join(to, &self.recips.to);
+        self.recips.cc = join(cc, &self.recips.cc);
+        self.recipients_changed(cx);
+        cx.notify();
+        put
     }
 
     /// The pictures of the quoted mail: shown in the editor and, for a reply, sent along

@@ -477,7 +477,14 @@ impl Shell {
     pub(super) fn empty_hint(&self) -> &'static str {
         use outlook_core::SessionState as S;
         if self.search_results.is_some() {
-            return "Nothing found in the local cache.";
+            // the server still looks: not yet a "nothing"
+            if self.server_searching.is_some() {
+                return "Not in the local cache. The server is still looking, its results show up here.";
+            }
+            if self.server_search {
+                return "The server found nothing either.";
+            }
+            return "Nothing found in the local cache. Enter searches the server.";
         }
         // these live on this computer only, the session and the cache don't matter
         match self.selected_folder.as_deref() {
