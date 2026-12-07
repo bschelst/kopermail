@@ -129,11 +129,25 @@ fn row_in(r: Rect, row: u16, offset: usize) -> Option<usize> {
 /// Clicks and the wheel, only when the mouse is on (m). A click on the selected mail
 /// opens it, like enter.
 pub fn on_mouse(app: &mut App, m: MouseEvent) {
-    if !app.mouse || app.gateways.is_some() || app.confirm.is_some() {
+    if !app.mouse {
         return;
     }
     let (col, row) = (m.column, m.row);
-    let a = app.areas;
+    let click = m.kind == MouseEventKind::Down(MouseButton::Left);
+    // a key at the bottom: the same as pressing it
+    if click
+        && let Some(code) = app.areas.hints.iter().find(|(r, _)| inside(*r, col, row)).map(|(_, c)| *c)
+    {
+        on_key(app, KeyEvent::new(code, KeyModifiers::NONE));
+        return;
+    }
+    if app.gateways.is_some() {
+        return gateway_mouse(app, m, click);
+    }
+    if app.confirm.is_some() {
+        return;
+    }
+    let a = app.areas.clone();
     let pane = if inside(a.folders, col, row) {
         Focus::Folders
     } else if inside(a.list, col, row) {
@@ -148,23 +162,28 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
         MouseEventKind::ScrollUp => Some(KeyCode::Up),
         _ => None,
     };
-    if let Some(code) = wheel {
-        match pane {
-            Focus::Folders => folders(app, code),
-            Focus::Messages => messages(app, code),
-            Focus::Reader => {
-                app.scroll = if code == KeyCode::Down {
-                    app.scroll.saturating_add(WHEEL)
-                } else {
-                    app.scroll.saturating_sub(WHEEL)
-                };
-            }
+    match wheel {
+        Some(code) => pane_wheel(app, pane, code),
+        None if click => pane_click(app, pane, &a, row),
+        None => {}
+    }
+}
+
+fn pane_wheel(app: &mut App, pane: Focus, code: KeyCode) {
+    match pane {
+        Focus::Folders => folders(app, code),
+        Focus::Messages => messages(app, code),
+        Focus::Reader => {
+            app.scroll = if code == KeyCode::Down {
+                app.scroll.saturating_add(WHEEL)
+            } else {
+                app.scroll.saturating_sub(WHEEL)
+            };
         }
-        return;
     }
-    if m.kind != MouseEventKind::Down(MouseButton::Left) {
-        return;
-    }
+}
+
+fn pane_click(app: &mut App, pane: Focus, a: &crate::app::Areas, row: u16) {
     app.focus = pane;
     match pane {
         Focus::Folders => {
@@ -187,6 +206,30 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
             }
         }
         Focus::Reader => {}
+    }
+}
+
+/// On the gateway screen: a click picks a gateway, the wheel moves.
+fn gateway_mouse(app: &mut App, m: MouseEvent, click: bool) {
+    let area = app.areas.gateways;
+    let Some(s) = app.gateways.as_mut() else { return };
+    if s.password.is_some() || !inside(area, m.column, m.row) {
+        return;
+    }
+    let code = match m.kind {
+        MouseEventKind::ScrollDown => KeyCode::Down,
+        MouseEventKind::ScrollUp => KeyCode::Up,
+        _ if click => {
+            if let Some(i) = row_in(area, m.row, s.state.offset()).filter(|i| *i < s.list.len()) {
+                s.state.select(Some(i));
+                s.delete_armed = None;
+            }
+            return;
+        }
+        _ => return,
+    };
+    if let Some(i) = moved(code, s.state.selected(), s.list.len()) {
+        s.state.select(Some(i));
     }
 }
 

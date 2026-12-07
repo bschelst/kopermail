@@ -40,11 +40,15 @@ pub enum Focus {
 }
 
 /// Where the panes were drawn the last time, for the mouse.
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone)]
 pub struct Areas {
     pub folders: Rect,
     pub list: Rect,
     pub reader: Rect,
+    /// the list of the gateway screen, empty when it is not open
+    pub gateways: Rect,
+    /// the keys at the bottom that can be clicked, and the key each one presses
+    pub hints: Vec<(Rect, ratatui::crossterm::event::KeyCode)>,
 }
 
 /// Something for the editor of the user; the loop gives it the terminal.

@@ -11,7 +11,9 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
 
-use crate::app::{App, Areas, Focus};
+use ratatui::crossterm::event::KeyCode;
+
+use crate::app::{App, Focus};
 use crate::text;
 
 /// the copper of kopermail
@@ -34,51 +36,59 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Constraint::Min(20),
     ])
     .areas(middle);
-    app.areas = Areas {
-        folders: left,
-        list,
-        reader,
-    };
+    app.areas.folders = left;
+    app.areas.list = list;
+    app.areas.reader = reader;
+    app.areas.gateways = Rect::default();
     status(f, app, top);
-    if app.gateways.is_some() {
+    let hints = if app.gateways.is_some() {
         gateway_screen(f, app, middle);
-        keys(f, bottom, GATEWAY_KEYS);
-        return;
-    }
-    folders(f, app, left);
-    messages(f, app, list);
-    reading(f, app, reader);
-    if app.confirm.is_some() {
-        confirm(f, app, middle);
-        keys(f, bottom, CONFIRM_KEYS);
+        GATEWAY_KEYS
     } else {
-        keys(f, bottom, MAIL_KEYS);
-    }
+        folders(f, app, left);
+        messages(f, app, list);
+        reading(f, app, reader);
+        if app.confirm.is_some() {
+            confirm(f, app, middle);
+            CONFIRM_KEYS
+        } else {
+            MAIL_KEYS
+        }
+    };
+    app.areas.hints = keys(f, bottom, hints);
 }
 
-const MAIL_KEYS: &[(&str, &str)] = &[
-    ("j/k", "move"),
-    ("enter", "open"),
-    ("tab", "pane"),
-    ("r/R", "reply"),
-    ("f", "forward"),
-    ("c", "new"),
-    ("s", "sync"),
-    ("w", "gateways"),
-    ("m", "mouse"),
-    ("1-9", "account"),
-    ("q", "quit"),
+/// (key, what it does, the key a click on it presses: none for a hint only)
+type Hint = (&'static str, &'static str, Option<KeyCode>);
+
+const MAIL_KEYS: &[Hint] = &[
+    ("j/k", "move", None),
+    ("enter", "open", Some(KeyCode::Enter)),
+    ("tab", "pane", Some(KeyCode::Tab)),
+    ("r", "reply", Some(KeyCode::Char('r'))),
+    ("R", "all", Some(KeyCode::Char('R'))),
+    ("f", "forward", Some(KeyCode::Char('f'))),
+    ("c", "new", Some(KeyCode::Char('c'))),
+    ("s", "sync", Some(KeyCode::Char('s'))),
+    ("w", "gateways", Some(KeyCode::Char('w'))),
+    ("m", "mouse", Some(KeyCode::Char('m'))),
+    ("1-9", "account", None),
+    ("q", "quit", Some(KeyCode::Char('q'))),
 ];
-const CONFIRM_KEYS: &[(&str, &str)] = &[("y", "send"), ("e", "edit again"), ("d", "drop")];
-const GATEWAY_KEYS: &[(&str, &str)] = &[
-    ("j/k", "move"),
-    ("e", "edit"),
-    ("n", "new"),
-    ("p", "password"),
-    ("t", "test"),
-    ("a", "this account on/off"),
-    ("d d", "delete"),
-    ("esc", "back"),
+const CONFIRM_KEYS: &[Hint] = &[
+    ("y", "send", Some(KeyCode::Char('y'))),
+    ("e", "edit again", Some(KeyCode::Char('e'))),
+    ("d", "drop", Some(KeyCode::Char('d'))),
+];
+const GATEWAY_KEYS: &[Hint] = &[
+    ("j/k", "move", None),
+    ("e", "edit", Some(KeyCode::Char('e'))),
+    ("n", "new", Some(KeyCode::Char('n'))),
+    ("p", "password", Some(KeyCode::Char('p'))),
+    ("t", "test", Some(KeyCode::Char('t'))),
+    ("a", "this account on/off", Some(KeyCode::Char('a'))),
+    ("d d", "delete", Some(KeyCode::Char('d'))),
+    ("esc", "back", Some(KeyCode::Esc)),
 ];
 
 /// A box in the middle of `area`, `w` by `h` at most.
@@ -152,6 +162,7 @@ fn gateway_screen(f: &mut Frame, app: &mut App, area: Rect) {
         .block(pane(title, true))
         .highlight_style(Style::default().bg(SELECTED).fg(STRONG).add_modifier(Modifier::BOLD));
     f.render_stateful_widget(list, left, &mut s.state);
+    app.areas.gateways = left;
 
     let mut lines = vec![
         Line::styled(
@@ -348,11 +359,22 @@ fn reading(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(body, area);
 }
 
-fn keys(f: &mut Frame, area: Rect, hints: &[(&str, &str)]) {
+/// The keys at the bottom. Gives where each clickable one landed, for the mouse.
+fn keys(f: &mut Frame, area: Rect, hints: &[Hint]) -> Vec<(Rect, KeyCode)> {
     let mut spans = Vec::new();
-    for (key, what) in hints {
-        spans.push(Span::styled(format!(" {key}"), Style::default().fg(ACCENT)));
-        spans.push(Span::styled(format!(" {what} "), Style::default().fg(DIM)));
+    let mut spots = Vec::new();
+    let mut x = area.x;
+    for (key, what, code) in hints {
+        let (k, w) = (format!(" {key}"), format!(" {what} "));
+        let width = (k.chars().count() + w.chars().count()) as u16;
+        let fits = x.saturating_add(width) <= area.x + area.width;
+        if let Some(code) = code.filter(|_| fits) {
+            spots.push((Rect::new(x, area.y, width, 1), code));
+        }
+        x = x.saturating_add(width);
+        spans.push(Span::styled(k, Style::default().fg(ACCENT)));
+        spans.push(Span::styled(w, Style::default().fg(DIM)));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
+    spots
 }

@@ -13,6 +13,7 @@ mod demo;
 mod engine;
 mod gateways;
 mod keys;
+mod setup;
 mod text;
 mod ui;
 
@@ -36,12 +37,14 @@ const POLL: Duration = Duration::from_millis(150);
 
 const HELP: &str = "kopermail-tui: Kopermail in the terminal
 
-usage: kopermail-tui [--account N] [--demo] [--mouse] [--gateways]
+usage: kopermail-tui [--account N] [--demo] [--no-mouse] [--gateways]
 
   --account N   start with account N (1 = the first one)
   --demo        made-up mail, no session, nothing on disk
-  --mouse       clicks and the wheel work (m turns it on and off)
-  --gateways    show the gateways and which accounts use them, then stop
+  --no-mouse    start without the mouse, the terminal selects text then
+                (m turns the mouse on and off)
+  --gateways    set up the gateways with questions: pick one, add one, test
+                it, give it accounts. In a pipe it only prints the list
   --help        this text
   --version     the version
 
@@ -63,7 +66,6 @@ fn main() -> ExitCode {
     }
 }
 
-#[derive(Default)]
 struct Start {
     account: usize,
     demo: bool,
@@ -73,7 +75,13 @@ struct Start {
 
 /// None when the program only had to print something (help, version).
 fn args() -> Result<Option<Start>> {
-    let mut start = Start::default();
+    let mut start = Start {
+        account: 0,
+        demo: false,
+        // on by default, the keys at the bottom can be clicked
+        mouse: true,
+        gateways: false,
+    };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -95,6 +103,7 @@ fn args() -> Result<Option<Start>> {
             }
             "--demo" => start.demo = true,
             "--mouse" => start.mouse = true,
+            "--no-mouse" => start.mouse = false,
             "--gateways" => start.gateways = true,
             other => bail!("unknown argument {other:?}, see --help"),
         }
@@ -126,9 +135,7 @@ fn run(start: Start) -> Result<()> {
     let settings_file = settings::default_path()?;
     let s = settings::load(&settings_file);
     if start.gateways {
-        let list = accounts::list(&s, data);
-        print!("{}", gateways::report(&s, &list, &settings_file));
-        return Ok(());
+        return setup::run(data, &settings_file);
     }
     std::fs::create_dir_all(data).context("cannot create the data folder")?;
     log_to(&data.join("tui.log"))?;

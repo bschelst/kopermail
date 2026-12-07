@@ -147,7 +147,7 @@ pub fn password_of(id: &str) -> Option<String> {
     })
 }
 
-fn target_of(g: &Gateway) -> Option<GatewayTarget> {
+pub fn target_of(g: &Gateway) -> Option<GatewayTarget> {
     g.is_set_up().then(|| GatewayTarget {
         address: g.address.trim().to_owned(),
         fingerprint: g.fingerprint.trim().to_owned(),
@@ -214,7 +214,7 @@ pub fn parse_form(text: &str, g: &Gateway, list: &[Gateway], known: &[Account]) 
     Ok(out)
 }
 
-fn check(g: &Gateway, list: &[Gateway], known: &[Account]) -> Result<()> {
+pub fn check(g: &Gateway, list: &[Gateway], known: &[Account]) -> Result<()> {
     if !g.address.is_empty() {
         let (cleaned, _) = clean_gateways(Gateway::default(), vec![g.clone()], None);
         if cleaned.first().is_none_or(|c| c.address.is_empty()) {
