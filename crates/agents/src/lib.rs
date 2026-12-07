@@ -6,6 +6,7 @@
 //! process, and chat apis that are asked over http.
 
 mod action;
+pub mod assist;
 mod catalog;
 mod chat;
 mod invocation;
