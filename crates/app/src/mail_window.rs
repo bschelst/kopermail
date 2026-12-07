@@ -578,19 +578,22 @@ impl MailWindow {
                     .id("w-subject")
                     .text_2xl()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .line_clamp(2)
-                    .text_ellipsis()
                     .tooltip({
                         let tip = SharedString::from(m.subject.clone());
                         move |window, cx| {
                             gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                         }
                     })
-                    .child(SharedString::from(if m.subject.is_empty() {
-                        "(no subject)".to_string()
-                    } else {
-                        m.subject.clone()
-                    })),
+                    // selectable like in the reading pane, the 2 lines are the clamp of
+                    // the view self, a clamped div around it can not be selected
+                    .child(
+                        crate::views::reader::pickable(
+                            "w-subject-text",
+                            if m.subject.is_empty() { "(no subject)" } else { &m.subject },
+                        )
+                        .scrollable(false)
+                        .max_lines(2),
+                    ),
             )
             .child({
                 // like the reading pane: the picture, who and when. The actions are in
