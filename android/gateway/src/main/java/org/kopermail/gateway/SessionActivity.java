@@ -62,7 +62,7 @@ public class SessionActivity extends Activity {
         bar.setPadding(pad, pad, pad, pad);
         root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         note = new TextView(this);
-        note.setText("Signed in. Your mail is not shown on the phone, Kopermail reads it on "
+        note.setText("Signed in. Mail and chats are not shown on the phone, they are read on "
                 + "your computer. When Microsoft wants a sign-in again, that page shows here.");
         note.setTextSize(16);
         note.setTextColor(Color.rgb(24, 31, 48));

@@ -60,7 +60,7 @@ public class SessionService extends Service {
         if (host.equals("login.microsoftonline.com") || host.equals("login.live.com")
                 || host.equals("login.microsoft.com")) {
             sawLogin = true;
-        } else if (sawLogin && isOutlook(host) && !page.isFinishing()) {
+        } else if (sawLogin && isApp(host) && !page.isFinishing()) {
             page.finish();
         }
     }
@@ -70,6 +70,18 @@ public class SessionService extends Service {
                 || host.equals("outlook.cloud.microsoft") || host.equals("outlook.live.com")
                 // outlook behind defender for cloud apps (outlook.office.com.mcas.ms)
                 || (host.startsWith("outlook.") && host.endsWith(".mcas.ms"));
+    }
+
+    /** teams (rusty teams uses the gateway too): after the sign-in it stays on
+     *  teams.cloud.microsoft/v2/, the page in it keeps working in the background */
+    private static boolean isTeams(String host) {
+        return host.equals("teams.cloud.microsoft") || host.equals("teams.microsoft.com")
+                || host.equals("teams.live.com");
+    }
+
+    /** outlook or teams: the app itself, never shown on the phone */
+    private static boolean isApp(String host) {
+        return isOutlook(host) || isTeams(host);
     }
 
     /** the session page in view, it gets every new address of the WebView */
@@ -109,10 +121,10 @@ public class SessionService extends Service {
         if (page != null) page.showPasskeyHint();
     }
 
-    /** An address of outlook: that is mail, the phone does not show it. */
+    /** An address of outlook or teams: that is mail or chat, the phone does not show it. */
     static boolean showsMail(String url) {
         String host = url == null ? null : android.net.Uri.parse(url).getHost();
-        return host != null && isOutlook(host);
+        return host != null && isApp(host);
     }
 
     private static void pageChanged(String url) {
