@@ -780,6 +780,8 @@ async fn pump_events(
     let mut token_hosts: std::collections::HashSet<String> = std::collections::HashSet::new();
     // per outlook host the kind of Authorization it gets, logged once each
     let mut schemes: std::collections::HashSet<String> = std::collections::HashSet::new();
+    // Ready was sent in this session already
+    let mut announced = false;
     while let Some(ev) = rx.recv().await {
         tracing::trace!(session = ?ev.session_id, "cdp event {}", ev.method);
         match ev.method.as_str() {
@@ -788,9 +790,14 @@ async fn pump_events(
                 note_auth_scheme(&ev.params["request"], &mut schemes);
                 note_loki_host(&ev.params["request"], &loki);
                 if let Some((ep, scope, token)) = observe_request(&ev.params["request"]) {
+                    // put is only true for a host the cache did not know. The cache lives
+                    // longer than this session (a restart of the account keeps it), so
+                    // the first token of this session counts too, else it stayed on
+                    // Starting for ever
                     if let Some(token) = token
-                        && tokens.put(&ep.host, &scope, Secret::new(token))
+                        && (tokens.put(&ep.host, &scope, Secret::new(token)) || !announced)
                     {
+                        announced = true;
                         tracing::info!("token captured for {}", ep.host);
                         let hosts = tokens.hosts();
                         let _ = events.send(SessionEvent::State(SessionState::Ready { hosts }));
