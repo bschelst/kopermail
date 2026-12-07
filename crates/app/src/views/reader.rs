@@ -221,7 +221,7 @@ impl Shell {
                 self.mail_sel_cell.clone(),
                 self.mail_clicks,
             ));
-            // a hand over a picture says a double click opens it. Only the cursor: no
+            // a hand over a picture says a click opens it. Only the cursor: no
             // listeners, the press still goes to the page for the selection. Before the
             // links, so a picture in a link keeps the link on top
             if let Some(n) = d.picture_map().filter(|_| !self.mail_view.text_only) {
@@ -292,8 +292,8 @@ impl Shell {
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(move |this, ev: &gpui::MouseDownEvent, window, cx| {
-                        // a double click on a picture shows it big
-                        if ev.click_count == 2 && this.picture_double_click(ev.position, window, cx) {
+                        // a click on a picture shows it big, a link over it wins
+                        if ev.click_count == 1 && this.picture_click(ev.position, window, cx) {
                             return;
                         }
                         // shift+click: from the start of the last selection to here
@@ -362,7 +362,7 @@ impl Shell {
                                 gpui_kit::component::menu::PopupMenuItem::new("View picture")
                                     .icon(IconName::Maximize)
                                     .on_click(move |_, window, cx| {
-                                        let _ = o.update(cx, |sh, cx| sh.picture_double_click(at, window, cx));
+                                        let _ = o.update(cx, |sh, cx| sh.show_picture_at(at, false, window, cx));
                                     }),
                             )
                             .item(

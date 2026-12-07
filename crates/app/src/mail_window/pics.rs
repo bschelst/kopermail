@@ -62,9 +62,29 @@ impl MailWindow {
         .detach();
     }
 
-    /// A double click on the page: the picture under it in the viewer. False when
-    /// there is no picture there (then it selects a word).
-    pub(super) fn picture_double_click(
+    /// A hand cursor over each picture of the drawn mail, so its clear a click opens it.
+    /// Only the cursor, the press still goes to the page.
+    pub(super) fn picture_hands(&self, w: f32, h: f32) -> Vec<gpui::Div> {
+        let Some(laid) = self.pics.laid.as_ref().filter(|l| l.width == self.drawn_width) else {
+            return Vec::new();
+        };
+        crate::views::mail_pictures::picture_boxes(&laid.items, w, h)
+            .into_iter()
+            .map(|(x, y, bw, bh)| {
+                div()
+                    .absolute()
+                    .left(gpui::px(x))
+                    .top(gpui::px(y))
+                    .w(gpui::px(bw))
+                    .h(gpui::px(bh))
+                    .cursor(gpui::CursorStyle::PointingHand)
+            })
+            .collect()
+    }
+
+    /// A click on the page: the picture under it in the viewer. False when there is
+    /// no picture there or a link is on it (then the press selects text).
+    pub(super) fn picture_click(
         &mut self,
         pos: Point<Pixels>,
         window: &mut Window,
@@ -78,9 +98,15 @@ impl MailWindow {
             return false;
         }
         let at = pos - origin;
-        let Some(i) =
-            crate::views::mail_pictures::picture_at(&laid.items, f32::from(at.x), f32::from(at.y))
-        else {
+        let (x, y) = (f32::from(at.x), f32::from(at.y));
+        let on_link = self
+            .drawn
+            .as_ref()
+            .is_some_and(|(_, m)| crate::views::mail_pictures::on_link(&m.links, x, y));
+        if on_link {
+            return false;
+        }
+        let Some(i) = crate::views::mail_pictures::picture_at(&laid.items, x, y) else {
             return false;
         };
         let (row, ix) = crate::views::mail_pictures::viewer_order(&laid.items, i);

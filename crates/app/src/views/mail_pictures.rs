@@ -57,6 +57,12 @@ pub fn picture_at(items: &[Item], x: f32, y: f32) -> Option<usize> {
     })
 }
 
+/// is the point (css px) on a link of the mail. A picture in a link keeps the link, a
+/// click there opens no viewer
+pub fn on_link(links: &[session::LinkBox], x: f32, y: f32) -> bool {
+    links.iter().any(|l| x >= l.x && x <= l.x + l.w && y >= l.y && y <= l.y + l.h)
+}
+
 /// a picture shown smaller than this is a spacer or a counter, not in the row
 const TINY: f32 = 12.;
 
@@ -133,11 +139,24 @@ impl Shell {
         });
     }
 
-    /// The picture under `pos` (window px) of the drawn mail goes to the viewer with
-    /// the other pictures of the mail. False when there is no picture there.
-    pub(crate) fn picture_double_click(
+    /// A click on the drawn mail: the picture under it big, but not when a link is on
+    /// it (the link opens then). False when nothing was opened.
+    pub(crate) fn picture_click(
         &mut self,
         pos: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.show_picture_at(pos, true, window, cx)
+    }
+
+    /// The picture under `pos` (window px) of the drawn mail goes to the viewer with
+    /// the other pictures of the mail. False when there is no picture there, or a link
+    /// when `skip_links`.
+    pub(crate) fn show_picture_at(
+        &mut self,
+        pos: Point<Pixels>,
+        skip_links: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -148,7 +167,11 @@ impl Shell {
             return false;
         };
         let at = pos - origin;
-        let Some(i) = picture_at(&n.items, f32::from(at.x), f32::from(at.y)) else {
+        let (x, y) = (f32::from(at.x), f32::from(at.y));
+        if skip_links && on_link(&d.mail.links, x, y) {
+            return false;
+        }
+        let Some(i) = picture_at(&n.items, x, y) else {
             return false;
         };
         let (row, ix) = viewer_order(&n.items, i);

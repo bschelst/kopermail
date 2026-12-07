@@ -306,6 +306,8 @@ impl MailWindow {
                 self.sel.cell.clone(),
                 self.sel.clicks,
             ));
+        // the hand over the pictures, before the links so these stay on top
+        page = page.children(self.picture_hands(w, h));
         for (i, l) in m.links.iter().enumerate() {
             let (x0, y0) = (l.x.clamp(0., w), l.y.clamp(0., h));
             let (x1, y1) = ((l.x + l.w).clamp(0., w), (l.y + l.h).clamp(0., h));
@@ -377,8 +379,8 @@ impl MailWindow {
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|w, ev: &gpui::MouseDownEvent, window, cx| {
-                    // a double click on a picture shows it big
-                    if ev.click_count == 2 && w.picture_double_click(ev.position, window, cx) {
+                    // a click on a picture shows it big, a link over it wins
+                    if ev.click_count == 1 && w.picture_click(ev.position, window, cx) {
                         return;
                     }
                     // shift+click extends the last selection
