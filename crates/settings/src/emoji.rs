@@ -21,7 +21,7 @@ impl EmojiStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Colour => "Colour",
+            Self::Colour => "Color",
             Self::Mono => "Black & white",
         }
     }

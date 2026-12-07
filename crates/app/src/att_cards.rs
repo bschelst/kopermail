@@ -30,8 +30,6 @@ use crate::theme::Palette;
 pub(crate) const CARD_W: f32 = 236.;
 const CARD_MIN_W: f32 = 190.;
 const TILE: f32 = 32.;
-/// chars of the name on the card before it is cut in the middle
-const NAME_CHARS: usize = 18;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileKind {
@@ -106,28 +104,6 @@ pub(crate) fn kind_look(k: FileKind) -> (Hsla, Option<&'static str>, IconName) {
         FileKind::Mail => (c(0x0078D4), None, IconName::Mail),
         FileKind::Other => (c(0x6B7280), None, IconName::File),
     }
-}
-
-/// "Quarterly_re...port_v2.docx": the middle goes, the start and the extension stay
-pub(crate) fn middle_cut(name: &str, max: usize) -> String {
-    let n = name.chars().count();
-    if n <= max || max < 5 {
-        return name.to_owned();
-    }
-    let (stem, ext) = crate::views::reader::split_ext(name);
-    let ext_n = ext.chars().count();
-    // room for the stem: what is left after the extension and the "..."
-    let room = max.saturating_sub(ext_n + 1);
-    if room < 4 {
-        // a very long extension: plain cut at the end
-        return name.chars().take(max - 1).chain(std::iter::once('…')).collect();
-    }
-    let head = room.div_ceil(2);
-    let tail = room - head;
-    let chars: Vec<char> = stem.chars().collect();
-    let start: String = chars[..head.min(chars.len())].iter().collect();
-    let end: String = chars[chars.len().saturating_sub(tail)..].iter().collect();
-    format!("{start}…{end}{ext}")
 }
 
 thread_local! {
@@ -250,9 +226,9 @@ impl Cards {
             .flex_1()
             .min_w_0()
             .child({
-                // cut in the middle first; a narrow card then cuts the end of the stem,
-                // the extension stays in view either way
-                let (stem, ext) = crate::views::reader::split_ext(&middle_cut(&a.name, NAME_CHARS));
+                // only the stem is cut, at the width the card has, the extension stays in
+                // view. first cutting in the middle too gave two "…" on a narrow card
+                let (stem, ext) = crate::views::reader::split_ext(&a.name);
                 h_flex()
                     .id((SharedString::from(format!("{}-att-name", self.place)), i))
                     .min_w_0()
@@ -420,26 +396,6 @@ mod tests {
                 assert_ne!(kind_look(*a).0, kind_look(*b).0, "{a:?} and {b:?}");
             }
         }
-    }
-
-    #[test]
-    fn the_middle_goes_the_extension_stays() {
-        assert_eq!(middle_cut("short.pdf", 24), "short.pdf");
-        let cut = middle_cut("Quarterly_report_for_the_harbour_final_v2.docx", 24);
-        assert_eq!(cut.chars().count(), 24);
-        assert!(cut.starts_with("Quarterly"));
-        assert!(cut.ends_with("_v2.docx"));
-        assert!(cut.contains('…'));
-        // no extension
-        let c2 = middle_cut("abcdefghijklmnopqrstuvwxyz0123456789", 10);
-        assert_eq!(c2.chars().count(), 10);
-        assert!(c2.starts_with("abcde") && c2.ends_with("6789"));
-        // many bytes per char stays on char edges
-        let c3 = middle_cut("ééééééééééééééééééééééééééééé.txt", 12);
-        assert_eq!(c3.chars().count(), 12);
-        assert!(c3.ends_with(".txt"));
-        // tiny max: as it is
-        assert_eq!(middle_cut("abcdefgh.txt", 3), "abcdefgh.txt");
     }
 
     #[test]

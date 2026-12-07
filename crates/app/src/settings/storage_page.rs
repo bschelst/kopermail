@@ -90,7 +90,8 @@ fn size_row(a: &AccountSize, biggest: u64, p: &Palette) -> Div {
         .overflow_hidden()
         .child(div().h_full().w(relative(share(a.texts, all))).bg(p.accent))
         .child(div().h_full().w(relative(share(a.files, all))).bg(p.warning))
-        .child(div().h_full().w(relative(share(rest, all))).bg(p.accent.opacity(0.3)));
+        // grey like on the Statistics page, a light accent looked like "Full texts"
+        .child(div().h_full().w(relative(share(rest, all))).bg(p.muted.opacity(0.7)));
     h_flex()
         .gap_4()
         .py_2()
@@ -134,7 +135,7 @@ impl Shell {
                     .pt_2()
                     .child(key(p.accent, "Full texts"))
                     .child(key(p.warning, "Offline files"))
-                    .child(key(p.accent.opacity(0.3), "Mail list and index")),
+                    .child(key(p.muted.opacity(0.7), "Mail list and index")),
             )
             .children(list.iter().map(|a| size_row(a, biggest, p)))
             .child(

@@ -499,7 +499,7 @@ impl Shell {
                     .child(format!("Edit {}", self.account_name(&f.id))),
             )
             .child(row("Name", input(&f.label)))
-            .child(row("Colour", self.color_swatches(f, p, cx).into_any_element()));
+            .child(row("Color", self.color_swatches(f, p, cx).into_any_element()));
         if let Some(s) = &f.server {
             let pop = s.pop.is_some();
             col = col

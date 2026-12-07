@@ -207,15 +207,19 @@ impl ComposeView {
                 .border_b_1()
                 .border_color(p.border)
                 .items_start()
+                // the same column as To, Cc and Subject: label centered under the
+                // buttons, chips where the names of the tokens start
                 .child(
                     div()
-                        .w(px(64.))
+                        .w(px(80.))
                         .flex_none()
-                        .text_xs()
+                        .pt(px(3.))
+                        .text_sm()
                         .text_color(p.muted)
+                        .text_center()
                         .child("S/MIME"),
                 )
-                .child(div().flex_1().min_w_0().child(chips)),
+                .child(div().flex_1().min_w_0().pl(px(6.)).child(chips)),
         )
     }
 

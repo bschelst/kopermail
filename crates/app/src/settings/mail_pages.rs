@@ -16,6 +16,9 @@ use crate::state::Shell;
 use crate::theme::Palette;
 use crate::ui;
 
+/// the text fields of a rule, at the right edge like every settings row
+const RULE_FIELD_W: f32 = 480.;
+
 pub(super) fn snippet_preview(text: &str) -> String {
     // new snippets are html, old ones markdown
     let text = if text.trim_start().starts_with('<') {
@@ -226,12 +229,8 @@ impl Shell {
                     p,
                 ))
             })
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .child("Inside your organization"),
-            )
+            // a row like Outside under it, the two titles looked different before
+            .child(ui::row("Inside your organization", None, div(), p))
             .child(Textarea::new(&f.internal))
             .child(ui::row(
                 "Outside your organization",
@@ -504,7 +503,8 @@ impl Shell {
                 ui::row(
                     label,
                     None,
-                    div().w(gpui::px(360.)).child(Input::new(input).small()),
+                    // wider: at 360 half of the row was empty next to a short field
+                    div().w(gpui::px(RULE_FIELD_W)).max_w_full().child(Input::new(input).small()),
                     p,
                 )
             };
@@ -516,7 +516,8 @@ impl Shell {
                 label,
                 None,
                 v_flex()
-                    .w(gpui::px(360.))
+                    .w(gpui::px(RULE_FIELD_W))
+                    .max_w_full()
                     .child(Input::new(e.address_field(f)).small())
                     .children(list),
                 p,

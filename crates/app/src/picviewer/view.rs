@@ -317,6 +317,8 @@ impl Render for PictureViewer {
             .on_any_mouse_down(cx.listener(|v, _, window, cx| window.focus(&v.focus, cx)))
             .absolute()
             .inset_0()
+            // the top bar free, same as the document viewer and the settings
+            .top(px(crate::views::shell::TOP_BAR_H))
             .p(px(PAD))
             .bg(gpui::hsla(0., 0., 0., 0.6))
             .occlude()

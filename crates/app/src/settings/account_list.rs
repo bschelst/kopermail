@@ -415,8 +415,13 @@ fn kind_badge(kind: &settings::AccountKind, p: &Palette) -> Div {
             (name, false)
         }
     };
+    // the same marks as the Add buttons under the list: gmail and yahoo their own
     let logo = if squares {
         ms_logo()
+    } else if label == "Gmail" {
+        div().flex().items_center().child(gmail_logo())
+    } else if label == "Yahoo" {
+        div().flex().items_center().child(yahoo_logo())
     } else {
         div()
             .text_color(p.accent)
@@ -448,7 +453,7 @@ fn svg_logo(bytes: &'static [u8]) -> std::sync::Arc<gpui::Image> {
 }
 
 /// The mark of gmail on its button, like the squares of microsoft on theirs.
-fn gmail_logo() -> gpui::Img {
+pub(crate) fn gmail_logo() -> gpui::Img {
     static LOGO: Logo = Logo::new(|| svg_logo(include_bytes!("../../../../assets/icons/gmail.svg")));
     gpui::img(LOGO.clone()).w(px(16.)).h(px(12.)).flex_none()
 }

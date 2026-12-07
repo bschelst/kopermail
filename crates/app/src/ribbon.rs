@@ -15,6 +15,9 @@ use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 
 use crate::theme::Palette;
 
+/// the big ribbon box with its border, as high as Home with three rows of small buttons
+const BIG_STRIP_H: f32 = 107.;
+
 /// One tab title. The caller adds the click.
 pub fn tab(
     id: impl Into<ElementId>,
@@ -320,6 +323,9 @@ pub fn large(id: impl Into<ElementId>, icon: IconName, label: impl Into<SharedSt
 /// The strip of the big ribbon: groups side by side, all as high as the highest.
 pub fn big_strip(p: &Palette) -> Div {
     h_flex()
+        // every tab the same height: the Message tab of a new mail has only two rows of
+        // small buttons and was 12 px lower, the mail jumped by switching to Insert
+        .min_h(gpui::px(BIG_STRIP_H))
         .overflow_hidden()
         .mx_2()
         .my_1p5()

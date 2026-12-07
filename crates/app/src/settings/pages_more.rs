@@ -450,7 +450,7 @@ impl Shell {
             )
             .child(ui::row(
                 ::settings::DISPLAY_NAME,
-                Some("A native mail client for Microsoft 365, personal Microsoft accounts (outlook.com, hotmail.com, live.com) and imap"),
+                Some("A native mail client for Microsoft 365, personal Microsoft accounts (outlook.com, hotmail.com, live.com), Gmail and other IMAP or POP3 mail"),
                 div().text_color(p.muted).child(env!("CARGO_PKG_VERSION")),
                 p,
             ))

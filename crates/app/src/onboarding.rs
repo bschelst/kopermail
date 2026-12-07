@@ -218,7 +218,13 @@ impl Shell {
 fn choice_row(c: Choice, p: &Palette, cx: &mut Context<Shell>) -> impl gpui::IntoElement {
     let mark = match c {
         Choice::Work | Choice::Personal => ms_squares(),
-        Choice::Gmail | Choice::Other => div()
+        // the same mark as the Add Gmail account button in the settings
+        Choice::Gmail => div()
+            .w(px(18.))
+            .flex()
+            .justify_center()
+            .child(crate::settings::account_list::gmail_logo()),
+        Choice::Other => div()
             .text_color(p.accent)
             .child(gpui_kit::component::Icon::new(IconName::Mail).size(px(18.))),
     };

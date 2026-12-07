@@ -441,8 +441,14 @@ impl Shell {
                             }
                             this.bell_open(target.clone(), cx);
                         }))
+                        // initials of who it is about: a refused mail gave "1M" from
+                        // "1 mail not sent", like the bell panel it is the Local outbox
                         .child(crate::views::avatar::avatar(
-                            &item.title,
+                            match item.target {
+                                BellTarget::Event(_) => "Meeting",
+                                BellTarget::Outbox(_) => "Local outbox",
+                                BellTarget::Mail(_) => item.title.as_str(),
+                            },
                             photo,
                             36.,
                             self.scale,
@@ -452,16 +458,20 @@ impl Shell {
                                 .flex_1()
                                 .min_w_0()
                                 .child(
+                                    // two lines before the "…": the reason why a mail
+                                    // was refused was cut after a few words
                                     div()
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .truncate()
+                                        .line_clamp(2)
+                                        .text_ellipsis()
                                         .child(item.title.clone()),
                                 )
                                 .child(
                                     div()
                                         .text_sm()
                                         .text_color(p.accent)
-                                        .truncate()
+                                        .line_clamp(2)
+                                        .text_ellipsis()
                                         .child(item.text.clone()),
                                 )
                                 .children(extra.as_deref().map(|t| {

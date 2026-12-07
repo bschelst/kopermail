@@ -45,6 +45,8 @@ const SEND_H: f32 = {
     2. * LINE_PAD + row + BOOK_H
 };
 const TOKEN_TEXT: f32 = 13.;
+/// the first token in so its name lines up with the text of the subject input
+const TOKEN_INSET: f32 = 6.;
 /// the address book menu lists at most this many
 const BOOK_MAX: usize = 200;
 
@@ -431,7 +433,10 @@ impl ComposeView {
             .min_h(px(FIELD_H))
             .max_h(px(LINE_H * MAX_LINES + 8.))
             .overflow_y_scroll()
-            .py(px(4.));
+            .py(px(4.))
+            // a token has 2 px padding, the input 8: the names start where the subject
+            // text starts. empty, the input itself is first and needs nothing
+            .when(!self.recips.list(f).is_empty(), |d| d.pl(px(TOKEN_INSET)));
         for (i, e) in self.recips.list(f).iter().enumerate() {
             wrap = wrap.child(self.token(f, i, e, p, cx));
         }

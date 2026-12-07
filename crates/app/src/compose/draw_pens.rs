@@ -165,7 +165,7 @@ impl ComposeView {
             .tooltip(format!("{label}: colour and thickness"))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
-                let mut menu = menu.label("Colour");
+                let mut menu = menu.label("Color");
                 for (name, c) in colors.iter().copied() {
                     let view = view.clone();
                     menu = menu.item(

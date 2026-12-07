@@ -299,6 +299,9 @@ impl Render for DocViewer {
             .on_any_mouse_down(cx.listener(|v, _, window, cx| window.focus(&v.focus, cx)))
             .absolute()
             .inset_0()
+            // the top bar stays free like for the settings: it is the title bar too, the
+            // card cut the app name in half and the window buttons did not work
+            .top(px(crate::views::shell::TOP_BAR_H))
             .p(px(PAD))
             .bg(gpui::hsla(0., 0., 0., 0.6))
             .occlude()

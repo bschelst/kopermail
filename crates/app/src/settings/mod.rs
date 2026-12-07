@@ -20,7 +20,7 @@ pub use snippet_edit::{SnippetEdit, SnippetKind};
 pub(crate) use storage_page::human_size;
 mod mail_pages;
 mod pages;
-mod account_list;
+pub(crate) mod account_list;
 mod contact_groups_page;
 mod senders_page;
 mod privacy_page;
