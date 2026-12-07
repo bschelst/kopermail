@@ -687,18 +687,24 @@ impl Shell {
         if text.trim().is_empty() || self.handle.is_none() {
             return;
         }
+        if self.demo {
+            self.notice = Some("Demo: there is no server to search".into());
+            return;
+        }
         if self.search_server_query(&text, cx) {
             return;
         }
-        self.notice = Some(self.server_search_notice());
         let asked = text.trim().to_owned();
-        self.server(
+        let before = self.server_search_start(&asked);
+        let failed = asked.clone();
+        self.server_or(
             "Search",
             move |h| async move { mail::folders::search(&h, &text, 100).await },
             move |shell, hits: Vec<outlook_core::MessageSummary>, cx| {
                 // the box was cleared (or changed) while the server looked: the answer
                 // is for a search that is over, it put the results back after the x
                 if shell.search.read(cx).value().trim() != asked {
+                    shell.server_search_end(&asked, Ok((hits.len(), 0)));
                     return;
                 }
                 if let Ok(mut s) = shell.store.lock() {
@@ -711,10 +717,13 @@ impl Shell {
                     let _ = s.upsert_messages(&known);
                 }
                 let hits = shell.scoped_server_hits(hits);
+                let new = hits.iter().filter(|m| !before.contains(&m.id)).count();
+                shell.server_search_end(&asked, Ok((hits.len(), new)));
                 shell.notice = Some(format!("{} found on the server", hits.len()));
                 shell.search_results = Some(hits);
                 shell.server_search = true;
             },
+            move |shell, e| shell.server_search_end(&failed, Err(e)),
             cx,
         );
     }

@@ -71,6 +71,14 @@ enum Kind {
     Old,
 }
 
+/// The pid of the app that made this render profile dir, from its name.
+pub(crate) fn owner_pid(name: &str) -> Option<u32> {
+    match classify(name)? {
+        Kind::Pid(p) => Some(p),
+        Kind::Old => None,
+    }
+}
+
 fn classify(name: &str) -> Option<Kind> {
     let rest = name.strip_prefix(PREFIX)?;
     if let Some(r) = rest.strip_prefix("-p") {
@@ -96,6 +104,8 @@ pub(crate) trait Liveness {
 /// Remove the render profiles of copies of the app that are not running any more.
 /// Returns how many dirs went. Slow-ish (reads /proc), call it off the ui thread.
 pub fn sweep_stale() -> usize {
+    // the browsers of a app that crashed keep their dir in use, they go first
+    crate::leftovers::reap_dead_renders(&pid_alive);
     sweep_in(&std::env::temp_dir(), &System, SystemTime::now())
 }
 

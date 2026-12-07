@@ -208,6 +208,8 @@ impl Shell {
         self.search_ticket.next();
         self.search_results = None;
         self.server_search = false;
+        self.server_searching = None;
+        self.server_outcome = None;
         self.search_ai.pending = None;
         self.ai.results = None;
     }
@@ -230,6 +232,8 @@ impl Shell {
         // the panel of people and meetings gets only the plain words
         self.global_search(&crate::search_ops::plain_words(&text));
         self.server_search = false;
+        // the line of the server is for the text it was asked, typing makes it old
+        self.server_outcome = None;
         // an edit makes the AI line a normal search again
         self.search_ai.drop_pending_unless(&text);
         if text.is_empty() {

@@ -83,8 +83,22 @@ impl Shell {
                             .child(self.list_title()),
                     )
                     // in search the hint under the title, it may wrap but is never cut
-                    .children(self.list_subtitle().map(|t| {
-                        div().text_xs().text_color(p.muted).child(t)
+                    .children(self.list_subtitle(cx).map(|t| {
+                        use crate::views::search_box::Subtitle;
+                        match t {
+                            // the spinner turns by itself, the status bar can be taken by the sync
+                            Subtitle::Busy(t) => crate::ui::busy(t, p).into_any_element(),
+                            Subtitle::Failed(t) => div()
+                                .text_xs()
+                                .text_color(p.danger)
+                                .child(t)
+                                .into_any_element(),
+                            Subtitle::Plain(t) => div()
+                                .text_xs()
+                                .text_color(p.muted)
+                                .child(t)
+                                .into_any_element(),
+                        }
                     })),
             )
             .child(

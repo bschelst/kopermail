@@ -19,6 +19,14 @@ use settings::SearchScope;
 use crate::state::Shell;
 use crate::theme::Palette;
 
+/// The line under the title in search.
+pub(crate) enum Subtitle {
+    Plain(String),
+    /// the server is asked on the moment
+    Busy(String),
+    Failed(String),
+}
+
 impl Shell {
     /// The scopes the list offers: All mailboxes only with more than one account.
     pub(crate) fn search_scopes(&self) -> Vec<SearchScope> {
@@ -160,24 +168,47 @@ impl Shell {
     }
 
     /// The muted line under the title in search: where it looked and what Enter does.
-    pub(crate) fn list_subtitle(&self) -> Option<String> {
+    /// While the server looks it says so (with a spinner), after it how it ended.
+    pub(crate) fn list_subtitle(&self, cx: &gpui::App) -> Option<Subtitle> {
         self.search_results.as_ref()?;
+        let now = self.search.read(cx).value().trim().to_owned();
+        let where_ = self.search_where();
+        if self.server_searching.as_deref() == Some(now.as_str()) {
+            return Some(Subtitle::Busy(format!("{where_}, searching the server…")));
+        }
+        match &self.server_outcome {
+            Some((asked, Ok((found, new)))) if *asked == now => {
+                return Some(Subtitle::Plain(format!(
+                    "{where_}, the server found {found} ({new} new)"
+                )));
+            }
+            Some((asked, Err(e))) if *asked == now => {
+                let e: String = e.chars().filter(|c| !c.is_control()).take(160).collect();
+                return Some(Subtitle::Failed(format!(
+                    "{where_}, the server search failed: {e}. Enter tries again"
+                )));
+            }
+            _ => {}
+        }
+        Some(Subtitle::Plain(if self.server_search {
+            format!("{where_}, found on the server")
+        } else if self.handle.is_some() {
+            format!("{where_}, Enter searches the server")
+        } else {
+            format!("{where_}, on this computer")
+        }))
+    }
+
+    fn search_where(&self) -> String {
         let scope = self.search_scope();
-        let where_ = match scope {
+        match scope {
             SearchScope::Folder => self
                 .scope_folder()
                 .and_then(|id| self.folders.iter().find(|f| f.id == id))
                 .map(|f| format!("In {}", f.name))
                 .unwrap_or_else(|| scope.label().into()),
             s => self.scope_label(s),
-        };
-        Some(if self.server_search {
-            format!("{where_}, found on the server")
-        } else if self.handle.is_some() {
-            format!("{where_}, Enter searches the server")
-        } else {
-            format!("{where_}, on this computer")
-        })
+        }
     }
 
     /// The row under the title while results show: exit search, and the found mails to
