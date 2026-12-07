@@ -21,6 +21,9 @@ use crate::ribbon;
 use crate::state::Shell;
 use crate::theme::Palette;
 
+/// the user guide on the website, opened from Help
+const USER_GUIDE_URL: &str = "https://kopermail.com/guide";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MainTab {
     #[default]
@@ -1087,6 +1090,10 @@ impl Shell {
                 "Help",
                 crate::settings::Section::Help,
             ),
+            // the guide on the website, in the browser of the user
+            ribbon::sized("tb-guide", IconName::BookOpen, "User guide", true)
+                .on_click(|_, _, cx| cx.open_url(USER_GUIDE_URL))
+                .into_any_element(),
             page(
                 "tb-about",
                 IconName::Info,
