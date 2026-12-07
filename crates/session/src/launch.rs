@@ -47,6 +47,9 @@ const CANDIDATES: &[&str] = &[
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
     "/usr/bin/brave-browser",
+    // freebsd: the ports put it under /usr/local, www/chromium is called chrome there
+    "/usr/local/bin/chrome",
+    "/usr/local/bin/chromium",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
@@ -580,6 +583,17 @@ mod pipe {
                     // the browser dies with the app, also after a crash or a kill -9
                     #[cfg(target_os = "linux")]
                     libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+                    // the same on freebsd, procctl wants the signal by pointer
+                    #[cfg(target_os = "freebsd")]
+                    {
+                        let mut sig: libc::c_int = libc::SIGKILL;
+                        libc::procctl(
+                            libc::P_PID,
+                            libc::getpid() as libc::id_t,
+                            libc::PROC_PDEATHSIG_CTL,
+                            (&raw mut sig).cast(),
+                        );
+                    }
                     Ok(())
                 });
             }
