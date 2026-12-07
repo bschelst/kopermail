@@ -38,6 +38,7 @@ public class SessionService extends Service {
     static final int LOAD = 3;
     static final int QUIT = 4;
     static final int SIGNED_IN = 5;
+    static final int PAUSE = 6;
 
     /** the WebView of this process, the activity of the same process shows it */
     static WebView web;
@@ -273,6 +274,21 @@ public class SessionService extends Service {
                         // a other account gets this place, or the user removed it: nothing
                         // of the old one may stay. 0 only when all of it is really gone
                         reply.writeInt(wipe() ? 0 : 1);
+                        return true;
+                    case PAUSE:
+                        // the timers of the page stop, so outlook does not poll on its own
+                        boolean on = "1".equals(data.readString());
+                        onMain(() -> {
+                            if (web == null) return;
+                            if (on) {
+                                web.onPause();
+                                web.pauseTimers();
+                            } else {
+                                web.resumeTimers();
+                                web.onResume();
+                            }
+                        });
+                        reply.writeInt(0);
                         return true;
                     case LOAD:
                         String url = data.readString();

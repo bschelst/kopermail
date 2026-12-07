@@ -269,6 +269,16 @@ final class SessionHost {
         app.getSystemService(NotificationManager.class).notify(SIGN_IN_NOTIFICATION, n);
     }
 
+    /** Pause or resume the WebViews of every place that has a process now. Not on the
+     *  main thread: a binder call each. */
+    void pauseAll(boolean on) {
+        for (int i = 1; i <= SLOTS; i++) {
+            IBinder b;
+            synchronized (this) { b = binders[i]; }
+            if (b != null && b.isBinderAlive()) call(b, SessionService.PAUSE, on ? "1" : "0");
+        }
+    }
+
     /** The gateway stops: let the session processes go (their sign-in stays on disk). */
     void unbindAll() {
         main.post(() -> {

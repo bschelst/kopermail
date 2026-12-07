@@ -16,6 +16,8 @@ final class Native {
     static native String start(String dataDir, String listen, Object host);
     static native String stop();
     static native String stats();
+    /** pause or resume the traffic, kopermail stays connected meanwhile */
+    static native String pause(boolean on);
     /** one session (user, account pseudonym): its connections and bytes per second */
     static native String session(String user, String account);
     static native String fingerprint(String dataDir);

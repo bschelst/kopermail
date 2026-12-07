@@ -55,6 +55,9 @@ pub struct Shared {
     /// a connection came: the ticker wakes from its idle sleep, else the first up to 30 s
     /// of bytes land in one second of the graph (a spike that never was)
     tick_now: tokio::sync::Notify,
+    /// the android app paused the traffic (by hand or on mobile data): the connections
+    /// stay, but no command goes to a browser and no new session starts
+    pub paused: std::sync::atomic::AtomicBool,
 }
 
 /// The android app, it keeps a WebView per session, each in its own process (a WebView
@@ -91,6 +94,7 @@ impl Shared {
             users_seen: Mutex::new(None),
             webview_host,
             tick_now: tokio::sync::Notify::new(),
+            paused: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -518,7 +522,7 @@ async fn run_browser(
         .traffic
         .open(id, &hello.user, label, peer.ip(), SystemTime::now());
     shared.tick_now.notify_one();
-    let ended = crate::relay::relay(tls, launched, stop, &meter).await?;
+    let ended = crate::relay::relay(tls, launched, stop, &meter, &shared.paused).await?;
     tracing::info!("{} / {} closed: {ended:?}", hello.user, pseudo(label));
     Ok(())
 }
@@ -533,6 +537,12 @@ async fn run_webview(
     stop: watch::Receiver<bool>,
     (id, peer): (u64, SocketAddr),
 ) -> Result<()> {
+    // a new session loads outlook in the WebView: that is traffic too
+    if shared.paused.load(std::sync::atomic::Ordering::Relaxed) {
+        let reason = crate::guard::PAUSED.to_owned();
+        reply(&mut tls, &Reply::Failed { reason }).await;
+        anyhow::bail!("no new session while the traffic is paused");
+    }
     let devtools = match open_webview(host.clone(), hello, label).await {
         Ok(d) => d,
         Err(e) => {
@@ -552,7 +562,7 @@ async fn run_webview(
         .traffic
         .open(id, &hello.user, label, peer.ip(), SystemTime::now());
     shared.tick_now.notify_one();
-    let ended = crate::relay::relay_webview(tls, devtools, stop, &meter).await;
+    let ended = crate::relay::relay_webview(tls, devtools, stop, &meter, &shared.paused).await;
     let (h, user, l) = (host, hello.user.clone(), label.to_owned());
     let _ = tokio::task::spawn_blocking(move || h.closed(&user, &l)).await;
     tracing::info!("{} / {} closed: {:?}", hello.user, pseudo(label), ended.as_ref().ok());

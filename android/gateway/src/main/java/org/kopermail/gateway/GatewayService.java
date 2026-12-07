@@ -36,6 +36,10 @@ public final class GatewayService extends Service {
     private static final String NOBODY = "Running, no Kopermail connected";
 
     static volatile SessionHost host;
+    /** the running service, for a pause that changed (null when stopped) */
+    private static volatile GatewayService self;
+    static final String ACTION_PAUSE = "org.kopermail.gateway.PAUSE";
+    static final String ACTION_RESUME = "org.kopermail.gateway.RESUME";
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable showWhoLater = this::showWho;
     /** the stats come from rust (a lock, json): not on the main thread */
@@ -108,6 +112,13 @@ public final class GatewayService extends Service {
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setPublicVersion(hidden)
                 .setCategory(Notification.CATEGORY_SERVICE);
+        // only by hand back on: a pause of mobile data ends by itself on wi-fi
+        boolean byHand = TrafficPause.byHand(this);
+        Intent flip = new Intent(this, GatewayService.class)
+                .setAction(byHand ? ACTION_RESUME : ACTION_PAUSE);
+        PendingIntent flipTap = PendingIntent.getService(
+                this, 1, flip, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        b.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, byHand ? "Resume" : "Pause", flipTap).build());
         if (chart != null) {
             // own layout in the frame of the system: app name and icon stay as android draws them
             android.widget.RemoteViews small = new android.widget.RemoteViews(getPackageName(), R.layout.notification_small);
@@ -210,6 +221,11 @@ public final class GatewayService extends Service {
         }
         String title = n == 0 ? NOBODY : n + (n == 1 ? " session connected" : " sessions connected");
         CharSequence rates = n == 0 ? "Waiting for Kopermail" : rates(inNow, outNow);
+        String paused = TrafficPause.why(this);
+        if (paused != null) {
+            title = paused;
+            rates = n == 0 ? "Nothing goes through" : n + " connected, nothing goes through";
+        }
         android.graphics.Bitmap chart = n == 0 ? null : chart(traffic);
         // the rates change all the time: only the text decides, the picture goes with it
         String key = title + "\n" + rates + "\n" + who;
@@ -238,6 +254,12 @@ public final class GatewayService extends Service {
         return TrafficGraph.picture(in, out, Math.round(320 * d), Math.round(56 * d), d);
     }
 
+    /** the pause changed: the notification shows it at once */
+    static void pauseChanged() {
+        GatewayService s = self;
+        if (s != null) s.showWho();
+    }
+
     private void sessionsChanged() {
         showWho();
         main.removeCallbacks(showWhoLater);
@@ -245,6 +267,13 @@ public final class GatewayService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        self = this;
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_PAUSE.equals(action) || ACTION_RESUME.equals(action)) {
+            // the button of the notification; the gateway runs already, start is a no-op then
+            TrafficPause.setByHand(this, ACTION_PAUSE.equals(action));
+        }
+        TrafficPause.watch(this);
         String where = listen(this);
         if (host == null) host = new SessionHost(this);
         host.onChange = this::sessionsChanged;
@@ -257,6 +286,8 @@ public final class GatewayService extends Service {
         new Thread(() -> {
             String answer = Native.start(dir, where, host);
             startError = Native.failed(answer) ? Native.why(answer) : null;
+            // rust starts without a pause, also after a restart by android
+            if (startError == null) TrafficPause.reapply(this);
             if (startError != null) {
                 Log.w(TAG, "gateway did not start: " + startError);
                 stopSelf();
@@ -267,6 +298,8 @@ public final class GatewayService extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
+        if (self == this) self = null;
+        TrafficPause.unwatch(this);
         statsWork.shutdownNow();
         main.removeCallbacks(showWhoLater);
         main.removeCallbacks(tick);

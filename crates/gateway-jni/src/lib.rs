@@ -194,11 +194,25 @@ fn stats() -> Result<String> {
     let traffic = r.shared.traffic.snapshot(gateway::traffic::unix_now());
     Ok(serde_json::json!({
         "running": true,
+        "paused": r.shared.paused.load(std::sync::atomic::Ordering::Relaxed),
         "health": health,
         "last_error": snap.last_error,
         "traffic": traffic,
     })
     .to_string())
+}
+
+/// Pause or resume the traffic: the connections of kopermail stay, its commands get a
+/// error answer meanwhile. Nothing to do when the gateway does not run, the app gives
+/// the pause again after each start.
+fn pause(on: bool) -> Result<String> {
+    if let Some(r) = running().as_ref() {
+        let was = r.shared.paused.swap(on, std::sync::atomic::Ordering::Relaxed);
+        if was != on {
+            tracing::info!("traffic {}", if on { "paused" } else { "resumed" });
+        }
+    }
+    Ok(String::new())
 }
 
 /// The account as the statistics name it: "acct-" and 8 hex digits, nothing else.
@@ -314,6 +328,15 @@ pub extern "system" fn Java_org_kopermail_gateway_Native_stats<'l>(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_org_kopermail_gateway_Native_pause<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    on: jni::sys::jboolean,
+) -> jstring {
+    answer(&mut env, |_| pause(on != 0))
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_org_kopermail_gateway_Native_session<'l>(
     mut env: JNIEnv<'l>,
     _class: JClass<'l>,
@@ -395,6 +418,8 @@ mod tests {
     #[test]
     fn stats_when_not_running() {
         assert_eq!(stats().unwrap(), r#"{"running":false}"#);
+        // a pause without a gateway is no error, the app gives it again after the start
+        assert_eq!(pause(true).unwrap(), "");
     }
 
     #[test]

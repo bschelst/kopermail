@@ -61,6 +61,8 @@ public final class MainActivity extends Activity {
     private TextView health;
     private TextView connect;
     private Button toggle;
+    /** pause or resume the traffic by hand, only while the gateway runs */
+    private Button pause;
     /** without a user the gateway does not start, so start is off till there is one */
     private boolean hasUsers;
     private Button copyAddress;
@@ -245,9 +247,34 @@ public final class MainActivity extends Activity {
         s.addView(listen, full());
         toggle = button("Start gateway", true);
         toggle.setOnClickListener(v -> startOrStop());
-        s.addView(toggle, right(spaced(wrap())));
+        pause = button("Pause traffic", false);
+        pause.setOnClickListener(v -> {
+            TrafficPause.setByHand(this, !TrafficPause.byHand(this));
+            main.postDelayed(this::refresh, 300);
+        });
+        LinearLayout buttons = row();
+        buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        buttons.addView(pause, gap(wrap()));
+        buttons.addView(toggle, wrap());
+        s.addView(buttons, spaced(full()));
+        s.addView(mobileSwitch(), spaced(full()));
         s.addView(lockSwitch(), spaced(full()));
         return s;
+    }
+
+    /** off by default: on mobile data the gateway pauses itself, on wi-fi it goes on */
+    private View mobileSwitch() {
+        Switch mobile = new Switch(this);
+        mobile.setText("Pause traffic on mobile data. Kopermail stays connected and "
+                + "goes on by itself on wi-fi");
+        mobile.setTextSize(14);
+        mobile.setTextColor(INK);
+        mobile.setChecked(TrafficPause.onMobileWanted(this));
+        mobile.setOnCheckedChangeListener((v, on) -> {
+            TrafficPause.setOnMobile(this, on);
+            main.postDelayed(this::refresh, 300);
+        });
+        return mobile;
     }
 
     private View lockSwitch() {
@@ -453,6 +480,8 @@ public final class MainActivity extends Activity {
         boolean on = stats.optBoolean("running");
         toggle.setText(on ? "Stop gateway" : "Start gateway");
         enable(toggle, on || hasUsers);
+        pause.setVisibility(on ? View.VISIBLE : View.GONE);
+        pause.setText(TrafficPause.byHand(this) ? "Resume traffic" : "Pause traffic");
         // the address only matters before the start, the line above says where it listens
         listen.setVisibility(on ? View.GONE : View.VISIBLE);
         listenLabel.setVisibility(on ? View.GONE : View.VISIBLE);
@@ -464,7 +493,9 @@ public final class MainActivity extends Activity {
             health.setText(err != null ? "Not running: " + err : "Not running");
         } else {
             String last = stats.optString("last_error", "");
-            health.setText("Running, " + stats.optString("health")
+            String paused = TrafficPause.why(this);
+            health.setText((paused != null ? paused + ", Kopermail stays connected. " : "")
+                    + "Running, " + stats.optString("health")
                     + (last.isEmpty() || "null".equals(last) ? "" : "\nLast problem: " + last));
         }
         String text = connectText();

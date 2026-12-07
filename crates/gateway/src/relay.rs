@@ -8,6 +8,7 @@
 //! Memory per connection is bounded: CHUNK bytes per buffer, CHANNEL chunks in flight,
 //! one message from kopermail of at most MAX_MESSAGE.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -81,12 +82,14 @@ fn spawn_pipe_writer(
     Ok(())
 }
 
-/// Messages from kopermail: cut at the NUL, each one past the guard.
+/// Messages from kopermail: cut at the NUL, each one past the guard. While `paused`
+/// every one gets a error answer back, the connection itself stays.
 async fn client_to_browser<R: AsyncRead + Unpin>(
     mut net_r: R,
     to_browser: &mpsc::Sender<Vec<u8>>,
     answers: &mpsc::Sender<Vec<u8>>,
     meter: &Meter,
+    paused: &AtomicBool,
 ) -> Ended {
     let mut buf = vec![0u8; CHUNK];
     let mut msg: Vec<u8> = Vec::new();
@@ -101,7 +104,8 @@ async fn client_to_browser<R: AsyncRead + Unpin>(
         while let Some(p) = rest.iter().position(|&b| b == 0) {
             msg.extend_from_slice(&rest[..p]);
             rest = &rest[p + 1..];
-            match guard::check(&msg) {
+            let hold = paused.load(Ordering::Relaxed);
+            match guard::check_with(&msg, hold) {
                 Action::Forward => {
                     msg.push(0);
                     let frame = std::mem::take(&mut msg);
@@ -110,7 +114,10 @@ async fn client_to_browser<R: AsyncRead + Unpin>(
                     }
                 }
                 Action::Refuse { answer, reason } => {
-                    tracing::warn!("blocked a devtools command: {reason}");
+                    // paused: every command comes here, that is no warning worth
+                    if !hold {
+                        tracing::warn!("blocked a devtools command: {reason}");
+                    }
                     msg.clear();
                     if answers.send(answer).await.is_err() {
                         return Ended::ClientClosed;
@@ -168,6 +175,7 @@ pub async fn relay<S>(
     mut launched: Launched,
     stop: watch::Receiver<bool>,
     meter: &Meter,
+    paused: &AtomicBool,
 ) -> Result<Ended>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -176,7 +184,7 @@ where
     // ask it to quit itself: a killed browser leaves a crashed profile, and kopermail
     // normally sent this already. The id is far above what kopermail uses.
     let close = b"{\"id\":2000000000,\"method\":\"Browser.close\"}\0".to_vec();
-    let ended = relay_pipes(stream, pipes, stop, meter, Some(close)).await?;
+    let ended = relay_pipes(stream, pipes, stop, (meter, paused), Some(close)).await?;
     launched.wait_exit(EXIT_GRACE).await;
     Ok(ended)
 }
@@ -188,12 +196,13 @@ pub async fn relay_webview<S>(
     devtools: crate::devtools_ws::Devtools,
     stop: watch::Receiver<bool>,
     meter: &Meter,
+    paused: &AtomicBool,
 ) -> Result<Ended>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let crate::devtools_ws::Devtools { pipes, closer } = devtools;
-    let ended = relay_pipes(stream, pipes, stop, meter, None).await;
+    let ended = relay_pipes(stream, pipes, stop, (meter, paused), None).await;
     // also on a error: the reading thread stops on the closed socket
     closer();
     ended
@@ -205,7 +214,7 @@ async fn relay_pipes<S>(
     stream: S,
     (pipe_r, pipe_w): (Box<dyn std::io::Read + Send>, Box<dyn std::io::Write + Send>),
     mut stop: watch::Receiver<bool>,
-    meter: &Meter,
+    (meter, paused): (&Meter, &AtomicBool),
     close: Option<Vec<u8>>,
 ) -> Result<Ended>
 where
@@ -223,7 +232,7 @@ where
 
     let ended = tokio::select! {
         e = browser_to_client(&mut net_w, &mut from_browser, &mut answer_rx, meter) => e,
-        e = client_to_browser(net_r, &to_browser, &answer_tx, meter) => e,
+        e = client_to_browser(net_r, &to_browser, &answer_tx, meter, paused) => e,
         _ = async { let _ = stop.wait_for(|s| *s).await; } => Ended::Stopped,
     };
 
@@ -249,7 +258,7 @@ mod tests {
         let meter = std::sync::Arc::new(Meter::default());
         let m = meter.clone();
         let task = tokio::spawn(async move {
-            client_to_browser(server, &to_browser, &answer_tx, &m).await
+            client_to_browser(server, &to_browser, &answer_tx, &m, &AtomicBool::new(false)).await
         });
         client
             .write_all(b"{\"id\":1,\"method\":\"Page.enable\"}\0{\"id\":2,\"meth")
@@ -271,6 +280,28 @@ mod tests {
         // every byte from kopermail is counted, also the refused ones
         let counted = meter.snapshot_in();
         assert_eq!(counted, 45 + 48 + 8, "{counted}");
+    }
+
+    /// paused nothing reaches the browser, the connection stays and goes on after
+    #[tokio::test]
+    async fn paused_commands_come_back_and_the_connection_stays() {
+        let (mut client, server) = tokio::io::duplex(4096);
+        let (to_browser, mut browser_rx) = mpsc::channel(CHANNEL);
+        let (answer_tx, mut answer_rx) = mpsc::channel(CHANNEL);
+        let paused = std::sync::Arc::new(AtomicBool::new(true));
+        let p = paused.clone();
+        let task = tokio::spawn(async move {
+            client_to_browser(server, &to_browser, &answer_tx, &Meter::default(), &p).await
+        });
+        client.write_all(b"{\"id\":1,\"method\":\"Page.enable\"}\0").await.unwrap();
+        let answer = answer_rx.recv().await.unwrap();
+        assert!(String::from_utf8_lossy(&answer).contains("paused"));
+        assert!(browser_rx.try_recv().is_err());
+        paused.store(false, Ordering::Relaxed);
+        client.write_all(b"{\"id\":2,\"method\":\"Page.enable\"}\0").await.unwrap();
+        assert_eq!(browser_rx.recv().await.unwrap(), b"{\"id\":2,\"method\":\"Page.enable\"}\0");
+        drop(client);
+        assert_eq!(task.await.unwrap(), Ended::ClientClosed);
     }
 
     #[tokio::test]
@@ -338,7 +369,7 @@ mod tests {
         let (mut client, server) = tokio::io::duplex(4096);
         let (_stop_tx, stop) = watch::channel(false);
         let relay = tokio::spawn(async move {
-            relay_webview(server, devtools, stop, &Meter::default()).await
+            relay_webview(server, devtools, stop, &Meter::default(), &AtomicBool::new(false)).await
         });
         client.write_all(b"{\"id\":7,\"method\":\"Page.enable\"}\0").await.unwrap();
         // refused by the guard, never reaches the webview

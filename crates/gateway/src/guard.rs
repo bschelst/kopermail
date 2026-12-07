@@ -112,8 +112,17 @@ fn refusal(method: &str, params: &Params) -> Option<String> {
     }
 }
 
+/// What kopermail gets on every command while the phone paused the traffic.
+pub const PAUSED: &str = "the traffic is paused on the phone, resume it in the gateway app";
+
 /// One message from kopermail, without its NUL.
 pub fn check(msg: &[u8]) -> Action {
+    check_with(msg, false)
+}
+
+/// The same, but with `paused` every command gets a error answer at once: nothing goes
+/// to the browser and the connection stays. A garbage message still closes it.
+pub fn check_with(msg: &[u8], paused: bool) -> Action {
     let cmd: Command = match serde_json::from_slice(msg) {
         Ok(c) => c,
         Err(e) => return Action::Close(format!("not a devtools command: {e}")),
@@ -122,7 +131,8 @@ pub fn check(msg: &[u8]) -> Action {
         return Action::Close("a devtools command without id or method".into());
     };
     let params = cmd.params.unwrap_or_default();
-    let Some(reason) = refusal(&method, &params) else {
+    let reason = if paused { Some(PAUSED.to_owned()) } else { refusal(&method, &params) };
+    let Some(reason) = reason else {
         return Action::Forward;
     };
     let mut answer = json!({
@@ -183,6 +193,20 @@ mod tests {
         assert!(refused(r#"{"id":9,"method":"Page.setDownloadBehavior","params":{"behavior":"allow"}}"#).contains("downloads stay off"));
         let deny = r#"{"id":10,"method":"Page.setDownloadBehavior","sessionId":"S","params":{"behavior":"deny"}}"#;
         assert!(matches!(check(deny.as_bytes()), Action::Forward));
+    }
+
+    #[test]
+    fn paused_every_command_gets_a_answer_and_garbage_still_closes() {
+        let msg = r#"{"id":11,"method":"Runtime.evaluate","sessionId":"S","params":{"expression":"1"}}"#;
+        assert_eq!(check_with(msg.as_bytes(), false), Action::Forward);
+        let Action::Refuse { answer, reason } = check_with(msg.as_bytes(), true) else {
+            panic!("not refused while paused");
+        };
+        assert_eq!(reason, PAUSED);
+        let v: serde_json::Value = serde_json::from_slice(&answer[..answer.len() - 1]).unwrap();
+        assert_eq!(v["id"], 11);
+        assert_eq!(v["sessionId"], "S");
+        assert!(matches!(check_with(b"garbage", true), Action::Close(_)));
     }
 
     #[test]
