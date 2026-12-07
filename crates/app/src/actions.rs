@@ -38,6 +38,26 @@ impl Shell {
         self.server_via(handle, what, make, then, cx);
     }
 
+    /// Same as `server`, but `fail` hears it too when it went wrong (a spinner that
+    /// must stop). The status bar gets the failure as always.
+    pub(crate) fn server_or<T, Fut>(
+        &mut self,
+        what: &'static str,
+        make: impl FnOnce(SessionHandle) -> Fut,
+        then: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+        fail: impl FnOnce(&mut Self, String) + 'static,
+        cx: &mut Context<Self>,
+    ) where
+        Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
+        T: Send + 'static,
+    {
+        let Some(handle) = self.handle.clone().filter(|_| !self.demo) else {
+            fail(self, "not signed in".into());
+            return;
+        };
+        self.server_via_or(handle, what, make, then, fail, cx);
+    }
+
     /// Same as `server`, but trough the session given (like the account of an event).
     pub(crate) fn server_via<T, Fut>(
         &mut self,
@@ -45,6 +65,21 @@ impl Shell {
         what: &'static str,
         make: impl FnOnce(SessionHandle) -> Fut,
         then: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) where
+        Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
+        T: Send + 'static,
+    {
+        self.server_via_or(handle, what, make, then, |_, _| {}, cx);
+    }
+
+    fn server_via_or<T, Fut>(
+        &mut self,
+        handle: SessionHandle,
+        what: &'static str,
+        make: impl FnOnce(SessionHandle) -> Fut,
+        then: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+        fail: impl FnOnce(&mut Self, String) + 'static,
         cx: &mut Context<Self>,
     ) where
         Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
@@ -66,8 +101,12 @@ impl Shell {
                         tracing::warn!("{what} failed: {}", log_safe(&full));
                         tracing::debug!("{what} failed: {full}");
                         shell.notice = Some(format!("{what} failed: {e:#}"));
+                        fail(shell, format!("{e:#}"));
                     }
-                    Err(e) => shell.notice = Some(format!("{what} crashed: {e}")),
+                    Err(e) => {
+                        shell.notice = Some(format!("{what} crashed: {e}"));
+                        fail(shell, e.to_string());
+                    }
                 }
                 cx.notify();
             });

@@ -69,6 +69,9 @@ pub struct FolderEdit {
     pub input: Entity<InputState>,
 }
 
+/// (found, new) of a server search, or why it failed
+pub type ServerOutcome = Result<(usize, usize), String>;
+
 pub struct Shell {
     pub settings: Settings,
     pub paths: Paths,
@@ -333,6 +336,10 @@ pub struct Shell {
     pub lock: crate::lock::LockState,
     /// the search results come from the server, not the cache
     pub server_search: bool,
+    /// the text of the server search that runs on the moment
+    pub server_searching: Option<String>,
+    /// how the last server search ended: the text, then (found, new) or the failure
+    pub server_outcome: Option<(String, ServerOutcome)>,
     /// address of the link under the mouse in the reader, shown in the status bar
     pub hover_link: Option<String>,
     /// find in the open mail, see views/find.rs
@@ -468,6 +475,8 @@ impl Shell {
                         if !this.run_pending_ai_search(&text, cx) {
                             this.search_server(text, cx);
                         }
+                        // the header shows at once that the server is asked
+                        cx.notify();
                     }
                     _ => {}
                 }
@@ -639,6 +648,8 @@ impl Shell {
             bell_panel: false,
             bell_filter: Default::default(),
             server_search: false,
+            server_searching: None,
+            server_outcome: None,
             hover_link: None,
             find: Default::default(),
             main_tab: crate::views::MainTab::Home,

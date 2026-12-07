@@ -90,14 +90,16 @@ impl Shell {
         let imap = self.kind_of(&self.active_id).is_mail_server();
         let text = text.to_owned();
         let asked = text.trim().to_owned();
-        self.notice = Some(self.server_search_notice());
+        let before = self.server_search_start(&asked);
+        let failed = asked.clone();
         let ask = q.clone();
-        self.server(
+        self.server_or(
             "Search",
             move |h| async move { mail::kql::search(&h, &text, &ask, imap, 100).await },
             move |shell, hits: Vec<MessageSummary>, cx| {
                 // a search that is over (box cleared or changed) does not come back
                 if shell.search.read(cx).value().trim() != asked {
+                    shell.server_search_end(&asked, Ok((hits.len(), 0)));
                     return;
                 }
                 let names: Vec<(String, String)> = shell
@@ -128,13 +130,38 @@ impl Shell {
                     let _ = s.upsert_messages(&known);
                 }
                 let hits = shell.scoped_server_hits(hits);
+                let new = hits.iter().filter(|m| !before.contains(&m.id)).count();
+                shell.server_search_end(&asked, Ok((hits.len(), new)));
                 shell.notice = Some(format!("{} found on the server", hits.len()));
                 shell.search_results = Some(hits);
                 shell.server_search = true;
             },
+            move |shell, e| shell.server_search_end(&failed, Err(e)),
             cx,
         );
         true
+    }
+
+    /// A server search starts: the header of the list shows it until the answer, the
+    /// status bar is taken by the sync often. Gives the ids that were found already.
+    pub(crate) fn server_search_start(&mut self, asked: &str) -> std::collections::HashSet<String> {
+        self.server_searching = Some(asked.to_owned());
+        self.server_outcome = None;
+        self.notice = Some(self.server_search_notice());
+        self.search_results.iter().flatten().map(|m| m.id.clone()).collect()
+    }
+
+    /// The answer is there or it failed. A answer of a older text only stops its own
+    /// spinner, the newer one keeps turning.
+    pub(crate) fn server_search_end(&mut self, asked: &str, outcome: Result<(usize, usize), String>) {
+        if self.server_searching.as_deref() == Some(asked) {
+            self.server_searching = None;
+        }
+        // only the count, the search text can be private
+        if let Ok((found, _)) = &outcome {
+            tracing::info!("Search: {found} found on the server");
+        }
+        self.server_outcome = Some((asked.to_owned(), outcome));
     }
 }
 
