@@ -28,6 +28,11 @@ use crate::accounts::Account;
 /// What comes back from the background, always tagged with the account: a answer of a
 /// account the user already left is dropped by the screen.
 pub enum Msg {
+    /// the answer of the assistant to question `generation`
+    Ai {
+        generation: u64,
+        result: Result<String, String>,
+    },
     Session {
         account: String,
         state: SessionState,
@@ -61,6 +66,11 @@ pub enum Msg {
         account: String,
         what: &'static str,
         result: Result<(), String>,
+    },
+    /// the answer of a job (jobs.rs)
+    Job {
+        account: String,
+        out: crate::jobs::Out,
     },
     /// the answer of Test on the gateway screen
     Probed {
@@ -188,9 +198,13 @@ impl Engine {
         let api = Arc::new(RwLock::new(Api::Own(handle.clone())));
 
         let (task_api, task_tx, id) = (api.clone(), tx.clone(), account.clone());
+        // a account with a gateway always goes through its gateway, never through the
+        // window app: only a local browser profile can not be used by both at once
+        let may_use_app = cfg.gateway.is_none();
         let task = rt.spawn(async move {
             let send = |m: Msg| task_tx.send(m).is_ok();
-            if let Some((link, first)) = LinkApi::find(&id).await {
+            let found = if may_use_app { LinkApi::find(&id).await } else { None };
+            if let Some((link, first)) = found {
                 tracing::info!("the session of the window app is used");
                 *task_api.write().unwrap_or_else(|e| e.into_inner()) = Api::App(link.clone());
                 send(Msg::Via { account: id.clone(), app: true });
@@ -292,6 +306,21 @@ impl Engine {
     /// screen says so and the next sync puts back how the server has it.
     pub fn act(&self, id: String, op: Op) {
         let (h, _, tx, account) = self.parts();
+        // a move (also a delete to Deleted Items) gives the new id: that one can go back
+        let target = match &op {
+            Op::Delete { forever: false } => Some(mail::MoveTarget::DeletedItems),
+            Op::Move(t) => Some(t.clone()),
+            _ => None,
+        };
+        if let Some(target) = target {
+            let what = op.name();
+            self.rt.spawn(async move {
+                let result = mail::move_to(&h, &id, &target).await.map_err(|e| text(&e));
+                let out = crate::jobs::Out::Moved { what, old_id: id, result };
+                let _ = tx.send(Msg::Job { account, out });
+            });
+            return;
+        }
         self.rt.spawn(async move {
             let done = match &op {
                 Op::Delete { forever } => mail::delete(&h, &id, *forever).await,
@@ -329,12 +358,21 @@ impl Engine {
     }
 
     /// Saves the draft on the server and sends it. When it fails it stays in Drafts.
-    pub fn send(&self, kind: ComposeKind, draft: Draft) {
+    pub fn send(&self, kind: ComposeKind, draft: Draft, existing: Option<mail::DraftRef>) {
         let (h, _, tx, account) = self.parts();
         self.rt.spawn(async move {
-            let result = mail::send(&h, &kind, &draft, None).await.map_err(|e| text(&e));
+            let result = mail::send(&h, &kind, &draft, existing).await.map_err(|e| text(&e));
             let _ = tx.send(Msg::Sent { account, result });
         });
+    }
+
+    /// what a job needs: the session, the way back to the screen and the account
+    pub(crate) fn handles(&self) -> (Api, UnboundedSender<Msg>, String) {
+        (self.api(), self.tx.clone(), self.account.clone())
+    }
+
+    pub(crate) fn runtime(&self) -> &Handle {
+        &self.rt
     }
 
     fn api(&self) -> Api {

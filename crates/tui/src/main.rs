@@ -8,14 +8,27 @@
 mod accounts;
 mod actions;
 mod app;
+mod assist;
+mod attach;
+mod cal;
+mod cal_grid;
 mod compose;
 mod demo;
+mod doc;
+mod editor;
 mod engine;
+mod faces;
+mod folder_admin;
+mod form;
 mod gateways;
+mod jobs;
 mod keys;
+mod marks;
 mod ops;
 mod overlay;
+mod people;
 mod setup;
+mod tasks;
 mod text;
 mod ui;
 
@@ -24,7 +37,9 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind};
+use ratatui::crossterm::event::{
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, KeyEventKind,
+};
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -171,10 +186,16 @@ fn run(start: Start) -> Result<()> {
         data.to_path_buf(),
     );
     app.mouse = start.mouse;
+    app.agents = s.agents.clone();
     app.switch(start.account);
     // init also puts a panic hook in place that gives the terminal back
     let terminal = ratatui::init();
+    // asked once, before the loop reads the keys: the answer comes on stdin
+    app.faces.picker = faces::picker();
+    // a paste comes as one piece, not as keys (a new line in it is no enter)
+    let _ = execute!(std::io::stdout(), EnableBracketedPaste);
     let result = event_loop(terminal, &mut app, rx);
+    let _ = execute!(std::io::stdout(), DisableBracketedPaste);
     if app.mouse {
         let _ = execute!(std::io::stdout(), DisableMouseCapture);
     }
@@ -201,6 +222,7 @@ fn event_loop(
                 // windows also sends the release, only the press counts
                 Event::Key(k) if k.kind == KeyEventKind::Press => keys::on_key(app, k),
                 Event::Mouse(m) => keys::on_mouse(app, m),
+                Event::Paste(s) => app.form_paste(&s),
                 _ => {}
             }
         }
@@ -209,6 +231,7 @@ fn event_loop(
         }
         if let Some(job) = app.edit.take() {
             let result = in_editor(&mut terminal, mouse_on, job.text());
+            let _ = execute!(std::io::stdout(), EnableBracketedPaste);
             app.edited(job, result);
         }
         app.tick();

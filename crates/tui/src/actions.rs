@@ -23,6 +23,25 @@ pub enum Write {
 }
 
 impl App {
+    /// A new mail to `to`, from a contact or a mailto link.
+    pub(crate) fn mail_to(&mut self, to: String) {
+        let text = crate::compose::template(&[to], &[], "", None);
+        self.overlay = None;
+        self.start_compose(crate::compose::Job { kind: mail::ComposeKind::New, text });
+    }
+
+    /// A click on a link: the browser for a web address, a new mail for a mail address.
+    pub(crate) fn open_link(&mut self, url: &str) {
+        match crate::doc::target(url) {
+            Some(crate::doc::Target::Web(u)) => {
+                crate::attach::launch(std::path::Path::new(&u));
+                self.status = format!("opened in the browser: {}", crate::text::one_line(&u));
+            }
+            Some(crate::doc::Target::Mail(a)) => self.mail_to(a),
+            None => self.status = "this link is not opened (only web and mail addresses)".into(),
+        }
+    }
+
     /// The mail the user means: the open one in the reader, else the selected one.
     pub(crate) fn current_mail(&self) -> Option<outlook_core::MessageSummary> {
         let id = match (&self.reading, self.focus) {
@@ -103,9 +122,12 @@ impl App {
                 .map(|b| text::body_text(&b))
                 .unwrap_or_else(|| "(the original is not in the cache, it goes along anyway)".into())
         });
-        let text = compose::template(&to, &cc, &subject, quote.as_deref());
-        self.status = format!("{} in the editor", compose::kind_name(&kind));
-        self.edit = Some(EditJob::Mail(Job { kind, text }));
+        let mut text = compose::template(&to, &cc, &subject, quote.as_deref());
+        // a reply the assistant drafted goes where the user writes
+        if let Some(t) = self.reply_text.take() {
+            text = text.replacen("Attach: \n\n", &format!("Attach: \n\n{}\n", t.trim()), 1);
+        }
+        self.start_compose(Job { kind, text });
     }
 
     /// The editor closed. A mail goes to the confirm box, a gateway is saved.
@@ -120,9 +142,21 @@ impl App {
         match job {
             EditJob::Mail(j) => {
                 if text == j.text {
-                    self.status = "nothing written, nothing sent".into();
+                    // nothing changed in the editor: back in the form
+                    self.form = Some(Box::new(crate::form::Form::from_text(j.kind, &text)));
+                    self.status = "nothing changed in the editor".into();
                     return;
                 }
+                self.check_mail(j.kind, text);
+            }
+            EditJob::Gateway { gateway, .. } => self.gateway_edited(gateway, &text),
+            EditJob::Event { job, .. } => self.event_edited(job, &text),
+            EditJob::Contact { job, .. } => self.contact_edited(job, &text),
+        }
+    }
+
+    /// A written mail (form or editor) checked and shown in the confirm box.
+    pub(crate) fn check_mail(&mut self, kind: ComposeKind, text: String) {
                 // "jan" in To becomes the one person of the cache that it matches
                 let (text, unclear) = compose::complete_people(&text, |p| self.suggest(p));
                 let (written, problem) = match compose::parse(&text) {
@@ -139,15 +173,12 @@ impl App {
                 };
                 self.status.clear();
                 self.confirm = Some(Confirm {
-                    kind: j.kind,
+                    kind,
                     text,
                     written,
                     problem,
                     sending: false,
                 });
-            }
-            EditJob::Gateway { gateway, .. } => self.gateway_edited(gateway, &text),
-        }
     }
 
     /// y on the confirm box.
@@ -168,15 +199,28 @@ impl App {
             self.status = "no session, nothing sent".into();
             return;
         };
+        let draft = match w.draft() {
+            Ok(d) => d,
+            Err(err) => {
+                c.problem = Some(format!("{err:#}"));
+                return;
+            }
+        };
         c.sending = true;
         self.status = "sending".into();
-        e.send(c.kind.clone(), w.draft());
+        // a draft from the Drafts folder goes out as that draft, no second copy stays
+        e.send(c.kind.clone(), draft, self.draft.clone());
     }
 
     pub fn sent(&mut self, result: Result<(), String>) {
         match result {
             Ok(()) => {
                 self.confirm = None;
+                self.form_back = None;
+                // a draft that went out is no draft anymore: the Drafts list gets it right
+                if self.draft.take().is_some() {
+                    self.sync();
+                }
                 self.status = format!("sent {}", chrono::Local::now().format("%H:%M"));
             }
             Err(e) => {
@@ -200,16 +244,24 @@ impl App {
     /// e on the confirm box: back in the editor with what was written.
     pub fn edit_again(&mut self) {
         if let Some(c) = self.confirm.take_if(|c| !c.sending) {
-            self.edit = Some(EditJob::Mail(Job {
-                kind: c.kind,
-                text: c.text,
-            }));
+            // back in the form as it was, else a form of what the editor gave
+            let form = match self.form_back.take() {
+                Some(f) => f,
+                None => Box::new(crate::form::Form::from_text(c.kind, &c.text)),
+            };
+            self.form = Some(form);
         }
     }
 
     pub fn drop_mail(&mut self) {
         if self.confirm.take_if(|c| !c.sending).is_some() {
-            self.status = "mail dropped".into();
+            self.form_back = None;
+            // a draft stays in Drafts as it was, only what was typed now is gone
+            self.status = if self.draft.take().is_some() {
+                "changes dropped, the draft stays as it was".into()
+            } else {
+                "mail dropped".into()
+            };
         }
     }
 

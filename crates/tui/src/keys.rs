@@ -10,7 +10,7 @@ use ratatui::crossterm::event::{
 use ratatui::layout::Rect;
 
 use crate::actions::Write;
-use crate::app::{App, Focus};
+use crate::app::{App, Focus, View};
 
 /// lines a page key moves in the reader
 const PAGE: u16 = 20;
@@ -31,11 +31,27 @@ pub fn on_key(app: &mut App, k: KeyEvent) {
     if app.confirm.is_some() {
         return confirm_key(app, k.code);
     }
-    // a open box or a search being typed takes every key
-    if app.overlay_key(k.code) || app.search_key(k.code) {
+    // a open box, the mail form or a search being typed takes every key
+    if app.overlay_key(k.code) || app.form_key(k) || app.search_key(k.code) {
         return;
     }
     if k.code == KeyCode::Esc && app.end_search() {
+        return;
+    }
+    if k.code == crate::ui::MORE && !app.people.typing {
+        app.hint_page += 1;
+        return;
+    }
+    match app.view {
+        View::Calendar => return app.calendar_key(k.code),
+        View::People => return app.people_key(k.code),
+        View::Tasks => return app.tasks_key(k.code),
+        View::Mail => {}
+    }
+    // esc first lets go of the marked mails
+    if k.code == KeyCode::Esc && !app.marked.is_empty() {
+        app.marked.clear();
+        app.status = "nothing marked".into();
         return;
     }
     match k.code {
@@ -55,6 +71,23 @@ pub fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('f') => app.write(Write::Forward),
         KeyCode::Char('c') => app.write(Write::New),
         KeyCode::Char('w') => app.open_gateways(),
+        KeyCode::Char('K') => app.open_calendar(),
+        KeyCode::Char('i') => app.open_ai(),
+        KeyCode::Char('H') => app.toggle_plain(),
+        KeyCode::Char('O') => app.open_in_browser(),
+        KeyCode::Char('P') => app.open_people(),
+        KeyCode::Char('T') => app.open_tasks(),
+        KeyCode::Char('z') => app.undo_last(),
+        KeyCode::Char('t') => app.toggle_threads(),
+        KeyCode::Char('B') => app.block_sender(),
+        KeyCode::Char('J') => app.junk(),
+        KeyCode::Char('A') => app.open_files(),
+        KeyCode::Char(' ') if app.focus == Focus::Messages => app.toggle_mark(),
+        KeyCode::Char('e') if app.focus == Focus::Folders => app.rename_folder(),
+        KeyCode::Char('e') => app.edit_draft(),
+        KeyCode::Char('n') if app.focus == Focus::Folders => app.new_folder(false),
+        KeyCode::Char('N') if app.focus == Focus::Folders => app.new_folder(true),
+        KeyCode::Char('x') if app.focus == Focus::Folders => app.ask_delete_folder(),
         KeyCode::Char('m') => {
             app.mouse = !app.mouse;
             app.status = if app.mouse {
@@ -63,9 +96,17 @@ pub fn on_key(app: &mut App, k: KeyEvent) {
                 "mouse off".into()
             };
         }
-        KeyCode::Tab => app.focus = next(app.focus),
-        KeyCode::BackTab => app.focus = prev(app.focus),
-        KeyCode::Esc | KeyCode::Char('h') | KeyCode::Left => app.focus = prev(app.focus),
+        KeyCode::Char('F') => {
+            app.folders_small = !app.folders_small;
+            if app.folders_small && app.focus == Focus::Folders {
+                app.focus = Focus::Messages;
+            }
+            app.status = if app.folders_small { "folders folded, F opens them" } else { "folders open" }.into();
+        }
+        // folded folders are skipped
+        KeyCode::Tab => app.focus = skip_folded(app, next(app.focus), next),
+        KeyCode::BackTab => app.focus = skip_folded(app, prev(app.focus), |_| Focus::Messages),
+        KeyCode::Esc | KeyCode::Char('h') | KeyCode::Left => app.focus = skip_folded(app, prev(app.focus), |_| Focus::Messages),
         KeyCode::Char(c @ '1'..='9') => {
             let i = c as usize - '1' as usize;
             if i < app.accounts.len() && i != app.active {
@@ -132,7 +173,7 @@ fn gateway_key(app: &mut App, code: KeyCode) {
     }
 }
 
-fn inside(r: Rect, col: u16, row: u16) -> bool {
+pub(crate) fn inside(r: Rect, col: u16, row: u16) -> bool {
     col >= r.x && col < r.x + r.width && row >= r.y && row < r.y + r.height
 }
 
@@ -152,7 +193,8 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
     let click = m.kind == MouseEventKind::Down(MouseButton::Left);
     // a key at the bottom: the same as pressing it
     if click
-        && let Some(code) = app.areas.hints.iter().find(|(r, _)| inside(*r, col, row)).map(|(_, c)| *c)
+        && let Some(code) =
+            app.areas.hints.iter().chain(&app.areas.box_keys).find(|(r, _)| inside(*r, col, row)).map(|(_, c)| *c)
     {
         on_key(app, KeyEvent::new(code, KeyModifiers::NONE));
         return;
@@ -160,7 +202,37 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
     if app.gateways.is_some() {
         return gateway_mouse(app, m, click);
     }
-    if app.confirm.is_some() || app.overlay.is_some() {
+    if app.confirm.is_some() {
+        return;
+    }
+    // a link in the reader or a event: open it
+    if click && let Some(url) = app.areas.links.iter().find(|(r, _)| inside(*r, col, row)).map(|(_, u)| u.clone()) {
+        app.open_link(&url);
+        return;
+    }
+    if let Some(crate::app::Overlay::Event { scroll }) = app.overlay.as_mut() {
+        match m.kind {
+            MouseEventKind::ScrollDown => *scroll = scroll.saturating_add(WHEEL),
+            MouseEventKind::ScrollUp => *scroll = scroll.saturating_sub(WHEEL),
+            _ => {}
+        }
+        return;
+    }
+    if app.overlay.is_some() {
+        return;
+    }
+    if app.form.is_some() {
+        if click {
+            app.form_click(col, row);
+        }
+        return;
+    }
+    if app.view == View::Calendar {
+        if click {
+            app.calendar_click(col, row);
+        } else if let Some(code) = wheel_key(m.kind) {
+            app.calendar_key(code);
+        }
         return;
     }
     let a = app.areas.clone();
@@ -173,15 +245,18 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
     } else {
         return;
     };
-    let wheel = match m.kind {
-        MouseEventKind::ScrollDown => Some(KeyCode::Down),
-        MouseEventKind::ScrollUp => Some(KeyCode::Up),
-        _ => None,
-    };
-    match wheel {
+    match wheel_key(m.kind) {
         Some(code) => pane_wheel(app, pane, code),
         None if click => pane_click(app, pane, &a, row),
         None => {}
+    }
+}
+
+fn wheel_key(kind: MouseEventKind) -> Option<KeyCode> {
+    match kind {
+        MouseEventKind::ScrollDown => Some(KeyCode::Down),
+        MouseEventKind::ScrollUp => Some(KeyCode::Up),
+        _ => None,
     }
 }
 
@@ -200,6 +275,12 @@ fn pane_wheel(app: &mut App, pane: Focus, code: KeyCode) {
 }
 
 fn pane_click(app: &mut App, pane: Focus, a: &crate::app::Areas, row: u16) {
+    // a click on the folded strip opens the folders again
+    if pane == Focus::Folders && app.folders_small {
+        app.folders_small = false;
+        app.focus = Focus::Folders;
+        return;
+    }
     app.focus = pane;
     match pane {
         Focus::Folders => {
@@ -243,6 +324,10 @@ fn gateway_mouse(app: &mut App, m: MouseEvent, click: bool) {
     if let Some(i) = moved(code, s.state.selected(), s.list.len()) {
         s.state.select(Some(i));
     }
+}
+
+fn skip_folded(app: &App, to: Focus, then: fn(Focus) -> Focus) -> Focus {
+    if app.folders_small && to == Focus::Folders { then(to) } else { to }
 }
 
 fn next(f: Focus) -> Focus {

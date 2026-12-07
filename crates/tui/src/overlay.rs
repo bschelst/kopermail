@@ -8,14 +8,14 @@
 use mail::ComposeKind;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::app::{App, Overlay, Search};
 use crate::text;
-use crate::ui::{ACCENT, DIM, SELECTED, STRONG, centered, pane};
+use crate::ui::{ACCENT, DIM, Hint, SELECTED, STRONG, centered, pane};
 
 /// the longest search or filter that is typed
 const MAX_TYPED: usize = 200;
@@ -33,26 +33,35 @@ pub struct Book {
 
 /// Every key, for the help box. (keys, what)
 const HELP: &[(&str, &str)] = &[
-    ("j k ↓ ↑", "move in a list, scroll the mail"),
-    ("g G", "first, last"),
+    ("j k g G", "move in a list or scroll the mail, first, last"),
     ("enter l →", "open the folder or the mail"),
     ("tab esc h", "next pane, back"),
-    ("c", "new mail"),
+    ("F", "fold the folders to a small strip, or open them again"),
+    ("c", "new mail: tab next field, ↓ enter picks a person, ctrl+s send, ctrl+e $EDITOR"),
     ("r R f", "reply, reply all, forward"),
-    ("d", "delete (in Deleted Items: for good)"),
-    ("D", "delete for good, asks y first"),
+    ("d D", "delete (in Deleted Items: for good), D for good (asks y)"),
     ("a", "archive"),
     ("v", "move to a folder"),
-    ("u", "read or unread"),
-    ("*", "flag on or off"),
+    ("u *", "read or unread, flag on or off"),
     ("/", "search the mail on this computer, esc ends it"),
-    ("b", "address book: type a name, enter picks, tab writes"),
+    ("b", "address book: type a name, the card shows, enter picks, tab writes"),
     ("s", "sync now"),
+    ("space", "mark the mail, d a v u * J then work on all marked"),
+    ("z", "undo the last delete or move"),
+    ("t", "conversations together or by date"),
+    ("J", "to Junk"),
+    ("B", "block the sender: a rule sends their mail to Junk"),
+    ("A", "attachments of the open mail: save or open"),
+    ("e", "in Drafts: go on with the draft"),
+    ("n N e x", "in the folders: new folder (under, at top), rename, delete"),
+    ("H O", "html or plain text, the mail in the browser"),
+    ("i", "AI: summary, draft reply, actions, translate, a question"),
+    ("K P T", "calendar (v week, day, list), contacts, To Do"),
     ("w", "gateways"),
-    ("m", "mouse on or off"),
+    ("m", "mouse on or off: a click opens a link, a mail or a event"),
+    (".", "more keys at the bottom"),
     ("1-9", "other account"),
     ("q ctrl-c", "quit"),
-    ("", ""),
     ("To: jan", "a name in To, Cc or Bcc becomes the person when one matches"),
 ];
 
@@ -62,9 +71,24 @@ impl App {
         self.status = "type what to search, enter searches, esc stops".into();
     }
 
+    /// The photo and presence of who is selected in the address book.
+    fn book_face(&mut self) {
+        let addr = match &self.overlay {
+            Some(Overlay::Book(b)) => b.state.selected().and_then(|i| b.found.get(i)).and_then(|p| mail::bare_address(p)).map(str::to_owned),
+            _ => None,
+        };
+        if let Some(a) = addr {
+            self.want_face(&a);
+        }
+    }
+
     pub fn open_book(&mut self) {
         self.overlay = Some(Overlay::Book(Book::default()));
         self.status = "type a name or address".into();
+        // for the card next to the list
+        if !self.people.loaded && !self.people.loading {
+            self.load_contacts();
+        }
     }
 
     fn refilter(&mut self) {
@@ -76,6 +100,7 @@ impl App {
             b.state.select((!found.is_empty()).then_some(0));
             b.found = found;
         }
+        self.book_face();
     }
 
     fn suggest_many(&self, prefix: &str) -> Vec<String> {
@@ -134,16 +159,64 @@ impl App {
         let Some(o) = self.overlay.take() else { return false };
         self.overlay = match o {
             Overlay::Help => None,
-            Overlay::Forever { id, .. } => {
+            Overlay::Event { scroll } => self.event_key(code, scroll),
+            Overlay::Forever { ids, .. } => {
                 if code == KeyCode::Char('y') {
-                    self.forever_confirmed(&id);
+                    self.forever_confirmed(&ids);
                 } else {
                     self.status = "kept".into();
                 }
                 None
             }
+            Overlay::Ask { then, .. } => {
+                if code == KeyCode::Char('y') {
+                    self.delete_confirmed(then);
+                } else {
+                    self.status = "kept".into();
+                }
+                // what y did can open a next box (the AI after its yes)
+                self.overlay.take()
+            }
+            Overlay::Input { purpose, mut text } => match code {
+                KeyCode::Enter => {
+                    self.input_done(purpose, &text);
+                    self.overlay.take()
+                }
+                KeyCode::Esc => {
+                    self.status = "stopped".into();
+                    None
+                }
+                KeyCode::Backspace => {
+                    text.pop();
+                    Some(Overlay::Input { purpose, text })
+                }
+                KeyCode::Char(c) if text.chars().count() < MAX_TYPED => {
+                    text.push(c);
+                    Some(Overlay::Input { purpose, text })
+                }
+                _ => Some(Overlay::Input { purpose, text }),
+            },
+            Overlay::Files { mut state } => {
+                let len = self.files.as_ref().map_or(0, |f| f.list.len());
+                match code {
+                    KeyCode::Esc | KeyCode::Char('q') => None,
+                    KeyCode::Enter | KeyCode::Char('o') => {
+                        if let Some(i) = state.selected() {
+                            self.take_file(i, code == KeyCode::Char('o'));
+                        }
+                        None
+                    }
+                    _ => {
+                        if let Some(i) = crate::keys::moved(code, state.selected(), len) {
+                            state.select(Some(i));
+                        }
+                        Some(Overlay::Files { state })
+                    }
+                }
+            }
             Overlay::Move { state } => self.move_key(code, state),
             Overlay::Book(b) => return self.book_key(code, b),
+            Overlay::Ai => return self.ai_key(code),
         };
         true
     }
@@ -203,6 +276,9 @@ impl App {
                 if let Some(i) = crate::keys::moved(code, b.state.selected(), len) {
                     b.state.select(Some(i));
                 }
+                self.overlay = Some(Overlay::Book(b));
+                self.book_face();
+                return true;
             }
             KeyCode::Backspace => {
                 b.filter.pop();
@@ -237,9 +313,8 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
                 Line::raw(text::one_line(subject)),
                 Line::raw(""),
                 Line::styled("This mail goes away for good, also from Deleted Items.", Style::default().fg(DIM)),
-                Line::styled("y deletes it, any other key keeps it", Style::default().fg(ACCENT)),
             ];
-            boxed(f, area, "delete for good?", lines, 70);
+            app.areas.box_keys = boxed(f, area, "delete for good?", lines, 70, YES_NO);
         }
         Some(Overlay::Move { state }) => {
             let r = centered(area, 50, folders.len() as u16 + 2);
@@ -248,8 +323,46 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
             let list = List::new(items).block(pane("move to", true)).highlight_style(picked_style());
             f.render_stateful_widget(list, r, state);
         }
-        Some(Overlay::Book(b)) => book(f, area, b),
+        Some(Overlay::Book(_)) => book(f, app, area),
+        Some(Overlay::Ai) => crate::assist::draw(f, app, area),
+        Some(Overlay::Event { .. }) => crate::cal::draw_event(f, app, area),
+        Some(Overlay::Ask { question, .. }) => {
+            let lines = vec![Line::raw(question.clone())];
+            app.areas.box_keys = boxed(f, area, "sure?", lines, 70, YES_NO);
+        }
+        Some(Overlay::Input { text, .. }) => {
+            let line = Line::from(vec![
+                Span::styled(format!("{text}▏"), Style::default().fg(STRONG)),
+            ]);
+            const TYPE_KEYS: &[Hint] = &[("enter", "keep it", Some(KeyCode::Enter)), ("esc", "stop", Some(KeyCode::Esc))];
+            app.areas.box_keys = boxed(f, area, "type", vec![line], 60, TYPE_KEYS);
+        }
+        Some(Overlay::Files { state }) => {
+            let names: Vec<String> = app_files(&app.files);
+            let r = centered(area, 70, names.len() as u16 + 2);
+            f.render_widget(Clear, r);
+            let items: Vec<ListItem> = names.into_iter().map(ListItem::new).collect();
+            let title = "attachments: enter saves, o opens";
+            let list = List::new(items).block(pane(title, true)).highlight_style(picked_style());
+            f.render_stateful_widget(list, r, state);
+        }
         None => {}
+    }
+}
+
+/// "name   120 KB" for each file of the open mail
+fn app_files(files: &Option<crate::attach::Files>) -> Vec<String> {
+    files
+        .as_ref()
+        .map(|f| f.list.iter().map(|a| format!("{}   {}", text::one_line(&a.name), size(a.size))).collect())
+        .unwrap_or_default()
+}
+
+pub fn size(bytes: u64) -> String {
+    match bytes {
+        b if b >= 1024 * 1024 => format!("{:.1} MB", b as f64 / 1024.0 / 1024.0),
+        b if b >= 1024 => format!("{} KB", b / 1024),
+        b => format!("{b} B"),
     }
 }
 
@@ -257,11 +370,27 @@ fn picked_style() -> Style {
     Style::default().bg(SELECTED).fg(STRONG).add_modifier(Modifier::BOLD)
 }
 
-fn boxed(f: &mut Frame, area: Rect, title: &str, lines: Vec<Line>, w: u16) {
-    let r = centered(area, w, lines.len() as u16 + 2);
+/// A box with text, as high as the text needs after wrapping, and the keys it takes
+/// at the bottom as clickable buttons. Gives where those buttons are.
+fn boxed(f: &mut Frame, area: Rect, title: &str, lines: Vec<Line>, w: u16, keys: &[Hint]) -> Vec<(Rect, KeyCode)> {
+    let w = w.min(area.width);
+    let text = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let rows = u16::try_from(text.line_count(w.saturating_sub(2))).unwrap_or(u16::MAX);
+    let extra = if keys.is_empty() { 0 } else { 2 };
+    let r = centered(area, w, rows.saturating_add(2 + extra));
     f.render_widget(Clear, r);
-    f.render_widget(Paragraph::new(lines).block(pane(title, true)).wrap(Wrap { trim: false }), r);
+    f.render_widget(pane(title, true), r);
+    let inner = Rect::new(r.x + 1, r.y + 1, r.width.saturating_sub(2), r.height.saturating_sub(2));
+    f.render_widget(text, Rect::new(inner.x, inner.y, inner.width, inner.height.saturating_sub(extra)));
+    if keys.is_empty() || inner.height == 0 {
+        return Vec::new();
+    }
+    let bar = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+    crate::ui::keys(f, bar, keys, 0).0
 }
+
+/// the keys of a yes or no question
+const YES_NO: &[Hint] = &[("y", "yes", Some(KeyCode::Char('y'))), ("n", "no, keep it", Some(KeyCode::Char('n')))];
 
 fn help(f: &mut Frame, area: Rect) {
     let lines: Vec<Line> = HELP
@@ -274,14 +403,38 @@ fn help(f: &mut Frame, area: Rect) {
         })
         .chain([Line::raw(""), Line::styled("any key closes this", Style::default().fg(DIM))])
         .collect();
-    boxed(f, area, "keys", lines, 76);
+    boxed(f, area, "keys", lines, 76, &[]);
 }
 
-fn book(f: &mut Frame, area: Rect, b: &mut Book) {
-    let r = centered(area, 70, area.height.saturating_sub(2).max(8));
+fn book(f: &mut Frame, app: &mut App, area: Rect) {
+    let Some(Overlay::Book(mut b)) = app.overlay.take() else { return };
+    // wide: the card of the selected one next to the list
+    let wide = area.width >= 110;
+    let r = centered(area, if wide { 120 } else { 70 }, area.height.saturating_sub(2).max(8));
     f.render_widget(Clear, r);
     f.render_widget(pane("address book", true), r);
-    let inner = Rect::new(r.x + 1, r.y + 1, r.width.saturating_sub(2), r.height.saturating_sub(2));
+    let all = Rect::new(r.x + 1, r.y + 1, r.width.saturating_sub(2), r.height.saturating_sub(2));
+    let inner = if wide {
+        let [list, line, right] =
+            Layout::horizontal([Constraint::Length(66), Constraint::Length(1), Constraint::Min(20)]).areas(all);
+        let rule: Vec<Line> = (0..line.height).map(|_| Line::styled("│", Style::default().fg(DIM))).collect();
+        f.render_widget(Paragraph::new(rule), line);
+        let card = Rect::new(right.x + 1, right.y, right.width.saturating_sub(1), right.height);
+        if let Some(p) = b.state.selected().and_then(|i| b.found.get(i)) {
+            let addr = mail::bare_address(p).unwrap_or(p);
+            let name = p.rfind('<').map_or("", |i| p[..i].trim());
+            let contact = crate::people::contact_of(&app.people.all, addr);
+            crate::people::card(f, app, card, addr, name, contact);
+        }
+        list
+    } else {
+        all
+    };
+    draw_book(f, inner, &mut b);
+    app.overlay = Some(Overlay::Book(b));
+}
+
+fn draw_book(f: &mut Frame, inner: Rect, b: &mut Book) {
     if inner.height < 4 {
         return;
     }

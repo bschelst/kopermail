@@ -49,19 +49,29 @@ pub struct Areas {
     pub gateways: Rect,
     /// the keys at the bottom that can be clicked, and the key each one presses
     pub hints: Vec<(Rect, ratatui::crossterm::event::KeyCode)>,
+    /// the links on the screen now (reader or event), and where they go
+    pub links: Vec<(Rect, String)>,
+    /// the events in the calendar grid or list, by index in the events
+    pub events: Vec<(Rect, usize)>,
+    /// the keys in a open box (yes, no, the tasks of the AI box), clickable
+    pub box_keys: Vec<(Rect, ratatui::crossterm::event::KeyCode)>,
+    /// rows of the text in the mail form, for page up and down
+    pub body_rows: u16,
 }
 
 /// Something for the editor of the user; the loop gives it the terminal.
 pub enum EditJob {
     Mail(compose::Job),
     Gateway { gateway: Gateway, text: String },
+    Event { job: crate::cal::EventJob, text: String },
+    Contact { job: crate::people::ContactJob, text: String },
 }
 
 impl EditJob {
     pub fn text(&self) -> &str {
         match self {
             EditJob::Mail(j) => &j.text,
-            EditJob::Gateway { text, .. } => text,
+            EditJob::Gateway { text, .. } | EditJob::Event { text, .. } | EditJob::Contact { text, .. } => text,
         }
     }
 }
@@ -82,11 +92,55 @@ pub enum Overlay {
     /// ?: all the keys
     Help,
     /// delete for good: waits for y
-    Forever { id: String, subject: String },
+    Forever { ids: Vec<String>, subject: String },
+    /// a other question with y: what happens then
+    Ask { question: String, then: Then },
+    /// a line to type: a folder name, a task
+    Input { purpose: InputFor, text: String },
+    /// A: the attachments of the open mail
+    Files { state: ListState },
     /// v: the folder to move the mail to
     Move { state: ListState },
     /// b: people from the cache, filtered by what is typed. Enter picks, tab writes to them
     Book(crate::overlay::Book),
+    /// i: the AI box over the open mail or event
+    Ai,
+    /// enter or a click: the selected event, read with its links
+    Event { scroll: u16 },
+}
+
+/// What y on a `Overlay::Ask` does.
+pub enum Then {
+    DeleteFolder { id: String, name: String },
+    DeleteEvent(String),
+    DeleteContact(String),
+    DeleteTask { list: String, id: String },
+    /// esc on a written mail in the form
+    DropForm,
+    /// yes to sending the text to the assistant, once per session
+    SendToAi(crate::assist::Task),
+}
+
+/// What the typed line of a `Overlay::Input` is for.
+#[derive(Clone)]
+pub enum InputFor {
+    /// a new folder under this one, none for the top
+    NewFolder(Option<String>),
+    RenameFolder(String),
+    NewTask,
+    NewList,
+    /// a free question for the assistant
+    AiQuestion,
+}
+
+/// The screen: mail, or one of the other parts.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum View {
+    #[default]
+    Mail,
+    Calendar,
+    People,
+    Tasks,
 }
 
 /// /: what is searched. While `typing` the keys go to the query.
@@ -100,6 +154,20 @@ pub struct Reading {
     pub header: Vec<(&'static str, String)>,
     /// none while it loads
     pub text: Option<String>,
+    /// the html of the mail as styled lines (bold, links, tables), none for a text mail
+    pub rich: Option<Vec<mail::format::RichLine>>,
+    /// the html itself, for O (in the browser)
+    pub html: Option<String>,
+}
+
+impl Reading {
+    /// The body came: the text, and the html as styled lines when it has html.
+    pub fn fill(&mut self, b: &outlook_core::MessageBody) {
+        self.text = Some(text::body_text(b));
+        let html = b.html.as_ref().filter(|h| !h.trim().is_empty());
+        self.rich = html.map(|h| mail::format::html_to_rich(h));
+        self.html = html.cloned();
+    }
 }
 
 pub struct App {
@@ -133,12 +201,48 @@ pub struct App {
     pub gateways: Option<gateways::Screen>,
     /// the terminal sends clicks and the wheel; off, the terminal can select text
     pub mouse: bool,
+    /// which part of the keys at the bottom is shown (. shows the next)
+    pub hint_page: usize,
+    /// F: the folders pane folded to a small strip, more room for the mail
+    pub folders_small: bool,
+    /// the view those keys belong to, a other view starts at the first part again
+    pub hint_view: Option<View>,
     pub areas: Areas,
     /// the session is borrowed from the window app, it runs at the same time
     pub via_app: bool,
     pub overlay: Option<Overlay>,
     /// the list shows search results in place of the folder
     pub search: Option<Search>,
+    /// space marked these mails: the keys work on all of them
+    pub marked: HashSet<String>,
+    /// a delete or move on its way: old id and the folder it came from
+    pub undo_wait: HashMap<String, String>,
+    /// done moves that z can put back: new id and the folder it came from
+    pub undo: Vec<(String, String)>,
+    /// t: conversations together
+    pub threads: bool,
+    /// the attachments of the open mail, when it has them
+    pub files: Option<crate::attach::Files>,
+    /// a draft that is in the editor: it is sent as that draft
+    pub draft: Option<mail::DraftRef>,
+    pub view: View,
+    pub cal: crate::cal::Cal,
+    pub people: crate::people::People,
+    pub tasks: crate::tasks::Tasks,
+    /// the AI box (i): what was asked and the answer
+    pub ai: crate::assist::Ai,
+    /// the assistants of Settings > Agents, read at the start
+    pub agents: settings::Agents,
+    /// a drafted text that goes on top of the next reply
+    pub reply_text: Option<String>,
+    /// the mail being written in the tui
+    pub form: Option<Box<crate::form::Form>>,
+    /// the form while its mail is in the confirm box: e goes back to it
+    pub form_back: Option<Box<crate::form::Form>>,
+    /// H: the plain text in stead of the html of a mail
+    pub plain: bool,
+    /// photos and presence of contacts
+    pub faces: crate::faces::Faces,
 }
 
 impl App {
@@ -158,10 +262,30 @@ impl App {
             confirm: None,
             gateways: None,
             mouse: false,
+            hint_page: 0,
+            folders_small: false,
+            hint_view: None,
             areas: Areas::default(),
             via_app: false,
             overlay: None,
             search: None,
+            marked: HashSet::new(),
+            undo_wait: HashMap::new(),
+            undo: Vec::new(),
+            threads: false,
+            files: None,
+            draft: None,
+            view: View::Mail,
+            cal: Default::default(),
+            people: Default::default(),
+            tasks: Default::default(),
+            ai: Default::default(),
+            agents: Default::default(),
+            reply_text: None,
+            form: None,
+            form_back: None,
+            plain: false,
+            faces: Default::default(),
             store: None,
             accounts,
             active: 0,
@@ -203,6 +327,19 @@ impl App {
         self.edit = None;
         self.overlay = None;
         self.search = None;
+        self.marked.clear();
+        self.undo_wait.clear();
+        self.undo.clear();
+        self.files = None;
+        self.draft = None;
+        self.view = View::Mail;
+        self.cal = Default::default();
+        self.people = Default::default();
+        self.tasks = Default::default();
+        self.ai.forget();
+        // other account, other organization: its photos and presence
+        self.faces.photos.clear();
+        self.faces.presence.clear();
         self.active = index;
         self.session = SessionState::Idle;
         self.syncing = false;
@@ -284,6 +421,8 @@ impl App {
         self.msg_state.select(None);
         self.search = None;
         self.reading = None;
+        self.files = None;
+        self.marked.clear();
         self.reload_messages();
     }
 
@@ -308,7 +447,7 @@ impl App {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        self.messages = list;
+        self.messages = if self.threads { crate::marks::by_thread(list) } else { list };
         let at = keep
             .and_then(|id| self.messages.iter().position(|m| m.id == id))
             .or((!self.messages.is_empty()).then_some(0));
@@ -351,9 +490,12 @@ impl App {
                 ("Subject", text::one_line(&m.subject)),
             ],
             text: None,
+            rich: None,
+            html: None,
         });
         self.scroll = 0;
         self.focus = Focus::Reader;
+        self.after_open(&m);
         match &self.engine {
             Some(e) => e.body(m.id.clone()),
             // the demo has every body in its cache
@@ -388,10 +530,10 @@ impl App {
         let Some(r) = self.reading.as_mut().filter(|r| r.id == id) else {
             return;
         };
-        r.text = Some(match body {
-            Some(b) => text::body_text(&b),
-            None => "[this mail is not in the cache]".into(),
-        });
+        match body {
+            Some(b) => r.fill(&b),
+            None => r.text = Some("[this mail is not in the cache]".into()),
+        }
     }
 
     pub fn on_msg(&mut self, msg: Msg) {
@@ -412,21 +554,23 @@ impl App {
                 let Some(r) = self.reading.as_mut().filter(|r| r.id == id) else {
                     return;
                 };
-                r.text = Some(match result {
+                match result {
                     Ok(b) => {
                         if !b.to.is_empty() {
                             r.header.insert(1, ("To", text::one_line(&b.to.join(", "))));
                         }
-                        text::body_text(&b)
+                        r.fill(&b);
                     }
-                    Err(e) => format!("[this mail could not be loaded: {}]", text::one_line(&e)),
-                });
+                    Err(e) => r.text = Some(format!("[this mail could not be loaded: {}]", text::one_line(&e))),
+                }
             }
             Msg::Prepared { account, kind, result } if account == active => {
                 self.prepared(kind, result)
             }
             Msg::Sent { account, result } if account == active => self.sent(result),
             Msg::Done { account, what, result } if account == active => self.done(what, result),
+            Msg::Job { account, out } if account == active => self.on_job(out),
+            Msg::Ai { generation, result } => self.ai_answered(generation, result),
             Msg::Via { account, app } if account == active => {
                 self.via_app = app;
                 self.status = if app {

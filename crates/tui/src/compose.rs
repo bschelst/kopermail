@@ -20,6 +20,10 @@ const MAX_PEOPLE: usize = 200;
 const MAX_SUBJECT: usize = 400;
 /// a text this big is no mail any more, likely a wrong file
 const MAX_TEXT: usize = 4 * 1024 * 1024;
+/// one attached file at most, outlook takes up to 150 MB but a mail that big rarely arrives
+const MAX_FILE: u64 = 25 * 1024 * 1024;
+/// all attached files together
+const MAX_FILES: u64 = 35 * 1024 * 1024;
 
 /// What the editor has to start with.
 pub struct Job {
@@ -35,20 +39,35 @@ pub struct Written {
     pub bcc: Vec<String>,
     pub subject: String,
     pub body: String,
+    /// files of the Attach line, checked: they are there and not too big
+    pub attach: Vec<PathBuf>,
 }
 
 impl Written {
-    pub fn draft(&self) -> Draft {
-        Draft {
+    /// The mail to send, the files read in now.
+    pub fn draft(&self) -> Result<Draft> {
+        let mut attachments = Vec::new();
+        for p in &self.attach {
+            let bytes = std::fs::read(p).with_context(|| format!("{} not read", p.display()))?;
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            attachments.push(mail::Attachment {
+                content_type: content_type(&name).to_owned(),
+                name,
+                bytes,
+                inline_id: None,
+            });
+        }
+        Ok(Draft {
             to: self.to.clone(),
             cc: self.cc.clone(),
             bcc: self.bcc.clone(),
             subject: self.subject.clone(),
             body: self.body.clone(),
+            attachments,
             // the header lines are the whole truth, outlook adds no people of its own
             exact_recipients: true,
             ..Draft::default()
-        }
+        })
     }
 
     pub fn people(&self) -> usize {
@@ -84,7 +103,7 @@ pub fn subject_for(kind: &ComposeKind, original: &str) -> String {
 /// The text the editor opens with. `original` is the mail answered, to read along.
 pub fn template(to: &[String], cc: &[String], subject: &str, original: Option<&str>) -> String {
     let mut t = format!(
-        "To: {}\nCc: {}\nBcc: \nSubject: {}\n\n\n",
+        "To: {}\nCc: {}\nBcc: \nSubject: {}\nAttach: \n\n\n",
         to.join(", "),
         cc.join(", "),
         crate::text::one_line(subject)
@@ -114,6 +133,7 @@ pub fn parse(text: &str) -> Result<Written> {
         bcc: Vec::new(),
         subject: String::new(),
         body: String::new(),
+        attach: Vec::new(),
     };
     let mut lines = text.lines();
     for line in lines.by_ref() {
@@ -128,7 +148,8 @@ pub fn parse(text: &str) -> Result<Written> {
             "cc" => w.cc = people(value)?,
             "bcc" => w.bcc = people(value)?,
             "subject" => w.subject = value.trim().chars().take(MAX_SUBJECT).collect(),
-            other => bail!("unknown header line {other:?}, only To, Cc, Bcc and Subject"),
+            "attach" => w.attach = files(value)?,
+            other => bail!("unknown header line {other:?}, only To, Cc, Bcc, Subject and Attach"),
         }
     }
     let body: Vec<&str> = lines.take_while(|l| l.trim_end() != CUT).collect();
@@ -208,6 +229,57 @@ pub fn warning(w: &Written) -> Option<String> {
         (false, false) => return None,
     };
     Some(format!("{what}, y sends it anyway"))
+}
+
+/// The Attach line: paths split by a comma, ~ is the home folder. Each must be a file
+/// that can be read and is not too big.
+fn files(value: &str) -> Result<Vec<PathBuf>> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let mut out = Vec::new();
+    let mut total = 0u64;
+    for raw in value.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let path = match (raw.strip_prefix("~/"), &home) {
+            (Some(rest), Some(h)) => h.join(rest),
+            _ => PathBuf::from(raw),
+        };
+        let meta = std::fs::metadata(&path).with_context(|| format!("no file {raw}"))?;
+        if !meta.is_file() {
+            bail!("{raw} is no file");
+        }
+        if meta.len() > MAX_FILE {
+            bail!("{raw} is bigger then {} MB", MAX_FILE / 1024 / 1024);
+        }
+        total += meta.len();
+        out.push(path);
+    }
+    if total > MAX_FILES {
+        bail!("the files are bigger then {} MB together", MAX_FILES / 1024 / 1024);
+    }
+    Ok(out)
+}
+
+/// The type of a file by its name, what mail programs need to show it.
+fn content_type(name: &str) -> &'static str {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "txt" | "log" => "text/plain",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "zip" => "application/zip",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "ics" => "text/calendar",
+        "eml" => "message/rfc822",
+        _ => "application/octet-stream",
+    }
 }
 
 /// "Name <a@b.com>, c@d.com" to a list, every entry must hold a real address.
@@ -349,9 +421,26 @@ mod tests {
     #[test]
     fn the_draft_keeps_the_people_exact() {
         let w = parse("To: a@b.com\n\nbody").unwrap();
-        let d = w.draft();
+        let d = w.draft().unwrap();
         assert!(d.exact_recipients);
         assert!(!d.html);
         assert_eq!(d.body, "body");
+    }
+
+    #[test]
+    fn attached_files_must_be_there_and_go_along() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notes.pdf");
+        std::fs::write(&file, b"%PDF-1").unwrap();
+        let text = format!("To: a@b.com\nAttach: {}\n\nbody", file.display());
+        let d = parse(&text).unwrap().draft().unwrap();
+        assert_eq!(d.attachments.len(), 1);
+        assert_eq!(d.attachments[0].name, "notes.pdf");
+        assert_eq!(d.attachments[0].content_type, "application/pdf");
+        assert_eq!(d.attachments[0].bytes, b"%PDF-1");
+        let gone = format!("To: a@b.com\nAttach: {}\n\nbody", dir.path().join("nope.txt").display());
+        assert!(parse(&gone).unwrap_err().to_string().contains("no file"));
+        let folder = format!("To: a@b.com\nAttach: {}\n\nbody", dir.path().display());
+        assert!(parse(&folder).unwrap_err().to_string().contains("is no file"));
     }
 }

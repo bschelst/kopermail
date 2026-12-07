@@ -13,7 +13,8 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
 
 use ratatui::crossterm::event::KeyCode;
 
-use crate::app::{App, Focus};
+use crate::doc::{self, Piece, Row};
+use crate::app::{App, Focus, View};
 use crate::text;
 
 /// the copper of kopermail
@@ -34,17 +35,58 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Constraint::Length(1),
     ])
     .areas(f.area());
-    let [left, list, reader] = panes(middle, app.focus);
+    let [left, list, reader] = panes(middle, app.focus, app.folders_small);
     app.areas.folders = left;
     app.areas.list = list;
     app.areas.reader = reader;
     app.areas.gateways = Rect::default();
+    app.areas.links.clear();
+    app.areas.events.clear();
+    app.areas.box_keys.clear();
     status(f, app, top);
     let hints = if app.gateways.is_some() {
         gateway_screen(f, app, middle);
         GATEWAY_KEYS
+    } else if app.view != View::Mail {
+        app.areas.folders = Rect::default();
+        app.areas.list = Rect::default();
+        app.areas.reader = Rect::default();
+        let keys = match app.view {
+            View::Calendar => {
+                crate::cal::draw(f, app, middle);
+                crate::cal::KEYS
+            }
+            View::People => {
+                crate::people::draw(f, app, middle);
+                crate::people::KEYS
+            }
+            _ => {
+                crate::tasks::draw(f, app, middle);
+                crate::tasks::KEYS
+            }
+        };
+        if app.overlay.is_some() {
+            // links under a box can not be clicked
+            app.areas.links.clear();
+            app.areas.events.clear();
+        }
+        crate::overlay::draw(f, app, middle);
+        match app.overlay {
+            Some(crate::app::Overlay::Event { .. }) => crate::cal::EVENT_KEYS,
+            Some(_) => &[],
+            None => keys,
+        }
+    } else if app.form.is_some() {
+        crate::form::draw(f, app, middle);
+        if app.overlay.is_some() {
+            app.areas.links.clear();
+        }
+        crate::overlay::draw(f, app, middle);
+        if app.overlay.is_some() { &[] } else { crate::form::KEYS }
     } else {
-        if left.width > 0 {
+        if left.width > 0 && app.folders_small && left.width == FOLDED {
+            folded(f, left);
+        } else if left.width > 0 {
             folders(f, app, left);
         }
         if list.width > 0 {
@@ -52,6 +94,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         }
         if reader.width > 0 {
             reading(f, app, reader);
+        }
+        if app.overlay.is_some() {
+            app.areas.links.clear();
         }
         crate::overlay::draw(f, app, middle);
         if app.confirm.is_some() {
@@ -63,12 +108,18 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             MAIL_KEYS
         }
     };
-    app.areas.hints = keys(f, bottom, hints);
+    if app.hint_view != Some(app.view) {
+        app.hint_view = Some(app.view);
+        app.hint_page = 0;
+    }
+    let (spots, page) = keys(f, bottom, hints, app.hint_page);
+    app.areas.hints = spots;
+    app.hint_page = page;
 }
 
 /// Folders, list and reader side by side. Narrow: only the pane with the focus, wide
 /// enough for it alone. A pane that is not shown gets width 0.
-fn panes(area: Rect, focus: Focus) -> [Rect; 3] {
+fn panes(area: Rect, focus: Focus, small: bool) -> [Rect; 3] {
     if area.width < NARROW {
         let none = Rect::new(area.x, area.y, 0, area.height);
         return match focus {
@@ -77,7 +128,13 @@ fn panes(area: Rect, focus: Focus) -> [Rect; 3] {
             Focus::Reader => [none, none, area],
         };
     }
-    let folders = if area.width >= WIDE { 28 } else { area.width / 5 };
+    let folders = if small {
+        FOLDED
+    } else if area.width >= WIDE {
+        28
+    } else {
+        area.width / 5
+    };
     Layout::horizontal([
         Constraint::Length(folders),
         Constraint::Percentage(40),
@@ -86,13 +143,23 @@ fn panes(area: Rect, focus: Focus) -> [Rect; 3] {
     .areas(area)
 }
 
+/// width of the folders pane when it is folded (F)
+const FOLDED: u16 = 3;
+
+/// The folded folders pane: a strip with a arrow, a click or F opens it again.
+fn folded(f: &mut Frame, area: Rect) {
+    let lines = vec![Line::styled("»", Style::default().fg(ACCENT)), Line::styled("F", Style::default().fg(DIM))];
+    f.render_widget(Paragraph::new(lines).block(Block::default().borders(Borders::ALL).border_style(Style::default().fg(DIM))), area);
+}
+
 /// (key, what it does, the key a click on it presses: none for a hint only)
-type Hint = (&'static str, &'static str, Option<KeyCode>);
+pub(crate) type Hint = (&'static str, &'static str, Option<KeyCode>);
 
 const MAIL_KEYS: &[Hint] = &[
     ("j/k", "move", None),
     ("enter", "open", Some(KeyCode::Enter)),
     ("tab", "pane", Some(KeyCode::Tab)),
+    ("F", "fold folders", Some(KeyCode::Char('F'))),
     ("r", "reply", Some(KeyCode::Char('r'))),
     ("R", "all", Some(KeyCode::Char('R'))),
     ("f", "forward", Some(KeyCode::Char('f'))),
@@ -100,10 +167,26 @@ const MAIL_KEYS: &[Hint] = &[
     ("d", "delete", Some(KeyCode::Char('d'))),
     ("a", "archive", Some(KeyCode::Char('a'))),
     ("/", "search", Some(KeyCode::Char('/'))),
-    ("b", "people", Some(KeyCode::Char('b'))),
+    ("K", "calendar", Some(KeyCode::Char('K'))),
+    ("P", "contacts", Some(KeyCode::Char('P'))),
+    ("T", "tasks", Some(KeyCode::Char('T'))),
+    ("b", "address book", Some(KeyCode::Char('b'))),
+    ("i", "AI", Some(KeyCode::Char('i'))),
+    ("s", "sync", Some(KeyCode::Char('s'))),
+    ("u", "read/unread", Some(KeyCode::Char('u'))),
+    ("*", "flag", Some(KeyCode::Char('*'))),
+    ("v", "move", Some(KeyCode::Char('v'))),
+    ("A", "attachments", Some(KeyCode::Char('A'))),
+    ("H", "plain/html", Some(KeyCode::Char('H'))),
+    ("O", "browser", Some(KeyCode::Char('O'))),
+    ("z", "undo", Some(KeyCode::Char('z'))),
+    ("w", "gateways", Some(KeyCode::Char('w'))),
+    ("m", "mouse", Some(KeyCode::Char('m'))),
     ("?", "all keys", Some(KeyCode::Char('?'))),
     ("q", "quit", Some(KeyCode::Char('q'))),
 ];
+/// the key that shows the next part of the keys at the bottom
+pub(crate) const MORE: KeyCode = KeyCode::Char('.');
 const CONFIRM_KEYS: &[Hint] = &[
     ("y", "send", Some(KeyCode::Char('y'))),
     ("e", "edit again", Some(KeyCode::Char('e'))),
@@ -329,7 +412,9 @@ fn messages(f: &mut Frame, app: &mut App, area: Rect) {
         .messages
         .iter()
         .map(|m| {
-            let mark = if !m.is_read {
+            let mark = if app.marked.contains(&m.id) {
+                "✓"
+            } else if !m.is_read {
                 "●"
             } else if m.flagged {
                 "★"
@@ -356,7 +441,14 @@ fn messages(f: &mut Frame, app: &mut App, area: Rect) {
         .collect();
     let title = match &app.search {
         Some(s) if !s.typing => format!("found: {}", text::one_line(&s.query)),
+        _ if !app.marked.is_empty() => format!("mail, {} marked", app.marked.len()),
+        _ if app.threads => "mail, by conversation".to_owned(),
         _ => "mail".to_owned(),
+    };
+    // folded folders: the list says which folder it is
+    let title = match app.folder_state.selected().and_then(|i| app.folders.get(i)) {
+        Some((folder, _)) if app.folders_small => format!("{} · {title}", text::one_line(&folder.name)),
+        _ => title,
     };
     let block = pane(&title, app.focus == Focus::Messages);
     // the search line takes the last row inside the box
@@ -391,36 +483,86 @@ fn reading(f: &mut Frame, app: &mut App, area: Rect) {
         f.render_widget(hint, area);
         return;
     };
-    let mut lines: Vec<Line> = r
+    let mut rows: Vec<Row> = r
         .header
         .iter()
         .map(|(name, value)| {
-            Line::from(vec![
-                Span::styled(format!("{name:<8}"), Style::default().fg(DIM)),
-                Span::styled(value.clone(), Style::default().fg(STRONG).add_modifier(Modifier::BOLD)),
-            ])
+            vec![
+                Piece::new(format!("{name:<8}"), Style::default().fg(DIM)),
+                Piece::new(value.clone(), Style::default().fg(STRONG).add_modifier(Modifier::BOLD)),
+            ]
         })
         .collect();
-    lines.push(Line::raw(""));
-    match &r.text {
-        Some(t) => lines.extend(t.lines().map(|l| Line::raw(l.to_owned()))),
-        None => lines.push(Line::styled("loading…", Style::default().fg(DIM))),
+    if let Some(files) = app.files.as_ref().filter(|f| f.mail == r.id) {
+        let names: Vec<String> = files
+            .list
+            .iter()
+            .map(|a| format!("{} ({})", text::one_line(&a.name), crate::overlay::size(a.size)))
+            .collect();
+        rows.push(vec![
+            Piece::new(format!("{:<8}", "Files"), Style::default().fg(DIM)),
+            Piece::new(names.join(", "), Style::default().fg(ACCENT)),
+            Piece::new("  (A)", Style::default().fg(DIM)),
+        ]);
     }
-    let body = Paragraph::new(lines).block(block).wrap(Wrap { trim: false });
-    // no scrolling past the end: the last page stays on screen. The count has the top and
-    // bottom border, but wraps on the width it gets: so the width inside the side borders
-    let rows = u16::try_from(body.line_count(area.width.saturating_sub(2))).unwrap_or(u16::MAX);
-    app.scroll = app.scroll.min(rows.saturating_sub(area.height));
-    let body = body.scroll((app.scroll, 0));
-    f.render_widget(body, area);
+    rows.push(Vec::new());
+    match (&r.rich, &r.text) {
+        (Some(rich), _) if !app.plain => rows.extend(rich.iter().map(rich_row)),
+        (_, Some(t)) => rows.extend(t.lines().map(|l| doc::linkify(l, Style::default()))),
+        _ => rows.push(vec![Piece::new("loading…", Style::default().fg(DIM))]),
+    }
+    let mut scroll = app.scroll;
+    app.areas.links = doc::draw(f, area, block, &rows, &mut scroll);
+    app.scroll = scroll;
+}
+
+/// One line of a html mail with its styles: bold, italic, struck, code, links.
+fn rich_row(line: &mail::format::RichLine) -> Row {
+    line.iter()
+        .map(|s| {
+            let mut st = Style::default();
+            if s.bold {
+                st = st.add_modifier(Modifier::BOLD).fg(STRONG);
+            }
+            if s.italic {
+                st = st.add_modifier(Modifier::ITALIC);
+            }
+            if s.strike {
+                st = st.add_modifier(Modifier::CROSSED_OUT);
+            }
+            if s.mono {
+                st = st.fg(DIM);
+            }
+            if s.image {
+                // a picture we do not load: its alt text, dim
+                return Piece::new(format!("[{}]", s.text.trim()), Style::default().fg(DIM));
+            }
+            // only links we would open get the look of a link
+            let link = s.link.clone().filter(|l| doc::target(l).is_some());
+            if link.is_some() {
+                st = st.patch(doc::link_style());
+            }
+            Piece { text: s.text.clone(), style: st, link }
+        })
+        .collect()
 }
 
 /// The keys at the bottom. Gives where each clickable one landed, for the mouse.
-fn keys(f: &mut Frame, area: Rect, hints: &[Hint]) -> Vec<(Rect, KeyCode)> {
+/// The keys at the bottom. When they do not fit in one line, they come in parts, each
+/// ends with ". more" that shows the next part. Gives the clickable spots and the part
+/// that is shown (`page` wraps around).
+pub(crate) fn keys(f: &mut Frame, area: Rect, hints: &[Hint], page: usize) -> (Vec<(Rect, KeyCode)>, usize) {
+    const MORE_HINT: Hint = (".", "more", Some(MORE));
+    let pages = split_pages(hints, area.width as usize, width_of(&MORE_HINT));
+    let page = page % pages.len().max(1);
+    let mut shown: Vec<Hint> = pages.get(page).cloned().unwrap_or_default();
+    if pages.len() > 1 {
+        shown.push(MORE_HINT);
+    }
     let mut spans = Vec::new();
     let mut spots = Vec::new();
     let mut x = area.x;
-    for (key, what, code) in hints {
+    for (key, what, code) in &shown {
         let (k, w) = (format!(" {key}"), format!(" {what} "));
         let width = (k.chars().count() + w.chars().count()) as u16;
         let fits = x.saturating_add(width) <= area.x + area.width;
@@ -432,5 +574,35 @@ fn keys(f: &mut Frame, area: Rect, hints: &[Hint]) -> Vec<(Rect, KeyCode)> {
         spans.push(Span::styled(w, Style::default().fg(DIM)));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
-    spots
+    (spots, page)
+}
+
+fn width_of(h: &Hint) -> usize {
+    h.0.chars().count() + h.1.chars().count() + 3
+}
+
+/// The hints in parts that fit in `width`, room kept for the more key when there is
+/// more than one part.
+fn split_pages(hints: &[Hint], width: usize, more: usize) -> Vec<Vec<Hint>> {
+    if hints.iter().map(width_of).sum::<usize>() <= width {
+        return vec![hints.to_vec()];
+    }
+    let room = width.saturating_sub(more).max(1);
+    let mut pages: Vec<Vec<Hint>> = Vec::new();
+    let mut used = 0;
+    for h in hints {
+        let w = width_of(h);
+        match pages.last_mut() {
+            Some(p) if used + w <= room || p.is_empty() => {
+                p.push(*h);
+                used += w;
+            }
+            // none yet or full: a new part
+            _ => {
+                pages.push(vec![*h]);
+                used = w;
+            }
+        }
+    }
+    pages
 }
