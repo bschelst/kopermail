@@ -1597,7 +1597,7 @@ impl ComposeView {
     }
 
     fn save(&mut self, close: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy || self.sending {
             return;
         }
         self.refresh_handle(cx);
@@ -1635,6 +1635,14 @@ impl ComposeView {
                 Err(e) => Err(format!("crashed: {e}")),
             };
             let _ = this.update_in(cx, |v, window, cx| {
+                if v.sending {
+                    // Send came during this save: only its draft counts, the send goes on
+                    if let Ok(r) = outcome {
+                        v.dref = Some(r);
+                        v.drop_local_row(cx);
+                    }
+                    return;
+                }
                 v.busy = false;
                 match outcome {
                     Ok(r) => {
@@ -1685,7 +1693,9 @@ impl ComposeView {
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.send_waits_for_uploads(cx) {
+        // a save that runs does not hold Send: the outbox sends it, with the draft of
+        // the save when that one is back before the pictures are done
+        if self.sending || self.send_waits_for_uploads(cx) {
             return;
         }
         self.refresh_handle(cx);
@@ -1716,7 +1726,7 @@ impl ComposeView {
 
     /// Send without the questions, after Send anyway.
     pub(super) fn send_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.sending {
             return;
         }
         self.send_warn = None;

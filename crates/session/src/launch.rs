@@ -368,6 +368,12 @@ pub(crate) fn session_switches(headless: bool) -> &'static [&'static str] {
         "--disable-sync",
         // a soft limit: site isolation still gives other sites their own process
         "--renderer-process-limit=1",
+        // nobody sees this browser, so chrome counts every tab as in the background:
+        // its renderer gets a low priority and the timers are throttled. Requests in
+        // the page (the defender proxy pages most) eventually hang till the 30 s timeout
+        "--disable-renderer-backgrounding",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
         // gpu as a thread of the browser, one process less
         "--in-process-gpu",
         // no NetworkServiceInProcess2: edge 158 crashed on start with it on a profile

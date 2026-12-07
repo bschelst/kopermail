@@ -565,7 +565,8 @@ impl ComposeView {
     /// the bottom has send later.
     fn big_send(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity().downgrade();
-        let busy = self.busy;
+        // only a send that runs greys it out, a save (also a hanging one) never
+        let busy = self.sending;
         let hover = p.selected;
         let tip = SharedString::from(match self.send_at {
             Some(t) => format!("Sends at {}", crate::mailbox_ui::format_local(t)),
@@ -600,7 +601,7 @@ impl ComposeView {
                     )
                     .child("Send")
                     .on_click(cx.listener(move |v, _, window, cx| {
-                        if !v.busy {
+                        if !v.sending {
                             v.send(window, cx);
                         }
                     })),
