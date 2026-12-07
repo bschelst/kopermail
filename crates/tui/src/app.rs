@@ -1,0 +1,425 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The state of the screen: which account, folder and mail, and what the background
+//! answered. Drawing is in `ui`, the keys in `keys`.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use outlook_core::{Folder, MessageSummary, SessionState};
+use ratatui::widgets::ListState;
+use store::Store;
+use tokio::runtime::Handle;
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::accounts::{self, Account};
+use crate::engine::{Engine, Msg};
+use crate::text;
+
+/// how many mails of a folder the list shows, the cache holds what the sync fetched
+const LIST_LIMIT: u32 = 500;
+/// a ready session syncs again after this long
+const AUTO_SYNC: Duration = Duration::from_secs(5 * 60);
+/// folders deeper then this are shown on this level (and a loop in the parents ends)
+const MAX_DEPTH: usize = 8;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    Folders,
+    Messages,
+    Reader,
+}
+
+pub struct Reading {
+    pub id: String,
+    pub header: Vec<(&'static str, String)>,
+    /// none while it loads
+    pub text: Option<String>,
+}
+
+pub struct App {
+    pub accounts: Vec<Account>,
+    pub active: usize,
+    pub session: SessionState,
+    pub status: String,
+    pub syncing: bool,
+    pub folders: Vec<(Folder, usize)>,
+    pub folder_state: ListState,
+    pub messages: Vec<MessageSummary>,
+    pub msg_state: ListState,
+    pub reading: Option<Reading>,
+    pub scroll: u16,
+    pub focus: Focus,
+    pub quit: bool,
+    /// made-up mail, no session
+    pub demo: bool,
+    store: Option<Arc<Mutex<Store>>>,
+    engine: Option<Engine>,
+    last_sync: Option<Instant>,
+    rt: Handle,
+    tx: UnboundedSender<Msg>,
+    key: String,
+    browser: Option<PathBuf>,
+}
+
+impl App {
+    pub fn new(
+        accounts: Vec<Account>,
+        key: String,
+        browser: Option<PathBuf>,
+        rt: Handle,
+        tx: UnboundedSender<Msg>,
+        demo: bool,
+    ) -> Self {
+        Self {
+            demo,
+            store: None,
+            accounts,
+            active: 0,
+            session: SessionState::Idle,
+            status: String::new(),
+            syncing: false,
+            folders: Vec::new(),
+            folder_state: ListState::default(),
+            messages: Vec::new(),
+            msg_state: ListState::default(),
+            reading: None,
+            scroll: 0,
+            focus: Focus::Folders,
+            quit: false,
+            engine: None,
+            last_sync: None,
+            rt,
+            tx,
+            key,
+            browser,
+        }
+    }
+
+    pub fn account(&self) -> Option<&Account> {
+        self.accounts.get(self.active)
+    }
+
+    /// Goes to a other account: the old session stops, the new one starts, the list
+    /// comes at once from its cache.
+    pub fn switch(&mut self, index: usize) {
+        let Some(acc) = self.accounts.get(index).cloned() else {
+            return;
+        };
+        self.engine = None;
+        self.store = None;
+        self.active = index;
+        self.session = SessionState::Idle;
+        self.syncing = false;
+        self.last_sync = None;
+        self.reading = None;
+        self.folders.clear();
+        self.messages.clear();
+        self.focus = Focus::Folders;
+        if self.demo {
+            match crate::demo::store(chrono::Utc::now().timestamp()) {
+                Ok(s) => {
+                    self.store = Some(Arc::new(Mutex::new(s)));
+                    self.session = SessionState::Ready { hosts: Vec::new() };
+                    self.status = "demo: made-up mail, no session".into();
+                }
+                Err(e) => self.status = format!("demo not made: {e:#}"),
+            }
+            self.reload_folders();
+            return;
+        }
+        if !acc.supported() {
+            self.status = format!("{} accounts are not in the terminal version yet", acc.kind_name());
+            return;
+        }
+        let store = match accounts::open_store(&acc.database, &self.key) {
+            Ok(s) => Arc::new(Mutex::new(s)),
+            Err(e) => {
+                self.status = format!("cache not opened: {e:#}");
+                return;
+            }
+        };
+        let engine = Engine::start(
+            self.rt.clone(),
+            &acc,
+            self.browser.clone(),
+            store.clone(),
+            self.tx.clone(),
+        );
+        self.store = Some(store);
+        self.engine = Some(engine);
+        self.status = "starting the session".into();
+        self.reload_folders();
+    }
+
+    fn store_folders(&self) -> (Vec<Folder>, Vec<(String, u32)>) {
+        let Some(store) = &self.store else {
+            return Default::default();
+        };
+        let Ok(s) = store.lock() else {
+            return Default::default();
+        };
+        (s.folders().unwrap_or_default(), s.folder_ranks().unwrap_or_default())
+    }
+
+    /// The folder tree from the cache, keeps the selected folder when it is still there.
+    pub fn reload_folders(&mut self) {
+        let keep = self.folder_id();
+        let (all, ranks) = self.store_folders();
+        self.folders = tree(all, &ranks.into_iter().collect());
+        let at = keep
+            .and_then(|id| self.folders.iter().position(|(f, _)| f.id == id))
+            .or((!self.folders.is_empty()).then_some(0));
+        self.folder_state.select(at);
+        self.reload_messages();
+    }
+
+    pub fn folder_id(&self) -> Option<String> {
+        let i = self.folder_state.selected()?;
+        self.folders.get(i).map(|(f, _)| f.id.clone())
+    }
+
+    pub fn reload_messages(&mut self) {
+        let keep = self
+            .msg_state
+            .selected()
+            .and_then(|i| self.messages.get(i))
+            .map(|m| m.id.clone());
+        let list = match (&self.store, self.folder_id()) {
+            (Some(store), Some(f)) => store
+                .lock()
+                .ok()
+                .and_then(|s| s.messages(&f, LIST_LIMIT).ok())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        self.messages = list;
+        let at = keep
+            .and_then(|id| self.messages.iter().position(|m| m.id == id))
+            .or((!self.messages.is_empty()).then_some(0));
+        self.msg_state.select(at);
+    }
+
+    pub fn sync(&mut self) {
+        if self.demo {
+            self.status = "demo: there is nothing to sync".into();
+            return;
+        }
+        let ready = matches!(self.session, SessionState::Ready { .. });
+        match &self.engine {
+            Some(e) if ready && !self.syncing => {
+                self.syncing = true;
+                self.last_sync = Some(Instant::now());
+                self.status = "syncing".into();
+                e.sync();
+            }
+            Some(_) if !ready => self.status = "the session is not ready yet".into(),
+            _ => {}
+        }
+    }
+
+    /// Opens the selected mail in the reader.
+    pub fn open(&mut self) {
+        let Some(m) = self.msg_state.selected().and_then(|i| self.messages.get(i)).cloned() else {
+            return;
+        };
+        let from = if m.from_address.is_empty() {
+            text::one_line(&m.from)
+        } else {
+            format!("{} <{}>", text::one_line(&m.from), text::one_line(&m.from_address))
+        };
+        self.reading = Some(Reading {
+            id: m.id.clone(),
+            header: vec![
+                ("From", from),
+                ("Date", text::full_date(m.received)),
+                ("Subject", text::one_line(&m.subject)),
+            ],
+            text: None,
+        });
+        self.scroll = 0;
+        self.focus = Focus::Reader;
+        match &self.engine {
+            Some(e) => e.body(m.id.clone()),
+            // the demo has every body in its cache
+            None => self.body_from_cache(&m.id),
+        }
+        if !m.is_read {
+            match (&self.engine, &self.store) {
+                (Some(e), _) => e.mark_read(&m.id),
+                (None, Some(s)) => {
+                    if let Ok(mut s) = s.lock() {
+                        let _ = s.set_read(&m.id, true);
+                    }
+                }
+                (None, None) => {}
+            }
+            if let Some(x) = self.messages.iter_mut().find(|x| x.id == m.id) {
+                x.is_read = true;
+            }
+            // the counter of the folder goes down too, the next sync sets the real one
+            if let Some((f, _)) = self.folder_state.selected().and_then(|i| self.folders.get_mut(i)) {
+                f.unread = f.unread.saturating_sub(1);
+            }
+        }
+    }
+
+    /// Without a session (the demo) the body comes straight from the cache.
+    fn body_from_cache(&mut self, id: &str) {
+        let body = self
+            .store
+            .as_ref()
+            .and_then(|s| s.lock().ok()?.body(id).ok().flatten());
+        let Some(r) = self.reading.as_mut().filter(|r| r.id == id) else {
+            return;
+        };
+        r.text = Some(match body {
+            Some(b) => text::body_text(&b),
+            None => "[this mail is not in the cache]".into(),
+        });
+    }
+
+    pub fn on_msg(&mut self, msg: Msg) {
+        let Some(active) = self.account().map(|a| a.id.clone()) else {
+            return;
+        };
+        match msg {
+            Msg::Session { account, state } if account == active => self.on_session(state),
+            Msg::Synced { account, result } if account == active => {
+                self.syncing = false;
+                self.status = match result {
+                    Ok(()) => format!("synced {}", chrono::Local::now().format("%H:%M")),
+                    Err(e) => format!("sync failed: {}", text::one_line(&e)),
+                };
+                self.reload_folders();
+            }
+            Msg::Body { account, id, result } if account == active => {
+                let Some(r) = self.reading.as_mut().filter(|r| r.id == id) else {
+                    return;
+                };
+                r.text = Some(match result {
+                    Ok(b) => {
+                        if !b.to.is_empty() {
+                            r.header.insert(1, ("To", text::one_line(&b.to.join(", "))));
+                        }
+                        text::body_text(&b)
+                    }
+                    Err(e) => format!("[this mail could not be loaded: {}]", text::one_line(&e)),
+                });
+            }
+            // a answer for a account that was left already
+            _ => {}
+        }
+    }
+
+    fn on_session(&mut self, state: SessionState) {
+        self.status = match &state {
+            SessionState::NeedsSignIn => {
+                "sign in first: in the Kopermail app, or with Open page on the gateway".into()
+            }
+            SessionState::Failed(e) => format!("session failed: {}", text::one_line(e)),
+            SessionState::Ready { .. } => "signed in".into(),
+            SessionState::Starting => "starting the session".into(),
+            SessionState::Idle => String::new(),
+        };
+        let first_ready = matches!(state, SessionState::Ready { .. }) && self.last_sync.is_none();
+        self.session = state;
+        if first_ready {
+            self.sync();
+        }
+    }
+
+    /// Called every turn of the loop: the sync every few minutes.
+    pub fn tick(&mut self) {
+        let due = self.last_sync.is_some_and(|t| t.elapsed() >= AUTO_SYNC);
+        if due && matches!(self.session, SessionState::Ready { .. }) {
+            self.sync();
+        }
+    }
+}
+
+/// Folders as a tree: the roots by the rank of the app (inbox first), then by name,
+/// each followed by its children. A folder whose parent is missing counts as a root.
+fn tree(all: Vec<Folder>, ranks: &HashMap<String, u32>) -> Vec<(Folder, usize)> {
+    let ids: HashSet<String> = all.iter().map(|f| f.id.clone()).collect();
+    let mut kids: HashMap<Option<String>, Vec<Folder>> = HashMap::new();
+    for f in all {
+        let parent = f.parent_id.clone().filter(|p| ids.contains(p) && *p != f.id);
+        kids.entry(parent).or_default().push(f);
+    }
+    for list in kids.values_mut() {
+        list.sort_by(|a, b| {
+            let ra = ranks.get(&a.id).copied().unwrap_or(u32::MAX);
+            let rb = ranks.get(&b.id).copied().unwrap_or(u32::MAX);
+            ra.cmp(&rb).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+    }
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    walk(&mut kids, None, 0, &mut out, &mut seen);
+    out
+}
+
+fn walk(
+    kids: &mut HashMap<Option<String>, Vec<Folder>>,
+    parent: Option<String>,
+    depth: usize,
+    out: &mut Vec<(Folder, usize)>,
+    seen: &mut HashSet<String>,
+) {
+    let Some(list) = kids.remove(&parent) else {
+        return;
+    };
+    for f in list {
+        if !seen.insert(f.id.clone()) {
+            continue;
+        }
+        let id = f.id.clone();
+        out.push((f, depth.min(MAX_DEPTH)));
+        walk(kids, Some(id), depth + 1, out, seen);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(id: &str, name: &str, parent: Option<&str>) -> Folder {
+        Folder {
+            id: id.into(),
+            name: name.into(),
+            unread: 0,
+            parent_id: parent.map(str::to_owned),
+            total: 0,
+        }
+    }
+
+    #[test]
+    fn children_follow_their_parent_and_ranks_go_first() {
+        let all = vec![
+            folder("a", "Archive", None),
+            folder("x", "Projects", Some("a")),
+            folder("i", "Inbox", None),
+            folder("o", "Orphan", Some("gone")),
+        ];
+        let ranks = HashMap::from([("i".to_owned(), 0)]);
+        let t: Vec<(String, usize)> = tree(all, &ranks)
+            .into_iter()
+            .map(|(f, d)| (f.id, d))
+            .collect();
+        let want = [("i", 0), ("a", 0), ("x", 1), ("o", 0)];
+        let want: Vec<(String, usize)> = want.iter().map(|(i, d)| ((*i).to_owned(), *d)).collect();
+        assert_eq!(t, want);
+    }
+
+    #[test]
+    fn a_folder_that_is_its_own_parent_is_a_root() {
+        let t = tree(vec![folder("s", "Self", Some("s"))], &HashMap::new());
+        assert_eq!(t.len(), 1);
+        assert_eq!(t[0].1, 0);
+    }
+}

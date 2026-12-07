@@ -1,0 +1,25 @@
+[package]
+name = "tui"
+description = "Kopermail in the terminal"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "kopermail-tui"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+outlook-core.workspace = true
+store.workspace = true
+mail.workspace = true
+session.workspace = true
+settings.workspace = true
+vault.workspace = true
+ratatui = "0.30.2"
