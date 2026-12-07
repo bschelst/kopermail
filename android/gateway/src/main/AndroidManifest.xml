@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- kopermail project - Schelstraete Bart, https://github.com/bschelst/kopermail, GPL-3.0-only -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.kopermail.gateway"
+    android:versionCode="433"
+    android:versionName="0.4.33">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <application
+        android:label="Kopermail Gateway"
+        android:usesCleartextTraffic="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/no_transfer"
+        android:extractNativeLibs="true"
+        android:supportsRtl="true"
+        android:icon="@drawable/kopermail_gateway">
+        <!-- a server for kopermail on a pc, the whole day: dataSync stops after 6 hours on android 15 -->
+        <service
+            android:name=".GatewayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Gateway that keeps the Microsoft sign-in sessions for the Kopermail desktop client on the local network" />
+        </service>
+        <!-- one process per session: a WebView shares its cookies with its whole process -->
+        <service
+            android:name=".SessionService$S1"
+            android:process=":s1"
+            android:exported="false" />
+        <activity
+            android:name=".SessionActivity$A1"
+            android:process=":s1"
+            android:taskAffinity="org.kopermail.gateway.s1"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <service
+            android:name=".SessionService$S2"
+            android:process=":s2"
+            android:exported="false" />
+        <activity
+            android:name=".SessionActivity$A2"
+            android:process=":s2"
+            android:taskAffinity="org.kopermail.gateway.s2"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <service
+            android:name=".SessionService$S3"
+            android:process=":s3"
+            android:exported="false" />
+        <activity
+            android:name=".SessionActivity$A3"
+            android:process=":s3"
+            android:taskAffinity="org.kopermail.gateway.s3"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <service
+            android:name=".SessionService$S4"
+            android:process=":s4"
+            android:exported="false" />
+        <activity
+            android:name=".SessionActivity$A4"
+            android:process=":s4"
+            android:taskAffinity="org.kopermail.gateway.s4"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <service
+            android:name=".SessionService$S5"
+            android:process=":s5"
+            android:exported="false" />
+        <activity
+            android:name=".SessionActivity$A5"
+            android:process=":s5"
+            android:taskAffinity="org.kopermail.gateway.s5"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <activity
+            android:name=".SessionStatsActivity"
+            android:exported="false" />
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

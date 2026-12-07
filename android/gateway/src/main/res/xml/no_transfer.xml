@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- kopermail project - Schelstraete Bart
+     https://github.com/bschelst/kopermail
+     SPDX-License-Identifier: GPL-3.0-only -->
+<!-- the microsoft sign-in, the users and the certificate key never leave this phone:
+     not to the cloud, not to a new phone -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="device_root" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="device_root" path="." />
+    </device-transfer>
+    <cross-platform-transfer platform="ios">
+        <exclude domain="root" path="." />
+        <exclude domain="device_root" path="." />
+    </cross-platform-transfer>
+</data-extraction-rules>

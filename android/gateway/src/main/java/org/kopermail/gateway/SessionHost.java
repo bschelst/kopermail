@@ -1,0 +1,388 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+package org.kopermail.gateway;
+
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Parcel;
+import android.util.Log;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * The host the rust gateway calls (from its own threads): which session process serves
+ * which kopermail account. A account keeps its place, so its sign-in stays. A place that
+ * goes to a other account is wiped first.
+ */
+final class SessionHost {
+    static final int SLOTS = 5;
+    /** answer of open for a account the user disconnected, rust tells kopermail why */
+    static final int BLOCKED = -2;
+    private static final String TAG = "kopermail-gateway";
+    private static final String PREFS = "sessions";
+    private static final int SIGN_IN_NOTIFICATION = 2000;
+
+    private final Context app;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final IBinder[] binders = new IBinder[SLOTS + 1];
+    private final ServiceConnection[] connections = new ServiceConnection[SLOTS + 1];
+    /** the account a place serves right now, null when kopermail is not connected */
+    private final String[] busy = new String[SLOTS + 1];
+
+    /** in busy[]: the place is being wiped, nobody may take it till that is done */
+    private static final String WIPING = "\u0000wiping";
+    /** one bind at a time per place, else two threads unbind each others connection */
+    private final Object[] bindLocks = new Object[SLOTS + 1];
+    /** disconnect and remove run here, one after the other, never two at once */
+    private final ExecutorService work = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "session-work");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /** runs on the main thread when a session comes or goes (the status notification) */
+    volatile Runnable onChange;
+
+    SessionHost(Context context) {
+        app = context.getApplicationContext();
+        for (int i = 0; i <= SLOTS; i++) bindLocks[i] = new Object();
+    }
+
+    /** A place given to a account, and if it must be wiped before use. */
+    private static final class Claim {
+        final int slot;
+        final boolean wipe;
+
+        Claim(int slot, boolean wipe) {
+            this.slot = slot;
+            this.wipe = wipe;
+        }
+    }
+
+    private void changed() {
+        Runnable r = onChange;
+        if (r != null) main.post(r);
+    }
+
+    /** Called by rust. Gives the pid of the session process, -1 when all are in use, or
+     *  BLOCKED when the user disconnected this account on the phone. */
+    public int open(String user, String label, boolean window, String start) {
+        String key = user + "/" + label;
+        if (isBlocked(key)) return BLOCKED;
+        Claim c = claim(key);
+        if (c == null) return -1;
+        int slot = c.slot;
+        // binding waits on the main thread: never with the lock of this object held
+        IBinder b = bind(slot);
+        if (b == null) {
+            release(slot);
+            return -1;
+        }
+        if (c.wipe) {
+            // the dirty mark stays on disk when this fails, the next claim tries again
+            if (call(b, SessionService.RESET, null) != 0) {
+                Log.w(TAG, "session " + slot + " not wiped, not given out");
+                release(slot);
+                return -1;
+            }
+            synchronized (this) { prefs().edit().remove("dirty" + slot).commit(); }
+        }
+        if (start != null) call(b, SessionService.LOAD, start);
+        int pid = call(b, SessionService.PID, null);
+        if (pid <= 0) {
+            // no process to give: the place goes back, else it stays "in use"
+            release(slot);
+            return -1;
+        }
+        if (window) {
+            askSignIn(slot, key);
+        } else {
+            // without window means signed in: the page of the sign-in goes. The
+            // notification not, it is one for all accounts and a other may still wait
+            call(b, SessionService.SIGNED_IN, null);
+        }
+        Log.i(TAG, "session " + slot + " open (" + (window ? "window" : "hidden") + ")");
+        changed();
+        return pid;
+    }
+
+    /** Called by rust when kopermail went away. The process stays, with its sign-in. */
+    public void closed(String user, String label) {
+        String key = user + "/" + label;
+        synchronized (this) {
+            for (int i = 1; i <= SLOTS; i++) if (key.equals(busy[i])) busy[i] = null;
+        }
+        app.getSystemService(NotificationManager.class).cancel(SIGN_IN_NOTIFICATION);
+        changed();
+    }
+
+    /**
+     * The place of this account: its own one, a free one, or one of a account not
+     * connected now. Only decides and marks it busy, the wipe and the bind come after
+     * without this lock (they wait on the main thread). Null when all are in use.
+     */
+    private synchronized Claim claim(String key) {
+        SharedPreferences p = prefs();
+        int own = -1, free = -1, idle = -1;
+        for (int i = 1; i <= SLOTS; i++) {
+            String owner = p.getString("slot" + i, null);
+            if (key.equals(owner)) {
+                own = i;
+            } else if (busy[i] != null) {
+                // in use, or being wiped
+                continue;
+            } else if (owner == null) {
+                if (free < 0) free = i;
+            } else if (idle < 0 && !p.getBoolean("block" + i, false)) {
+                // a disconnected one keeps its place, else a other account wipes it
+                idle = i;
+            }
+        }
+        if (own > 0) {
+            if (busy[own] != null) return null;
+            busy[own] = key;
+            // dirty with its own name: a wipe for a other account failed before
+            return new Claim(own, p.getBoolean("dirty" + own, false));
+        }
+        int slot = free > 0 ? free : idle;
+        if (slot < 0) return null;
+        // a other account was here, or a earlier wipe did not finish
+        boolean wipe = free < 0 || p.getBoolean("dirty" + slot, false);
+        busy[slot] = key;
+        SharedPreferences.Editor e = p.edit().putString("slot" + slot, key);
+        // on disk before the wipe: a crash half way still wipes next time
+        if (wipe) e.putBoolean("dirty" + slot, true);
+        e.commit();
+        return new Claim(slot, wipe);
+    }
+
+    private synchronized void release(int slot) {
+        busy[slot] = null;
+    }
+
+    /**
+     * Bind to the session service; the binding gives its process our priority. Waits for
+     * the main thread, so never call it on the main thread or with this object locked.
+     */
+    private IBinder bind(int slot) {
+        synchronized (bindLocks[slot]) {
+            synchronized (this) {
+                if (binders[slot] != null && binders[slot].isBinderAlive()) return binders[slot];
+            }
+            CountDownLatch up = new CountDownLatch(1);
+            ServiceConnection c = new ServiceConnection() {
+                @Override public void onServiceConnected(ComponentName n, IBinder b) {
+                    synchronized (SessionHost.this) { binders[slot] = b; }
+                    up.countDown();
+                }
+                @Override public void onServiceDisconnected(ComponentName n) {
+                    // the process died; android binds again when it comes back
+                    synchronized (SessionHost.this) { binders[slot] = null; }
+                }
+            };
+            main.post(() -> {
+                Intent i = new Intent(app, SessionService.serviceFor(slot));
+                int flags = Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT;
+                if (connections[slot] != null) app.unbindService(connections[slot]);
+                connections[slot] = c;
+                if (!app.bindService(i, c, flags)) up.countDown();
+            });
+            try {
+                up.await(15, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            synchronized (this) { return binders[slot]; }
+        }
+    }
+
+    /** Lets the process of a place go, and waits till the main thread did it. */
+    private void unbind(int slot) {
+        CountDownLatch done = new CountDownLatch(1);
+        main.post(() -> {
+            if (connections[slot] != null) {
+                app.unbindService(connections[slot]);
+                connections[slot] = null;
+            }
+            synchronized (this) { binders[slot] = null; }
+            done.countDown();
+        });
+        try {
+            done.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static int call(IBinder b, int code, String arg) {
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            if (arg != null) data.writeString(arg);
+            b.transact(code, data, reply, 0);
+            return reply.readInt();
+        } catch (Exception e) {
+            Log.w(TAG, "session call " + code + " failed: " + e);
+            return -1;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    /** A app may not open a screen from the background: a notification to tap. */
+    private void askSignIn(int slot, String key) {
+        Intent show = new Intent(app, SessionActivity.activityFor(slot))
+                .putExtra(SessionActivity.EXTRA_TITLE, key)
+                .putExtra(SessionActivity.EXTRA_SIGN_IN, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent tap = PendingIntent.getActivity(app, slot, show,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(app, GatewayService.ALERTS)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle("Microsoft wants a sign-in")
+                .setContentText("Tap to sign in for " + key)
+                .setContentIntent(tap)
+                .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_CALL)
+                // on the lock screen without the account name
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(new Notification.Builder(app, GatewayService.ALERTS)
+                        .setSmallIcon(R.drawable.ic_notify)
+                        .setContentTitle("Microsoft wants a sign-in")
+                        .build())
+                .build();
+        app.getSystemService(NotificationManager.class).notify(SIGN_IN_NOTIFICATION, n);
+    }
+
+    /** The gateway stops: let the session processes go (their sign-in stays on disk). */
+    void unbindAll() {
+        main.post(() -> {
+            for (int i = 1; i <= SLOTS; i++) {
+                if (connections[i] != null) {
+                    app.unbindService(connections[i]);
+                    connections[i] = null;
+                }
+                synchronized (this) {
+                    binders[i] = null;
+                    busy[i] = null;
+                }
+            }
+        });
+    }
+
+    /** For the screen: the account of each place, null when free. */
+    synchronized String[] owners() {
+        SharedPreferences p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String[] out = new String[SLOTS + 1];
+        for (int i = 1; i <= SLOTS; i++) out[i] = p.getString("slot" + i, null);
+        return out;
+    }
+
+    synchronized boolean connected(int slot) {
+        return busy[slot] != null && !WIPING.equals(busy[slot]);
+    }
+
+    // ---- disconnect from the phone ----
+
+    synchronized boolean blocked(int slot) {
+        return prefs().getBoolean("block" + slot, false);
+    }
+
+    private synchronized boolean isBlocked(String key) {
+        SharedPreferences p = prefs();
+        for (int i = 1; i <= SLOTS; i++) {
+            if (key.equals(p.getString("slot" + i, null)) && p.getBoolean("block" + i, false)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Ends the session now: its process quits, so the devtools socket closes and the
+     * gateway drops the connection. Blocked till "Allow again", else kopermail is back in
+     * a few seconds. The sign-in stays on disk.
+     */
+    void disconnect(int slot) {
+        if (slot < 1 || slot > SLOTS) return;
+        synchronized (this) {
+            prefs().edit().putBoolean("block" + slot, true).commit();
+            if (!WIPING.equals(busy[slot])) busy[slot] = null;
+        }
+        app.getSystemService(NotificationManager.class).cancel(SIGN_IN_NOTIFICATION);
+        changed();
+        work.execute(() -> {
+            IBinder b;
+            synchronized (this) { b = binders[slot]; }
+            if (b != null && b.isBinderAlive()) call(b, SessionService.QUIT, null);
+            // unbind after, else BIND_AUTO_CREATE starts the process again at once
+            unbind(slot);
+        });
+    }
+
+    synchronized void allow(int slot) {
+        prefs().edit().remove("block" + slot).commit();
+    }
+
+    /**
+     * Removes the session from the phone: the sign-in of that account is wiped (cookies,
+     * storage, cache) and its place is free again. When kopermail comes back for it later
+     * it starts from nothing and Microsoft asks a new sign-in.
+     *
+     * Only when the place still has {@code owner}: the screen asked for that one. The place
+     * stays "being wiped" till it is done, so a kopermail that comes back meanwhile gets a
+     * other place and not this one half wiped. A wipe that fails stays marked on disk and
+     * is done before the place is given out again.
+     *
+     * @return false when the place changed in between, nothing was done then
+     */
+    boolean remove(int slot, String owner) {
+        if (slot < 1 || slot > SLOTS || owner == null) return false;
+        synchronized (this) {
+            if (!owner.equals(prefs().getString("slot" + slot, null)) || WIPING.equals(busy[slot])) {
+                return false;
+            }
+            busy[slot] = WIPING;
+            prefs().edit().remove("slot" + slot).remove("block" + slot)
+                    .putBoolean("dirty" + slot, true).commit();
+        }
+        app.getSystemService(NotificationManager.class).cancel(SIGN_IN_NOTIFICATION);
+        changed();
+        work.execute(() -> {
+            boolean wiped = false;
+            try {
+                // the wipe needs the process, after a disconnect it is gone: bind starts it
+                IBinder b = bind(slot);
+                // RESET answers only when the cookies are gone and on disk
+                wiped = b != null && call(b, SessionService.RESET, null) == 0;
+                if (b != null && b.isBinderAlive()) call(b, SessionService.QUIT, null);
+                unbind(slot);
+            } finally {
+                synchronized (this) {
+                    if (wiped) prefs().edit().remove("dirty" + slot).commit();
+                    busy[slot] = null;
+                }
+                if (!wiped) Log.w(TAG, "session " + slot + " not wiped now, it is before the next use");
+                changed();
+            }
+        });
+        return true;
+    }
+
+    private SharedPreferences prefs() {
+        return app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+}

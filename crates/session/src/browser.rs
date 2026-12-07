@@ -566,7 +566,7 @@ async fn run_inner(
             }
             Watch::Closed => {
                 pump.abort();
-                keep_msal_cache_key(&cdp).await;
+                keep_msal_cache_key(&cdp, &session).await;
                 let _ = cdp.call("Browser.close", json!({}), None).await;
                 // let it quit by itself, a kill leaves a crashed profile behind
                 launched.wait_exit(Duration::from_secs(3)).await;
@@ -603,7 +603,7 @@ async fn run_inner(
             tracing::info!("keeping the sign-in window, it is minimized after the sign-in");
         }
         pump.abort();
-        keep_msal_cache_key(&cdp).await;
+        keep_msal_cache_key(&cdp, &session).await;
         let _ = cdp.call("Browser.close", json!({}), None).await;
         // wait till it is really gone: a new one on the same profile while the old one
         // still runs hands over to it and quits, that looked like a closed window
@@ -614,15 +614,14 @@ async fn run_inner(
 /// The browser never saves a file: the app gets attachments itself over fetch. A
 /// company proxy (defender for cloud apps) blocked a robots.txt every 15 s and the
 /// browser put each "Blocked_....txt" notice in Downloads, over a thousand a day.
-pub(crate) async fn deny_downloads(cdp: &Cdp) {
-    if let Err(e) = cdp
-        .call(
-            "Browser.setDownloadBehavior",
-            json!({ "behavior": "deny" }),
-            None,
-        )
-        .await
-    {
+/// A android WebView (kopermail-gateway on a phone) has no browser contexts, there the
+/// page itself gets it.
+pub(crate) async fn deny_downloads(cdp: &Cdp, session: &str) {
+    let deny = json!({ "behavior": "deny" });
+    if cdp.call("Browser.setDownloadBehavior", deny.clone(), None).await.is_ok() {
+        return;
+    }
+    if let Err(e) = cdp.call("Page.setDownloadBehavior", deny, Some(session)).await {
         tracing::warn!("downloads of the browser not turned off: {e:#}");
     }
 }
@@ -677,7 +676,7 @@ async fn attach_page(cdp: &Cdp) -> Result<(String, String)> {
         .context("attach gave no session")?
         .to_owned();
     cdp.call("Page.enable", json!({}), Some(&session)).await?;
-    deny_downloads(cdp).await;
+    deny_downloads(cdp, &session).await;
     enable_network(cdp, &session).await?;
     // popups and new tabs are their own targets, discovery tells us about them
     cdp.call(
@@ -986,7 +985,7 @@ async fn watch_page(
         // Hidden too, else an account that never had a window keeps losing its sign-in
         if !on_login && !key_kept && key_tries < KEY_TRIES && outlook_has_token(tokens) {
             key_tries += 1;
-            key_kept = keep_msal_cache_key(&page.cdp).await;
+            key_kept = keep_msal_cache_key(&page.cdp, &page.session).await;
         }
         if headless {
             if !on_login {
@@ -1087,16 +1086,25 @@ fn outlook_has_token(tokens: &TokenCache) -> bool {
 }
 
 /// True when a key cookie was found and got its expiry.
-async fn keep_msal_cache_key(cdp: &Cdp) -> bool {
+async fn keep_msal_cache_key(cdp: &Cdp, session: &str) -> bool {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let outcome = async {
-        let cookies = cdp.call("Storage.getCookies", json!({}), None).await?;
+        // a android WebView has no Storage cookies (no browser contexts), its page
+        // has the same cookie jar over Network
+        let (cookies, webview) = match cdp.call("Storage.getCookies", json!({}), None).await {
+            Ok(c) => (c, false),
+            Err(_) => (cdp.call("Network.getAllCookies", json!({}), Some(session)).await?, true),
+        };
         let Some(params) = crate::msal_key::persisted_key_cookies(&cookies, now) else {
             return anyhow::Ok(false);
         };
-        cdp.call("Storage.setCookies", params, None).await?;
+        if webview {
+            cdp.call("Network.setCookies", params, Some(session)).await?;
+        } else {
+            cdp.call("Storage.setCookies", params, None).await?;
+        }
         anyhow::Ok(true)
     }
     .await;

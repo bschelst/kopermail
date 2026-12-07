@@ -172,6 +172,8 @@ fn new_section(g: &Gateway, open: bool, window: &mut Window, cx: &mut Context<Sh
         if has_password { PASSWORD_SAVED } else { "Password of that user" },
         String::new(),
     );
+    // hidden from the start, the eye in the field shows it on request
+    password.update(cx, |s, cx| s.set_masked(true, window, cx));
     GatewaySection {
         id: g.id.clone(),
         open,

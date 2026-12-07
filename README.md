@@ -804,6 +804,54 @@ check without an extension.
 - The log is `logs/gateway.log`. It rolls over at 5 MB while the gateway runs, and 5 files
   are kept (`gateway.log` and `gateway.log.1` to `.4`), so never more than 25 MB
 
+#### On an Android phone
+
+The gateway also runs as an app on an Android phone (Android 11 or newer). That helps when
+your company accepts your phone, for example through Intune, but not your laptop. The app has
+the same gateway inside. Instead of Edge or Chrome it uses the WebView of the phone, one per
+account, each in its own process with its own cookies. Kopermail connects to it like to any
+other gateway.
+
+1. Install `kopermail-gateway.apk` on the phone.
+2. Under Users, tap Add user or set password and make a user for yourself.
+3. Tap Start gateway. It listens on `0.0.0.0:9443` unless you change that first. The screen
+   then shows the address on the Wi-Fi network and the certificate fingerprint, each with a
+   copy button.
+4. In Kopermail, add it under Settings > Gateways like any other gateway: address,
+   fingerprint, user and password.
+
+When Microsoft wants a sign-in, the phone shows a notification "Microsoft wants a sign-in".
+Tap it and sign in on the phone. After that the session works without the page being open.
+After 90 seconds without use the session parks on a blank page, so Outlook does not keep
+running and loading mail in the background.
+
+Sessions lists the accounts that use the phone, at most five. Each one shows whether
+Kopermail is connected, from which address, and the bytes in and out. Open page shows the
+sign-in page of that session when Microsoft asks for one. Your mail never shows on the phone:
+once the session is on Outlook, the page shows a short note instead, and a sign-in page closes
+by itself as soon as Outlook loads. Disconnect closes the session at once and keeps that
+account out until you tap Allow again. A passkey does not work in the app: Android only gives
+one to an app the site trusts, and Microsoft's sign-in page does not trust this one. When the
+page asks for a passkey, the app says so. Pick "Sign in another way" there (Authenticator, a
+code or a password). An account that only allows a passkey gets "requires additional sign in
+methods" without any choice: that account needs a gateway on a computer. While the gateway runs, its notification shows how many sessions
+are connected and who they are. On the lock screen it only says that the gateway runs.
+
+The switch "Ask fingerprint or PIN" asks the screen lock of the phone before the gateway
+starts, before a session page opens and before users or sessions change. Disconnect never
+asks, so you can always cut access off with one tap. The session page can not be
+screenshotted, and the app data is left out of backups and of a move to a new phone.
+
+Leave USB debugging off. With it on, anyone with the phone unlocked and a cable can read the
+Microsoft session, and the app shows a red warning for that. The phone has to stay on the same
+network as Kopermail. Android may still slow the app down in deep sleep, so a phone that is
+also the gateway is best left on its charger.
+
+Build the app yourself with `android/gateway/build.sh`. It needs the Android SDK, the NDK and
+`cargo-ndk`, and no gradle. Set `ANDROID_SDK_ROOT`. For a release, also set
+`KOPERMAIL_KEYSTORE` and `KOPERMAIL_KS_PASS`. Without them it signs with the debug key, which
+is only for testing.
+
 ## Privacy and security
 
 - Tokens stay in memory. They are taken from the browser session and never written to disk.

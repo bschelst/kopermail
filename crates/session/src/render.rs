@@ -253,7 +253,7 @@ impl Renderer {
             .to_owned();
         let s = Some(session.as_str());
         cdp.call("Page.enable", json!({}), s).await?;
-        crate::browser::deny_downloads(&cdp).await;
+        crate::browser::deny_downloads(&cdp, &session).await;
         cdp.call("DOM.enable", json!({}), s).await?;
         cdp.call("Network.enable", json!({}), s).await?;
         if online {

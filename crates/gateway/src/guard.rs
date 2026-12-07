@@ -6,12 +6,18 @@
 //! through, navigation only to outlook and microsoft sign-in pages, downloads only off.
 //! Without this a stolen gateway password gives the whole browser: any site, file://
 //! pages of the vm, downloads on its disk.
+//!
+//! Be honest about the limit: Runtime.evaluate and the cookie methods stay, the session
+//! needs them. So a stolen gateway password still means the mail session of that user
+//! (its cookies, a page script can go to other sites). The guard keeps the browser and
+//! its machine closed, the password and the lockout keep the session closed.
 
 use serde::Deserialize;
 use serde_json::json;
 
-/// Every method the kopermail session sends (crates/session: browser, page, park).
-/// A new one there must be added here too, else it gets a clear error back.
+/// Every method the kopermail session sends (crates/session: browser, page, park), plus
+/// the few that rusty-teams needs on top (`FOR_TEAMS`). A new one there must be added
+/// here too, else it gets a clear error back.
 const ALLOWED: &[&str] = &[
     "Browser.close",
     "Browser.getVersion",
@@ -19,12 +25,26 @@ const ALLOWED: &[&str] = &[
     "Browser.setDownloadBehavior",
     "Browser.setWindowBounds",
     "Network.enable",
+    // the cookies of a android WebView, it has no Storage domain (same power)
+    "Network.getAllCookies",
+    "Network.setCookies",
     "Network.setUserAgentOverride",
     // the sign-in bar (sign_in_mark.rs), no more power then Runtime.evaluate
     "Page.addScriptToEvaluateOnNewDocument",
+    // rusty-teams turns events off again, that takes power away only
+    "Page.disable",
     "Page.enable",
     "Page.navigate",
     "Page.reload",
+    // downloads off in a android WebView, Browser.setDownloadBehavior is not there
+    "Page.setDownloadBehavior",
+    // rusty-teams: removes its page script again
+    "Page.removeScriptToEvaluateOnNewDocument",
+    // rusty-teams: its page script calls back through a binding, no more power then
+    // Runtime.evaluate
+    "Runtime.addBinding",
+    "Runtime.disable",
+    "Runtime.enable",
     "Runtime.evaluate",
     "Storage.getCookies",
     "Storage.setCookies",
@@ -32,6 +52,18 @@ const ALLOWED: &[&str] = &[
     "Target.getTargets",
     "Target.setAutoAttach",
     "Target.setDiscoverTargets",
+];
+
+/// Sent by rusty-teams but not by kopermail itself. The page script of teams calls back
+/// through a binding; it navigates only to teams.cloud.microsoft, that is a
+/// .cloud.microsoft host and passes valid_start already.
+#[cfg(test)]
+const FOR_TEAMS: &[&str] = &[
+    "Page.disable",
+    "Page.removeScriptToEvaluateOnNewDocument",
+    "Runtime.addBinding",
+    "Runtime.disable",
+    "Runtime.enable",
 ];
 
 /// Only the fields that are checked; serde skips the rest, so a big
@@ -72,7 +104,7 @@ fn refusal(method: &str, params: &Params) -> Option<String> {
             Some(url) if session::remote::proto::valid_start(url) => None,
             _ => Some("Page.navigate only to outlook and microsoft sign-in pages".into()),
         },
-        "Browser.setDownloadBehavior" => match params.behavior.as_deref() {
+        "Browser.setDownloadBehavior" | "Page.setDownloadBehavior" => match params.behavior.as_deref() {
             Some("deny") => None,
             _ => Some("downloads stay off on the gateway".into()),
         },
@@ -146,7 +178,11 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&answer[..answer.len() - 1]).unwrap();
         assert_eq!(v["id"], 7);
         assert_eq!(v["sessionId"], "S");
-        assert!(refused(r#"{"id":8,"method":"Page.setDownloadBehavior","params":{"behavior":"allow"}}"#).contains("not allowed"));
+        assert!(refused(r#"{"id":8,"method":"Page.printToPDF","params":{}}"#).contains("not allowed"));
+        // the android one may only turn downloads off, like the browser one
+        assert!(refused(r#"{"id":9,"method":"Page.setDownloadBehavior","params":{"behavior":"allow"}}"#).contains("downloads stay off"));
+        let deny = r#"{"id":10,"method":"Page.setDownloadBehavior","sessionId":"S","params":{"behavior":"deny"}}"#;
+        assert!(matches!(check(deny.as_bytes()), Action::Forward));
     }
 
     #[test]
@@ -207,7 +243,25 @@ mod tests {
             assert!(ALLOWED.contains(m), "{m} is sent by the session but not allowed in guard.rs");
         }
         for m in ALLOWED {
-            assert!(used.contains(m), "{m} is allowed but the session does not send it");
+            assert!(
+                used.contains(m) || FOR_TEAMS.contains(m),
+                "{m} is allowed but the session does not send it"
+            );
+        }
+    }
+
+    #[test]
+    fn teams_gets_through() {
+        for msg in [
+            r#"{"id":20,"method":"Runtime.enable","sessionId":"S1"}"#,
+            r#"{"id":25,"method":"Runtime.disable","sessionId":"S1"}"#,
+            r#"{"id":26,"method":"Page.disable","sessionId":"S1"}"#,
+            r#"{"id":21,"method":"Runtime.addBinding","params":{"name":"rtBridge"},"sessionId":"S1"}"#,
+            r#"{"id":22,"method":"Page.removeScriptToEvaluateOnNewDocument","params":{"identifier":"1"},"sessionId":"S1"}"#,
+            r#"{"id":23,"method":"Page.navigate","params":{"url":"https://teams.cloud.microsoft/"},"sessionId":"S1"}"#,
+            r#"{"id":24,"method":"Page.navigate","params":{"url":"https://teams.cloud.microsoft.mcas.ms/"},"sessionId":"S1"}"#,
+        ] {
+            assert_eq!(check(msg.as_bytes()), Action::Forward, "{msg}");
         }
     }
 

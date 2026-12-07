@@ -299,9 +299,87 @@ jobs:
           path: target/aarch64-apple-darwin/release/kopermail-gateway
           if-no-files-found: error
 
+  # the gateway as android app (android/gateway/build.sh: cargo-ndk, aapt2, javac, d8, no
+  # gradle). Signed with the release key from the secrets ANDROID_KEYSTORE (base64 of the
+  # .jks) and ANDROID_KS_PASS. Without them it fails: a apk with a random debug key can
+  # never be updated by the next one
+  android:
+    name: Android gateway
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # pinned, the same as on the dev machine
+      NDK_VERSION: 29.0.14206865
+      BUILD_TOOLS: 36.1.0
+      PLATFORM: android-36
+      CARGO_NDK_VERSION: 4.1.2
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-15
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: build-android
+
+      # the runner image has the android sdk, only the exact versions are added here
+      - name: Android SDK parts
+        run: |
+          set -euo pipefail
+          : "${ANDROID_SDK_ROOT:?the runner has no android sdk}"
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;$PLATFORM" "build-tools;$BUILD_TOOLS" "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+
+      - name: Release key
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ANDROID_KEYSTORE" ]]; then
+            echo "::error::secret ANDROID_KEYSTORE is not set, no apk without the release key"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - name: Build
+        env:
+          KOPERMAIL_KEYSTORE: ${{ runner.temp }}/release.jks
+          KOPERMAIL_KS_PASS: ${{ secrets.ANDROID_KS_PASS }}
+          ANDROID_BUILD_TOOLS: ${{ env.BUILD_TOOLS }}
+          ANDROID_PLATFORM: ${{ env.PLATFORM }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # javac 21 of the runner, like on the dev machine
+          export PATH="${JAVA_HOME_21_X64:?no jdk 21 on the runner}/bin:$PATH"
+          # a version tag sets the version of the app, a manual run keeps the manifest one
+          if [[ "$TAG" =~ ^v[0-9] ]]; then export KOPERMAIL_VERSION="${TAG#v}"; fi
+          android/gateway/build.sh
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kopermail-gateway-android
+          path: android/gateway/build/kopermail-gateway.apk
+          if-no-files-found: error
+
   release:
     name: Release
-    needs: [linux, windows, windows-arm, macos]
+    needs: [linux, windows, windows-arm, macos, android]
     # A failed platform must not hide the artifacts the other jobs already uploaded.
     # The job stays red afterwards when an expected asset is missing.
     if: always() && !cancelled() && startsWith(github.ref, 'refs/tags/v')
@@ -409,6 +487,7 @@ jobs:
           done
           take_zip dist/kopermail-gateway-windows-amd64/kopermail-gateway.exe "release/kopermail-gateway-$ver-windows-amd64.zip" "gateway-windows-amd64"
           take_zip dist/kopermail-gateway-windows-arm64/kopermail-gateway.exe "release/kopermail-gateway-$ver-windows-arm64.zip" "gateway-windows-arm64"
+          take dist/kopermail-gateway-android/kopermail-gateway.apk "release/kopermail-gateway-$ver-android.apk" "gateway-android"
           shopt -s nullglob
           packages=(dist/kopermail-linux-packages/*)
           if (( ${#packages[@]} )); then

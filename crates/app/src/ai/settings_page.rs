@@ -91,6 +91,8 @@ impl Shell {
             models: Vec::new(),
             error: None,
         };
+        // a api key is a secret too, hidden till the eye is clicked
+        form.key.update(cx, |s, cx| s.set_masked(true, window, cx));
         self.ai.form = Some(form);
         cx.notify();
     }

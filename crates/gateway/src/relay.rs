@@ -166,20 +166,58 @@ async fn browser_to_client<W: AsyncWrite + Unpin>(
 pub async fn relay<S>(
     stream: S,
     mut launched: Launched,
-    mut stop: watch::Receiver<bool>,
+    stop: watch::Receiver<bool>,
     meter: &Meter,
 ) -> Result<Ended>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let (pipe_r, pipe_w) = launched.take_pipes()?;
+    let pipes = launched.take_pipes()?;
+    // ask it to quit itself: a killed browser leaves a crashed profile, and kopermail
+    // normally sent this already. The id is far above what kopermail uses.
+    let close = b"{\"id\":2000000000,\"method\":\"Browser.close\"}\0".to_vec();
+    let ended = relay_pipes(stream, pipes, stop, meter, Some(close)).await?;
+    launched.wait_exit(EXIT_GRACE).await;
+    Ok(ended)
+}
+
+/// Relay to the devtools of a android WebView (devtools_ws). The WebView belongs to the
+/// app, it stays when kopermail goes: no Browser.close at the end.
+pub async fn relay_webview<S>(
+    stream: S,
+    devtools: crate::devtools_ws::Devtools,
+    stop: watch::Receiver<bool>,
+    meter: &Meter,
+) -> Result<Ended>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let crate::devtools_ws::Devtools { pipes, closer } = devtools;
+    let ended = relay_pipes(stream, pipes, stop, meter, None).await;
+    // also on a error: the reading thread stops on the closed socket
+    closer();
+    ended
+}
+
+/// The relay itself, for every kind of browser that looks like a NUL pipe. `close` goes
+/// to the browser at the end, when the browser did not close itself.
+async fn relay_pipes<S>(
+    stream: S,
+    (pipe_r, pipe_w): (Box<dyn std::io::Read + Send>, Box<dyn std::io::Write + Send>),
+    mut stop: watch::Receiver<bool>,
+    meter: &Meter,
+    close: Option<Vec<u8>>,
+) -> Result<Ended>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     let (net_r, mut net_w) = tokio::io::split(stream);
     let (to_net, mut from_browser) = mpsc::channel::<Vec<u8>>(CHANNEL);
     let (to_browser, for_browser) = mpsc::channel::<Vec<u8>>(CHANNEL);
     let (answer_tx, mut answer_rx) = mpsc::channel::<Vec<u8>>(CHANNEL);
 
-    // the pipes are plain blocking handles (unix fds, windows anonymous pipes): one
-    // thread each, the same as the client side of the pipe in session
+    // the pipes are plain blocking handles (unix fds, windows anonymous pipes, the
+    // webview socket): one thread each, the same as the client side of the pipe in session
     spawn_pipe_reader(pipe_r, to_net)?;
     spawn_pipe_writer(pipe_w, for_browser)?;
 
@@ -189,16 +227,12 @@ where
         _ = async { let _ = stop.wait_for(|s| *s).await; } => Ended::Stopped,
     };
 
-    if ended != Ended::BrowserClosed {
-        // ask it to quit itself: a killed browser leaves a crashed profile, and kopermail
-        // normally sent this already. The id is far above what kopermail uses.
-        let msg = b"{\"id\":2000000000,\"method\":\"Browser.close\"}\0".to_vec();
+    if let Some(msg) = close.filter(|_| ended != Ended::BrowserClosed) {
         let _ = to_browser.try_send(msg);
     }
     drop(to_browser);
     // a kopermail that is gone does not read the close_notify: never hang on that
     let _ = tokio::time::timeout(Duration::from_secs(2), net_w.shutdown()).await;
-    launched.wait_exit(EXIT_GRACE).await;
     Ok(ended)
 }
 
@@ -259,5 +293,69 @@ mod tests {
         client.read_to_end(&mut got).await.unwrap();
         // the answer is either after the whole message or not written at all: never inside
         assert!(got.starts_with(b"{\"a\":1}\0"), "{:?}", String::from_utf8_lossy(&got));
+    }
+
+    /// a fake WebView on a unix socket pair: it answers every command with its id
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_webview_session_goes_through_the_guard() {
+        use crate::devtools_ws::{Devtools, WsReader, WsWriter};
+        use std::io::{Read as _, Write as _};
+        use std::os::unix::net::UnixStream;
+
+        let (ours, mut webview) = UnixStream::pair().unwrap();
+        let fake = std::thread::spawn(move || {
+            // decode masked client frames, answer with a unmasked frame
+            let mut seen = Vec::new();
+            loop {
+                let mut h = [0u8; 2];
+                if webview.read_exact(&mut h).is_err() {
+                    return seen;
+                }
+                let len = (h[1] & 0x7f) as usize;
+                assert!(len < 126, "test messages are short");
+                let mut mask = [0u8; 4];
+                webview.read_exact(&mut mask).unwrap();
+                let mut p = vec![0u8; len];
+                webview.read_exact(&mut p).unwrap();
+                p.iter_mut().enumerate().for_each(|(i, b)| *b ^= mask[i & 3]);
+                let text = String::from_utf8(p).unwrap();
+                let answer = format!("{{\"id\":{},\"result\":{{}}}}", &text[6..text.find(',').unwrap()]);
+                let mut f = vec![0x81, answer.len() as u8];
+                f.extend_from_slice(answer.as_bytes());
+                webview.write_all(&f).unwrap();
+                seen.push(text);
+            }
+        });
+        let reader = ours.try_clone().unwrap();
+        let closer = ours.try_clone().unwrap();
+        let devtools = Devtools {
+            pipes: (Box::new(WsReader::new(reader)), Box::new(WsWriter::new(ours))),
+            closer: Box::new(move || {
+                let _ = closer.shutdown(std::net::Shutdown::Both);
+            }),
+        };
+        let (mut client, server) = tokio::io::duplex(4096);
+        let (_stop_tx, stop) = watch::channel(false);
+        let relay = tokio::spawn(async move {
+            relay_webview(server, devtools, stop, &Meter::default()).await
+        });
+        client.write_all(b"{\"id\":7,\"method\":\"Page.enable\"}\0").await.unwrap();
+        // refused by the guard, never reaches the webview
+        client.write_all(b"{\"id\":8,\"method\":\"Target.createTarget\",\"params\":{\"url\":\"x\"}}\0").await.unwrap();
+        let mut got = Vec::new();
+        let mut buf = [0u8; 256];
+        while got.iter().filter(|&&b| b == 0).count() < 2 {
+            let n = client.read(&mut buf).await.unwrap();
+            got.extend_from_slice(&buf[..n]);
+        }
+        let text = String::from_utf8_lossy(&got);
+        assert!(text.contains("{\"id\":7,\"result\":{}}\0"), "{text}");
+        assert!(text.contains("\"id\":8"), "the guard answered: {text}");
+        drop(client);
+        assert_eq!(relay.await.unwrap().unwrap(), Ended::ClientClosed);
+        // the socket was shut, so the fake webview stopped too
+        let seen = fake.join().unwrap();
+        assert_eq!(seen, vec!["{\"id\":7,\"method\":\"Page.enable\"}".to_owned()]);
     }
 }

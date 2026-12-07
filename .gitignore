@@ -25,3 +25,6 @@ security.html
 *.pfx
 *.jks
 __pycache__/
+
+# Gradle-free Android gateway build output
+/android/gateway/build/

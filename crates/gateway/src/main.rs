@@ -8,20 +8,16 @@
 
 mod autostart;
 mod cli;
-mod config;
-mod files;
-mod guard;
 mod icon;
-mod lockout;
-mod logging;
-mod relay;
-mod server;
 mod setup;
-mod status;
-mod tls;
-mod traffic;
 mod tray;
-mod users;
+
+// the core is in the lib, the android app uses it too. Imported here so the
+// crate::config paths of the desktop parts stay as they are
+use gateway::{config, logging, server, status, tls, users};
+// only the windows tray and autostart use these two
+#[cfg_attr(not(windows), allow(unused_imports))]
+use gateway::{files, traffic};
 
 fn main() -> std::process::ExitCode {
     match cli::run(std::env::args().skip(1).collect()) {

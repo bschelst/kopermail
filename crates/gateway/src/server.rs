@@ -35,6 +35,9 @@ const TAKEOVER_WAIT: Duration = Duration::from_secs(10);
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(10);
 /// how often users.toml is looked at while browsers are open (one stat)
 const USERS_CHECK: Duration = Duration::from_secs(10);
+/// traffic counts into the history: each second with a connection, slow without
+const BUSY_TICK: Duration = Duration::from_secs(1);
+const IDLE_TICK: Duration = Duration::from_secs(30);
 
 /// Everything the server, the tray and the commands share.
 pub struct Shared {
@@ -47,10 +50,35 @@ pub struct Shared {
     lockout: Mutex<Lockout>,
     /// users.toml as last loaded, a `user add` while running counts at once
     users_seen: Mutex<Option<std::time::SystemTime>>,
+    /// the android app: it owns the WebViews, the server starts no browser then
+    webview_host: Option<Arc<dyn WebViewHost>>,
+    /// a connection came: the ticker wakes from its idle sleep, else the first up to 30 s
+    /// of bytes land in one second of the graph (a spike that never was)
+    tick_now: tokio::sync::Notify,
+}
+
+/// The android app, it keeps a WebView per session, each in its own process (a WebView
+/// shares its cookies with the whole process). Called from a blocking thread.
+pub trait WebViewHost: Send + Sync {
+    /// Start or reuse the WebView of `user`/`label` and give the pid of its process.
+    /// `window`: microsoft wants a sign-in, show it to the user.
+    fn open(&self, user: &str, label: &str, window: bool, start: &str) -> Result<u32>;
+    /// kopermail went away from this session, the WebView may go to rest.
+    fn closed(&self, user: &str, label: &str);
 }
 
 impl Shared {
     pub fn new(paths: Paths, config: Config, users: Users) -> Arc<Self> {
+        Self::with_host(paths, config, users, None)
+    }
+
+    /// The android app gives its WebViews here.
+    pub fn with_host(
+        paths: Paths,
+        config: Config,
+        users: Users,
+        webview_host: Option<Arc<dyn WebViewHost>>,
+    ) -> Arc<Self> {
         let lockout = Lockout::load(paths.lockout(), SystemTime::now());
         let traffic = Traffic::load(Some(paths.traffic()));
         Arc::new(Self {
@@ -61,6 +89,8 @@ impl Shared {
             status: Arc::new(Status::default()),
             lockout: Mutex::new(lockout),
             users_seen: Mutex::new(None),
+            webview_host,
+            tick_now: tokio::sync::Notify::new(),
         })
     }
 
@@ -169,17 +199,30 @@ pub async fn serve(shared: Arc<Shared>, mut shutdown: watch::Receiver<bool>) -> 
     Ok(())
 }
 
-/// Every second the counts into the history, and the daily totals to disk each
-/// minute they changed (a few hundred bytes).
+/// Every second the counts into the history while somebody is connected. Idle only
+/// each IDLE_TICK: on a phone a wake up per second for nothing costs battery, and the
+/// history fills the gap with zeros itself. The daily totals go to disk once a minute
+/// when they changed (a few hundred bytes).
 async fn traffic_ticker(shared: Arc<Shared>) {
-    let mut tick = tokio::time::interval(Duration::from_secs(1));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut last_minute = 0;
     loop {
-        tick.tick().await;
-        if shared.traffic.tick(crate::traffic::unix_now()) {
+        let now = crate::traffic::unix_now();
+        shared.traffic.tick(now);
+        if now / 60 != last_minute {
+            last_minute = now / 60;
             let s = shared.clone();
-            // a file write is blocking, not on a worker of the runtime
+            // a file write is blocking, not on a worker of the runtime. save() itself
+            // does nothing when no total changed
             let _ = tokio::task::spawn_blocking(move || s.traffic.save()).await;
+        }
+        if shared.status.count() > 0 {
+            tokio::time::sleep(BUSY_TICK).await;
+        } else {
+            // idle: sleep long, but a new connection wakes it at once
+            tokio::select! {
+                _ = tokio::time::sleep(IDLE_TICK) => {}
+                _ = shared.tick_now.notified() => {}
+            }
         }
     }
 }
@@ -420,6 +463,9 @@ async fn run_browser(
     stop: watch::Receiver<bool>,
     (id, peer): (u64, SocketAddr),
 ) -> Result<()> {
+    if let Some(host) = shared.webview_host.clone() {
+        return run_webview(shared, host, tls, hello, label, stop, (id, peer)).await;
+    }
     let launched = async {
         let exe = cfg.browser_choice().resolve()?;
         let profile = profile_dir(&shared.paths, &hello.user, label);
@@ -471,9 +517,99 @@ async fn run_browser(
     let meter = shared
         .traffic
         .open(id, &hello.user, label, peer.ip(), SystemTime::now());
+    shared.tick_now.notify_one();
     let ended = crate::relay::relay(tls, launched, stop, &meter).await?;
     tracing::info!("{} / {} closed: {ended:?}", hello.user, pseudo(label));
     Ok(())
+}
+
+/// The session in a WebView of the android app, over its devtools socket.
+async fn run_webview(
+    shared: &Shared,
+    host: Arc<dyn WebViewHost>,
+    mut tls: TlsStream<TcpStream>,
+    hello: &Hello,
+    label: &str,
+    stop: watch::Receiver<bool>,
+    (id, peer): (u64, SocketAddr),
+) -> Result<()> {
+    let devtools = match open_webview(host.clone(), hello, label).await {
+        Ok(d) => d,
+        Err(e) => {
+            let reason = format!("the session did not start: {e:#}");
+            reply(&mut tls, &Reply::Failed { reason }).await;
+            return Err(e);
+        }
+    };
+    proto::write_json(&mut tls, &Reply::Ok).await?;
+    tracing::info!(
+        "{} connected for {} ({}, webview)",
+        hello.user,
+        pseudo(label),
+        if hello.headless { "hidden" } else { "window" }
+    );
+    let meter = shared
+        .traffic
+        .open(id, &hello.user, label, peer.ip(), SystemTime::now());
+    shared.tick_now.notify_one();
+    let ended = crate::relay::relay_webview(tls, devtools, stop, &meter).await;
+    let (h, user, l) = (host, hello.user.clone(), label.to_owned());
+    let _ = tokio::task::spawn_blocking(move || h.closed(&user, &l)).await;
+    tracing::info!("{} / {} closed: {:?}", hello.user, pseudo(label), ended.as_ref().ok());
+    ended.map(|_| ())
+}
+
+/// how long a new WebView process gets to open its devtools socket
+const WEBVIEW_START: Duration = Duration::from_secs(20);
+
+#[cfg(any(target_os = "android", target_os = "linux"))]
+async fn open_webview(
+    host: Arc<dyn WebViewHost>,
+    hello: &Hello,
+    label: &str,
+) -> Result<crate::devtools_ws::Devtools> {
+    let (user, l, start, window) =
+        (hello.user.clone(), label.to_owned(), hello.start.clone(), !hello.headless);
+    // the app starts a process for it, that is java and may block a while
+    let opener = host.clone();
+    let pid = tokio::task::spawn_blocking(move || opener.open(&user, &l, window, &start))
+        .await
+        .context("webview host stopped")??;
+    let found = devtools_of(pid).await;
+    if found.is_err() {
+        // the app gave a place for it: give it back, else after a few of these all
+        // places are "in use" till the app restarts. Only here, a refused open (all
+        // in use, disconnected) has no place of its own to give back
+        let (user, l) = (hello.user.clone(), label.to_owned());
+        let _ = tokio::task::spawn_blocking(move || host.closed(&user, &l)).await;
+    }
+    found
+}
+
+/// The devtools socket of a new WebView process, retried till WEBVIEW_START.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+async fn devtools_of(pid: u32) -> Result<crate::devtools_ws::Devtools> {
+    let until = Instant::now() + WEBVIEW_START;
+    loop {
+        // the socket only comes once the WebView is made, retry till then
+        match tokio::task::spawn_blocking(move || crate::devtools_ws::connect_webview(pid)).await? {
+            Ok(d) => return Ok(d),
+            Err(e) if Instant::now() < until => {
+                tracing::debug!("webview devtools not there yet: {e}");
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+            Err(e) => return Err(anyhow!("no devtools of the webview (pid {pid}): {e}")),
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "linux")))]
+async fn open_webview(
+    _host: Arc<dyn WebViewHost>,
+    _hello: &Hello,
+    _label: &str,
+) -> Result<crate::devtools_ws::Devtools> {
+    Err(anyhow!("a webview session only runs on android"))
 }
 
 #[cfg(test)]

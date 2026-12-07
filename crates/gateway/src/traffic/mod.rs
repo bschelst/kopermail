@@ -21,6 +21,8 @@ pub use history::{DaysFile, History, Ring};
 
 /// seconds the rate of a connection is the average of
 const RATE_SECS: usize = 3;
+/// seconds of the graph of one session on the phone, 16 bytes each
+pub const GRAPH_SECS: usize = 300;
 /// most users whose numbers are kept, a gateway has a hand full
 const MAX_USERS: usize = 256;
 
@@ -75,6 +77,8 @@ struct Live {
     /// what the meter said at the last tick
     seen: Bytes,
     recent: Ring<Bytes>,
+    /// per second, for the graph of the session
+    graph: Ring<Bytes>,
 }
 
 impl Live {
@@ -199,6 +203,7 @@ impl Traffic {
                 meter: meter.clone(),
                 seen: Bytes::default(),
                 recent: Ring::new(RATE_SECS),
+                graph: Ring::new(GRAPH_SECS),
             },
         );
         meter
@@ -228,6 +233,7 @@ impl Traffic {
             let d = Bytes::new(m.inn.saturating_sub(l.seen.inn), m.out.saturating_sub(l.seen.out));
             l.seen = m;
             l.recent.push(d);
+            l.graph.push(d);
             delta = delta.plus(d);
             if let Some(u) = users.get_mut(&user_key(&l.user)) {
                 u.pending = u.pending.plus(d);
@@ -276,9 +282,9 @@ impl Traffic {
         }
     }
 
-    /// All users together: for the statistics window of the tray on windows (the
-    /// admin of the gateway itself), and the tests. Kopermail only gets snapshot_for
-    #[cfg(any(test, windows))]
+    /// All users together: for the statistics window of the tray on windows and the
+    /// screen of the android app (the admin of the gateway itself), and the tests.
+    /// Kopermail only gets snapshot_for
     pub fn snapshot(&self, now: u64) -> GatewayStats {
         let inner = self.lock();
         let conns = inner.live.values().map(conn_stat).collect();
@@ -311,6 +317,30 @@ impl Traffic {
             per_day: u.history.per_day(),
             since_start: u.since_start,
         }
+    }
+}
+
+impl Traffic {
+    /// One session (user and account pseudonym, as in ConnStat): its open connections
+    /// and the bytes per second of them together, exactly GRAPH_SECS values with the
+    /// newest last. Seconds before the connection count as zero.
+    pub fn session(&self, user: &str, account: &str) -> (Vec<ConnStat>, Vec<Bytes>) {
+        let inner = self.lock();
+        let mut conns = Vec::new();
+        let mut sum = vec![Bytes::default(); GRAPH_SECS];
+        for l in inner.live.values() {
+            let c = conn_stat(l);
+            if c.user != user || c.account != account {
+                continue;
+            }
+            // all rings got the same ticks, so they line up at the end
+            let skip = GRAPH_SECS - l.graph.len().min(GRAPH_SECS);
+            for (slot, b) in sum.iter_mut().skip(skip).zip(l.graph.iter()) {
+                *slot = slot.plus(*b);
+            }
+            conns.push(c);
+        }
+        (conns, sum)
     }
 }
 
@@ -350,6 +380,31 @@ mod tests {
         assert_eq!(s.since_start, Bytes::new(100, 1005));
         assert_eq!(*s.per_second.last().unwrap(), Bytes::new(0, 5));
         assert_eq!(s.today(), Bytes::new(100, 1005));
+    }
+
+    #[test]
+    fn session_graph_sums_its_connections_only() {
+        let t = Traffic::load(None);
+        let a = t.open(1, "bart", "primary", ip(), SystemTime::now());
+        let other = t.open(2, "bart", "work", ip(), SystemTime::now());
+        a.add_in(10);
+        other.add_in(999);
+        t.tick(T0);
+        // a second connection of the same session, it starts later
+        let b = t.open(3, "bart", "primary", ip(), SystemTime::now());
+        a.add_out(1);
+        b.add_out(2);
+        t.tick(T0 + 1);
+        let acct = crate::logging::pseudo("primary");
+        let (conns, graph) = t.session("bart", &acct);
+        assert_eq!(conns.len(), 2);
+        assert_eq!(graph.len(), GRAPH_SECS);
+        assert_eq!(graph[GRAPH_SECS - 2], Bytes::new(10, 0));
+        assert_eq!(graph[GRAPH_SECS - 1], Bytes::new(0, 3));
+        assert_eq!(graph[0], Bytes::default());
+        // a other user with the same account name sees nothing of it
+        let (none, _) = t.session("eve", &acct);
+        assert!(none.is_empty());
     }
 
     #[test]
