@@ -66,6 +66,20 @@ jobs:
           path: target/release/kopermail-gateway
           if-no-files-found: error
 
+      # kopermail-tui: mail in the terminal. Not required yet, a failed build only
+      # leaves its download out of the release
+      - name: Build tui
+        id: tui
+        continue-on-error: true
+        run: cargo build -p tui --release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.tui.outcome == 'success'
+        with:
+          name: kopermail-tui-linux-amd64
+          path: target/release/kopermail-tui
+          if-no-files-found: error
+
       # SBOM (CycloneDX) of the app and the gateway from Cargo.lock. The tool is a pinned
       # version from crates.io, cargo checks its checksum. Never blocks the release.
       - name: SBOM
@@ -215,6 +229,20 @@ jobs:
           path: target/release/kopermail-gateway.exe
           if-no-files-found: error
 
+      # kopermail-tui: mail in the terminal. Not required yet, a failed build only
+      # leaves its download out of the release
+      - name: Build tui
+        id: tui
+        continue-on-error: true
+        run: cargo build -p tui --release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.tui.outcome == 'success'
+        with:
+          name: kopermail-tui-windows-amd64
+          path: target/release/kopermail-tui.exe
+          if-no-files-found: error
+
   windows-arm:
     name: Windows ARM64
     runs-on: windows-11-arm
@@ -297,6 +325,20 @@ jobs:
         with:
           name: kopermail-gateway-macos-arm64
           path: target/aarch64-apple-darwin/release/kopermail-gateway
+          if-no-files-found: error
+
+      # kopermail-tui: mail in the terminal. Not required yet, a failed build only
+      # leaves its download out of the release
+      - name: Build tui
+        id: tui
+        continue-on-error: true
+        run: cargo build -p tui --release --target aarch64-apple-darwin
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.tui.outcome == 'success'
+        with:
+          name: kopermail-tui-macos-arm64
+          path: target/aarch64-apple-darwin/release/kopermail-tui
           if-no-files-found: error
 
   # the gateway as android app (android/gateway/build.sh: cargo-ndk, aapt2, javac, d8, no
@@ -488,6 +530,21 @@ jobs:
           take_zip dist/kopermail-gateway-windows-amd64/kopermail-gateway.exe "release/kopermail-gateway-$ver-windows-amd64.zip" "gateway-windows-amd64"
           take_zip dist/kopermail-gateway-windows-arm64/kopermail-gateway.exe "release/kopermail-gateway-$ver-windows-arm64.zip" "gateway-windows-arm64"
           take dist/kopermail-gateway-android/kopermail-gateway.apk "release/kopermail-gateway-$ver-android.apk" "gateway-android"
+          # the tui is optional for now: not there is a warning, no missing asset
+          for os in linux-amd64 macos-arm64; do
+            bin="dist/kopermail-tui-$os/kopermail-tui"
+            if [[ -f "$bin" ]]; then
+              chmod +x "$bin"
+              tar -czf "release/kopermail-tui-$ver-$os.tar.gz" -C "dist/kopermail-tui-$os" kopermail-tui
+            else
+              echo "::warning::no tui for $os in this release"
+            fi
+          done
+          if [[ -f dist/kopermail-tui-windows-amd64/kopermail-tui.exe ]]; then
+            zip -j -X -q "release/kopermail-tui-$ver-windows-amd64.zip" dist/kopermail-tui-windows-amd64/kopermail-tui.exe
+          else
+            echo "::warning::no tui for windows-amd64 in this release"
+          fi
           shopt -s nullglob
           packages=(dist/kopermail-linux-packages/*)
           if (( ${#packages[@]} )); then
