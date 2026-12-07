@@ -141,6 +141,20 @@ pub fn ink(c: u32, dark: bool) -> u32 {
     }
 }
 
+/// The style of a bullet or number: the one of the first letter, so it has the same
+/// size, color and boldness, but no underline, strike or highlight (like word does it).
+/// Else the dot of a underlined line was underlined too.
+fn marker_style(text: Style) -> Style {
+    Style {
+        underline: false,
+        strike: false,
+        highlight: None,
+        // a line that starts with a link: the dot is no link, so no link line either
+        link: None,
+        ..text
+    }
+}
+
 /// A highlight bright enough that light text on it is hard to read (yellow, green...).
 pub fn light_marker(c: u32) -> bool {
     let (r, g, b) = ((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff);
@@ -454,7 +468,7 @@ fn place_block(
         } else {
             format!("{}.", doc.number_of(bi)).into()
         };
-        let (run, size) = text_run(&block.style_at(0), Kind::Paragraph, label.len(), lc.fonts);
+        let (run, size) = text_run(&marker_style(block.style_at(0)), Kind::Paragraph, label.len(), lc.fonts);
         let shaped = lc.ts.shape_line(label, size, &[run], None);
         let ascent = shaped.ascent;
         out.markers.push(Marker {
@@ -1008,6 +1022,10 @@ mod tests {
 
     #[test]
     fn light_highlights_keep_dark_text() {
+        let underlined = Style { underline: true, strike: true, bold: true, highlight: Some(0xffff00), ..Style::default() };
+        let m = marker_style(underlined.clone());
+        assert!(!m.underline && !m.strike && m.highlight.is_none());
+        assert_eq!(m.bold, underlined.bold, "the dot stays as bold as the text");
         assert!(light_marker(0xffff00));
         assert!(light_marker(0x00ff00));
         assert!(light_marker(0xd9d9d9));
