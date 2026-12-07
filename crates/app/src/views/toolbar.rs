@@ -234,6 +234,14 @@ impl Shell {
                         .icon(IconName::Settings)
                         .on_click(section(crate::settings::Section::General)),
                 )
+                // the whole app, also when it closes to the tray. The cleanup is in
+                // on_app_quit, same as Quit of the tray
+                .separator()
+                .item(
+                    PopupMenuItem::new("Exit")
+                        .icon(IconName::Close)
+                        .on_click(|_, _, cx| cx.quit()),
+                )
             })
     }
 
