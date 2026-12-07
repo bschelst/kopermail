@@ -24,7 +24,7 @@ pub enum Write {
 
 impl App {
     /// The mail the user means: the open one in the reader, else the selected one.
-    fn current_mail(&self) -> Option<outlook_core::MessageSummary> {
+    pub(crate) fn current_mail(&self) -> Option<outlook_core::MessageSummary> {
         let id = match (&self.reading, self.focus) {
             (Some(r), Focus::Reader) => Some(r.id.clone()),
             _ => self.msg_state.selected().and_then(|i| self.messages.get(i)).map(|m| m.id.clone()),
@@ -120,13 +120,22 @@ impl App {
         match job {
             EditJob::Mail(j) => {
                 if text == j.text {
-                    self.status = "nothing written, nothing send".into();
+                    self.status = "nothing written, nothing sent".into();
                     return;
                 }
+                // "jan" in To becomes the one person of the cache that it matches
+                let (text, unclear) = compose::complete_people(&text, |p| self.suggest(p));
                 let (written, problem) = match compose::parse(&text) {
                     Ok(w) if w.people() == 0 => (None, Some("there is nobody in To, Cc or Bcc".into())),
-                    Ok(w) => (Some(w), None),
+                    Ok(w) => {
+                        let warn = compose::warning(&w);
+                        (Some(w), warn)
+                    }
                     Err(e) => (None, Some(format!("{e:#}"))),
+                };
+                let problem = match (problem, unclear) {
+                    (Some(p), Some(u)) => Some(format!("{p}. {u}")),
+                    (p, u) => p.or(u),
                 };
                 self.status.clear();
                 self.confirm = Some(Confirm {
@@ -151,12 +160,12 @@ impl App {
         if self.demo {
             let n = w.people();
             let who = if n == 1 { "1 person".to_owned() } else { format!("{n} people") };
-            self.status = format!("demo: not send, it would go to {who}");
+            self.status = format!("demo: not sent, it would go to {who}");
             self.confirm = None;
             return;
         }
         let Some(e) = &self.engine else {
-            self.status = "no session, nothing send".into();
+            self.status = "no session, nothing sent".into();
             return;
         };
         c.sending = true;
@@ -168,16 +177,24 @@ impl App {
         match result {
             Ok(()) => {
                 self.confirm = None;
-                self.status = format!("send {}", chrono::Local::now().format("%H:%M"));
+                self.status = format!("sent {}", chrono::Local::now().format("%H:%M"));
             }
             Err(e) => {
                 if let Some(c) = self.confirm.as_mut() {
                     c.sending = false;
-                    c.problem = Some(format!("not send: {}", text::one_line(&e)));
+                    c.problem = Some(format!("not sent: {}", text::one_line(&e)));
                 }
-                self.status = "not send, it may be in Drafts. y tries again".into();
+                self.status = "not sent, it may be in Drafts. y tries again".into();
             }
         }
+    }
+
+    /// People of the cache whose name or address starts with `prefix`.
+    pub(crate) fn suggest(&self, prefix: &str) -> Vec<String> {
+        self.store
+            .as_ref()
+            .and_then(|s| s.lock().ok()?.suggest_addresses(prefix, 20).ok())
+            .unwrap_or_default()
     }
 
     /// e on the confirm box: back in the editor with what was written.

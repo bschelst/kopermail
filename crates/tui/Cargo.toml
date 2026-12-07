@@ -23,4 +23,4 @@ mail.workspace = true
 session.workspace = true
 settings.workspace = true
 vault.workspace = true
-ratatui = "0.30.2"
+ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }

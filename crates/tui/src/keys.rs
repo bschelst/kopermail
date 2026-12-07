@@ -31,8 +31,24 @@ pub fn on_key(app: &mut App, k: KeyEvent) {
     if app.confirm.is_some() {
         return confirm_key(app, k.code);
     }
+    // a open box or a search being typed takes every key
+    if app.overlay_key(k.code) || app.search_key(k.code) {
+        return;
+    }
+    if k.code == KeyCode::Esc && app.end_search() {
+        return;
+    }
     match k.code {
         KeyCode::Char('q') => app.quit = true,
+        KeyCode::Char('d') | KeyCode::Delete => app.delete(),
+        KeyCode::Char('D') => app.delete_forever(),
+        KeyCode::Char('a') => app.archive(),
+        KeyCode::Char('v') => app.ask_move(),
+        KeyCode::Char('u') => app.toggle_read(),
+        KeyCode::Char('*') => app.toggle_flag(),
+        KeyCode::Char('/') => app.open_search(),
+        KeyCode::Char('b') => app.open_book(),
+        KeyCode::Char('?') => app.overlay = Some(crate::app::Overlay::Help),
         KeyCode::Char('s') => app.sync(),
         KeyCode::Char('r') => app.write(Write::Reply),
         KeyCode::Char('R') => app.write(Write::ReplyAll),
@@ -144,7 +160,7 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
     if app.gateways.is_some() {
         return gateway_mouse(app, m, click);
     }
-    if app.confirm.is_some() {
+    if app.confirm.is_some() || app.overlay.is_some() {
         return;
     }
     let a = app.areas.clone();
@@ -188,11 +204,7 @@ fn pane_click(app: &mut App, pane: Focus, a: &crate::app::Areas, row: u16) {
     match pane {
         Focus::Folders => {
             let Some(i) = row_in(a.folders, row, app.folder_state.offset()) else { return };
-            if i < app.folders.len() && Some(i) != app.folder_state.selected() {
-                app.folder_state.select(Some(i));
-                app.msg_state.select(None);
-                app.reload_messages();
-            }
+            app.pick_folder(i);
         }
         Focus::Messages => {
             let Some(i) = row_in(a.list, row, app.msg_state.offset()) else { return };
@@ -250,7 +262,7 @@ fn prev(f: Focus) -> Focus {
 }
 
 /// New index after a move key, inside 0..len; none for a key that is no move.
-fn moved(code: KeyCode, at: Option<usize>, len: usize) -> Option<usize> {
+pub(crate) fn moved(code: KeyCode, at: Option<usize>, len: usize) -> Option<usize> {
     if len == 0 {
         return None;
     }
@@ -270,11 +282,7 @@ fn moved(code: KeyCode, at: Option<usize>, len: usize) -> Option<usize> {
 
 fn folders(app: &mut App, code: KeyCode) {
     if let Some(i) = moved(code, app.folder_state.selected(), app.folders.len()) {
-        if Some(i) != app.folder_state.selected() {
-            app.folder_state.select(Some(i));
-            app.msg_state.select(None);
-            app.reload_messages();
-        }
+        app.pick_folder(i);
         return;
     }
     if matches!(code, KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right) {

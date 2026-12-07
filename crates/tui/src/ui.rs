@@ -17,11 +17,15 @@ use crate::app::{App, Focus};
 use crate::text;
 
 /// the copper of kopermail
-const ACCENT: Color = Color::Rgb(217, 138, 78);
-const DIM: Color = Color::Rgb(138, 143, 152);
-const SELECTED: Color = Color::Rgb(42, 46, 54);
+pub(crate) const ACCENT: Color = Color::Rgb(217, 138, 78);
+pub(crate) const DIM: Color = Color::Rgb(138, 143, 152);
+pub(crate) const SELECTED: Color = Color::Rgb(42, 46, 54);
 /// bold text gets its own color: some terminals make bold a bright blue
-const STRONG: Color = Color::Rgb(242, 239, 232);
+pub(crate) const STRONG: Color = Color::Rgb(242, 239, 232);
+/// below this width only the pane with the focus is shown, else the list got no room
+const NARROW: u16 = 70;
+/// from this width the folders get their full width
+const WIDE: u16 = 110;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     let [top, middle, bottom] = Layout::vertical([
@@ -30,12 +34,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Constraint::Length(1),
     ])
     .areas(f.area());
-    let [left, list, reader] = Layout::horizontal([
-        Constraint::Length(28),
-        Constraint::Percentage(40),
-        Constraint::Min(20),
-    ])
-    .areas(middle);
+    let [left, list, reader] = panes(middle, app.focus);
     app.areas.folders = left;
     app.areas.list = list;
     app.areas.reader = reader;
@@ -45,17 +44,46 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         gateway_screen(f, app, middle);
         GATEWAY_KEYS
     } else {
-        folders(f, app, left);
-        messages(f, app, list);
-        reading(f, app, reader);
+        if left.width > 0 {
+            folders(f, app, left);
+        }
+        if list.width > 0 {
+            messages(f, app, list);
+        }
+        if reader.width > 0 {
+            reading(f, app, reader);
+        }
+        crate::overlay::draw(f, app, middle);
         if app.confirm.is_some() {
             confirm(f, app, middle);
             CONFIRM_KEYS
+        } else if app.overlay.is_some() {
+            &[]
         } else {
             MAIL_KEYS
         }
     };
     app.areas.hints = keys(f, bottom, hints);
+}
+
+/// Folders, list and reader side by side. Narrow: only the pane with the focus, wide
+/// enough for it alone. A pane that is not shown gets width 0.
+fn panes(area: Rect, focus: Focus) -> [Rect; 3] {
+    if area.width < NARROW {
+        let none = Rect::new(area.x, area.y, 0, area.height);
+        return match focus {
+            Focus::Folders => [area, none, none],
+            Focus::Messages => [none, area, none],
+            Focus::Reader => [none, none, area],
+        };
+    }
+    let folders = if area.width >= WIDE { 28 } else { area.width / 5 };
+    Layout::horizontal([
+        Constraint::Length(folders),
+        Constraint::Percentage(40),
+        Constraint::Min(20),
+    ])
+    .areas(area)
 }
 
 /// (key, what it does, the key a click on it presses: none for a hint only)
@@ -69,10 +97,11 @@ const MAIL_KEYS: &[Hint] = &[
     ("R", "all", Some(KeyCode::Char('R'))),
     ("f", "forward", Some(KeyCode::Char('f'))),
     ("c", "new", Some(KeyCode::Char('c'))),
-    ("s", "sync", Some(KeyCode::Char('s'))),
-    ("w", "gateways", Some(KeyCode::Char('w'))),
-    ("m", "mouse", Some(KeyCode::Char('m'))),
-    ("1-9", "account", None),
+    ("d", "delete", Some(KeyCode::Char('d'))),
+    ("a", "archive", Some(KeyCode::Char('a'))),
+    ("/", "search", Some(KeyCode::Char('/'))),
+    ("b", "people", Some(KeyCode::Char('b'))),
+    ("?", "all keys", Some(KeyCode::Char('?'))),
     ("q", "quit", Some(KeyCode::Char('q'))),
 ];
 const CONFIRM_KEYS: &[Hint] = &[
@@ -92,7 +121,7 @@ const GATEWAY_KEYS: &[Hint] = &[
 ];
 
 /// A box in the middle of `area`, `w` by `h` at most.
-fn centered(area: Rect, w: u16, h: u16) -> Rect {
+pub(crate) fn centered(area: Rect, w: u16, h: u16) -> Rect {
     let w = w.min(area.width);
     let h = h.min(area.height);
     Rect::new(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h)
@@ -225,7 +254,7 @@ fn gateway_screen(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(p, right);
 }
 
-fn pane(title: &str, focused: bool) -> Block<'_> {
+pub(crate) fn pane(title: &str, focused: bool) -> Block<'_> {
     let color = if focused { ACCENT } else { DIM };
     Block::default()
         .borders(Borders::ALL)
@@ -325,13 +354,36 @@ fn messages(f: &mut Frame, app: &mut App, area: Rect) {
             ]))
         })
         .collect();
-    let list = List::new(items)
-        .block(pane("mail", app.focus == Focus::Messages))
-        .highlight_style(Style::default().bg(SELECTED));
-    f.render_stateful_widget(list, area, &mut app.msg_state);
+    let title = match &app.search {
+        Some(s) if !s.typing => format!("found: {}", text::one_line(&s.query)),
+        _ => "mail".to_owned(),
+    };
+    let block = pane(&title, app.focus == Focus::Messages);
+    // the search line takes the last row inside the box
+    let search = crate::overlay::search_line(app);
+    let inner_bottom = area.y + area.height.saturating_sub(2);
+    if app.messages.is_empty() {
+        let empty = match &app.search {
+            Some(s) if !s.typing => "nothing found",
+            _ if app.folders.is_empty() => "",
+            _ => "no mail in this folder",
+        };
+        let p = Paragraph::new(Line::styled(empty, Style::default().fg(DIM))).block(block);
+        f.render_widget(p, area);
+    } else {
+        let list = List::new(items).block(block).highlight_style(Style::default().bg(SELECTED));
+        f.render_stateful_widget(list, area, &mut app.msg_state);
+    }
+    if let Some(line) = search
+        && area.height > 3
+    {
+        let r = Rect::new(area.x + 1, inner_bottom, area.width.saturating_sub(2), 1);
+        f.render_widget(Clear, r);
+        f.render_widget(Paragraph::new(line).style(Style::default().bg(SELECTED)), r);
+    }
 }
 
-fn reading(f: &mut Frame, app: &App, area: Rect) {
+fn reading(f: &mut Frame, app: &mut App, area: Rect) {
     let block = pane("read", app.focus == Focus::Reader);
     let Some(r) = &app.reading else {
         let hint = Paragraph::new(Line::styled("enter on a mail opens it here", Style::default().fg(DIM)))
@@ -354,10 +406,12 @@ fn reading(f: &mut Frame, app: &App, area: Rect) {
         Some(t) => lines.extend(t.lines().map(|l| Line::raw(l.to_owned()))),
         None => lines.push(Line::styled("loading…", Style::default().fg(DIM))),
     }
-    let body = Paragraph::new(lines)
-        .block(block)
-        .wrap(Wrap { trim: false })
-        .scroll((app.scroll, 0));
+    let body = Paragraph::new(lines).block(block).wrap(Wrap { trim: false });
+    // no scrolling past the end: the last page stays on screen. The count has the top and
+    // bottom border, but wraps on the width it gets: so the width inside the side borders
+    let rows = u16::try_from(body.line_count(area.width.saturating_sub(2))).unwrap_or(u16::MAX);
+    app.scroll = app.scroll.min(rows.saturating_sub(area.height));
+    let body = body.scroll((app.scroll, 0));
     f.render_widget(body, area);
 }
 

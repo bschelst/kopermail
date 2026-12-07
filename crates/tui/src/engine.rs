@@ -56,11 +56,42 @@ pub enum Msg {
         account: String,
         app: bool,
     },
+    /// a delete, move, read or flag on the server is done (or not)
+    Done {
+        account: String,
+        what: &'static str,
+        result: Result<(), String>,
+    },
     /// the answer of Test on the gateway screen
     Probed {
         gateway: String,
         result: Result<(), String>,
     },
+}
+
+/// What can happen to one mail on the server.
+#[derive(Clone)]
+pub enum Op {
+    /// to Deleted Items, or for good
+    Delete { forever: bool },
+    Move(mail::MoveTarget),
+    Read(bool),
+    Flag(bool),
+}
+
+impl Op {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Op::Delete { forever: true } => "deleted for good",
+            Op::Delete { forever: false } => "deleted",
+            Op::Move(mail::MoveTarget::Archive) => "archived",
+            Op::Move(_) => "moved",
+            Op::Read(true) => "marked read",
+            Op::Read(false) => "marked unread",
+            Op::Flag(true) => "flagged",
+            Op::Flag(false) => "flag removed",
+        }
+    }
 }
 
 /// how often the state of the app is asked while its session is used
@@ -254,6 +285,25 @@ impl Engine {
                 // next sync puts it back as the server has it, nothing lost
                 tracing::warn!("read mark not on the server: {e:#}");
             }
+        });
+    }
+
+    /// Does `op` on the server. The cache and the screen changed already: on a error the
+    /// screen says so and the next sync puts back how the server has it.
+    pub fn act(&self, id: String, op: Op) {
+        let (h, _, tx, account) = self.parts();
+        self.rt.spawn(async move {
+            let done = match &op {
+                Op::Delete { forever } => mail::delete(&h, &id, *forever).await,
+                Op::Move(target) => mail::move_to(&h, &id, target).await.map(|_| ()),
+                Op::Read(read) => mail::set_read(&h, &id, *read).await,
+                Op::Flag(on) => {
+                    let state = if *on { mail::FlagState::Flagged } else { mail::FlagState::NotFlagged };
+                    mail::set_flag(&h, &id, state).await
+                }
+            };
+            let result = done.map_err(|e| text(&e));
+            let _ = tx.send(Msg::Done { account, what: op.name(), result });
         });
     }
 

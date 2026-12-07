@@ -13,6 +13,8 @@ mod demo;
 mod engine;
 mod gateways;
 mod keys;
+mod ops;
+mod overlay;
 mod setup;
 mod text;
 mod ui;

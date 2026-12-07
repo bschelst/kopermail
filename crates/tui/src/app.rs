@@ -77,6 +77,24 @@ pub struct Confirm {
     pub sending: bool,
 }
 
+/// A box over the panes that takes the keys while it is open.
+pub enum Overlay {
+    /// ?: all the keys
+    Help,
+    /// delete for good: waits for y
+    Forever { id: String, subject: String },
+    /// v: the folder to move the mail to
+    Move { state: ListState },
+    /// b: people from the cache, filtered by what is typed. Enter picks, tab writes to them
+    Book(crate::overlay::Book),
+}
+
+/// /: what is searched. While `typing` the keys go to the query.
+pub struct Search {
+    pub query: String,
+    pub typing: bool,
+}
+
 pub struct Reading {
     pub id: String,
     pub header: Vec<(&'static str, String)>,
@@ -118,6 +136,9 @@ pub struct App {
     pub areas: Areas,
     /// the session is borrowed from the window app, it runs at the same time
     pub via_app: bool,
+    pub overlay: Option<Overlay>,
+    /// the list shows search results in place of the folder
+    pub search: Option<Search>,
 }
 
 impl App {
@@ -139,6 +160,8 @@ impl App {
             mouse: false,
             areas: Areas::default(),
             via_app: false,
+            overlay: None,
+            search: None,
             store: None,
             accounts,
             active: 0,
@@ -178,6 +201,8 @@ impl App {
         // a mail being written belongs to the account it started in
         self.confirm = None;
         self.edit = None;
+        self.overlay = None;
+        self.search = None;
         self.active = index;
         self.session = SessionState::Idle;
         self.syncing = false;
@@ -249,14 +274,34 @@ impl App {
         self.folders.get(i).map(|(f, _)| f.id.clone())
     }
 
+    /// Goes to folder `i` of the list: its mails, and the reader is empty again (the open
+    /// mail belonged to the folder that was left). A search ends.
+    pub fn pick_folder(&mut self, i: usize) {
+        if i >= self.folders.len() || (Some(i) == self.folder_state.selected() && self.search.is_none()) {
+            return;
+        }
+        self.folder_state.select(Some(i));
+        self.msg_state.select(None);
+        self.search = None;
+        self.reading = None;
+        self.reload_messages();
+    }
+
     pub fn reload_messages(&mut self) {
         let keep = self
             .msg_state
             .selected()
             .and_then(|i| self.messages.get(i))
             .map(|m| m.id.clone());
-        let list = match (&self.store, self.folder_id()) {
-            (Some(store), Some(f)) => store
+        let query = self.search.as_ref().filter(|s| !s.typing && !s.query.trim().is_empty());
+        let list = match (&self.store, self.folder_id(), query) {
+            // search: every folder of the cache
+            (Some(store), _, Some(q)) => store
+                .lock()
+                .ok()
+                .and_then(|s| s.search(q.query.trim(), LIST_LIMIT).ok())
+                .unwrap_or_default(),
+            (Some(store), Some(f), None) => store
                 .lock()
                 .ok()
                 .and_then(|s| s.messages(&f, LIST_LIMIT).ok())
@@ -381,6 +426,7 @@ impl App {
                 self.prepared(kind, result)
             }
             Msg::Sent { account, result } if account == active => self.sent(result),
+            Msg::Done { account, what, result } if account == active => self.done(what, result),
             Msg::Via { account, app } if account == active => {
                 self.via_app = app;
                 self.status = if app {

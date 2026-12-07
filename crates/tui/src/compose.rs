@@ -139,6 +139,77 @@ pub fn parse(text: &str) -> Result<Written> {
     Ok(w)
 }
 
+/// Entries of To, Cc and Bcc without a address are looked up with `find` (the people of
+/// the cache): exactly one match takes its place. Gives the text again, and a note for
+/// the entries with no match or with more then one.
+pub fn complete_people(text: &str, find: impl Fn(&str) -> Vec<String>) -> (String, Option<String>) {
+    let mut out: Vec<String> = Vec::new();
+    let mut unclear: Vec<String> = Vec::new();
+    let mut header = true;
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            header = false;
+        }
+        let people_line = line.split_once(':').filter(|(k, _)| {
+            header && matches!(k.trim().to_ascii_lowercase().as_str(), "to" | "cc" | "bcc")
+        });
+        let Some((key, value)) = people_line else {
+            out.push(line.to_owned());
+            continue;
+        };
+        let mut changed = false;
+        // a comma only splits after a address ("Last, First <a@b>" is one person): an
+        // entry without any address are typed names, there each comma splits
+        let entries = mail::split_addresses(value).into_iter().flat_map(|p| {
+            if mail::bare_address(&p).is_some() {
+                vec![p]
+            } else {
+                p.split(',').map(|x| x.trim().to_owned()).filter(|x| !x.is_empty()).collect()
+            }
+        });
+        let list: Vec<String> = entries
+            .map(|p| {
+                let name = p.trim();
+                if name.is_empty() || mail::bare_address(name).is_some() {
+                    return p;
+                }
+                match find(name).as_slice() {
+                    [one] => {
+                        changed = true;
+                        one.clone()
+                    }
+                    [] => {
+                        unclear.push(format!("nobody in the cache for \"{name}\""));
+                        p
+                    }
+                    many => {
+                        unclear.push(format!("{} people match \"{name}\", b shows them", many.len()));
+                        p
+                    }
+                }
+            })
+            .collect();
+        // a line that did not change stays as the user wrote it
+        out.push(if changed { format!("{key}: {}", list.join(", ")) } else { line.to_owned() });
+    }
+    let mut t = out.join("\n");
+    if text.ends_with('\n') {
+        t.push('\n');
+    }
+    (t, (!unclear.is_empty()).then(|| unclear.join(", ")))
+}
+
+/// A mail that can go but looks unfinished: no subject or no text of its own.
+pub fn warning(w: &Written) -> Option<String> {
+    let what = match (w.subject.trim().is_empty(), w.body.trim().is_empty()) {
+        (true, true) => "no subject and no text",
+        (true, false) => "no subject",
+        (false, true) => "no text",
+        (false, false) => return None,
+    };
+    Some(format!("{what}, y sends it anyway"))
+}
+
 /// "Name <a@b.com>, c@d.com" to a list, every entry must hold a real address.
 fn people(value: &str) -> Result<Vec<String>> {
     let list = mail::split_addresses(value);
@@ -235,6 +306,35 @@ mod tests {
         assert!(w.cc.is_empty());
         assert_eq!(w.subject, "RE: Plan");
         assert_eq!(w.body, "Sounds good.\nTom");
+    }
+
+    #[test]
+    fn a_short_name_becomes_the_one_person_it_matches() {
+        let find = |p: &str| match p {
+            "jan" => vec!["Jan Peeters <jan@example.com>".to_owned()],
+            "an" => vec!["An <an@example.com>".to_owned(), "Anna <anna@example.com>".to_owned()],
+            _ => Vec::new(),
+        };
+        let text = "To: jan, piet@example.com\nCc: an\nSubject: jan\n\njan\n";
+        let (out, unclear) = complete_people(text, find);
+        assert_eq!(
+            out,
+            "To: Jan Peeters <jan@example.com>, piet@example.com\nCc: an\nSubject: jan\n\njan\n"
+        );
+        assert!(unclear.unwrap().contains("2 people match \"an\""));
+        let (same, none) = complete_people("To: a@b.com\n\nx", find);
+        assert_eq!(same, "To: a@b.com\n\nx");
+        assert!(none.is_none());
+    }
+
+    #[test]
+    fn a_mail_without_subject_or_text_gets_a_warning() {
+        let mut w = parse("To: a@b.com\nSubject: hi\n\ntext").unwrap();
+        assert!(warning(&w).is_none());
+        w.subject.clear();
+        assert_eq!(warning(&w).unwrap(), "no subject, y sends it anyway");
+        w.body.clear();
+        assert!(warning(&w).unwrap().starts_with("no subject and no text"));
     }
 
     #[test]
