@@ -290,7 +290,9 @@ fn button(kind: Control, p: &Palette, on_close: OnClose) -> impl IntoElement {
         .justify_center()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(hover_bg.opacity(0.8)).text_color(hover_fg))
-        .child(Icon::new(kind.icon()).size(px(15.)));
+        // 17: at 15 the glyphs were 9-11 px, clearly smaller then the bell and gear
+        // next to them (12-14 px)
+        .child(Icon::new(kind.icon()).size(px(17.)));
     wire(d, kind, on_close)
 }
 
