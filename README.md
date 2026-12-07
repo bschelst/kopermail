@@ -64,12 +64,26 @@ Kopermail never sees your password.
       <sub>Open Outlook .pst files read-only, export folders to .mbox.</sub>
     </td>
     <td valign="top">
-      <b>Company PC as gateway</b><br>
-      <sub>When your company only trusts its own devices, <code>kopermail-gateway</code> runs the session there.</sub>
+      <b>Company PC or phone as gateway</b><br>
+      <sub>When your company only trusts its own devices, <code>kopermail-gateway</code> runs the session there, also as an Android app.</sub>
     </td>
     <td valign="top">
       <b>AI on your terms</b><br>
       <sub>Summaries and draft replies through a command-line tool you pick. A local MCP server can only propose drafts.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <b>In the terminal too</b><br>
+      <sub><code>kopermail-tui</code>: mail, calendar, contacts and To Do with the keyboard, the same accounts and gateways.</sub>
+    </td>
+    <td valign="top">
+      <b>Your phone as gateway</b><br>
+      <sub>The Android app holds the company session. Pause it on mobile data, start it after a reboot, lock it with your fingerprint.</sub>
+    </td>
+    <td valign="top">
+      <b>Trackers and phishing</b><br>
+      <sub>Spy pixels out, tracking out of links, warnings for misleading links and look-alike senders.</sub>
     </td>
   </tr>
 </table>
@@ -812,11 +826,13 @@ the same gateway inside. Instead of Edge or Chrome it uses the WebView of the ph
 account, each in its own process with its own cookies. Kopermail connects to it like to any
 other gateway.
 
-1. Install `kopermail-gateway.apk` on the phone.
+1. Download `kopermail-gateway-<version>-android.apk` from the release (it is not in the Play
+   Store) and open it on the phone. Android asks once whether the browser may install apps. A
+   newer apk installs over the old one, users and sessions stay.
 2. Under Users, tap Add user or set password and make a user for yourself.
-3. Tap Start gateway. It listens on `0.0.0.0:9443` unless you change that first. The screen
-   then shows the address on the Wi-Fi network and the certificate fingerprint, each with a
-   copy button.
+3. Under Gateway, tap Start gateway. It listens on `0.0.0.0:9443` unless you change that
+   first under Listen on. The screen then shows the address on the Wi-Fi network and the
+   certificate fingerprint, with Copy address and Copy certificate.
 4. In Kopermail, add it under Settings > Gateways like any other gateway: address,
    fingerprint, user and password.
 
@@ -842,6 +858,12 @@ starts, before a session page opens and before users or sessions change. Disconn
 asks, so you can always cut access off with one tap. The session page can not be
 screenshotted, and the app data is left out of backups and of a move to a new phone.
 
+Pause traffic stops all traffic for a while without stopping the gateway, Kopermail stays
+connected and goes on after Resume traffic. The switch "Pause traffic on mobile data" does that
+by itself when the phone leaves Wi-Fi, and goes on when it is back. The switch "Start the
+gateway when the phone restarts" (off by default) starts it after a reboot. With the fingerprint
+lock on nobody is there to unlock it, so then a notification asks you to tap and start it.
+
 Leave USB debugging off. With it on, anyone with the phone unlocked and a cable can read the
 Microsoft session, and the app shows a red warning for that. The phone has to stay on the same
 network as Kopermail. Android may still slow the app down in deep sleep, so a phone that is
@@ -851,6 +873,36 @@ Build the app yourself with `android/gateway/build.sh`. It needs the Android SDK
 `cargo-ndk`, and no gradle. Set `ANDROID_SDK_ROOT`. For a release, also set
 `KOPERMAIL_KEYSTORE` and `KOPERMAIL_KS_PASS`. Without them it signs with the debug key, which
 is only for testing.
+
+### Terminal
+
+`kopermail-tui` is Kopermail in a terminal, for SSH, a small screen or people who like the
+keyboard. It uses the accounts, the mail cache and the gateways of the window app, so there is
+nothing to set up twice.
+
+- Folders, the mail list and the open mail in three panes. `F` folds the folders to a strip.
+  HTML mail shows as text with clickable links, `O` opens it in the browser.
+- Reply, reply all, forward and new mail in a form with name completion. `ctrl+e` writes the
+  text in `$EDITOR`. Drafts go on with `e`.
+- Delete, archive, move, junk, block sender, read and unread, flags, undo, and all of that on
+  more marked mails at once. Search in the local cache with `/`.
+- Attachments to save or open, the address book with photo and Teams presence (kitty, sixel or
+  iTerm2 pictures, else coloured blocks), new folders, rename and delete.
+- Calendar (`K`, week, day and list, answer invitations), contacts (`P`) and To Do (`T`).
+- The assistant (`i`): summary, draft reply, actions, translate or a question, with the agent
+  picked in the window app.
+- The mouse is on (`m` toggles it), the keys at the bottom can be clicked, `?` shows them all.
+
+A Microsoft account signs in once in the window app or with Open page on its gateway. When
+the window app runs, the terminal version borrows its session over a local socket, so both can
+run together. When the app closes, it starts a session of its own. An account with a gateway
+always goes through that gateway.
+
+```sh
+kopermail-tui --demo        # made-up mail, nothing on disk
+kopermail-tui --account 2   # start in the second account
+kopermail-tui --gateways    # pick, add or test a gateway, give it accounts
+```
 
 ## Privacy and security
 
@@ -907,7 +959,8 @@ Every release on the [Releases page](https://github.com/bschelst/kopermail/relea
 | Linux | `.AppImage`, `.deb`, `.rpm`, Arch `.pkg.tar.zst`, `.flatpak`, plain `.tar.gz` |
 | Windows | `.zip` with `kopermail.exe`, for x64 and ARM64 (unzip it, then start the exe) |
 | macOS | `.zip` with `Kopermail.app` (Apple Silicon) |
-| Gateway | `kopermail-gateway-<version>-<os>`: `.tar.gz` for Linux and macOS, `.zip` with the `.exe` for Windows x64 and ARM64 |
+| Gateway | `kopermail-gateway-<version>-<os>`: `.tar.gz` for Linux and macOS, `.zip` with the `.exe` for Windows x64 and ARM64, `.apk` for Android 11 and newer |
+| Terminal | `kopermail-tui-<version>-<os>`: `.tar.gz` for Linux and macOS, `.zip` with the `.exe` for Windows x64 |
 
 For the Microsoft session you also need Microsoft Edge, Google Chrome or Chromium. A
 Firefox-based browser does not work there. An imap, pop3 or Gmail-only setup needs no
@@ -942,6 +995,9 @@ Then:
 cargo build -p app --release
 ./target/release/kopermail
 ```
+
+The terminal version is `cargo build -p tui --release`, it gives `target/release/kopermail-tui`.
+`scripts/build-freebsd.sh` cross builds it for FreeBSD from Linux.
 
 `kopermail --demo` starts with a made-up mailbox and no sign-in. It is handy for a first look
 and for screenshots, and it never touches your real cache. `--demo-open=columns`,
