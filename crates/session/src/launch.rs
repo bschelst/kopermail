@@ -265,6 +265,29 @@ pub struct Launched {
     // a mutex so a renderer holding this can be shared between threads
     pipes: std::sync::Mutex<Option<PipeEnds>>,
     child: Child,
+    /// a flatpak browser leaves its zygotes behind, they are cleaned after it with this
+    leftovers: Option<Leftovers>,
+}
+
+struct Leftovers {
+    profile: std::path::PathBuf,
+    /// processes of the profile from before our start, not ours
+    before: std::collections::HashSet<u32>,
+}
+
+impl Drop for Launched {
+    fn drop(&mut self) {
+        let Some(l) = self.leftovers.take() else { return };
+        self.kill_blocking(Duration::from_millis(500));
+        // a own thread: a drop may be on the runtime, this sleeps a bit
+        let _ = std::thread::Builder::new()
+            .name("browser-leftovers".into())
+            .spawn(move || {
+                // the zygotes see their browser go only a moment later
+                std::thread::sleep(Duration::from_millis(500));
+                crate::leftovers::reap(&l.profile, &l.before);
+            });
+    }
 }
 
 impl Launched {
@@ -433,6 +456,10 @@ async fn launch_once(
     args.extend(extra.iter().map(OsString::from));
     // the devtools pipe is fds 3 and 4 in the browser; in a flatpak those go along to the host
     let mut cmd = crate::host::browser_command(exe, &[3, 4], &[profile]);
+    let leftovers = flatpak_app(exe).map(|_| Leftovers {
+        profile: profile.to_path_buf(),
+        before: crate::leftovers::snapshot(profile),
+    });
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -483,6 +510,7 @@ async fn launch_once(
     Ok(Launched {
         pipes: std::sync::Mutex::new(Some(pipes)),
         child,
+        leftovers,
     })
 }
 
