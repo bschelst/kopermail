@@ -6,9 +6,12 @@
 //! window app; made for a server or a ssh session, where the gateway does the sign-in.
 
 mod accounts;
+mod actions;
 mod app;
+mod compose;
 mod demo;
 mod engine;
+mod gateways;
 mod keys;
 mod text;
 mod ui;
@@ -18,7 +21,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, Event, KeyEventKind};
+use ratatui::crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind};
+use ratatui::crossterm::execute;
+use ratatui::crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::app::App;
@@ -29,12 +36,18 @@ const POLL: Duration = Duration::from_millis(150);
 
 const HELP: &str = "kopermail-tui: Kopermail in the terminal
 
-usage: kopermail-tui [--account N] [--demo]
+usage: kopermail-tui [--account N] [--demo] [--mouse] [--gateways]
 
   --account N   start with account N (1 = the first one)
   --demo        made-up mail, no session, nothing on disk
+  --mouse       clicks and the wheel work (m turns it on and off)
+  --gateways    show the gateways and which accounts use them, then stop
   --help        this text
   --version     the version
+
+Keys: j/k move, enter opens, r reply, R reply all, f forward, c new mail,
+s sync, w gateways, m mouse, 1-9 account, q quit. A mail is written in
+$VISUAL or $EDITOR (else nano).
 
 The accounts, the mail cache and the gateways are the ones of the Kopermail app.
 A account that was never signed in, signs in through its gateway (Open page in
@@ -50,10 +63,17 @@ fn main() -> ExitCode {
     }
 }
 
+#[derive(Default)]
+struct Start {
+    account: usize,
+    demo: bool,
+    mouse: bool,
+    gateways: bool,
+}
+
 /// None when the program only had to print something (help, version).
-fn args() -> Result<Option<(usize, bool)>> {
-    let mut start = 0;
-    let mut demo = false;
+fn args() -> Result<Option<Start>> {
+    let mut start = Start::default();
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -71,13 +91,15 @@ fn args() -> Result<Option<(usize, bool)>> {
                     .and_then(|v| v.parse().ok())
                     .filter(|n| (1..=99).contains(n))
                     .context("--account wants a number from 1")?;
-                start = n - 1;
+                start.account = n - 1;
             }
-            "--demo" => demo = true,
+            "--demo" => start.demo = true,
+            "--mouse" => start.mouse = true,
+            "--gateways" => start.gateways = true,
             other => bail!("unknown argument {other:?}, see --help"),
         }
     }
-    Ok(Some((start, demo)))
+    Ok(Some(start))
 }
 
 /// The log goes to a file: the terminal is the screen. Only for the user, it can hold
@@ -98,12 +120,19 @@ fn log_to(path: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-fn run((start, demo): (usize, bool)) -> Result<()> {
+fn run(start: Start) -> Result<()> {
     let dirs = settings::project_dirs()?;
     let data = dirs.data_dir();
+    let settings_file = settings::default_path()?;
+    let s = settings::load(&settings_file);
+    if start.gateways {
+        let list = accounts::list(&s, data);
+        print!("{}", gateways::report(&s, &list, &settings_file));
+        return Ok(());
+    }
     std::fs::create_dir_all(data).context("cannot create the data folder")?;
     log_to(&data.join("tui.log"))?;
-    let s = settings::load(&settings::default_path()?);
+    let demo = start.demo;
     // the demo shows no real account and does not touch the keyring
     let (accounts, key) = if demo {
         (vec![accounts::demo()], String::new())
@@ -114,7 +143,7 @@ fn run((start, demo): (usize, bool)) -> Result<()> {
             .context("cannot get the key of the mail cache")?;
         (accounts, key.hex().to_owned())
     };
-    if start >= accounts.len() {
+    if start.account >= accounts.len() {
         bail!("there are only {} accounts", accounts.len());
     }
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -130,11 +159,16 @@ fn run((start, demo): (usize, bool)) -> Result<()> {
         rt.handle().clone(),
         tx,
         demo,
+        data.to_path_buf(),
     );
-    app.switch(start);
+    app.mouse = start.mouse;
+    app.switch(start.account);
     // init also puts a panic hook in place that gives the terminal back
     let terminal = ratatui::init();
     let result = event_loop(terminal, &mut app, rx);
+    if app.mouse {
+        let _ = execute!(std::io::stdout(), DisableMouseCapture);
+    }
     ratatui::restore();
     drop(app);
     rt.shutdown_timeout(Duration::from_secs(2));
@@ -146,21 +180,59 @@ fn event_loop(
     app: &mut App,
     mut rx: UnboundedReceiver<Msg>,
 ) -> Result<()> {
+    let mut mouse_on = false;
     loop {
+        if app.mouse != mouse_on {
+            mouse(app.mouse)?;
+            mouse_on = app.mouse;
+        }
         terminal.draw(|f| ui::draw(f, app))?;
-        // windows also sends the release, only the press counts
-        if event::poll(POLL)?
-            && let Event::Key(k) = event::read()?
-            && k.kind == KeyEventKind::Press
-        {
-            keys::on_key(app, k);
+        if event::poll(POLL)? {
+            match event::read()? {
+                // windows also sends the release, only the press counts
+                Event::Key(k) if k.kind == KeyEventKind::Press => keys::on_key(app, k),
+                Event::Mouse(m) => keys::on_mouse(app, m),
+                _ => {}
+            }
         }
         while let Ok(m) = rx.try_recv() {
             app.on_msg(m);
+        }
+        if let Some(job) = app.edit.take() {
+            let result = in_editor(&mut terminal, mouse_on, job.text());
+            app.edited(job, result);
         }
         app.tick();
         if app.quit {
             return Ok(());
         }
     }
+}
+
+fn mouse(on: bool) -> Result<()> {
+    if on {
+        execute!(std::io::stdout(), EnableMouseCapture)?;
+    } else {
+        execute!(std::io::stdout(), DisableMouseCapture)?;
+    }
+    Ok(())
+}
+
+/// Gives the terminal to the editor and takes it back after, also when the editor
+/// failed. The screen is drawn fresh then.
+fn in_editor(terminal: &mut DefaultTerminal, mouse_on: bool, text: &str) -> Result<String> {
+    let mut out = std::io::stdout();
+    if mouse_on {
+        let _ = execute!(out, DisableMouseCapture);
+    }
+    execute!(out, LeaveAlternateScreen)?;
+    disable_raw_mode()?;
+    let result = compose::edit(text);
+    enable_raw_mode()?;
+    execute!(out, EnterAlternateScreen)?;
+    if mouse_on {
+        execute!(out, EnableMouseCapture)?;
+    }
+    terminal.clear()?;
+    result
 }

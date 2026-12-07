@@ -9,9 +9,9 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
 
-use crate::app::{App, Focus};
+use crate::app::{App, Areas, Focus};
 use crate::text;
 
 /// the copper of kopermail
@@ -34,11 +34,184 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Constraint::Min(20),
     ])
     .areas(middle);
+    app.areas = Areas {
+        folders: left,
+        list,
+        reader,
+    };
     status(f, app, top);
+    if app.gateways.is_some() {
+        gateway_screen(f, app, middle);
+        keys(f, bottom, GATEWAY_KEYS);
+        return;
+    }
     folders(f, app, left);
     messages(f, app, list);
     reading(f, app, reader);
-    keys(f, bottom);
+    if app.confirm.is_some() {
+        confirm(f, app, middle);
+        keys(f, bottom, CONFIRM_KEYS);
+    } else {
+        keys(f, bottom, MAIL_KEYS);
+    }
+}
+
+const MAIL_KEYS: &[(&str, &str)] = &[
+    ("j/k", "move"),
+    ("enter", "open"),
+    ("tab", "pane"),
+    ("r/R", "reply"),
+    ("f", "forward"),
+    ("c", "new"),
+    ("s", "sync"),
+    ("w", "gateways"),
+    ("m", "mouse"),
+    ("1-9", "account"),
+    ("q", "quit"),
+];
+const CONFIRM_KEYS: &[(&str, &str)] = &[("y", "send"), ("e", "edit again"), ("d", "drop")];
+const GATEWAY_KEYS: &[(&str, &str)] = &[
+    ("j/k", "move"),
+    ("e", "edit"),
+    ("n", "new"),
+    ("p", "password"),
+    ("t", "test"),
+    ("a", "this account on/off"),
+    ("d d", "delete"),
+    ("esc", "back"),
+];
+
+/// A box in the middle of `area`, `w` by `h` at most.
+fn centered(area: Rect, w: u16, h: u16) -> Rect {
+    let w = w.min(area.width);
+    let h = h.min(area.height);
+    Rect::new(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h)
+}
+
+fn label(name: &str) -> Span<'static> {
+    Span::styled(format!("{name:<13}"), Style::default().fg(DIM))
+}
+
+fn value(v: &str) -> Span<'static> {
+    let v = if v.trim().is_empty() { "-".to_owned() } else { text::one_line(v) };
+    Span::styled(v, Style::default().fg(STRONG))
+}
+
+fn confirm(f: &mut Frame, app: &App, area: Rect) {
+    let Some(c) = &app.confirm else { return };
+    let title = format!("{}: send it?", crate::compose::kind_name(&c.kind));
+    let mut lines: Vec<Line> = Vec::new();
+    if let Some(w) = &c.written {
+        for (name, list) in [("To", &w.to), ("Cc", &w.cc), ("Bcc", &w.bcc)] {
+            if !list.is_empty() {
+                lines.push(Line::from(vec![label(name), value(&list.join(", "))]));
+            }
+        }
+        lines.push(Line::from(vec![label("Subject"), value(&w.subject)]));
+        lines.push(Line::raw(""));
+        lines.extend(w.body.lines().take(8).map(|l| Line::raw(text::one_line(l))));
+        if matches!(c.kind, mail::ComposeKind::Reply(_) | mail::ComposeKind::ReplyAll(_) | mail::ComposeKind::Forward(_)) {
+            lines.push(Line::styled("(the original goes along under it)", Style::default().fg(DIM)));
+        }
+    }
+    if let Some(p) = &c.problem {
+        lines.push(Line::raw(""));
+        lines.push(Line::styled(text::one_line(p), Style::default().fg(ACCENT)));
+    }
+    lines.push(Line::raw(""));
+    let hint = match (&c.written, c.sending) {
+        (_, true) => "sending…",
+        (Some(_), false) => "y send   e edit again   d drop",
+        (None, false) => "e edit again   d drop",
+    };
+    lines.push(Line::styled(hint, Style::default().fg(ACCENT)));
+    let r = centered(area, 80, lines.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    let p = Paragraph::new(lines).block(pane(&title, true)).wrap(Wrap { trim: false });
+    f.render_widget(p, r);
+}
+
+fn gateway_screen(f: &mut Frame, app: &mut App, area: Rect) {
+    let current = app.account().map(|a| a.id.clone()).unwrap_or_default();
+    let Some(s) = app.gateways.as_mut() else { return };
+    let [left, right] =
+        Layout::horizontal([Constraint::Length(34), Constraint::Min(20)]).areas(area);
+    let items: Vec<ListItem> = s
+        .list
+        .iter()
+        .map(|g| {
+            let mark = if g.accounts.contains(&current) { "● " } else { "  " };
+            ListItem::new(Line::from(vec![
+                Span::styled(mark, Style::default().fg(ACCENT)),
+                Span::raw(text::fit(&text::one_line(&g.shown_name()), 28)),
+            ]))
+        })
+        .collect();
+    let title = if s.list.is_empty() { "gateways (none, n adds one)" } else { "gateways" };
+    let list = List::new(items)
+        .block(pane(title, true))
+        .highlight_style(Style::default().bg(SELECTED).fg(STRONG).add_modifier(Modifier::BOLD));
+    f.render_stateful_widget(list, left, &mut s.state);
+
+    let mut lines = vec![
+        Line::styled(
+            "The same list as Settings > Gateway in the app. Close the app before a change,",
+            Style::default().fg(DIM),
+        ),
+        Line::styled("else it can write its own list over it.", Style::default().fg(DIM)),
+        Line::raw(""),
+    ];
+    if let Some(g) = s.selected() {
+        let pw = if s.has_password.get(&g.id).copied().unwrap_or(false) {
+            "in the keyring"
+        } else {
+            "missing (p)"
+        };
+        let default = if s.default.as_deref() == Some(g.id.as_str()) { "yes" } else { "no" };
+        let test = match s.tested.get(&g.id) {
+            Some(Ok(())) => "ok: address, certificate and password are right".to_owned(),
+            Some(Err(e)) => format!("failed: {e}"),
+            None => "not tested (t)".to_owned(),
+        };
+        for (name, v) in [
+            ("id", g.id.clone()),
+            ("name", g.name.clone()),
+            ("address", g.address.clone()),
+            ("user", g.user.clone()),
+            ("fingerprint", g.fingerprint.clone()),
+            ("password", pw.to_owned()),
+            ("default", default.to_owned()),
+            ("accounts", g.accounts.join(", ")),
+            ("test", test),
+        ] {
+            lines.push(Line::from(vec![label(name), value(&v)]));
+        }
+        if !g.is_set_up() {
+            lines.push(Line::raw(""));
+            lines.push(Line::styled(
+                "Not in use yet: address, fingerprint and user are all needed (e).",
+                Style::default().fg(ACCENT),
+            ));
+        }
+        lines.push(Line::raw(""));
+        let on = g.accounts.contains(&current);
+        lines.push(Line::styled(
+            format!(
+                "The account on screen ({current}) {} this gateway. a changes that.",
+                if on { "goes through" } else { "does not use" }
+            ),
+            Style::default().fg(DIM),
+        ));
+    }
+    if let Some((_, pw)) = &s.password {
+        lines.push(Line::raw(""));
+        lines.push(Line::from(vec![
+            label("password"),
+            Span::styled(format!("{}▏", "•".repeat(pw.chars().count())), Style::default().fg(ACCENT)),
+        ]));
+    }
+    let p = Paragraph::new(lines).block(pane("gateway", false)).wrap(Wrap { trim: false });
+    f.render_widget(p, right);
 }
 
 fn pane(title: &str, focused: bool) -> Block<'_> {
@@ -64,6 +237,7 @@ fn status(f: &mut Frame, app: &App, area: Rect) {
         ),
         None => ("no account".into(), ""),
     };
+    let via = if app.mouse { format!("{via} · mouse") } else { via.to_owned() };
     let dot = match app.session {
         SessionState::Ready { .. } => "●",
         SessionState::Failed(_) | SessionState::NeedsSignIn => "✕",
@@ -174,16 +348,7 @@ fn reading(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(body, area);
 }
 
-fn keys(f: &mut Frame, area: Rect) {
-    let hints = [
-        ("j/k", "move"),
-        ("enter", "open"),
-        ("tab", "next pane"),
-        ("esc", "back"),
-        ("s", "sync"),
-        ("1-9", "account"),
-        ("q", "quit"),
-    ];
+fn keys(f: &mut Frame, area: Rect, hints: &[(&str, &str)]) {
     let mut spans = Vec::new();
     for (key, what) in hints {
         spans.push(Span::styled(format!(" {key}"), Style::default().fg(ACCENT)));

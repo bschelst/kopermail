@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use session::remote::GatewayTarget;
 use session::{Secret, SessionConfig};
-use settings::{AccountKind, LEGACY_GATEWAY_ID, Settings, gateway_secret};
+use settings::{AccountKind, Settings};
 use store::Store;
 
 /// the id of the first account, same as in the window app
@@ -133,16 +133,8 @@ fn gateway_for(s: &Settings, account: &str) -> Option<GatewayTarget> {
         address: gw.address.trim().to_owned(),
         fingerprint: gw.fingerprint.trim().to_owned(),
         user: gw.user.trim().to_owned(),
-        password: Secret::new(password_of(&gw.id).unwrap_or_default()),
-    })
-}
-
-/// only reads, moving a old secret is left to the window app
-fn password_of(id: &str) -> Option<String> {
-    vault::secret_get(&gateway_secret(id)).or_else(|| {
-        (id == LEGACY_GATEWAY_ID)
-            .then(|| vault::secret_get(settings::GATEWAY_SECRET))
-            .flatten()
+        // only reads, moving a old secret is left to the window app
+        password: Secret::new(crate::gateways::password_of(&gw.id).unwrap_or_default()),
     })
 }
 

@@ -10,13 +10,18 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use mail::ComposeKind;
 use outlook_core::{Folder, MessageSummary, SessionState};
+use ratatui::layout::Rect;
 use ratatui::widgets::ListState;
+use settings::Gateway;
 use store::Store;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::accounts::{self, Account};
+use crate::compose::{self, Written};
+use crate::gateways;
 use crate::engine::{Engine, Msg};
 use crate::text;
 
@@ -32,6 +37,40 @@ pub enum Focus {
     Folders,
     Messages,
     Reader,
+}
+
+/// Where the panes were drawn the last time, for the mouse.
+#[derive(Default, Clone, Copy)]
+pub struct Areas {
+    pub folders: Rect,
+    pub list: Rect,
+    pub reader: Rect,
+}
+
+/// Something for the editor of the user; the loop gives it the terminal.
+pub enum EditJob {
+    Mail(compose::Job),
+    Gateway { gateway: Gateway, text: String },
+}
+
+impl EditJob {
+    pub fn text(&self) -> &str {
+        match self {
+            EditJob::Mail(j) => &j.text,
+            EditJob::Gateway { text, .. } => text,
+        }
+    }
+}
+
+/// A written mail that waits for y (send), e (edit again) or d (drop).
+pub struct Confirm {
+    pub kind: ComposeKind,
+    /// what the editor gave back, to open it again
+    pub text: String,
+    /// none when the text has a mistake, then `problem` says which
+    pub written: Option<Written>,
+    pub problem: Option<String>,
+    pub sending: bool,
 }
 
 pub struct Reading {
@@ -57,13 +96,22 @@ pub struct App {
     pub quit: bool,
     /// made-up mail, no session
     pub demo: bool,
-    store: Option<Arc<Mutex<Store>>>,
-    engine: Option<Engine>,
+    pub(crate) store: Option<Arc<Mutex<Store>>>,
+    pub(crate) engine: Option<Engine>,
     last_sync: Option<Instant>,
-    rt: Handle,
-    tx: UnboundedSender<Msg>,
+    pub(crate) rt: Handle,
+    pub(crate) tx: UnboundedSender<Msg>,
     key: String,
     browser: Option<PathBuf>,
+    /// the data folder, to read the accounts again after a gateway change
+    pub(crate) data: PathBuf,
+    /// for the loop: open the editor with this
+    pub edit: Option<EditJob>,
+    pub confirm: Option<Confirm>,
+    pub gateways: Option<gateways::Screen>,
+    /// the terminal sends clicks and the wheel; off, the terminal can select text
+    pub mouse: bool,
+    pub areas: Areas,
 }
 
 impl App {
@@ -74,9 +122,16 @@ impl App {
         rt: Handle,
         tx: UnboundedSender<Msg>,
         demo: bool,
+        data: PathBuf,
     ) -> Self {
         Self {
             demo,
+            data,
+            edit: None,
+            confirm: None,
+            gateways: None,
+            mouse: false,
+            areas: Areas::default(),
             store: None,
             accounts,
             active: 0,
@@ -112,6 +167,9 @@ impl App {
         };
         self.engine = None;
         self.store = None;
+        // a mail being written belongs to the account it started in
+        self.confirm = None;
+        self.edit = None;
         self.active = index;
         self.session = SessionState::Idle;
         self.syncing = false;
@@ -310,6 +368,15 @@ impl App {
                     }
                     Err(e) => format!("[this mail could not be loaded: {}]", text::one_line(&e)),
                 });
+            }
+            Msg::Prepared { account, kind, result } if account == active => {
+                self.prepared(kind, result)
+            }
+            Msg::Sent { account, result } if account == active => self.sent(result),
+            Msg::Probed { gateway, result } => {
+                if let Some(s) = self.gateways.as_mut() {
+                    s.tested.insert(gateway, result);
+                }
             }
             // a answer for a account that was left already
             _ => {}

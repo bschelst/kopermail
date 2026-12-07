@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use mail::SyncLimits;
+use mail::{ComposeKind, Draft, SyncLimits};
 use outlook_core::{MessageBody, SessionState};
 use session::{SessionEvent, SessionHandle, TokenCache};
 use store::Store;
@@ -34,6 +34,21 @@ pub enum Msg {
         account: String,
         id: String,
         result: Result<MessageBody, String>,
+    },
+    /// the people of a reply, as outlook would pick them
+    Prepared {
+        account: String,
+        kind: ComposeKind,
+        result: Result<(Vec<String>, Vec<String>), String>,
+    },
+    Sent {
+        account: String,
+        result: Result<(), String>,
+    },
+    /// the answer of Test on the gateway screen
+    Probed {
+        gateway: String,
+        result: Result<(), String>,
     },
 }
 
@@ -161,6 +176,36 @@ impl Engine {
                 // next sync puts it back as the server has it, nothing lost
                 tracing::warn!("read mark not on the server: {e:#}");
             }
+        });
+    }
+
+    /// Who a reply goes to: reply-to or the sender, for reply all also the others but
+    /// never `me`.
+    pub fn prepare(&self, kind: ComposeKind, me: String) {
+        let (h, _, tx, account) = self.parts();
+        self.rt.spawn(async move {
+            let (id, all) = match &kind {
+                ComposeKind::Reply(id) => (id.clone(), false),
+                ComposeKind::ReplyAll(id) => (id.clone(), true),
+                _ => {
+                    let result = Ok((Vec::new(), Vec::new()));
+                    let _ = tx.send(Msg::Prepared { account, kind, result });
+                    return;
+                }
+            };
+            let result = mail::reply_recipients(&h, &id, all, &me)
+                .await
+                .map_err(|e| text(&e));
+            let _ = tx.send(Msg::Prepared { account, kind, result });
+        });
+    }
+
+    /// Saves the draft on the server and sends it. When it fails it stays in Drafts.
+    pub fn send(&self, kind: ComposeKind, draft: Draft) {
+        let (h, _, tx, account) = self.parts();
+        self.rt.spawn(async move {
+            let result = mail::send(&h, &kind, &draft, None).await.map_err(|e| text(&e));
+            let _ = tx.send(Msg::Sent { account, result });
         });
     }
 

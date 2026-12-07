@@ -4,19 +4,49 @@
 
 //! The keys, vim-like: j/k move, enter opens, tab goes to the next pane.
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::layout::Rect;
 
+use crate::actions::Write;
 use crate::app::{App, Focus};
 
 /// lines a page key moves in the reader
 const PAGE: u16 = 20;
+/// lines one turn of the wheel scrolls the reader
+const WHEEL: u16 = 3;
+/// the longest password typed on the gateway screen
+const MAX_TYPED: usize = 256;
 
 pub fn on_key(app: &mut App, k: KeyEvent) {
     let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+    if ctrl && k.code == KeyCode::Char('c') {
+        app.quit = true;
+        return;
+    }
+    if app.gateways.is_some() {
+        return gateway_key(app, k.code);
+    }
+    if app.confirm.is_some() {
+        return confirm_key(app, k.code);
+    }
     match k.code {
-        KeyCode::Char('c') if ctrl => app.quit = true,
         KeyCode::Char('q') => app.quit = true,
         KeyCode::Char('s') => app.sync(),
+        KeyCode::Char('r') => app.write(Write::Reply),
+        KeyCode::Char('R') => app.write(Write::ReplyAll),
+        KeyCode::Char('f') => app.write(Write::Forward),
+        KeyCode::Char('c') => app.write(Write::New),
+        KeyCode::Char('w') => app.open_gateways(),
+        KeyCode::Char('m') => {
+            app.mouse = !app.mouse;
+            app.status = if app.mouse {
+                "mouse on (m turns it off, to select text again)".into()
+            } else {
+                "mouse off".into()
+            };
+        }
         KeyCode::Tab => app.focus = next(app.focus),
         KeyCode::BackTab => app.focus = prev(app.focus),
         KeyCode::Esc | KeyCode::Char('h') | KeyCode::Left => app.focus = prev(app.focus),
@@ -31,6 +61,132 @@ pub fn on_key(app: &mut App, k: KeyEvent) {
             Focus::Messages => messages(app, k.code),
             Focus::Reader => reader(app, k.code),
         },
+    }
+}
+
+/// The box of a written mail: y sends, e edits again, d or esc drops it.
+fn confirm_key(app: &mut App, code: KeyCode) {
+    match code {
+        KeyCode::Char('y') => app.send_confirmed(),
+        KeyCode::Char('e') => app.edit_again(),
+        KeyCode::Char('d') | KeyCode::Esc => app.drop_mail(),
+        _ => {}
+    }
+}
+
+fn gateway_key(app: &mut App, code: KeyCode) {
+    let Some(s) = app.gateways.as_mut() else { return };
+    // typing a password: every key is text, enter keeps it, esc throws it away
+    if let Some((_, pw)) = s.password.as_mut() {
+        match code {
+            KeyCode::Enter => app.gateway_password_done(),
+            KeyCode::Esc => {
+                s.password = None;
+                app.status = "password not changed".into();
+            }
+            KeyCode::Backspace => {
+                pw.pop();
+            }
+            KeyCode::Char(c) if pw.chars().count() < MAX_TYPED => pw.push(c),
+            _ => {}
+        }
+        return;
+    }
+    if code != KeyCode::Char('d') {
+        s.delete_armed = None;
+    }
+    if let Some(i) = moved(code, s.state.selected(), s.list.len()) {
+        s.state.select(Some(i));
+        return;
+    }
+    match code {
+        KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('w') => app.close_gateways(),
+        KeyCode::Char('n') => app.edit_gateway(true),
+        KeyCode::Char('e') | KeyCode::Enter => app.edit_gateway(false),
+        KeyCode::Char('t') => app.gateway_test(),
+        KeyCode::Char('a') => app.gateway_toggle_account(),
+        KeyCode::Char('d') => app.gateway_delete(),
+        KeyCode::Char('p') => {
+            if let Some(id) = s.selected().map(|g| g.id.clone()) {
+                s.password = Some((id, String::new()));
+                app.status = "type the password, enter keeps it, esc stops".into();
+            }
+        }
+        _ => {}
+    }
+}
+
+fn inside(r: Rect, col: u16, row: u16) -> bool {
+    col >= r.x && col < r.x + r.width && row >= r.y && row < r.y + r.height
+}
+
+/// The line of a list under the mouse: the border takes the first row.
+fn row_in(r: Rect, row: u16, offset: usize) -> Option<usize> {
+    let first = r.y + 1;
+    (row >= first && row + 1 < r.y + r.height).then(|| offset + (row - first) as usize)
+}
+
+/// Clicks and the wheel, only when the mouse is on (m). A click on the selected mail
+/// opens it, like enter.
+pub fn on_mouse(app: &mut App, m: MouseEvent) {
+    if !app.mouse || app.gateways.is_some() || app.confirm.is_some() {
+        return;
+    }
+    let (col, row) = (m.column, m.row);
+    let a = app.areas;
+    let pane = if inside(a.folders, col, row) {
+        Focus::Folders
+    } else if inside(a.list, col, row) {
+        Focus::Messages
+    } else if inside(a.reader, col, row) {
+        Focus::Reader
+    } else {
+        return;
+    };
+    let wheel = match m.kind {
+        MouseEventKind::ScrollDown => Some(KeyCode::Down),
+        MouseEventKind::ScrollUp => Some(KeyCode::Up),
+        _ => None,
+    };
+    if let Some(code) = wheel {
+        match pane {
+            Focus::Folders => folders(app, code),
+            Focus::Messages => messages(app, code),
+            Focus::Reader => {
+                app.scroll = if code == KeyCode::Down {
+                    app.scroll.saturating_add(WHEEL)
+                } else {
+                    app.scroll.saturating_sub(WHEEL)
+                };
+            }
+        }
+        return;
+    }
+    if m.kind != MouseEventKind::Down(MouseButton::Left) {
+        return;
+    }
+    app.focus = pane;
+    match pane {
+        Focus::Folders => {
+            let Some(i) = row_in(a.folders, row, app.folder_state.offset()) else { return };
+            if i < app.folders.len() && Some(i) != app.folder_state.selected() {
+                app.folder_state.select(Some(i));
+                app.msg_state.select(None);
+                app.reload_messages();
+            }
+        }
+        Focus::Messages => {
+            let Some(i) = row_in(a.list, row, app.msg_state.offset()) else { return };
+            if i >= app.messages.len() {
+                return;
+            }
+            if app.msg_state.selected() == Some(i) {
+                app.open();
+            } else {
+                app.msg_state.select(Some(i));
+            }
+        }
+        Focus::Reader => {}
     }
 }
 
@@ -116,6 +272,17 @@ mod tests {
         assert_eq!(moved(KeyCode::PageDown, Some(1), 5), Some(4));
         assert_eq!(moved(KeyCode::Char('j'), None, 0), None);
         assert_eq!(moved(KeyCode::Char('x'), Some(1), 5), None);
+    }
+
+    #[test]
+    fn a_click_finds_its_line_under_the_border() {
+        let r = Rect::new(0, 1, 30, 10);
+        assert_eq!(row_in(r, 1, 0), None);
+        assert_eq!(row_in(r, 2, 0), Some(0));
+        assert_eq!(row_in(r, 4, 5), Some(7));
+        assert_eq!(row_in(r, 10, 0), None);
+        assert!(inside(r, 29, 10));
+        assert!(!inside(r, 30, 10));
     }
 
     #[test]
