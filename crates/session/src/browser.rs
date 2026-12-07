@@ -20,7 +20,7 @@ use tokio::sync::watch;
 use url::Url;
 
 use crate::cdp::{Cdp, CdpEvent};
-use crate::filter::{bearer_from_headers, is_login_host, is_outlook_host, redact_path};
+use crate::filter::{behind_cloud_app_proxy, bearer_from_headers, is_login_host, is_outlook_host, redact_path};
 use crate::launch::{find_browser, launch};
 use crate::page::{FetchRequest, FetchResponse, LokiHost, fetch_in_page};
 use crate::park::{Parker, page_kind};
@@ -1348,7 +1348,14 @@ fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<Strin
             for attempt in 0..2 {
                 // no fresh token, or it was refused (401): the outlook app must run for
                 // a new one. That keeps it awake for the quiet period after
-                if woke.is_none() && (attempt > 0 || ready().is_none()) {
+                // Behind the defender proxy the parked page (olkerror.html) can not
+                // fetch: every request there hung till Runtime.evaluate timed out, and
+                // drafts, archive and people search all failed. There it wakes always
+                let parked_behind_proxy = || {
+                    page_kind(&url_rx.borrow()) == crate::park::PageKind::Parked
+                        && page_host().is_some_and(|h| behind_cloud_app_proxy(&h).is_some())
+                };
+                if woke.is_none() && (attempt > 0 || ready().is_none() || parked_behind_proxy()) {
                     woke = Some(parker.hold());
                     parker.ensure_awake(&cdp, &session, &url_rx).await;
                 }
