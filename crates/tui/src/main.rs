@@ -170,6 +170,8 @@ fn run(start: Start) -> Result<()> {
     if start.account >= accounts.len() {
         bail!("there are only {} accounts", accounts.len());
     }
+    // a browser profile in use is the one of the window app, never ended from here
+    session::yield_profiles();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

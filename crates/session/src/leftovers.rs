@@ -55,6 +55,48 @@ pub(crate) fn snapshot(profile: &Path) -> HashSet<u32> {
         .collect()
 }
 
+/// Pids of a running browser on this profile: the processes without a `--type=` (the
+/// browser itself, its bwrap and the `flatpak run` before it). Zygotes and helpers have
+/// a type. A flatpak chromium does not see a other one on the same profile (each has
+/// its own sandbox) and both run, that broke the cookies of the session.
+#[cfg(target_os = "linux")]
+pub(crate) fn holders(profile: &Path) -> Vec<u32> {
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    let me = std::process::id();
+    let want = format!("--user-data-dir={}", profile.display());
+    dir.flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| *pid != me)
+        .filter(|pid| {
+            let Ok(raw) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+                return false;
+            };
+            let args: Vec<&[u8]> = raw.split(|b| *b == 0).collect();
+            args.contains(&want.as_bytes()) && !args.iter().any(|a| a.starts_with(b"--type="))
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn holders(_profile: &Path) -> Vec<u32> {
+    Vec::new()
+}
+
+/// Zygotes of a browser that is gone (started trough the portal, so not killed with
+/// it). Only when no browser runs on the profile: then nothing there is in use.
+pub(crate) fn reap_orphans(profile: &Path) -> usize {
+    if !holders(profile).is_empty() {
+        return 0;
+    }
+    let found: Vec<(u32, String)> = with_profile()
+        .into_iter()
+        .filter(|(_, a)| same_profile(a, profile))
+        .collect();
+    stop(&found)
+}
+
 /// After our browser is gone: what is left of it on this profile goes too.
 pub(crate) fn reap(profile: &Path, before: &HashSet<u32>) -> usize {
     let found: Vec<(u32, String)> = with_profile()
@@ -145,5 +187,12 @@ mod tests {
         let p = Path::new("/nonexistent/kopermail-test-profile-for-reap");
         assert!(snapshot(p).is_empty());
         assert_eq!(reap(p, &HashSet::new()), 0);
+    }
+
+    #[test]
+    fn a_profile_nobody_uses_is_free_and_has_no_orphans() {
+        let p = Path::new("/nonexistent/kopermail-test-profile-for-holders");
+        assert!(holders(p).is_empty());
+        assert_eq!(reap_orphans(p), 0);
     }
 }

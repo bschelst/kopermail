@@ -105,8 +105,19 @@ impl ComposeView {
     }
 
     /// After a change of the people: the bar from what is known, unknown addresses are
-    /// asked after a pause.
+    /// asked after a pause. Always a moment later: a reply fills in its people while the
+    /// shell still makes this window, and reading the shell then was a crash
     pub(super) fn follow_hours(&mut self, cx: &mut Context<Self>) {
+        let this = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = this.update(cx, |v, cx| {
+                v.follow_hours_now(cx);
+                cx.notify();
+            });
+        });
+    }
+
+    fn follow_hours_now(&mut self, cx: &mut Context<Self>) {
         if self.hours.dismissed {
             return;
         }

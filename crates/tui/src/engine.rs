@@ -106,6 +106,9 @@ impl Op {
 
 /// how often the state of the app is asked while its session is used
 const APP_POLL: Duration = Duration::from_secs(10);
+/// how often is looked if the app is back: faster, the app waits a few seconds on the
+/// browser profile before it ends the browser of the tui
+const APP_BACK_POLL: Duration = Duration::from_secs(2);
 
 /// The session the requests go to: our own, or the one of the app.
 #[derive(Clone)]
@@ -203,31 +206,35 @@ impl Engine {
         let may_use_app = cfg.gateway.is_none();
         let task = rt.spawn(async move {
             let send = |m: Msg| task_tx.send(m).is_ok();
-            let found = if may_use_app { LinkApi::find(&id).await } else { None };
-            if let Some((link, first)) = found {
-                tracing::info!("the session of the window app is used");
-                *task_api.write().unwrap_or_else(|e| e.into_inner()) = Api::App(link.clone());
-                send(Msg::Via { account: id.clone(), app: true });
-                send(Msg::Session { account: id.clone(), state: app_state(&first) });
-                let mut last = first.ready;
-                loop {
-                    tokio::time::sleep(APP_POLL).await;
-                    match link.state().await {
-                        Ok(Some((s, _))) => {
-                            if s.ready != last {
-                                last = s.ready;
-                                send(Msg::Session { account: id.clone(), state: app_state(&s) });
-                            }
-                        }
-                        // the app closed or left the account: from here on our own
-                        _ => break,
-                    }
-                }
-                tracing::info!("the window app is gone, the own session starts");
-                *task_api.write().unwrap_or_else(|e| e.into_inner()) = Api::Own(handle);
-                send(Msg::Via { account: id.clone(), app: false });
+            if !may_use_app {
+                own_session(cfg, commands, &id, &task_tx).await;
+                return;
             }
-            own_session(cfg, commands, &id, &task_tx).await;
+            // the first own session gets the handle the screen has already
+            let mut own = Some((handle, commands));
+            loop {
+                if let Some((link, first)) = LinkApi::find(&id).await {
+                    tracing::info!("the session of the window app is used");
+                    *task_api.write().unwrap_or_else(|e| e.into_inner()) = Api::App(link.clone());
+                    send(Msg::Via { account: id.clone(), app: true });
+                    send(Msg::Session { account: id.clone(), state: app_state(&first) });
+                    follow_app(&link, first.ready, &id, &send).await;
+                    tracing::info!("the window app is gone, the own session starts");
+                }
+                let (h, commands) = own.take().unwrap_or_else(session::handle);
+                *task_api.write().unwrap_or_else(|e| e.into_inner()) = Api::Own(h);
+                send(Msg::Via { account: id.clone(), app: false });
+                // the app came back: our browser stops so the app has the profile alone,
+                // two on one profile broke the sign-in of the app
+                tokio::select! {
+                    () = async {
+                        own_session(cfg.clone(), commands, &id, &task_tx).await;
+                        app_back(&id).await;
+                    } => {}
+                    () = app_back(&id) => {}
+                }
+                tracing::info!("the window app is back, its session is used again");
+            }
         });
 
         Self {
@@ -386,6 +393,34 @@ impl Engine {
             self.tx.clone(),
             self.account.clone(),
         )
+    }
+}
+
+/// The state of the session of the app to the screen, as long as the app has it.
+async fn follow_app(link: &LinkApi, ready: bool, id: &str, send: &impl Fn(Msg) -> bool) {
+    let mut last = ready;
+    loop {
+        tokio::time::sleep(APP_POLL).await;
+        match link.state().await {
+            Ok(Some((s, _))) => {
+                if s.ready != last {
+                    last = s.ready;
+                    send(Msg::Session { account: id.to_owned(), state: app_state(&s) });
+                }
+            }
+            // the app closed or left the account: from here on our own
+            _ => return,
+        }
+    }
+}
+
+/// Returns when the window app runs (again) and has this account.
+async fn app_back(id: &str) {
+    loop {
+        tokio::time::sleep(APP_BACK_POLL).await;
+        if LinkApi::find(id).await.is_some() {
+            return;
+        }
     }
 }
 

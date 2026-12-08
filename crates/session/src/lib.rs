@@ -33,7 +33,7 @@ pub use egress::PictureProxy;
 pub use filter::{is_login_host, is_outlook_host, redact_path};
 pub use launch::{
     BrowserKind, HandedOff, Launched, PipeEnds, find_browser, find_browser_kind, find_browsers,
-    launch_session,
+    launch_session, yield_profiles,
 };
 pub use page::{Chunk, FetchRequest, FetchResponse, GRAPH, ImageBody, LOKI, Method, owa_path};
 pub use render::{

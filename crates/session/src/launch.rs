@@ -9,6 +9,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -412,6 +413,34 @@ pub async fn launch_with(
     launch_at(exe, profile, headless, "about:blank", extra).await
 }
 
+/// set by the terminal version: a profile in use by a other browser is never taken over
+static YIELD_PROFILES: AtomicBool = AtomicBool::new(false);
+
+/// For the terminal version: when a other browser runs on a profile (the window app),
+/// the start fails in stead of ending that browser.
+pub fn yield_profiles() {
+    YIELD_PROFILES.store(true, Ordering::Relaxed);
+}
+
+/// how long our own browser of a moment ago may take to quit before the profile counts
+/// as used by a other one (a sign-in window that just closed)
+const PROFILE_FREE_WAIT: Duration = Duration::from_secs(5);
+
+/// No browser runs on the profile, after waiting a bit for one that is quitting.
+async fn profile_free(profile: &Path) -> bool {
+    let end = tokio::time::Instant::now() + PROFILE_FREE_WAIT;
+    loop {
+        if crate::leftovers::holders(profile).is_empty() {
+            return true;
+        }
+        if tokio::time::Instant::now() >= end {
+            tracing::info!("a other browser runs on {}", profile.display());
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
 /// how long to wait before the next start after a hand off: first right after ending
 /// the old browser, then longer, a edge update that starts itself again needs a moment
 const HAND_OFF_WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
@@ -431,6 +460,11 @@ async fn launch_at(
         match &last {
             Err(e) if e.is::<HandedOff>() => {}
             _ => return last,
+        }
+        // the terminal version never takes a profile away: the browser there is the
+        // one of the window app, the tui waits and uses that session
+        if YIELD_PROFILES.load(Ordering::Relaxed) {
+            return last.map_err(|e| e.context("the window app uses this browser profile"));
         }
         let n = crate::stale::end_browsers_on(profile).await.unwrap_or_else(|err| {
             tracing::warn!("could not end the old browser on the profile: {err:#}");
@@ -464,6 +498,15 @@ async fn launch_once(
     let page = args.pop();
     args.extend(extra.iter().map(OsString::from));
     // the devtools pipe is fds 3 and 4 in the browser; in a flatpak those go along to the host
+    if flatpak_app(exe).is_some() {
+        // a flatpak chromium does not hand over to a other one on the profile, both
+        // run then and fight over its files: never start next to one
+        if !profile_free(profile).await {
+            return Err(HandedOff { exe: exe.to_path_buf() }.into());
+        }
+        let p = profile.to_path_buf();
+        let _ = tokio::task::spawn_blocking(move || crate::leftovers::reap_orphans(&p)).await;
+    }
     let mut cmd = crate::host::browser_command(exe, &[3, 4], &[profile]);
     let leftovers = flatpak_app(exe).map(|_| Leftovers {
         profile: profile.to_path_buf(),
