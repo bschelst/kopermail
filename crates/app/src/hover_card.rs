@@ -416,6 +416,7 @@ fn card<V: 'static>(
         }));
     v_flex()
         .id("hover-card")
+        .relative()
         .occlude()
         .w(px(CARD_W))
         .bg(bg)
@@ -424,19 +425,7 @@ fn card<V: 'static>(
         .border_color(p.border)
         .rounded(px(6.))
         .shadow_lg()
-        .on_hover(cx.listener({
-            let place = place.clone();
-            move |_, over: &bool, _, cx| {
-                if *over {
-                    with(&place, |st| {
-                        st.over_card = true;
-                        st.round += 1;
-                    });
-                } else {
-                    left(&place, true, cx);
-                }
-            }
-        }))
+        .child(watch_mouse(place.clone(), cx))
         // a click outside closes it, a pinned one stays
         .on_mouse_down_out(cx.listener(move |_, _, _, cx| {
             let pinned = with(&place, |st| st.pinned);
@@ -472,6 +461,46 @@ fn card<V: 'static>(
         })
         .child(toggle)
         .into_any_element()
+}
+
+/// a few pixels round the card still count as on it, a shaky hand on the edge
+const CARD_SLACK: f32 = 6.;
+
+/// Is the mouse on the card: by its bounds on every move, not by the hover of gpui.
+/// That one said "left" now and then while the mouse was still on the card, and then
+/// the card went away under the mouse.
+fn watch_mouse<V: 'static>(place: SharedString, cx: &mut Context<V>) -> AnyElement {
+    let view = cx.entity().downgrade();
+    gpui::canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let area = bounds.dilate(px(CARD_SLACK));
+            window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, _, cx| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
+                let inside = area.contains(&e.position);
+                if inside == with(&place, |st| st.over_card) {
+                    return;
+                }
+                let _ = view.update(cx, |_, cx| {
+                    if inside {
+                        with(&place, |st| {
+                            st.over_card = true;
+                            st.round += 1;
+                        });
+                    } else {
+                        left(&place, true, cx);
+                    }
+                });
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
 }
 
 /// Send mail, Meeting, Copy address, Add to contacts: an icon over a short label
