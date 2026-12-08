@@ -188,6 +188,10 @@ final class SessionHost {
                 @Override public void onServiceConnected(ComponentName n, IBinder b) {
                     synchronized (SessionHost.this) { binders[slot] = b; }
                     up.countDown();
+                    // the pause as it is now: a resume given while this process was not
+                    // bound never came there, and its page kept the timers stopped
+                    TrafficPause.inOrder(() -> call(b, SessionService.PAUSE,
+                            TrafficPause.paused(app) ? "1" : "0"));
                 }
                 @Override public void onServiceDisconnected(ComponentName n) {
                     // the process died; android binds again when it comes back

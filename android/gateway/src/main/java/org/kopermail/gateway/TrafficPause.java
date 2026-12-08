@@ -81,6 +81,11 @@ final class TrafficPause {
         apply(c);
     }
 
+    /** Runs on the pause thread, after every pause or resume that was given before. */
+    static void inOrder(Runnable r) {
+        work.execute(r);
+    }
+
     /** After a start of the gateway: rust starts unpaused, so give it again. */
     static void reapply(Context c) {
         synchronized (TrafficPause.class) { given = null; }
