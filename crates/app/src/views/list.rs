@@ -241,7 +241,16 @@ impl Shell {
         let list = self.visible_messages();
         for item in items {
             match item {
-                ListItem::Mail(i) => list[*i].id.hash(&mut shape),
+                ListItem::Mail(i) => {
+                    let id = &list[*i].id;
+                    id.hash(&mut shape);
+                    // the thumbnail comes later and makes the row higher: measure it
+                    // again then, else the picture lays over the next mail
+                    let thumb = !look.compact
+                        && self.settings.mail.list_thumbs
+                        && self.thumbs.get(id).is_some();
+                    thumb.hash(&mut shape);
+                }
                 ListItem::Group { label, hidden, .. } => (label, hidden).hash(&mut shape),
                 other => std::mem::discriminant(other).hash(&mut shape),
             }
