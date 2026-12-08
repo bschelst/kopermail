@@ -171,6 +171,11 @@ pub struct ComposeView {
     close_after_save: bool,
     /// Send was clicked and the pictures are still drawn, the x asks to stop it
     sending: bool,
+    /// a save to Drafts runs now (the autosave too)
+    saving: bool,
+    /// the send is ready but a save still runs: it goes with the draft of that save,
+    /// else the outbox makes a second draft and the first one stays in Drafts
+    baked: Option<(Draft, usize)>,
     /// the search line of the emoji picker, its open group and the recent ones
     emoji_search: Entity<InputState>,
     /// the field an emoji or variable goes in, see focus_field.rs
@@ -854,6 +859,8 @@ impl ComposeView {
             discard_after_save: false,
             close_after_save: false,
             sending: false,
+            saving: false,
+            baked: None,
             send_gen: 0,
             emoji_search,
             focus_memo: Default::default(),
@@ -1630,6 +1637,7 @@ impl ComposeView {
         let draft = draft.for_saving();
         let (kind, dref) = (self.kind.clone(), self.dref.clone());
         self.busy = true;
+        self.saving = true;
         self.status = Some("Saving...".into());
         let task = self
             .rt
@@ -1648,11 +1656,19 @@ impl ComposeView {
                 Err(e) => Err(format!("crashed: {e}")),
             };
             let _ = this.update_in(cx, |v, window, cx| {
+                v.saving = false;
                 if v.sending {
                     // Send came during this save: only its draft counts, the send goes on
                     if let Ok(r) = outcome {
                         v.dref = Some(r);
                         v.drop_local_row(cx);
+                    }
+                    // the send was waiting on this save, now it can go
+                    if let Some((draft, failed)) = v.baked.take() {
+                        v.busy = false;
+                        v.sending = false;
+                        v.status = None;
+                        v.queue_baked(draft, failed, window, cx);
                     }
                     return;
                 }
@@ -1773,6 +1789,11 @@ impl ComposeView {
             let _ = this.update_in(cx, |v, window, cx| {
                 if v.send_gen != gen_now || !v.sending {
                     // stopped with the x meanwhile, this one does not go
+                    return;
+                }
+                if v.saving {
+                    // a autosave is still on the way, wait for its draft
+                    v.baked = Some((draft, failed));
                     return;
                 }
                 v.busy = false;

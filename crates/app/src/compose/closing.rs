@@ -15,6 +15,7 @@ impl ComposeView {
     pub(super) fn stop_send(&mut self) {
         self.send_gen += 1;
         self.sending = false;
+        self.baked = None;
         self.busy = false;
         self.status = Some("Send stopped".into());
     }
