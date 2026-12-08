@@ -25,7 +25,8 @@ and stays readable offline.
 
 It signs in to Microsoft the same way you do: through a Chromium-based browser that Kopermail
 starts and drives itself. So there is no app registration in your tenant, no admin consent, and
-Kopermail never sees your password.
+Kopermail never sees your password. If you are looking for Teams in Rust, there is the
+[rusty-teams](https://github.com/danieldaeschle/rusty-teams) project.
 
 ## At a glance
 
