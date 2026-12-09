@@ -20,7 +20,9 @@ use tokio::sync::watch;
 use url::Url;
 
 use crate::cdp::{Cdp, CdpEvent};
-use crate::filter::{behind_cloud_app_proxy, bearer_from_headers, is_login_host, is_outlook_host, redact_path};
+use crate::filter::{
+    bearer_from_headers, behind_cloud_app_proxy, is_login_host, is_outlook_host, redact_path,
+};
 use crate::launch::{find_browser, launch};
 use crate::page::{FetchRequest, FetchResponse, LokiHost, fetch_in_page};
 use crate::park::{Parker, page_kind};
@@ -80,8 +82,7 @@ impl Browser {
     ) -> Result<(Self, Cdp, UnboundedReceiver<CdpEvent>)> {
         if let Some(target) = &cfg.gateway {
             let (cdp, events, remote) =
-                crate::remote::connect_with_retry(target, &cfg.label, headless, start_url)
-                    .await?;
+                crate::remote::connect_with_retry(target, &cfg.label, headless, start_url).await?;
             return Ok((Self::Remote(remote), cdp, events));
         }
         let exe = exe.context("no browser")?;
@@ -193,7 +194,11 @@ impl Throttle {
             match tokio::time::timeout(SLOT_WAIT, queue.acquire()).await {
                 Ok(slot) => return slot.map_err(|_| anyhow!("the session is not running")),
                 Err(_) => {
-                    let idle = self.last_done.lock().unwrap_or_else(|e| e.into_inner()).elapsed();
+                    let idle = self
+                        .last_done
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .elapsed();
                     if idle >= SLOT_WAIT {
                         tracing::warn!(
                             "no request came back in {} s, the session does not answer",
@@ -369,7 +374,10 @@ impl SessionHandle {
         match tokio::time::timeout_at(deadline, self.tx.send(cmd)).await {
             Ok(sent) => sent.map_err(|_| anyhow!("the session is not running"))?,
             Err(_) => {
-                tracing::warn!("the session took no request in {} s", REQUEST_TIMEOUT.as_secs());
+                tracing::warn!(
+                    "the session took no request in {} s",
+                    REQUEST_TIMEOUT.as_secs()
+                );
                 bail!("the session does not answer, use Sign in to start it again");
             }
         }
@@ -507,13 +515,9 @@ async fn run_inner(
         if headless {
             plain_user_agent(&cdp, &session).await;
         }
-        cdp.call(
-            "Page.navigate",
-            json!({ "url": start_url }),
-            Some(&session),
-        )
-        .await
-        .context("cannot open outlook")?;
+        cdp.call("Page.navigate", json!({ "url": start_url }), Some(&session))
+            .await
+            .context("cannot open outlook")?;
         // a window is only there for a sign-in: say for which account
         if !headless
             && let Some(text) = crate::sign_in_mark::bar_text(
@@ -618,10 +622,17 @@ async fn run_inner(
 /// page itself gets it.
 pub(crate) async fn deny_downloads(cdp: &Cdp, session: &str) {
     let deny = json!({ "behavior": "deny" });
-    if cdp.call("Browser.setDownloadBehavior", deny.clone(), None).await.is_ok() {
+    if cdp
+        .call("Browser.setDownloadBehavior", deny.clone(), None)
+        .await
+        .is_ok()
+    {
         return;
     }
-    if let Err(e) = cdp.call("Page.setDownloadBehavior", deny, Some(session)).await {
+    if let Err(e) = cdp
+        .call("Page.setDownloadBehavior", deny, Some(session))
+        .await
+    {
         tracing::warn!("downloads of the browser not turned off: {e:#}");
     }
 }
@@ -660,7 +671,10 @@ async fn attach_page(cdp: &Cdp) -> Result<(String, String)> {
     let target_id = targets["targetInfos"]
         .as_array()
         // "app" too: the sign-in window is started as an app window
-        .and_then(|all| all.iter().find(|t| t["type"] == "page" || t["type"] == "app"))
+        .and_then(|all| {
+            all.iter()
+                .find(|t| t["type"] == "page" || t["type"] == "app")
+        })
         .and_then(|t| t["targetId"].as_str())
         .context("the browser has no page")?
         .to_owned();
@@ -1102,13 +1116,18 @@ async fn keep_msal_cache_key(cdp: &Cdp, session: &str) -> bool {
         // has the same cookie jar over Network
         let (cookies, webview) = match cdp.call("Storage.getCookies", json!({}), None).await {
             Ok(c) => (c, false),
-            Err(_) => (cdp.call("Network.getAllCookies", json!({}), Some(session)).await?, true),
+            Err(_) => (
+                cdp.call("Network.getAllCookies", json!({}), Some(session))
+                    .await?,
+                true,
+            ),
         };
         let Some(params) = crate::msal_key::persisted_key_cookies(&cookies, now) else {
             return anyhow::Ok(false);
         };
         if webview {
-            cdp.call("Network.setCookies", params, Some(session)).await?;
+            cdp.call("Network.setCookies", params, Some(session))
+                .await?;
         } else {
             cdp.call("Storage.setCookies", params, None).await?;
         }
@@ -1286,12 +1305,7 @@ fn unix_now() -> i64 {
 /// they are caught like always. When that sign-in is over too (sign-in frequency of the
 /// tenant), the page goes to the login and the sign-in watch takes over.
 /// At most once in a while: many requests fail together after the token ends.
-async fn renew_tokens(
-    cdp: &Cdp,
-    session: &str,
-    parker: &Parker,
-    url_rx: &watch::Receiver<String>,
-) {
+async fn renew_tokens(cdp: &Cdp, session: &str, parker: &Parker, url_rx: &watch::Receiver<String>) {
     // a parked tab gets its new tokens from the wake, it loads outlook anyway
     if parker.ensure_awake(cdp, session, url_rx).await {
         return;
@@ -1307,6 +1321,13 @@ async fn renew_tokens(
 
 /// not more reloads than this for new tokens
 const RENEW_EVERY: Duration = Duration::from_secs(90);
+
+/// The page did not answer at all: even its own abort in the fetch did not come.
+/// Only the devtools timeout of Runtime.evaluate, not a server text with "timed out".
+fn is_hang(e: &anyhow::Error) -> bool {
+    e.chain()
+        .any(|c| c.to_string() == "Runtime.evaluate timed out")
+}
 
 fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<String>, cmd: Command) {
     let (cdp, session, parker) = (page.cdp.clone(), page.session.clone(), page.parker.clone());
@@ -1399,7 +1420,7 @@ fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<Strin
                     crate::filter::is_personal_host(&host),
                     std::sync::atomic::Ordering::Relaxed,
                 );
-                let resp = fetch_in_page(
+                let resp = match fetch_in_page(
                     &cdp,
                     &session,
                     &cmd.req,
@@ -1407,7 +1428,16 @@ fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<Strin
                     &host,
                     loki_target.as_deref(),
                 )
-                .await?;
+                .await
+                {
+                    Ok(r) => r,
+                    Err(e) => {
+                        if is_hang(&e) {
+                            parker.reload_hung(&cdp, &session, &url_rx, RENEW_EVERY).await;
+                        }
+                        return Err(e);
+                    }
+                };
                 // presence on the host without region is refused: ask the config there
                 // which region this tenant has, keep it, and once more to that host
                 if let Some(target) = &loki_target
@@ -1462,6 +1492,15 @@ where
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_hang_reloads_the_page() {
+        let hang = anyhow::anyhow!("Runtime.evaluate timed out").context("mail text");
+        assert!(super::is_hang(&hang));
+        assert!(!super::is_hang(&anyhow::anyhow!(
+            "devtools: Inspected target navigated or closed"
+        )));
+        assert!(!super::is_hang(&anyhow::anyhow!("http 500")));
+    }
 
     #[test]
     fn a_shared_mailbox_takes_the_me_paths() {

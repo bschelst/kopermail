@@ -149,9 +149,53 @@ impl Shell {
             self.notice = Some(if on_page {
                 "Folder hidden".into()
             } else {
-                format!("\"{name}\" is hidden. Show it again in Settings > Account > Hidden folders")
+                format!(
+                    "\"{name}\" is hidden. Right-click the account > Hidden folders shows it again"
+                )
             });
+        } else {
+            // else the "is hidden" line of before stayed standing
+            self.notice = Some(format!("\"{name}\" is shown again"));
         }
+        cx.notify();
+    }
+
+    /// (id, name) of the hidden folders of a account, for its right-click menu. A folder
+    /// not in the cache (yet) still gets a line, else it could never come back.
+    pub(crate) fn hidden_folder_names(&self, account: &str) -> Vec<(String, String)> {
+        let folders = self
+            .folders_and_ranks(account)
+            .map(|(f, _)| f)
+            .unwrap_or(&[]);
+        let mut out: Vec<(String, String)> = self
+            .settings
+            .general
+            .hidden_of(account)
+            .into_iter()
+            .map(|id| {
+                let name = folders
+                    .iter()
+                    .find(|f| f.id == id)
+                    .map(|f| f.name.clone())
+                    .unwrap_or_else(|| "Folder not synced yet".to_owned());
+                (id, name)
+            })
+            .collect();
+        out.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+        out
+    }
+
+    /// Every hidden folder of the account back in the folder pane.
+    pub(crate) fn show_all_folders(&mut self, account: String, cx: &mut Context<Self>) {
+        self.update_settings(
+            move |st| {
+                for id in st.general.hidden_of(&account) {
+                    st.general.set_folder_hidden(&account, &id, false);
+                }
+            },
+            cx,
+        );
+        self.notice = Some("All folders are shown again".into());
         cx.notify();
     }
 

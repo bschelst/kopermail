@@ -120,6 +120,9 @@ pub(crate) struct ParkClock {
     /// the last reload for new tokens, per browser: one static for all accounts let
     /// the renew of one account wait on the other
     renewed: Option<Instant>,
+    /// the last reload of a page that hung: a own clock, a token reload just before
+    /// may not stop it (then every waiting request hung its 90 s again)
+    unstuck: Option<Instant>,
     /// a proxy blocks every park page, parking is off for this session
     refused: bool,
     /// which of PARK_PATHS: the next one after a proxy refused one
@@ -137,6 +140,7 @@ impl ParkClock {
             awake_since: now,
             told: false,
             renewed: None,
+            unstuck: None,
             refused: false,
             page: 0,
         }
@@ -147,9 +151,26 @@ impl ParkClock {
         PARK_PATHS.get(self.page).copied().unwrap_or(PARK_PATHS[0])
     }
 
+    /// True when a reload of a hanging page may go now, and counts it.
+    pub(crate) fn unstick_due(&mut self, now: Instant, every: Duration) -> bool {
+        if self
+            .unstuck
+            .is_some_and(|t| now.saturating_duration_since(t) < every)
+        {
+            return false;
+        }
+        self.unstuck = Some(now);
+        // the reload gives new tokens too
+        self.renewed = Some(now);
+        true
+    }
+
     /// True when a reload for new tokens may go now, and counts it.
     pub(crate) fn renew_due(&mut self, now: Instant, every: Duration) -> bool {
-        if self.renewed.is_some_and(|t| now.saturating_duration_since(t) < every) {
+        if self
+            .renewed
+            .is_some_and(|t| now.saturating_duration_since(t) < every)
+        {
             return false;
         }
         self.renewed = Some(now);
@@ -157,7 +178,12 @@ impl ParkClock {
     }
 
     /// Why the tab does not park now, None when it may.
-    pub(crate) fn why_awake(&self, now: Instant, page: PageKind, signed_in: bool) -> Option<String> {
+    pub(crate) fn why_awake(
+        &self,
+        now: Instant,
+        page: PageKind,
+        signed_in: bool,
+    ) -> Option<String> {
         if self.parked {
             return None;
         }
@@ -170,7 +196,10 @@ impl ParkClock {
         } else if self.refused {
             "a proxy blocks the park page, it is not tried any more".into()
         } else if self.fails > MAX_PARK_FAILS {
-            format!("parking failed {} times, it is not tried any more", self.fails)
+            format!(
+                "parking failed {} times, it is not tried any more",
+                self.fails
+            )
         } else if self.retry_at.is_some_and(|t| now < t) {
             "waiting to try again after a failed park".into()
         } else if now.saturating_duration_since(self.last_use) < PARK_DELAY {
@@ -181,7 +210,12 @@ impl ParkClock {
     }
 
     /// Once per awake stretch longer then STUCK_AWAKE: the reason, for the log.
-    pub(crate) fn stuck_awake(&mut self, now: Instant, page: PageKind, signed_in: bool) -> Option<String> {
+    pub(crate) fn stuck_awake(
+        &mut self,
+        now: Instant,
+        page: PageKind,
+        signed_in: bool,
+    ) -> Option<String> {
         // a proxy that blocks parking was told once already when it happened, it is
         // no fault to warn about every awake stretch
         if self.told
@@ -324,6 +358,33 @@ impl Parker {
     }
 
     /// Keep the tab from parking while the returned guard lives.
+    /// The page did not answer: load outlook again, never the park page (that fixes
+    /// nothing), never during a park or wake, max once per `every`.
+    pub(crate) async fn reload_hung(
+        &self,
+        cdp: &crate::cdp::Cdp,
+        session: &str,
+        url: &tokio::sync::watch::Receiver<String>,
+        every: Duration,
+    ) {
+        if page_kind(&url.borrow()) == PageKind::Parked {
+            return;
+        }
+        let _nav = self.nav.lock().await;
+        if page_kind(&url.borrow()) == PageKind::Parked
+            || !self.with_clock(|c| c.unstick_due(Instant::now(), every))
+        {
+            return;
+        }
+        tracing::warn!("outlook page did not answer, it loads again");
+        if let Err(e) = cdp
+            .call("Page.reload", serde_json::json!({}), Some(session))
+            .await
+        {
+            tracing::warn!("reload of the hanging page failed: {e:#}");
+        }
+    }
+
     /// A reload for new tokens may go now (one per RENEW_EVERY, for this browser).
     pub(crate) fn renew_due(&self, every: Duration) -> bool {
         self.with_clock(|c| c.renew_due(Instant::now(), every))
@@ -341,13 +402,19 @@ impl Parker {
 
     pub(crate) fn hold(&self) -> Hold {
         self.with_clock(|c| c.hold(Instant::now()));
-        Hold { parker: self.clone(), light: false }
+        Hold {
+            parker: self.clone(),
+            light: false,
+        }
     }
 
     /// For a request that can go on the token of the cache, parked or not.
     pub(crate) fn hold_light(&self) -> Hold {
         self.with_clock(ParkClock::hold_light);
-        Hold { parker: self.clone(), light: true }
+        Hold {
+            parker: self.clone(),
+            light: true,
+        }
     }
 
     fn is_parked(&self) -> bool {
@@ -373,7 +440,8 @@ impl Parker {
             return false;
         }
         let current = url_rx.borrow().clone();
-        let target = wake_url(&current, &self.start_url).unwrap_or_else(|| self.start_url.to_string());
+        let target =
+            wake_url(&current, &self.start_url).unwrap_or_else(|| self.start_url.to_string());
         let host = host_only(&target);
         tracing::info!("waking the hidden outlook tab ({host})");
         let started = Instant::now();
@@ -515,6 +583,20 @@ async fn document_complete(cdp: &Cdp, session: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_hang_reload_has_its_own_clock() {
+        let t0 = Instant::now();
+        let mut c = ParkClock::new(t0);
+        let every = Duration::from_secs(90);
+        // a token reload just now does not stop the reload of a hanging page
+        assert!(c.renew_due(t0, every));
+        assert!(c.unstick_due(t0, every));
+        assert!(!c.unstick_due(t0 + Duration::from_secs(10), every));
+        // that reload gave new tokens, no second reload for them right after
+        assert!(!c.renew_due(t0 + Duration::from_secs(10), every));
+        assert!(c.unstick_due(t0 + Duration::from_secs(91), every));
+    }
+
     fn quiet_clock() -> (ParkClock, Instant) {
         let start = Instant::now();
         (ParkClock::new(start), start + PARK_DELAY)
@@ -528,8 +610,14 @@ mod tests {
             page_kind("https://outlook.office.com.mcas.ms/mail/inbox"),
             PageKind::App
         );
-        assert_eq!(page_kind("https://outlook.cloud.microsoft/mail/"), PageKind::App);
-        assert_eq!(page_kind("https://outlook.office.com/owa/favicon.ico"), PageKind::Parked);
+        assert_eq!(
+            page_kind("https://outlook.cloud.microsoft/mail/"),
+            PageKind::App
+        );
+        assert_eq!(
+            page_kind("https://outlook.office.com/owa/favicon.ico"),
+            PageKind::Parked
+        );
         assert_eq!(
             page_kind("https://outlook.office.com.mcas.ms/owa/favicon.ico"),
             PageKind::Parked
@@ -542,25 +630,47 @@ mod tests {
         assert_eq!(page_kind("about:blank"), PageKind::Other);
         assert_eq!(page_kind("https://www.microsoft.com/en/"), PageKind::Other);
         // graph and delve are no app page, plain http neither
-        assert_eq!(page_kind("https://graph.microsoft.com/v1.0/me"), PageKind::Other);
-        assert_eq!(page_kind("http://outlook.office.com/mail/"), PageKind::Other);
-        assert_eq!(page_kind("https://outlook.office.com.evil.example/"), PageKind::Other);
+        assert_eq!(
+            page_kind("https://graph.microsoft.com/v1.0/me"),
+            PageKind::Other
+        );
+        assert_eq!(
+            page_kind("http://outlook.office.com/mail/"),
+            PageKind::Other
+        );
+        assert_eq!(
+            page_kind("https://outlook.office.com.evil.example/"),
+            PageKind::Other
+        );
     }
 
     #[test]
     fn park_and_wake_stay_on_the_same_origin() {
         assert_eq!(
-            park_url("https://outlook.office.com/mail/inbox/id/AAx?x=1", PARK_PATHS[0]).as_deref(),
+            park_url(
+                "https://outlook.office.com/mail/inbox/id/AAx?x=1",
+                PARK_PATHS[0]
+            )
+            .as_deref(),
             Some("https://outlook.office.com/owa/favicon.ico")
         );
         assert_eq!(
             park_url("https://outlook.office.com.mcas.ms/mail/", PARK_PATHS[1]).as_deref(),
             Some("https://outlook.office.com.mcas.ms/mail/olkerror.html")
         );
-        assert_eq!(park_url("https://login.microsoftonline.com/x", PARK_PATHS[0]), None);
-        assert_eq!(park_url("https://outlook.office.com/owa/favicon.ico", PARK_PATHS[0]), None);
+        assert_eq!(
+            park_url("https://login.microsoftonline.com/x", PARK_PATHS[0]),
+            None
+        );
+        assert_eq!(
+            park_url("https://outlook.office.com/owa/favicon.ico", PARK_PATHS[0]),
+            None
+        );
         // the second page counts as parked too, not as the app
-        assert_eq!(page_kind("https://outlook.office.com.mcas.ms/mail/olkerror.html"), PageKind::Parked);
+        assert_eq!(
+            page_kind("https://outlook.office.com.mcas.ms/mail/olkerror.html"),
+            PageKind::Parked
+        );
         let work = crate::START_URL;
         let personal = crate::PERSONAL_START_URL;
         assert_eq!(
@@ -606,7 +716,11 @@ mod tests {
         // a request that needed the app starts the quiet period again
         clock.hold(start + PARK_DELAY);
         clock.release(start + PARK_DELAY);
-        assert!(!clock.due(start + PARK_DELAY + Duration::from_secs(5), PageKind::App, true));
+        assert!(!clock.due(
+            start + PARK_DELAY + Duration::from_secs(5),
+            PageKind::App,
+            true
+        ));
     }
 
     #[test]
@@ -628,7 +742,9 @@ mod tests {
         // also hours later: no new try, and the reason says why
         let much_later = later + Duration::from_secs(24 * 3600);
         assert!(!clock.due(much_later, PageKind::App, true));
-        let why = clock.why_awake(much_later, PageKind::App, true).unwrap_or_default();
+        let why = clock
+            .why_awake(much_later, PageKind::App, true)
+            .unwrap_or_default();
         assert!(why.contains("proxy"), "{why}");
         // and no "awake for over 10 min" warning for it, it was said once
         assert_eq!(clock.stuck_awake(much_later, PageKind::App, true), None);
@@ -714,11 +830,18 @@ mod tests {
         let now = Instant::now();
         let mut clock = ParkClock::new(now);
         let _ = clock.hold(now);
-        assert_eq!(clock.stuck_awake(now + PARK_DELAY, PageKind::App, true), None);
+        assert_eq!(
+            clock.stuck_awake(now + PARK_DELAY, PageKind::App, true),
+            None
+        );
         let late = now + STUCK_AWAKE;
         let why = clock.stuck_awake(late, PageKind::App, true);
         assert!(why.is_some_and(|w| w.contains("hold")));
-        assert_eq!(clock.stuck_awake(late, PageKind::App, true), None, "only once");
+        assert_eq!(
+            clock.stuck_awake(late, PageKind::App, true),
+            None,
+            "only once"
+        );
         // a wake starts a new stretch
         clock.release(late);
         clock.woke(late);
@@ -727,6 +850,9 @@ mod tests {
         assert!(why.is_some_and(|w| w.contains("token")));
         // a tab that may park has no reason to tell
         let mut quiet = ParkClock::new(now);
-        assert_eq!(quiet.stuck_awake(now + STUCK_AWAKE, PageKind::App, true), None);
+        assert_eq!(
+            quiet.stuck_awake(now + STUCK_AWAKE, PageKind::App, true),
+            None
+        );
     }
 }

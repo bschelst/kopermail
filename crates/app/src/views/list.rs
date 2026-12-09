@@ -37,9 +37,9 @@ impl Shell {
             None if self.selected_folder.as_deref() == Some(crate::accounts::LOCAL_DRAFTS) => {
                 "Local drafts".into()
             }
-            None if self.in_search_folder() => {
-                self.search_folder_title().unwrap_or_else(|| "Search folder".into())
-            }
+            None if self.in_search_folder() => self
+                .search_folder_title()
+                .unwrap_or_else(|| "Search folder".into()),
             None => self
                 .selected_folder
                 .as_ref()
@@ -70,14 +70,20 @@ impl Shell {
         // the rows (before: a copy of the whole pick for every row, n x n with select all)
         *self.drag_cache.borrow_mut() =
             (self.selection.len() > 1).then(|| self.selection.iter().cloned().collect());
-        let fit = Rc::new(if columns { self.column_fit() } else { Vec::new() });
+        let fit = Rc::new(if columns {
+            self.column_fit()
+        } else {
+            Vec::new()
+        });
         let pal = *p;
         let row_fit = fit.clone();
         // only the rows on screen are built, the list measures them as they come in
-        let render = cx.processor(move |this: &mut Shell, ix: usize, _, cx| match items.get(ix) {
-            Some(item) => this.list_item(item, busy, columns, look, &row_fit, &pal, cx),
-            None => div().into_any_element(),
-        });
+        let render = cx.processor(
+            move |this: &mut Shell, ix: usize, _, cx| match items.get(ix) {
+                Some(item) => this.list_item(item, busy, columns, look, &row_fit, &pal, cx),
+                None => div().into_any_element(),
+            },
+        );
         let rows = gpui::list(self.list_state.clone(), render).size_full();
         let show_tabs = self.search_results.is_none() && self.list_focus() != store::Focus::All;
         let tab =
@@ -325,8 +331,22 @@ impl Shell {
             checking: !self.selection.is_empty(),
             checked: self.selection.contains(&m.id),
             drag_ids: self.drag_ids(&m.id),
+            account: self.all_inboxes_tag(&m.id),
         };
         message_row(i, m, selected, (count, open), &dots, look, face, p, cx).into_any_element()
+    }
+
+    /// All inboxes: name and colour of the account a mail comes from, else nothing.
+    /// Without it you could not see if a mail was for work or private.
+    fn all_inboxes_tag(&self, id: &str) -> Option<(SharedString, gpui::Hsla)> {
+        if self.selected_folder.as_deref() != Some(crate::accounts::ALL_INBOXES) {
+            return None;
+        }
+        let owner = self.mail_owner.get(id)?;
+        let color = self
+            .account_own_color(owner)
+            .unwrap_or_else(|| fallback_account_color(owner));
+        Some((SharedString::from(self.account_name_short(owner)), color))
     }
 
     /// like outlook: on Focused, one line for the unread mail in Other
@@ -446,7 +466,6 @@ impl Shell {
         out
     }
 
-
     /// The column names above the wide list (reading pane below or off), like outlook.
     fn wide_header(&self, p: &Palette) -> Option<Div> {
         if self.settings.mail.reading_pane == settings::ReadingPane::Right {
@@ -541,7 +560,41 @@ struct Face {
     checked: bool,
     /// what a drag of this row takes along
     drag_ids: Rc<[String]>,
+    /// All inboxes: the account the mail is from, its name and colour
+    account: Option<(SharedString, gpui::Hsla)>,
 }
+
+/// The account of a mail in All inboxes: a dot in its colour and its short name.
+fn account_tag(tag: &(SharedString, gpui::Hsla), p: &Palette) -> gpui::Div {
+    h_flex()
+        .flex_none()
+        .max_w(px(ACCOUNT_TAG_W))
+        .gap_1()
+        .items_center()
+        .child(div().flex_none().size_2().rounded_full().bg(tag.1))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .text_color(p.muted)
+                .child(tag.0.clone()),
+        )
+}
+
+/// An account without its own colour: always the same one of the palette for it,
+/// else all those accounts had the same grey dot.
+fn fallback_account_color(account: &str) -> gpui::Hsla {
+    let pal = super::ACCOUNT_PALETTE;
+    let n = account
+        .bytes()
+        .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
+    let (_, h, s, l) = pal[n as usize % pal.len()];
+    gpui::hsla(h, s, l, 1.)
+}
+
+/// a long account name gets cut here, the date stays readable
+const ACCOUNT_TAG_W: f32 = 140.;
 
 #[derive(Clone, Copy)]
 struct RowLook {
@@ -678,6 +731,7 @@ fn message_row(
                             )
                         }),
                 )
+                .children(face.account.as_ref().map(|t| account_tag(t, p)))
                 .child(
                     div()
                         .w(px(WIDE_DATE))
@@ -699,24 +753,27 @@ fn message_row(
                     .justify_between()
                     .gap_2()
                     .child(
-                        h_flex()
-                            .min_w_0()
-                            .gap_1()
-                            .children(chevron.take())
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .when(unread, |d| d.font_weight(FontWeight::BOLD))
-                                    .child(SharedString::from(who.clone())),
-                            ),
+                        h_flex().min_w_0().gap_1().children(chevron.take()).child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .when(unread, |d| d.font_weight(FontWeight::BOLD))
+                                .child(SharedString::from(who.clone())),
+                        ),
                     )
                     .child(
-                        div()
+                        h_flex()
                             .flex_none()
-                            .text_xs()
-                            .text_color(p.muted)
-                            .child(short_date(m.received, fmt)),
+                            .gap_2()
+                            .items_center()
+                            .children(face.account.as_ref().map(|t| account_tag(t, p)))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_xs()
+                                    .text_color(p.muted)
+                                    .child(short_date(m.received, fmt)),
+                            ),
                     ),
             )
             .child(subject_line)
@@ -812,12 +869,14 @@ pub(super) fn conv_chevron(
             cx.stop_propagation();
             this.toggle_conversation(&conv, cx);
         }))
-        .child(gpui_kit::component::Icon::new(if open {
-            IconName::ChevronDown
-        } else {
-            IconName::ChevronRight
-        })
-        .size(px(12.)))
+        .child(
+            gpui_kit::component::Icon::new(if open {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .size(px(12.)),
+        )
 }
 
 /// The number of mails in a conversation, a click opens or closes it like the arrow.
@@ -1273,9 +1332,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_account_without_colour_keeps_the_same_dot() {
+        let a = super::fallback_account_color("a1796229255512");
+        assert_eq!(a, super::fallback_account_color("a1796229255512"));
+        assert!(a.a > 0.99);
+    }
+
+    #[test]
     fn table_cells_in_a_preview_stay_apart() {
         assert_eq!(
-            list_preview("HARBOUR WEEKLY\u{2502}Issue 48\n\u{2500}\u{2500}\u{253c}\u{2500}\nNews").as_ref(),
+            list_preview("HARBOUR WEEKLY\u{2502}Issue 48\n\u{2500}\u{2500}\u{253c}\u{2500}\nNews")
+                .as_ref(),
             "HARBOUR WEEKLY Issue 48 News"
         );
     }

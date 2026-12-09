@@ -636,6 +636,7 @@ impl Shell {
         let removable = active != crate::accounts::PRIMARY;
         let offline_now = self.account_offline(&self.active_id);
         let view_page = super::shell::account_page(&self.kind_of(&self.active_id));
+        let hidden_now = self.hidden_folder_names(&self.active_id);
         div()
             .id("mailbox-head")
             .flex_1()
@@ -756,7 +757,15 @@ impl Shell {
                         )
                     })
                     .separator()
-                    .account_submenus(&color_this, &color_id, mute_now, color_now, window, cx)
+                    .account_submenus(
+                        &color_this,
+                        &color_id,
+                        mute_now,
+                        color_now,
+                        hidden_now.clone(),
+                        window,
+                        cx,
+                    )
             })
     }
 
@@ -1219,6 +1228,7 @@ impl Shell {
                             .general
                             .is_muted(&o.id, chrono::Utc::now().timestamp());
                         let offline_now = self.account_offline(&o.id);
+                        let hidden = self.hidden_folder_names(&o.id);
                         move |menu, window, cx| {
                             let offline_item = crate::offline::account_offline_item(
                                 this.clone(),
@@ -1289,7 +1299,15 @@ impl Shell {
                                     }),
                             )
                             .separator()
-                            .account_submenus(&this, &colored, muted, current, window, cx)
+                            .account_submenus(
+                                &this,
+                                &colored,
+                                muted,
+                                current,
+                                hidden.clone(),
+                                window,
+                                cx,
+                            )
                         }
                     })
                     .child(
@@ -1627,8 +1645,10 @@ impl Shell {
             h_flex()
                 .justify_between()
                 .px_2()
-                .pt_2()
-                .pb_1()
+                // 2 px less than the line of a other account: section_header has py_0p5
+                // itself. Else the tree jumped 4 px when All inboxes switched account
+                .pt(px(6.))
+                .pb(px(2.))
                 .child(self.mailbox_header(
                     "tree-head",
                     self.mailbox_title(),
@@ -2014,6 +2034,7 @@ pub(crate) trait AccountSubmenus {
         account: &str,
         muted: bool,
         color: Option<u8>,
+        hidden: Vec<(String, String)>,
         window: &mut Window,
         cx: &mut Context<PopupMenu>,
     ) -> Self;
@@ -2026,12 +2047,26 @@ impl AccountSubmenus for PopupMenu {
         account: &str,
         muted: bool,
         color: Option<u8>,
+        hidden: Vec<(String, String)>,
         window: &mut Window,
         cx: &mut Context<PopupMenu>,
     ) -> Self {
         let (t1, a1) = (this.clone(), account.to_owned());
         let (t2, a2) = (this.clone(), account.to_owned());
-        self.submenu_with_icon(
+        let (t3, a3) = (this.clone(), account.to_owned());
+        // only when something is hidden, else it is a empty submenu
+        let menu = if hidden.is_empty() {
+            self
+        } else {
+            self.submenu_with_icon(
+                Some(IconName::EyeOff.into()),
+                format!("Hidden folders ({})", hidden.len()),
+                window,
+                cx,
+                move |m, _, _| m.pipe_hidden(t3.clone(), a3.clone(), &hidden),
+            )
+        };
+        menu.submenu_with_icon(
             Some(IconName::BellOff.into()),
             "Notifications",
             window,
@@ -2045,6 +2080,48 @@ impl AccountSubmenus for PopupMenu {
             cx,
             move |m, _, _| m.pipe_colors(t2.clone(), a2.clone(), color),
         )
+    }
+}
+
+/// The hidden folders of a account, a click shows one again.
+trait PipeHidden {
+    fn pipe_hidden(
+        self,
+        this: gpui::WeakEntity<Shell>,
+        account: String,
+        hidden: &[(String, String)],
+    ) -> Self;
+}
+
+impl PipeHidden for PopupMenu {
+    fn pipe_hidden(
+        self,
+        this: gpui::WeakEntity<Shell>,
+        account: String,
+        hidden: &[(String, String)],
+    ) -> Self {
+        use gpui_kit::component::menu::PopupMenuItem;
+        let mut menu = self;
+        for (id, name) in hidden {
+            let (t, a, f) = (this.clone(), account.clone(), id.clone());
+            menu = menu.item(
+                PopupMenuItem::new(name.clone())
+                    .icon(IconName::Eye)
+                    .on_click(move |_, _, cx| {
+                        let (a, f) = (a.clone(), f.clone());
+                        let _ = t.update(cx, |s, cx| s.set_folder_hidden(a, f, false, cx));
+                    }),
+            );
+        }
+        if hidden.len() < 2 {
+            return menu;
+        }
+        let (t, a) = (this, account);
+        menu.separator()
+            .item(PopupMenuItem::new("Show all").on_click(move |_, _, cx| {
+                let a = a.clone();
+                let _ = t.update(cx, |s, cx| s.show_all_folders(a, cx));
+            }))
     }
 }
 

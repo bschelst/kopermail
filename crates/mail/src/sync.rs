@@ -359,10 +359,30 @@ async fn well_known_ranks(api: &impl MailApi) -> Vec<(String, u32)> {
                     ranks.push((id.to_owned(), rank));
                 }
             }
-            Err(e) => tracing::debug!("well-known folder {name}: {e:#}"),
+            Err(e) => tracing::info!("well-known folder {name}: {e:#}"),
         }
     }
     ranks
+}
+
+/// A well-known folder that did not answer this time (a hick-up of the server) keeps
+/// the id of the last sync, when that folder is still in the tree. Else the inbox lost
+/// its icon and its place on top till the next full sync.
+fn keep_known_ranks(
+    new: Vec<(String, u32)>,
+    old: &[(String, u32)],
+    folders: &[outlook_core::Folder],
+) -> Vec<(String, u32)> {
+    let mut out = new;
+    for (id, rank) in old {
+        let slot_free = !out.iter().any(|(i, r)| r == rank || i == id);
+        if slot_free && folders.iter().any(|f| &f.id == id) {
+            tracing::info!("well-known folder {rank} did not answer, the last one is kept");
+            out.push((id.clone(), *rank));
+        }
+    }
+    out.sort_by_key(|(_, r)| *r);
+    out
 }
 
 pub async fn sync(
@@ -395,7 +415,8 @@ pub async fn sync(
     if !complete {
         tracing::warn!("folder tree not complete, {} folders read", folders.len());
     }
-    let ranks = well_known_ranks(api).await;
+    let old_ranks = lock(store)?.folder_ranks().unwrap_or_default();
+    let ranks = keep_known_ranks(well_known_ranks(api).await, &old_ranks, &folders);
     let top_count = folders.iter().filter(|f| f.parent_id.is_none()).count();
     tracing::info!(
         "folder tree: {} folders, {top_count} on the top level",
@@ -496,6 +517,26 @@ mod tests {
     use super::*;
     use serde_json::{Value, json};
 
+    #[test]
+    fn a_well_known_folder_that_did_not_answer_keeps_its_rank() {
+        let f = |id: &str| outlook_core::Folder {
+            id: id.into(),
+            ..Default::default()
+        };
+        let tree = vec![f("in"), f("dr"), f("sent")];
+        let old = vec![
+            ("in".to_owned(), 0),
+            ("dr".to_owned(), 1),
+            ("gone".to_owned(), 2),
+        ];
+        // inbox did not answer this time, drafts did
+        let got = keep_known_ranks(vec![("dr".to_owned(), 1)], &old, &tree);
+        assert_eq!(got, vec![("in".to_owned(), 0), ("dr".to_owned(), 1)]);
+        // a new answer wins over the old id, a folder no more in the tree is not kept
+        let got = keep_known_ranks(vec![("sent".to_owned(), 0)], &old, &tree);
+        assert_eq!(got, vec![("sent".to_owned(), 0), ("dr".to_owned(), 1)]);
+    }
+
     struct Fake;
 
     impl MailApi for Fake {
@@ -563,7 +604,10 @@ mod tests {
         ]});
         let c = sent_counts(&list);
         assert_eq!(c.len(), 2);
-        assert_eq!((c[0].id.as_str(), c[0].count, c[0].subject.as_str()), ("a", 2, "Plan"));
+        assert_eq!(
+            (c[0].id.as_str(), c[0].count, c[0].subject.as_str()),
+            ("a", 2, "Plan")
+        );
         assert_eq!(c[1].count, 0);
         assert!(sent_counts(&json!([])).is_empty());
     }

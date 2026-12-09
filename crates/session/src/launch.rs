@@ -314,6 +314,22 @@ fn reap_mark(profile: &Path, add: bool) {
     }
 }
 
+/// A clean up that runs on a profile, for as long as this lives.
+struct ReapMark(PathBuf);
+
+impl ReapMark {
+    fn new(profile: &Path) -> Self {
+        reap_mark(profile, true);
+        Self(profile.to_path_buf())
+    }
+}
+
+impl Drop for ReapMark {
+    fn drop(&mut self) {
+        reap_mark(&self.0, false);
+    }
+}
+
 /// Wait till the clean up of a earlier browser on this profile is done, max a few
 /// seconds: a stuck one must not block the sign in forever.
 async fn wait_for_reap(profile: &Path) {
@@ -330,22 +346,19 @@ impl Drop for Launched {
         let Some(l) = self.leftovers.take() else {
             return;
         };
-        // mark before the kill, a new start can come while that runs
-        reap_mark(&l.profile, true);
+        // mark before the kill, a new start can come while that runs. The guard
+        // unmarks also on a panic in the reap or when the thread does not start
+        let mark = ReapMark::new(&l.profile);
         self.kill_blocking(Duration::from_millis(500));
         // a own thread: a drop may be on the runtime, this sleeps a bit
-        let profile = l.profile.clone();
-        let spawned = std::thread::Builder::new()
+        let _ = std::thread::Builder::new()
             .name("browser-leftovers".into())
             .spawn(move || {
+                let _mark = mark;
                 // the zygotes see their browser go only a moment later
                 std::thread::sleep(Duration::from_millis(500));
                 crate::leftovers::reap(&l.profile, &l.before);
-                reap_mark(&l.profile, false);
             });
-        if spawned.is_err() {
-            reap_mark(&profile, false);
-        }
     }
 }
 
@@ -420,6 +433,11 @@ pub(crate) fn session_switches(headless: bool) -> &'static [&'static str] {
         "--disable-background-networking",
         "--disable-component-update",
         "--disable-sync",
+        // after a sign-in the window is only minimized and keeps serving outlook: without
+        // these chrome froze that tab after a while, every mail open hung 90 s in a row
+        "--disable-renderer-backgrounding",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
     ];
     const HIDDEN: &[&str] = &[
         "--disable-background-networking",
@@ -863,6 +881,14 @@ mod tests {
         assert!(!reap_pending(&p));
         // a extra end never goes below zero
         reap_mark(&p, false);
+        assert!(!reap_pending(&p));
+        // the guard unmarks also when a panic unwinds trough it
+        let q = p.clone();
+        let _ = std::thread::spawn(move || {
+            let _m = ReapMark::new(&q);
+            panic!("reap failed");
+        })
+        .join();
         assert!(!reap_pending(&p));
     }
 
