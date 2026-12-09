@@ -202,6 +202,11 @@ pub struct Shell {
     pub(crate) keys_on_list: bool,
     /// mails sent while the account was offline, they go out when it is online again
     pub(crate) outbox: Vec<crate::outbox::Queued>,
+    /// outbox rows (account, row) of mails on the way now: a load of the outbox may
+    /// not take them in again, that sent them twice
+    pub(crate) sending_rows: std::collections::HashSet<(String, i64)>,
+    /// Settings > Mailbox on the server, and the quota for the bar under the folders
+    pub(crate) mailbox_storage: crate::mailbox_storage::MailboxStorage,
     /// tries the outbox again every few minutes while mails wait
     pub(crate) outbox_timer: Option<Task<()>>,
     /// the newest release on GitHub, see update_check
@@ -615,6 +620,8 @@ impl Shell {
             mail_note: None,
             keys_on_list: false,
             outbox: Vec::new(),
+            sending_rows: Default::default(),
+            mailbox_storage: Default::default(),
             outbox_timer: None,
             update: Default::default(),
             pending_ops: Vec::new(),

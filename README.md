@@ -997,9 +997,9 @@ Every release on the [Releases page](https://github.com/bschelst/kopermail/relea
 | Platform | Files |
 |---|---|
 | Linux | `.AppImage`, `.deb`, `.rpm`, Arch `.pkg.tar.zst`, `.flatpak`, plain `.tar.gz` |
-| Windows | `.zip` with `kopermail.exe`, for x64 and ARM64 (unzip it, then start the exe) |
+| Windows | `-setup.exe` for x64 and ARM64: one click, it installs for your own account without admin rights, adds Start menu and desktop shortcuts and opens Kopermail. Uninstall it under Settings > Apps, your mail and settings stay. Or the `.zip` with `kopermail.exe` (unzip it, then start the exe) |
 | macOS | `.zip` with `Kopermail.app` (Apple Silicon) |
-| Gateway | `kopermail-gateway-<version>-<os>`: `.tar.gz` for Linux and macOS, `.zip` with the `.exe` for Windows x64 and ARM64, `.apk` for Android 11 and newer |
+| Gateway | `kopermail-gateway-<version>-<os>`: `.tar.gz` for Linux and macOS, for Windows a one-click `-setup.exe` (no admin rights, it opens the setup of the gateway right after) or a `.zip` with the `.exe`, both for x64 and ARM64, `.apk` for Android 11 and newer |
 | Terminal | `kopermail-tui-<version>-<os>`: `.tar.gz` for Linux and macOS, `.zip` with the `.exe` for Windows x64 |
 
 For the Microsoft session you also need Microsoft Edge, Google Chrome or Chromium. A

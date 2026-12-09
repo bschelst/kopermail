@@ -458,6 +458,10 @@ pub struct General {
     pub folder_labels: Vec<crate::FolderLabel>,
     /// folders not shown in the pane and the Move to lists, per account by id
     pub hidden_folders: Vec<crate::HiddenFolder>,
+    /// colour and count of a folder in the pane, only here
+    pub folder_looks: Vec<crate::FolderLook>,
+    /// the order of folders between their brothers (Move up / Move down)
+    pub folder_order: Vec<crate::FolderOrder>,
     /// working hours, minutes from midnight; the calendar shades the rest
     pub work_start: u16,
     pub work_end: u16,
@@ -584,6 +588,8 @@ impl Default for General {
             account_labels: Vec::new(),
             folder_labels: Vec::new(),
             hidden_folders: Vec::new(),
+            folder_looks: Vec::new(),
+            folder_order: Vec::new(),
             work_start: DEFAULT_WORK_START,
             work_end: DEFAULT_WORK_END,
             work_days: vec![0, 1, 2, 3, 4],
@@ -1404,6 +1410,8 @@ impl Settings {
                 account_labels: self.general.account_labels.clone(),
                 folder_labels: self.general.folder_labels.clone(),
                 hidden_folders: self.general.hidden_folders.clone(),
+                folder_looks: self.general.folder_looks.clone(),
+                folder_order: self.general.folder_order.clone(),
                 muted: self.general.muted.clone(),
                 ..General::default()
             },
@@ -1537,6 +1545,8 @@ impl Settings {
                 hidden_folders: crate::net_folders::clean_hidden(
                     self.general.hidden_folders.clone(),
                 ),
+                folder_looks: crate::folder_look::clean_looks(self.general.folder_looks.clone()),
+                folder_order: crate::folder_look::clean_orders(self.general.folder_order.clone()),
                 // a manual proxy without a good address: the system one, like before
                 proxy_url: crate::net_folders::clean_proxy_url(&self.general.proxy_url),
                 proxy_mode: match self.general.proxy_mode {

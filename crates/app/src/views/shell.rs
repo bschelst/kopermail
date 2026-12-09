@@ -215,7 +215,7 @@ impl Shell {
                     resizable_panel()
                         .size(self.pane_size(Pane::Folders))
                         .size_range(pane_range(Pane::Folders))
-                        .child(self.folder_pane(p, cx)),
+                        .child(self.folder_pane_with_quota(p, cx)),
                 )
                 .child(resizable_panel().child(right))
                 .into_any_element()

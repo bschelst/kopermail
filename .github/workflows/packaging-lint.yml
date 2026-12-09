@@ -38,7 +38,7 @@ jobs:
             shellcheck=0.8.0-2 desktop-file-utils=0.26-1ubuntu3 appstream=0.15.2-2
 
       - name: shellcheck
-        run: shellcheck packaging/env.sh packaging/linux/*.sh packaging/linux/AppRun
+        run: shellcheck packaging/env.sh packaging/linux/*.sh packaging/linux/AppRun packaging/windows/*.sh
 
       - name: Desktop entry and AppStream metadata
         run: |

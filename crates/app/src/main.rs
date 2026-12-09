@@ -78,6 +78,8 @@ mod link;
 mod lock;
 mod lock_pattern;
 mod mail_ops;
+mod folder_look;
+mod mailbox_storage;
 mod mark_many;
 mod no_account;
 mod mail_view;
@@ -236,7 +238,7 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
             s.open_message(id.into(), cx);
         }
         // through open_section below, it makes the search box of the settings too
-        "settings" | "storage" | "storage-kept" | "storage-cleanup" | "about" => {}
+        "settings" | "storage" | "mailbox-storage" | "storage-kept" | "storage-cleanup" | "about" => {}
         "compose-rich" | "compose-preview" => {
             let body = "<h1>Sprint plan</h1><div>Hi team,</div><div><br></div>\
                 <div>Here is the <span style=\"color:#c50f1f\"><b>updated</b></span> plan, see the \
@@ -560,6 +562,7 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
     let section = match open.as_str() {
         "settings" => settings::Section::Appearance,
         "storage" => settings::Section::Storage,
+        "mailbox-storage" => settings::Section::MailboxStorage,
         "storage-kept" => settings::Section::StorageOffline,
         "storage-cleanup" => settings::Section::StorageCleanup,
         "about" => settings::Section::About,
@@ -751,6 +754,15 @@ fn main() -> Result<()> {
     if std::env::args_os().nth(1).is_some_and(|a| a == docpreview::WORKER_ARG) {
         std::process::exit(docpreview::run_worker());
     }
+    // the windows installer starts the exe with its own hook arguments, those end
+    // here; a exe from the zip is not installed and goes on as always. At a uninstall
+    // "start at login" goes too, else the Run key points to a exe that is gone
+    #[cfg(windows)]
+    velopack::VelopackApp::build()
+        .on_before_uninstall_fast_callback(|_| {
+            let _ = autostart::set(false);
+        })
+        .run();
     perf::start();
     // only print, no window and no second browser on the profile of the running one
     if std::env::args().any(|a| a == "--version" || a == "-V") {
@@ -880,6 +892,7 @@ fn main() -> Result<()> {
                 shell.update(cx, |s, cx| {
                     // mails that waited in the outbox of the open account from before
                     let id = s.active_id.clone();
+                    s.start_quota_checks(cx);
                     s.load_outbox(&id, cx);
                     s.load_pending(&id, cx);
                     s.load_local_drafts(&id, cx);

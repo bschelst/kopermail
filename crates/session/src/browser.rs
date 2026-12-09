@@ -1379,9 +1379,11 @@ fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<Strin
                 // Behind the defender proxy the parked page (olkerror.html) can not
                 // fetch: every request there hung till Runtime.evaluate timed out, and
                 // drafts, archive and people search all failed. There it wakes always
+                // the same when a request in this parked tab hung before (a gateway browser)
                 let parked_behind_proxy = || {
                     page_kind(&url_rx.borrow()) == crate::park::PageKind::Parked
-                        && page_host().is_some_and(|h| behind_cloud_app_proxy(&h).is_some())
+                        && (parker.parked_fetch_broken()
+                            || page_host().is_some_and(|h| behind_cloud_app_proxy(&h).is_some()))
                 };
                 if woke.is_none() && (attempt > 0 || ready().is_none() || parked_behind_proxy()) {
                     woke = Some(parker.hold());
@@ -1420,6 +1422,7 @@ fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<Strin
                     crate::filter::is_personal_host(&host),
                     std::sync::atomic::Ordering::Relaxed,
                 );
+                parker.thaw_if_due(&cdp, &session).await;
                 let resp = match fetch_in_page(
                     &cdp,
                     &session,

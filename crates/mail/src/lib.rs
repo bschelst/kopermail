@@ -60,6 +60,6 @@ pub use compose::{
     split_addresses, update,
 };
 pub use parse::{parse_body, parse_folders, parse_messages};
-pub use size::{MailboxSize, mailbox_size};
+pub use size::{MailboxSize, folder_sizes, mailbox_size, microsoft_quota};
 pub use sent_check::{OUTBOX_MARK_PROP, SentCheck, find_sent, valid_mark};
 pub use sync::{SentReactionCount, SyncLimits, SyncReport, fetch_older, sync};

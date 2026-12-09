@@ -21,6 +21,8 @@ use crate::filter::{behind_cloud_app_proxy, is_login_host, is_outlook_host};
 
 /// quiet this long (no request, no wake) before the tab is parked
 pub(crate) const PARK_DELAY: Duration = Duration::from_secs(90);
+/// how often a page is unfrozen before a request, see `Parker::thaw_if_due`
+const THAW_EVERY: Duration = Duration::from_secs(30);
 /// the static page the tab parks on: the icon of owa, a plain image of 8 kB without
 /// login. Not robots.txt, outlook sends that one to /mail/?realm=robots.txt (the
 /// whole app again).
@@ -123,6 +125,11 @@ pub(crate) struct ParkClock {
     /// the last reload of a page that hung: a own clock, a token reload just before
     /// may not stop it (then every waiting request hung its 90 s again)
     unstuck: Option<Instant>,
+    /// a request in the parked tab hung once: this session can not fetch from the park
+    /// page (a gateway browser did that), every request wakes the tab first from then
+    parked_fetch_broken: bool,
+    /// the last thaw of the page (see `thaw_if_due`)
+    thawed: Option<Instant>,
     /// a proxy blocks every park page, parking is off for this session
     refused: bool,
     /// which of PARK_PATHS: the next one after a proxy refused one
@@ -141,6 +148,8 @@ impl ParkClock {
             told: false,
             renewed: None,
             unstuck: None,
+            parked_fetch_broken: false,
+            thawed: None,
             refused: false,
             page: 0,
         }
@@ -162,6 +171,15 @@ impl ParkClock {
         self.unstuck = Some(now);
         // the reload gives new tokens too
         self.renewed = Some(now);
+        true
+    }
+
+    /// True when a thaw may go now, and counts it.
+    pub(crate) fn thaw_due(&mut self, now: Instant, every: Duration) -> bool {
+        if self.thawed.is_some_and(|t| now.saturating_duration_since(t) < every) {
+            return false;
+        }
+        self.thawed = Some(now);
         true
     }
 
@@ -368,6 +386,15 @@ impl Parker {
         every: Duration,
     ) {
         if page_kind(&url.borrow()) == PageKind::Parked {
+            // a reload of the park page fixes nothing: wake it, and wake it for every
+            // request from now. Else the inbox check hung each time, for ever
+            let first = self.with_clock(|c| !std::mem::replace(&mut c.parked_fetch_broken, true));
+            if first {
+                tracing::warn!(
+                    "a request in the parked tab hung: the tab wakes for every request now"
+                );
+            }
+            self.ensure_awake(cdp, session, url).await;
             return;
         }
         let _nav = self.nav.lock().await;
@@ -383,6 +410,33 @@ impl Parker {
         {
             tracing::warn!("reload of the hanging page failed: {e:#}");
         }
+    }
+
+    /// Before a request: unfreeze the page, at most once per THAW_EVERY. A hidden page
+    /// gets frozen by chromium after a while (the webview of the phone gateway did, with
+    /// a hidden window): timers, messages and fetch answers stop there, only a evaluate
+    /// still runs, so every request hung till its timeout and a reload helped for 3 min.
+    /// Frozen and then active again lets it run, that was tested on the phone.
+    pub(crate) async fn thaw_if_due(&self, cdp: &crate::cdp::Cdp, session: &str) {
+        if !self.with_clock(|c| c.thaw_due(Instant::now(), THAW_EVERY)) {
+            return;
+        }
+        for state in ["frozen", "active"] {
+            let set = cdp.call(
+                "Page.setWebLifecycleState",
+                serde_json::json!({ "state": state }),
+                Some(session),
+            );
+            if let Err(e) = set.await {
+                tracing::debug!("page lifecycle {state}: {e:#}");
+                return;
+            }
+        }
+    }
+
+    /// Requests can not go from the park page in this session (one hung there).
+    pub(crate) fn parked_fetch_broken(&self) -> bool {
+        self.with_clock(|c| c.parked_fetch_broken)
     }
 
     /// A reload for new tokens may go now (one per RENEW_EVERY, for this browser).
@@ -582,6 +636,20 @@ async fn document_complete(cdp: &Cdp, session: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thaw_goes_at_most_once_per_stretch() {
+        let t0 = Instant::now();
+        let mut c = ParkClock::new(t0);
+        // the first request thaws at once
+        assert!(c.thaw_due(t0, THAW_EVERY));
+        // the requests right after not, a burst does not freeze the page each time
+        assert!(!c.thaw_due(t0 + Duration::from_secs(5), THAW_EVERY));
+        assert!(c.thaw_due(t0 + THAW_EVERY, THAW_EVERY));
+        // its own clock: a reload or a token renew does not count for it
+        assert!(c.unstick_due(t0 + THAW_EVERY, Duration::from_secs(90)));
+        assert!(c.thaw_due(t0 + THAW_EVERY * 2, THAW_EVERY));
+    }
 
     #[test]
     fn a_hang_reload_has_its_own_clock() {

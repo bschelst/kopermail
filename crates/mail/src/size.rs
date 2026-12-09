@@ -91,31 +91,75 @@ async fn list(api: &impl MailApi, base: &str, hidden: &mut bool) -> Result<Value
 /// Sum over the whole folder tree. None when no folder had the size property, or the
 /// tree was too big to walk (a part of the size is worse than none).
 async fn folder_sum(api: &impl MailApi) -> Result<Option<MailboxSize>> {
+    Ok(folder_sizes(api).await?.map(|list| MailboxSize {
+        used: list.iter().fold(0u64, |a, (_, b)| a.saturating_add(*b)),
+        limit: None,
+    }))
+}
+
+/// The bytes of every folder (id, bytes), children included, for the storage page.
+/// None like `folder_sum`: no size property anywhere, or a tree too big to walk.
+pub async fn folder_sizes(api: &impl MailApi) -> Result<Option<Vec<(String, u64)>>> {
     let mut hidden = true;
     let top = list(api, &format!("{API}/mailfolders"), &mut hidden)
         .await
         .context("cannot list mail folders")?;
     let mut queue: std::collections::VecDeque<(String, u64, Option<u64>, u32)> =
         rows(&top).into_iter().map(|(i, k, b)| (i, k, b, 0)).collect();
-    let (mut used, mut seen, mut sized) = (0u64, 0usize, 0usize);
+    let mut out = Vec::new();
+    let mut seen = 0usize;
     while let Some((id, kids, bytes, level)) = queue.pop_front() {
         seen += 1;
         if seen > MAX_FOLDERS || (kids > 0 && level >= MAX_DEPTH) {
             tracing::warn!("folder sizes: tree too big or deep, no size");
             return Ok(None);
         }
-        if let Some(b) = bytes {
-            used = used.saturating_add(b);
-            sized += 1;
-        }
         if kids > 0 {
             let base = format!("{API}/mailfolders/{}/childfolders", encode_segment(&id));
             let body = list(api, &base, &mut hidden).await.context("cannot list child folders")?;
             queue.extend(rows(&body).into_iter().map(|(i, k, b)| (i, k, b, level + 1)));
         }
+        if let Some(b) = bytes {
+            out.push((id, b));
+        }
     }
-    tracing::debug!(folders = seen, sized, "mailbox size summed");
-    Ok((sized > 0).then_some(MailboxSize { used, limit: None }))
+    tracing::debug!(folders = seen, sized = out.len(), "folder sizes walked");
+    Ok((!out.is_empty()).then_some(out))
+}
+
+/// The quota of a microsoft mailbox, in bytes. The store properties "prohibit send and
+/// receive" (0x666A) and "prohibit send" (0x666E), in KB, read from the folder root.
+/// Not sure every server gives them there: None then, the page shows no percentage and
+/// the log says it.
+const QUOTA_FIELDS: &str = "$select=Id&$expand=SingleValueExtendedProperties($filter=PropertyId%20eq%20'Integer%200x666A'%20or%20PropertyId%20eq%20'Integer%200x666E')";
+
+pub async fn microsoft_quota(api: &impl MailApi) -> Option<u64> {
+    let url = format!("{API}/mailfolders/msgfolderroot?{QUOTA_FIELDS}");
+    match api.get_json(&url).await {
+        Ok(v) => {
+            let q = quota_of_root(&v);
+            tracing::info!("mailbox quota from the server: {}", q.map_or("none".into(), |b| format!("{b} bytes")));
+            q
+        }
+        Err(e) => {
+            tracing::info!("mailbox quota not readable: {e:#}");
+            None
+        }
+    }
+}
+
+/// exchange keeps "unlimited" as the biggest 32 bit number (or -1, that does not
+/// parse as a u64): no bar for that
+const QUOTA_UNLIMITED_KB: u64 = 0x7FFF_FFFF;
+
+/// The quota out of the root folder row: send-and-receive first, else send. 0 or
+/// "unlimited" is no quota.
+pub fn quota_of_root(row: &Value) -> Option<u64> {
+    ["0x666A", "0x666E"]
+        .iter()
+        .filter_map(|t| ext_number(row, t))
+        .find(|kb| *kb > 0 && *kb < QUOTA_UNLIMITED_KB)
+        .map(|kb| kb.saturating_mul(1024))
 }
 
 #[cfg(test)]
@@ -190,6 +234,44 @@ mod tests {
             Ok(json!({"value": [{"Id": "I", "ChildFolderCount": 0}]})),
         )]);
         assert_eq!(block_on(mailbox_size(&api, false)).unwrap(), None);
+    }
+
+    #[test]
+    fn every_folder_gets_its_own_size() {
+        let api = Routes::new(vec![
+            (
+                "/api/beta/me/mailfolders/P/childfolders",
+                Ok(json!({"value": [folder("C", 0, "30")]})),
+            ),
+            (
+                "/api/beta/me/mailfolders?",
+                Ok(json!({"value": [folder("I", 0, "100"), folder("P", 1, "20")]})),
+            ),
+        ]);
+        let mut got = block_on(folder_sizes(&api)).unwrap().unwrap();
+        got.sort();
+        assert_eq!(got, vec![("C".into(), 30), ("I".into(), 100), ("P".into(), 20)]);
+    }
+
+    #[test]
+    fn the_quota_comes_from_the_root_in_kb() {
+        let row = |a: Value, b: Value| json!({"Id": "r", "SingleValueExtendedProperties": [
+            {"PropertyId": "Integer 0x666a", "Value": a},
+            {"PropertyId": "Integer 0x666e", "Value": b}
+        ]});
+        // 2 GB send and receive wins over send
+        assert_eq!(quota_of_root(&row(json!("2075648"), json!("1992294"))), Some(2_075_648 * 1024));
+        // no send-and-receive: the send one
+        assert_eq!(quota_of_root(&row(json!("0"), json!(100))), Some(100 * 1024));
+        // unlimited or missing is no quota
+        assert_eq!(quota_of_root(&row(json!("2147483647"), json!("-1"))), None);
+        assert_eq!(quota_of_root(&json!({"Id": "r"})), None);
+    }
+
+    #[test]
+    fn a_broken_quota_answer_is_no_quota() {
+        let api = Routes::new(vec![("/api/beta/me/mailfolders/msgfolderroot", Err(403))]);
+        assert_eq!(block_on(microsoft_quota(&api)), None);
     }
 
     #[test]

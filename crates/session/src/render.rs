@@ -107,6 +107,18 @@ pub struct LinkBox {
     pub url: String,
 }
 
+/// Where a picture (<img>) is on the drawn mail, css px, as the browser drew it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PictureBox {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// pictures kept per mail, a newsletter full of spacers stays bounded
+const MAX_PICTURES: usize = 1_000;
+
 #[derive(Debug, Clone)]
 pub struct RenderedMail {
     pub png: Vec<u8>,
@@ -116,6 +128,8 @@ pub struct RenderedMail {
     pub links: Vec<LinkBox>,
     /// the text of the mail by line piece, in reading order, for selecting and copying
     pub text: Vec<TextBox>,
+    /// the pictures, in document order; empty when the mail was not drawn by the browser
+    pub pictures: Vec<PictureBox>,
     /// the mail cut at MAX_HEIGHT
     pub cut: bool,
 }
@@ -389,9 +403,9 @@ impl Renderer {
             .decode(shot["data"].as_str().context("no picture came back")?)
             .context("the picture is broken")?;
         let shot_ms = t.elapsed().as_millis();
-        let (links, text) = self.boxes(height).await.unwrap_or_else(|e| {
+        let (links, text, pictures) = self.boxes(height).await.unwrap_or_else(|e| {
             tracing::debug!("link and text boxes: {e:#}");
-            (Vec::new(), Vec::new())
+            (Vec::new(), Vec::new(), Vec::new())
         });
         tracing::info!(
             "render steps: laid out {laid} ms, picture {shot_ms} ms, boxes {} ms ({} kB html, \
@@ -405,6 +419,7 @@ impl Renderer {
             height,
             links,
             text,
+            pictures,
             cut: full > max_height || trimmed,
         })
     }
@@ -466,7 +481,7 @@ impl Renderer {
 
     /// Boxes of the <a href> elements: one snapshot of the page with all boxes in one
     /// call. A mail with 200 links took 400 calls the old way, that was a second.
-    async fn boxes(&self, height: u32) -> Result<(Vec<LinkBox>, Vec<TextBox>)> {
+    async fn boxes(&self, height: u32) -> Result<(Vec<LinkBox>, Vec<TextBox>, Vec<PictureBox>)> {
         match self
             .call(
                 "DOMSnapshot.captureSnapshot",
@@ -477,10 +492,11 @@ impl Renderer {
             Ok(snap) => Ok((
                 links_from_snapshot(&snap, height),
                 text_from_snapshot(&snap, height),
+                pictures_from_snapshot(&snap, height),
             )),
             Err(e) => {
                 tracing::debug!("snapshot for links: {e:#}");
-                Ok((self.links_one_by_one(height).await?, Vec::new()))
+                Ok((self.links_one_by_one(height).await?, Vec::new(), Vec::new()))
             }
         }
     }
@@ -607,6 +623,45 @@ fn links_from_snapshot(snap: &Value, height: u32) -> Vec<LinkBox> {
                 url: href.clone(),
             });
             if out.len() >= MAX_LINKS {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// The <img> boxes out of a DOMSnapshot, in document order. Same tables as the links:
+/// node names are string indexes, the layout lists boxes by node index.
+fn pictures_from_snapshot(snap: &Value, height: u32) -> Vec<PictureBox> {
+    let strings: Vec<&str> = snap["strings"]
+        .as_array()
+        .map(|l| l.iter().map(|v| v.as_str().unwrap_or_default()).collect())
+        .unwrap_or_default();
+    let Some(doc) = snap["documents"].as_array().and_then(|d| d.first()) else {
+        return Vec::new();
+    };
+    let names = doc["nodes"]["nodeName"].as_array().cloned().unwrap_or_default();
+    let is_img = |n: u64| {
+        names
+            .get(n as usize)
+            .and_then(Value::as_u64)
+            .and_then(|i| strings.get(i as usize))
+            .is_some_and(|s| s.eq_ignore_ascii_case("img"))
+    };
+    let layout = &doc["layout"];
+    let nodes = layout["nodeIndex"].as_array().cloned().unwrap_or_default();
+    let bounds = layout["bounds"].as_array().cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    for (n, b) in nodes.iter().zip(bounds.iter()) {
+        if !n.as_u64().is_some_and(is_img) {
+            continue;
+        }
+        let f = |k: usize| b.get(k).and_then(Value::as_f64).unwrap_or(0.) as f32;
+        let (x, y, w, h) = (f(0), f(1), f(2), f(3));
+        let fine = [x, y, w, h].iter().all(|v| v.is_finite());
+        if fine && w > 0. && h > 0. && y < height as f32 {
+            out.push(PictureBox { x, y, w, h });
+            if out.len() >= MAX_PICTURES {
                 break;
             }
         }
@@ -933,6 +988,28 @@ mod tests {
         assert_eq!(t[0].text, "Hello ");
         assert_eq!(t[1].text, "world");
         assert_eq!(t[1].y, 40.);
+    }
+
+    #[test]
+    fn pictures_come_from_the_snapshot() {
+        let snap = json!({
+            "strings": ["HTML", "IMG", "DIV", "img"],
+            "documents": [{
+                "nodes": { "nodeName": [0, 1, 2, 3] },
+                "layout": {
+                    "nodeIndex": [0, 1, 2, 3],
+                    "bounds": [[0, 0, 800, 900], [10, 400, 300, 120], [0, 0, 5, 5], [1, 2, 0, 4]]
+                }
+            }]
+        });
+        // the <img>, not the div, and not the one of zero wide
+        assert_eq!(
+            pictures_from_snapshot(&snap, 1000),
+            vec![PictureBox { x: 10., y: 400., w: 300., h: 120. }]
+        );
+        // below the drawn height it is cut
+        assert!(pictures_from_snapshot(&snap, 300).is_empty());
+        assert!(pictures_from_snapshot(&json!({}), 1000).is_empty());
     }
 
     #[test]

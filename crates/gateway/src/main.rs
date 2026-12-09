@@ -20,6 +20,14 @@ use gateway::{config, logging, server, status, tls, users};
 use gateway::{files, traffic};
 
 fn main() -> std::process::ExitCode {
+    // installer hooks first (windows). At a uninstall "start at login" goes too, else
+    // the Run key points to a exe that is gone
+    #[cfg(windows)]
+    velopack::VelopackApp::build()
+        .on_before_uninstall_fast_callback(|_| {
+            let _ = autostart::remove();
+        })
+        .run();
     match cli::run(std::env::args().skip(1).collect()) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {

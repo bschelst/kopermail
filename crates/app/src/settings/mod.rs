@@ -30,6 +30,7 @@ mod pages_more;
 mod privacy_page;
 mod senders_page;
 mod storage_page;
+mod mailbox_page;
 mod sync_rows;
 mod translate_rows;
 mod template_pages;
@@ -59,6 +60,7 @@ pub enum Section {
     Pgp,
     Smime,
     Storage,
+    MailboxStorage,
     StorageOffline,
     StorageCleanup,
     Regional,
@@ -91,6 +93,7 @@ impl Section {
             Self::Pgp => I::ShieldAlert,
             Self::Smime => I::ShieldCheck,
             Self::Storage => I::Archive,
+            Self::MailboxStorage => I::Server,
             Self::StorageOffline => I::CloudDownload,
             Self::StorageCleanup => I::Eraser,
             Self::Regional => I::Clock,
@@ -130,6 +133,9 @@ impl Section {
             Self::Pgp => "encrypt sign key gpg openpgp",
             Self::Smime => "encrypt sign certificate smime s/mime p12 pfx x509",
             Self::Storage => "storage disk usage space size cache location account local file backup export restore",
+            Self::MailboxStorage => {
+                "storage mailbox server quota full space size folder empty deleted items"
+            }
             Self::StorageOffline => {
                 "storage offline available folders accounts attachments files full texts opened mails kept cache"
             }
@@ -179,6 +185,7 @@ impl Section {
             Self::Pgp => "Encryption (PGP)",
             Self::Smime => "Encryption (S/MIME)",
             Self::Storage => "Disk usage",
+            Self::MailboxStorage => "Mailbox on the server",
             Self::StorageOffline => "Kept offline",
             Self::StorageCleanup => "Clean up",
             Self::Regional => "Regional",
@@ -221,6 +228,7 @@ const GROUPS: [(&str, &[Section]); 7] = [
     (
         "Storage",
         &[
+            Section::MailboxStorage,
             Section::Storage,
             Section::StorageOffline,
             Section::StorageCleanup,
@@ -393,6 +401,7 @@ impl Shell {
             Section::Agents => self.page_agents(p, cx),
             Section::Mcp => self.page_mcp(p, cx),
             Section::Storage => self.page_storage(p, cx),
+            Section::MailboxStorage => self.page_mailbox_storage(p, cx),
             Section::StorageOffline => self.page_storage_offline(p, cx),
             Section::StorageCleanup => self.page_storage_cleanup(p, cx),
             Section::Account => self.page_account(p, cx),
@@ -543,6 +552,7 @@ impl Shell {
                 self.refresh_storage_stats_async(cx);
                 self.refresh_account_sizes(cx);
             }
+            Section::MailboxStorage => self.open_mailbox_storage(cx),
             Section::StorageOffline => self.count_offline_folders(cx),
             Section::StorageCleanup => self.refresh_storage_stats_async(cx),
             Section::AutoReplies => self.open_auto_replies(window, cx),

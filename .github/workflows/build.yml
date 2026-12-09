@@ -229,6 +229,21 @@ jobs:
           path: target/release/kopermail-gateway.exe
           if-no-files-found: error
 
+      # vpk (the installer tool) runs on .NET, not on every runner image
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+
+      # one-click setup.exe for the mail program and the gateway (Velopack, per user, no admin)
+      - name: Installers
+        run: packaging/windows/build-installers.sh x64
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kopermail-installers-windows-amd64
+          path: packaging/windows/output/*-setup.exe
+          if-no-files-found: error
+
       # kopermail-tui: mail in the terminal. Not required yet, a failed build only
       # leaves its download out of the release
       - name: Build tui
@@ -287,6 +302,21 @@ jobs:
         with:
           name: kopermail-gateway-windows-arm64
           path: target/release/kopermail-gateway.exe
+          if-no-files-found: error
+
+      # vpk (the installer tool) runs on .NET, not on every runner image
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+
+      # one-click setup.exe for the mail program and the gateway (Velopack, per user, no admin)
+      - name: Installers
+        run: packaging/windows/build-installers.sh arm64
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kopermail-installers-windows-arm64
+          path: packaging/windows/output/*-setup.exe
           if-no-files-found: error
 
   macos:
@@ -529,6 +559,13 @@ jobs:
           done
           take_zip dist/kopermail-gateway-windows-amd64/kopermail-gateway.exe "release/kopermail-gateway-$ver-windows-amd64.zip" "gateway-windows-amd64"
           take_zip dist/kopermail-gateway-windows-arm64/kopermail-gateway.exe "release/kopermail-gateway-$ver-windows-arm64.zip" "gateway-windows-arm64"
+          # the windows installers, two per architecture (mail program and gateway)
+          for arch in amd64 arm64; do
+            take "dist/kopermail-installers-windows-$arch/kopermail-$ver-windows-$arch-setup.exe" \
+              "release/kopermail-$ver-windows-$arch-setup.exe" "installer-windows-$arch"
+            take "dist/kopermail-installers-windows-$arch/kopermail-gateway-$ver-windows-$arch-setup.exe" \
+              "release/kopermail-gateway-$ver-windows-$arch-setup.exe" "gateway-installer-windows-$arch"
+          done
           take dist/kopermail-gateway-android/kopermail-gateway.apk "release/kopermail-gateway-$ver-android.apk" "gateway-android"
           # the tui is optional for now: not there is a warning, no missing asset
           for os in linux-amd64 macos-arm64; do

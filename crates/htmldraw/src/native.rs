@@ -141,6 +141,7 @@ pub fn layout(html: &str, width: u32) -> Result<Page> {
             height,
             links,
             text,
+            pictures: Vec::new(),
             cut,
         },
         items: walk.items,

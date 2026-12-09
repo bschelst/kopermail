@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Right click on a picture in a drawn mail: view, copy or save it. A double click
-//! shows it in the viewer. Only the native drawn mail knows where its pictures are,
-//! the one big picture of the old engine not.
+//! shows it in the viewer. The native drawn mail knows where its pictures are, for a
+//! mail the browser drew its own picture boxes say it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -41,6 +41,27 @@ impl Drawn {
     pub fn picture_map(&self) -> Option<&Native> {
         self.native.as_ref().or_else(|| self.side.laid.get().map(|n| &**n))
     }
+
+    /// Where the hand cursor goes: the boxes of the browser when it drew the mail, they
+    /// are where the pictures are seen
+    pub fn hand_boxes(&self, w: f32, h: f32) -> Vec<(f32, f32, f32, f32)> {
+        if self.native.is_none() && !self.mail.pictures.is_empty() {
+            return browser_boxes(&self.mail.pictures, w, h);
+        }
+        self.picture_map().map(|n| picture_boxes(&n.items, w, h)).unwrap_or_default()
+    }
+
+    /// The own copy of the picture under a point (css px), for copy and save. For a
+    /// browser drawn mail only when the side layout has the same picture.
+    pub fn picture_under(&self, x: f32, y: f32) -> Option<Arc<Image>> {
+        let n = self.picture_map()?;
+        let i = if self.native.is_none() && !self.mail.pictures.is_empty() {
+            same_picture(&n.items, &box_at(&self.mail.pictures, x, y)?)?
+        } else {
+            picture_at(&n.items, x, y)?
+        };
+        n.pictures.get(i).cloned()
+    }
 }
 
 /// The picture under a point of the page (css px), the top one when they overlap.
@@ -63,21 +84,120 @@ pub fn on_link(links: &[session::LinkBox], x: f32, y: f32) -> bool {
     links.iter().any(|l| x >= l.x && x <= l.x + l.w && y >= l.y && y <= l.y + l.h)
 }
 
+/// The browser box of the picture under a point, the top one when they overlap.
+pub fn box_at(boxes: &[session::PictureBox], x: f32, y: f32) -> Option<session::PictureBox> {
+    boxes
+        .iter()
+        .rev()
+        .find(|b| x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)
+        .copied()
+}
+
+/// size difference (css px) still seen as the same picture
+const SAME_SIZE: f32 = 2.;
+
+/// The picture of the side layout that is the browser picture `b`: same size, the
+/// nearest one when more have that size. The place itself can differ, that is the bug
+/// this is for.
+pub fn same_picture(items: &[Item], b: &session::PictureBox) -> Option<usize> {
+    items
+        .iter()
+        .filter_map(|it| match it {
+            Item::Image { x, y, w, h, picture }
+                if (w - b.w).abs() <= SAME_SIZE && (h - b.h).abs() <= SAME_SIZE =>
+            {
+                Some(((x - b.x).abs() + (y - b.y).abs(), *picture))
+            }
+            _ => None,
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, p)| p)
+}
+
+/// biggest cut out (device px a side), a wrong box can not ask for a giant buffer
+const MAX_CUT: u32 = 8_000;
+
+/// The box `b` (css px) out of the drawn mail png as its own png. Reads the rows one by
+/// one and keeps only the ones of the box: the whole mail decoded was 200 MB.
+pub fn cut_out(png_bytes: &[u8], css_width: u32, b: &session::PictureBox) -> anyhow::Result<Vec<u8>> {
+    use anyhow::{Context as _, bail};
+    let mut dec = png::Decoder::new(std::io::Cursor::new(png_bytes));
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = dec.read_info().context("the drawn mail is no png")?;
+    let (pw, ph, interlaced) = {
+        let i = reader.info();
+        (i.width, i.height, i.interlaced)
+    };
+    if interlaced || css_width == 0 {
+        bail!("drawn mail can not be read by row");
+    }
+    let channels = match reader.output_color_type().0 {
+        png::ColorType::Rgba => 4,
+        png::ColorType::Rgb => 3,
+        png::ColorType::GrayscaleAlpha => 2,
+        png::ColorType::Grayscale => 1,
+        other => bail!("drawn mail in {other:?}"),
+    };
+    let scale = pw as f32 / css_width as f32;
+    let px = |v: f32, max: u32| ((v * scale).round().max(0.) as u32).min(max);
+    let (x0, y0) = (px(b.x, pw), px(b.y, ph));
+    let (x1, y1) = (px(b.x + b.w, pw), px(b.y + b.h, ph));
+    let (w, h) = (x1.saturating_sub(x0), y1.saturating_sub(y0));
+    if w == 0 || h == 0 || w > MAX_CUT || h > MAX_CUT {
+        bail!("picture box {w}x{h} does not fit the drawn mail");
+    }
+    let mut out = image::RgbaImage::new(w, h);
+    for row_y in 0..y1 {
+        let row = reader.next_row()?.context("drawn mail ended early")?;
+        if row_y < y0 {
+            continue;
+        }
+        let data = row.data();
+        for cx in 0..w {
+            let at = (x0 + cx) as usize * channels;
+            let Some(p) = data.get(at..at + channels) else { break };
+            let rgba = match channels {
+                4 => [p[0], p[1], p[2], p[3]],
+                3 => [p[0], p[1], p[2], 255],
+                2 => [p[0], p[0], p[0], p[1]],
+                _ => [p[0], p[0], p[0], 255],
+            };
+            out.put_pixel(cx, row_y - y0, image::Rgba(rgba));
+        }
+    }
+    let mut png_out = Vec::new();
+    out.write_to(&mut std::io::Cursor::new(&mut png_out), image::ImageFormat::Png)?;
+    Ok(png_out)
+}
+
 /// a picture shown smaller than this is a spacer or a counter, not in the row
 const TINY: f32 = 12.;
 
 /// Where the pictures are on the page (x, y, w, h), kept inside the page of `w` by
 /// `h`, tiny ones left out: they get the hand cursor.
 pub fn picture_boxes(items: &[Item], w: f32, h: f32) -> Vec<(f32, f32, f32, f32)> {
-    items
-        .iter()
-        .filter_map(|it| match it {
-            Item::Image { x, y, w: iw, h: ih, .. } if *iw >= TINY && *ih >= TINY => {
-                let (x0, y0) = (x.clamp(0., w), y.clamp(0., h));
-                let (x1, y1) = ((x + iw).clamp(0., w), (y + ih).clamp(0., h));
-                (x1 - x0 >= 1. && y1 - y0 >= 1.).then_some((x0, y0, x1 - x0, y1 - y0))
-            }
-            _ => None,
+    let raw = items.iter().filter_map(|it| match it {
+        Item::Image { x, y, w, h, .. } => Some((*x, *y, *w, *h)),
+        _ => None,
+    });
+    hand_boxes(raw, w, h)
+}
+
+/// The same for the boxes the browser gave.
+pub fn browser_boxes(boxes: &[session::PictureBox], w: f32, h: f32) -> Vec<(f32, f32, f32, f32)> {
+    hand_boxes(boxes.iter().map(|b| (b.x, b.y, b.w, b.h)), w, h)
+}
+
+fn hand_boxes(
+    raw: impl Iterator<Item = (f32, f32, f32, f32)>,
+    w: f32,
+    h: f32,
+) -> Vec<(f32, f32, f32, f32)> {
+    raw.filter(|(_, _, iw, ih)| *iw >= TINY && *ih >= TINY)
+        .filter_map(|(x, y, iw, ih)| {
+            let (x0, y0) = (x.clamp(0., w), y.clamp(0., h));
+            let (x1, y1) = ((x + iw).clamp(0., w), (y + ih).clamp(0., h));
+            (x1 - x0 >= 1. && y1 - y0 >= 1.).then_some((x0, y0, x1 - x0, y1 - y0))
         })
         .collect()
 }
@@ -163,7 +283,7 @@ impl Shell {
         let Some(d) = self.mail_view.current().filter(|_| !self.mail_view.text_only).cloned() else {
             return false;
         };
-        let (Some(n), Some(origin)) = (d.picture_map(), self.find.page_origin.get()) else {
+        let Some(origin) = self.find.page_origin.get() else {
             return false;
         };
         let at = pos - origin;
@@ -171,9 +291,35 @@ impl Shell {
         if skip_links && on_link(&d.mail.links, x, y) {
             return false;
         }
-        let Some(i) = picture_at(&n.items, x, y) else {
-            return false;
+        // drawn by the own engine: its own map is right
+        if let Some(n) = d.native.as_ref() {
+            return self.open_from_map(n, picture_at(&n.items, x, y), window, cx);
+        }
+        // drawn by the browser: its own boxes say where the pictures are. The side
+        // layout can put them else where (a table did), then a click missed
+        let Some(b) = box_at(&d.mail.pictures, x, y) else {
+            // a mail from before the boxes were kept: only the side layout
+            let Some(n) = d.side.laid.get() else { return false };
+            return self.open_from_map(n, picture_at(&n.items, x, y), window, cx);
         };
+        if let Some(n) = d.side.laid.get()
+            && let Some(i) = same_picture(&n.items, &b)
+        {
+            return self.open_from_map(n, Some(i), window, cx);
+        }
+        self.open_cut_out(d.image.clone(), d.mail.width, b, window, cx);
+        true
+    }
+
+    /// The picture `i` of a laid out mail to the viewer, with the others of the mail.
+    fn open_from_map(
+        &mut self,
+        n: &Native,
+        i: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(i) = i else { return false };
         let (row, ix) = viewer_order(&n.items, i);
         let pics: Vec<crate::picviewer::ViewerPic> = row
             .iter()
@@ -187,6 +333,37 @@ impl Shell {
         (self.mail_drag, self.mail_pts, self.mail_dragged) = (None, None, false);
         self.open_viewer(pics, ix, window, cx);
         true
+    }
+
+    /// No own copy of the picture: cut it out of the drawn mail, what is seen is shown.
+    /// In the background, a long mail is a big png.
+    fn open_cut_out(
+        &mut self,
+        page: Arc<Image>,
+        css_width: u32,
+        b: session::PictureBox,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        (self.mail_drag, self.mail_pts, self.mail_dragged) = (None, None, false);
+        let work = cx
+            .background_executor()
+            .spawn(async move { cut_out(&page.bytes, css_width, &b) });
+        cx.spawn_in(window, async move |this, cx| {
+            let png = match work.await {
+                Ok(png) => png,
+                Err(e) => {
+                    tracing::info!("picture out of the drawn mail: {e:#}");
+                    return;
+                }
+            };
+            let pic = crate::picviewer::ViewerPic {
+                name: "picture-1.png".into(),
+                source: crate::picviewer::PicSource::Bytes(Arc::new(png)),
+            };
+            let _ = this.update_in(cx, |s, window, cx| s.open_viewer(vec![pic], 0, window, cx));
+        })
+        .detach();
     }
 
     pub fn copy_mail_picture(&mut self, image: Arc<Image>, cx: &mut Context<Self>) {
@@ -256,5 +433,63 @@ mod tests {
         assert_eq!(viewer_order(&items, 3), (vec![2, 3, 0], 1));
         // not on the page at all: first
         assert_eq!(viewer_order(&items, 9), (vec![9, 2, 0], 0));
+    }
+
+    fn pb(x: f32, y: f32, w: f32, h: f32) -> session::PictureBox {
+        session::PictureBox { x, y, w, h }
+    }
+
+    #[test]
+    fn a_browser_picture_is_found_where_the_browser_drew_it() {
+        let boxes = [pb(0., 0., 100., 100.), pb(10., 10., 20., 20.)];
+        // the top one wins
+        assert_eq!(box_at(&boxes, 15., 15.), Some(boxes[1]));
+        assert_eq!(box_at(&boxes, 50., 50.), Some(boxes[0]));
+        assert_eq!(box_at(&boxes, 150., 50.), None);
+    }
+
+    #[test]
+    fn the_side_layout_picture_is_matched_by_size_not_place() {
+        let items = vec![
+            Item::Image { x: 0., y: 900., w: 300., h: 120., picture: 4 },
+            Item::Image { x: 0., y: 50., w: 40., h: 40., picture: 1 },
+        ];
+        // the side layout put it 500 px lower than the browser, still the same picture
+        assert_eq!(same_picture(&items, &pb(10., 400., 301., 119.)), Some(4));
+        // no picture of that size: nothing, the cut out is used then
+        assert_eq!(same_picture(&items, &pb(10., 400., 200., 120.)), None);
+    }
+
+    fn page_png(w: u32, h: u32) -> Vec<u8> {
+        // each pixel says where it is: red = x, green = y
+        let img = image::RgbaImage::from_fn(w, h, |x, y| image::Rgba([x as u8, y as u8, 0, 255]));
+        let mut out = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_picture_is_cut_out_of_the_drawn_mail() {
+        // drawn at scale 2: 100 css px wide is a png of 200
+        let png = page_png(200, 120);
+        let cut = cut_out(&png, 100, &pb(10., 20., 5., 4.)).unwrap();
+        let img = image::load_from_memory(&cut).unwrap().to_rgba8();
+        assert_eq!(img.dimensions(), (10, 8));
+        assert_eq!(img.get_pixel(0, 0).0, [20, 40, 0, 255]);
+        assert_eq!(img.get_pixel(9, 7).0, [29, 47, 0, 255]);
+    }
+
+    #[test]
+    fn a_bad_box_or_page_gives_an_error_not_a_crash() {
+        let png = page_png(200, 120);
+        // outside the page
+        assert!(cut_out(&png, 100, &pb(500., 500., 5., 5.)).is_err());
+        // past the bottom: cut at the page end
+        let cut = cut_out(&png, 100, &pb(0., 50., 10., 100.)).unwrap();
+        let img = image::load_from_memory(&cut).unwrap().to_rgba8();
+        assert_eq!(img.dimensions(), (20, 20));
+        assert!(cut_out(b"no png", 100, &pb(0., 0., 5., 5.)).is_err());
+        assert!(cut_out(&png, 0, &pb(0., 0., 5., 5.)).is_err());
+        assert!(cut_out(&png, 100, &pb(f32::NAN, 0., 5., 5.)).is_err());
     }
 }

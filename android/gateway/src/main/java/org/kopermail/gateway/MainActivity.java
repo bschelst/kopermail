@@ -67,6 +67,8 @@ public final class MainActivity extends Activity {
     private boolean hasUsers;
     private Button copyAddress;
     private Button copyFingerprint;
+    private TextView batteryNote;
+    private Button battery;
     /** what the copy buttons give, null when there is nothing (no wi-fi, no certificate) */
     private String address;
     private String fingerprint;
@@ -260,7 +262,61 @@ public final class MainActivity extends Activity {
         s.addView(mobileSwitch(), spaced(full()));
         s.addView(lockSwitch(), spaced(full()));
         s.addView(bootSwitch(), spaced(full()));
+        s.addView(batteryRow(), spaced(full()));
         return s;
+    }
+
+    /**
+     * Android stops apps with a restricted battery while the screen is off: the pages of
+     * the sessions then answer kopermail no more. The button opens the place to set it to
+     * unrestricted, the text says how it is now.
+     */
+    private View batteryRow() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        batteryNote = new TextView(this);
+        batteryNote.setTextSize(14);
+        box.addView(batteryNote, full());
+        battery = button("Battery settings", false);
+        battery.setOnClickListener(v -> openBatterySettings());
+        LinearLayout r = row();
+        r.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        r.addView(battery, wrap());
+        box.addView(r, spaced(full()));
+        refreshBattery();
+        return box;
+    }
+
+    private boolean batteryFree() {
+        android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private void refreshBattery() {
+        if (batteryNote == null) return;
+        boolean free = batteryFree();
+        batteryNote.setText(free
+                ? "Battery: unrestricted. The gateway keeps running with the screen off."
+                : "Battery: restricted. With the screen off Android can stop the gateway, "
+                        + "mail in Kopermail then hangs. Set it to Unrestricted.");
+        batteryNote.setTextColor(free ? MUTED : ACCENT);
+        battery.setText(free ? "Battery settings" : "Allow unrestricted battery");
+    }
+
+    /** the question of android itself when it is restricted, else the app settings */
+    private void openBatterySettings() {
+        android.net.Uri me = android.net.Uri.parse("package:" + getPackageName());
+        Intent ask = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, me);
+        Intent app = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, me);
+        try {
+            startActivity(batteryFree() ? app : ask);
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
+            try {
+                startActivity(app);
+            } catch (android.content.ActivityNotFoundException missing) {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            }
+        }
     }
 
     /** off by default: on mobile data the gateway pauses itself, on wi-fi it goes on */
@@ -837,6 +893,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         // checked again each time, the user comes back from the settings
         refreshUsers();
+        refreshBattery();
         main.post(refresher);
     }
 

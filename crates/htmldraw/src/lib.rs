@@ -68,6 +68,7 @@ pub fn draw(html: &str, width: u32, scale: f32) -> Result<RenderedMail> {
         height,
         links,
         text,
+        pictures: Vec::new(),
         cut,
     })
 }

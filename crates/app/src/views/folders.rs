@@ -37,12 +37,19 @@ pub(crate) struct FolderMenuInfo {
 
 /// Folders in tree order with their depth. Orphans (parent not synced) go to the top.
 pub(crate) fn tree(folders: &[Folder]) -> Vec<(usize, &Folder)> {
+    tree_ordered(folders, &[])
+}
+
+/// The tree with the brothers in the order of the user (Move up / Move down), the
+/// ones not in `order` after, as always.
+pub(crate) fn tree_ordered<'a>(folders: &'a [Folder], order: &[String]) -> Vec<(usize, &'a Folder)> {
     let known = |id: &str| folders.iter().any(|f| f.id == id);
     let mut out = Vec::with_capacity(folders.len());
     fn walk<'a>(
         f: &'a Folder,
         depth: usize,
         all: &'a [Folder],
+        order: &[String],
         out: &mut Vec<(usize, &'a Folder)>,
     ) {
         out.push((depth, f));
@@ -54,17 +61,36 @@ pub(crate) fn tree(folders: &[Folder]) -> Vec<(usize, &Folder)> {
             .filter(|c| c.parent_id.as_deref() == Some(f.id.as_str()))
             .collect();
         kids.sort_by_key(|c| c.name.to_lowercase());
+        settings::sort_by_order(&mut kids, order, |c| c.id.as_str());
         for k in kids {
-            walk(k, depth + 1, all, out);
+            walk(k, depth + 1, all, order, out);
         }
     }
-    for f in folders
+    let mut roots: Vec<&Folder> = folders
         .iter()
         .filter(|f| f.parent_id.as_deref().is_none_or(|p| !known(p)))
-    {
-        walk(f, 0, folders, &mut out);
+        .collect();
+    settings::sort_by_order(&mut roots, order, |f| f.id.as_str());
+    for f in roots {
+        walk(f, 0, folders, order, &mut out);
     }
     out
+}
+
+/// The brothers of a folder (it self too) in the order the pane shows them.
+pub(crate) fn siblings_in_pane(folders: &[Folder], order: &[String], id: &str) -> Vec<String> {
+    let known = |x: &str| folders.iter().any(|f| f.id == x);
+    // a parent that is not synced counts as top, like tree() does
+    let parent_of = |f: &Folder| f.parent_id.clone().filter(|p| known(p));
+    let Some(me) = folders.iter().find(|f| f.id == id) else {
+        return Vec::new();
+    };
+    let parent = parent_of(me);
+    tree_ordered(folders, order)
+        .into_iter()
+        .filter(|(_, f)| parent_of(f) == parent)
+        .map(|(_, f)| f.id.clone())
+        .collect()
 }
 
 impl Shell {
@@ -260,10 +286,15 @@ impl Shell {
         account: String,
         local: (bool, bool, bool),
         info: &FolderMenuInfo,
+        window: &mut Window,
+        cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
         // no numbers on top: the Statistics item below shows them, twice was too much
         let local_id = id.clone();
         let local_this = this.clone();
+        // inbox, sent and the other well-known ones: no rename, move or delete, like outlook
+        let fixed = !local.2;
+        let (look_id, look_this, look_acct) = (id.clone(), this.clone(), account.clone());
         let item =
             |label: &'static str,
              icon: IconName,
@@ -288,9 +319,14 @@ impl Shell {
             IconName::FolderPlus,
             |s, id, w, cx| s.begin_folder_edit(FolderEditTarget::New { parent: Some(id) }, w, cx),
         ))
-        .item(item("Rename", IconName::Pencil, |s, id, w, cx| {
-            s.begin_folder_edit(FolderEditTarget::Rename { id }, w, cx)
-        }))
+        .item(
+            item("Rename", IconName::Pencil, |s, id, w, cx| {
+                s.begin_folder_edit(FolderEditTarget::Rename { id }, w, cx)
+            })
+            .disabled(fixed),
+        )
+        .map(|m| Shell::folder_look_items(m, look_this, look_acct, look_id, fixed, window, cx))
+        .separator()
         .map(|m| Shell::folder_local_items(m, account, local_id, local_this, local))
         .separator()
         // only the one that applies
@@ -320,9 +356,12 @@ impl Shell {
             s.empty_folder(id, cx)
         }))
         .separator()
-        .item(item("Delete folder", IconName::Trash, |s, id, _, cx| {
-            s.delete_folder(id, cx)
-        }))
+        .item(
+            item("Delete folder", IconName::Trash, |s, id, _, cx| {
+                s.delete_folder(id, cx)
+            })
+            .disabled(fixed),
+        )
     }
 
     /// The icon of a folder, the well-known ones like outlook.
@@ -942,7 +981,7 @@ impl Shell {
                     })
                     // the same menu as in the tree, remove from favorites is in it
                     .map(|d| name_tooltip(d, tip))
-                    .context_menu(move |menu, _, _| {
+                    .context_menu(move |menu, window, cx| {
                         Shell::folder_menu(
                             menu,
                             menu_id.clone(),
@@ -950,6 +989,8 @@ impl Shell {
                             fav_owner.clone(),
                             local,
                             &menu_info,
+                            window,
+                            cx,
                         )
                     })
                     .child(
@@ -958,7 +999,7 @@ impl Shell {
                             .min_w_0()
                             .child(
                                 div()
-                                    .text_color(self.icon_tint(&owner, p))
+                                    .text_color(self.folder_tint(&owner, &f.id, p))
                                     .child(self.favorite_icon(&owner, f)),
                             )
                             .child(div().truncate().child(f.name.clone())),
@@ -1084,13 +1125,28 @@ impl Shell {
         } else {
             &self.others.iter().find(|o| o.id == account)?.ranks
         };
-        if ranks.get(&f.id) == Some(&1) && f.total > 0 {
-            return Some(
-                div()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .child(format!("[{}]", f.total)),
-            );
+        let total = |n: u32| {
+            div()
+                .text_sm()
+                .text_color(p.muted)
+                .child(format!("[{n}]"))
+        };
+        // the choice of "Change folder count", drafts show the total when there is none
+        let count = self
+            .settings
+            .general
+            .folder_look(account, &f.id)
+            .map(|l| l.count)
+            .unwrap_or_default();
+        match count {
+            settings::FolderCount::None => return None,
+            settings::FolderCount::Total => return (f.total > 0).then(|| total(f.total)),
+            settings::FolderCount::Unread => {}
+            settings::FolderCount::Auto => {
+                if ranks.get(&f.id) == Some(&1) && f.total > 0 {
+                    return Some(total(f.total));
+                }
+            }
         }
         (f.unread > 0).then(|| {
             div()
@@ -1451,7 +1507,7 @@ impl Shell {
     ) -> Vec<gpui::AnyElement> {
         // without the hidden folders of this account
         let shown = self.shown_folders(&o.id);
-        let rows = tree(&shown);
+        let rows = tree_ordered(&shown, self.settings.general.folder_order_of(&o.id));
         let mut out = Vec::new();
         let mut hidden_below: Option<usize> = None;
         for (i, (depth, f)) in rows.iter().enumerate() {
@@ -1547,7 +1603,7 @@ impl Shell {
                                 .child(
                                     div()
                                         .flex_none()
-                                        .text_color(self.icon_tint(&o.id, p))
+                                        .text_color(self.folder_tint(&o.id, &f.id, p))
                                         .child(icon),
                                 )
                                 .child(div().truncate().child(SharedString::from(f.name.clone()))),
@@ -1595,6 +1651,54 @@ impl Shell {
         self.select_folder(folder);
         self.fill_short_list(cx);
         cx.notify();
+    }
+
+    /// The folder pane, with under it the "mailbox is n% full" bar like outlook when the
+    /// mailbox of the open account is nearly full. Fixed at the bottom, not scrolled.
+    pub(super) fn folder_pane_with_quota(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let Some(pc) = self.mailbox_full_percent() else {
+            return self.folder_pane(p, cx).into_any_element();
+        };
+        let fix = div()
+            .id("quota-fix")
+            .pt_2()
+            .text_sm()
+            .text_color(p.accent)
+            .underline()
+            .cursor_pointer()
+            .hover(|d| d.opacity(0.8))
+            .child("Fix this in storage settings.")
+            .on_click(cx.listener(|s, _, window, cx| {
+                s.open_section(crate::settings::Section::MailboxStorage, window, cx)
+            }));
+        let warning = v_flex()
+            .flex_none()
+            .px_4()
+            .py_3()
+            .bg(p.surface)
+            .border_t_1()
+            .border_color(p.border)
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(p.text)
+                    .child(format!("Your mailbox is {pc}% full.")),
+            )
+            .child(
+                div()
+                    .mt_2()
+                    .h(px(6.))
+                    .w_full()
+                    .bg(p.border)
+                    .child(div().h_full().w(gpui::relative(f32::from(pc) / 100.)).bg(p.accent)),
+            )
+            .child(fix);
+        v_flex()
+            .size_full()
+            .child(div().flex_1().min_h_0().child(self.folder_pane(p, cx)))
+            .child(warning)
+            .into_any_element()
     }
 
     pub(super) fn folder_pane(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1728,7 +1832,7 @@ impl Shell {
         // a filter shows the tree also when it was closed
         let shown = self.shown_folders(&self.active_id);
         let rows = if self.tree_open || filtering {
-            tree(&shown)
+            tree_ordered(&shown, self.settings.general.folder_order_of(&self.active_id))
         } else {
             Vec::new()
         };
@@ -1882,7 +1986,7 @@ impl Shell {
                         }),
                     )
                     .map(|d| name_tooltip(d, tip))
-                    .context_menu(move |menu, _, _| {
+                    .context_menu(move |menu, window, cx| {
                         Shell::folder_menu(
                             menu,
                             menu_id.clone(),
@@ -1890,6 +1994,8 @@ impl Shell {
                             menu_acct.clone(),
                             local,
                             &menu_info,
+                            window,
+                            cx,
                         )
                     })
                     .child(
@@ -1900,7 +2006,7 @@ impl Shell {
                             .child(
                                 div()
                                     .flex_none()
-                                    .text_color(self.icon_tint(&self.active_id, p))
+                                    .text_color(self.folder_tint(&self.active_id, &f.id, p))
                                     .child(
                                         self.folder_icon(
                                             &f.id,

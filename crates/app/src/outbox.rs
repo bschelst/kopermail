@@ -578,7 +578,8 @@ impl Shell {
             let known = self
                 .outbox
                 .iter()
-                .any(|q| q.account == account && q.row == Some(row));
+                .any(|q| q.account == account && q.row == Some(row))
+                || self.sending_rows.contains(&(account.to_owned(), row));
             if known {
                 continue;
             }
@@ -798,6 +799,18 @@ impl Shell {
             Some(Ok(m)) => Some(m),
             None => None,
         };
+        // in the outbox before it goes. Kept only in memory, a restart or a send that
+        // never ended (a frozen page on the phone gateway) lost the mail for ever.
+        // Saved with the check on: after a restart it looks in Sent Items first, this
+        // try may have gone out already
+        let check_now = std::mem::replace(&mut q.check, true);
+        if let Err(e) = self.save_row(&mut q) {
+            tracing::warn!("outbox: mail not saved before the send, a restart now loses it: {e:#}");
+        }
+        q.check = check_now;
+        if let Some(r) = q.row {
+            self.sending_rows.insert((q.account.clone(), r));
+        }
         let Queued {
             account,
             kind,
@@ -831,6 +844,9 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let outcome = task.await;
             let _ = this.update(cx, |shell, cx| {
+                if let Some(r) = row {
+                    shell.sending_rows.remove(&(account.clone(), r));
+                }
                 match outcome {
                     Ok((Step::WentBefore(gone), kind, draft, _)) => {
                         shell.add_reply_reminder(&account, &kind, &draft);

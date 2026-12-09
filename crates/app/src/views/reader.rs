@@ -231,8 +231,8 @@ impl Shell {
             // a hand over a picture says a click opens it. Only the cursor: no
             // listeners, the press still goes to the page for the selection. Before the
             // links, so a picture in a link keeps the link on top
-            if let Some(n) = d.picture_map().filter(|_| !self.mail_view.text_only) {
-                page = page.children(super::mail_pictures::picture_boxes(&n.items, w, h).into_iter().map(
+            if !self.mail_view.text_only {
+                page = page.children(d.hand_boxes(w, h).into_iter().map(
                     |(x, y, bw, bh)| {
                         div()
                             .absolute()
@@ -350,15 +350,9 @@ impl Shell {
                 .context_menu(move |menu, window, cx| {
                     let (a, b) = (this.clone(), this.clone());
                     // a picture under the mouse (native drawn mails only) gets its own items
-                    let picture = menu_drawn.picture_map().and_then(|n| {
-                        let origin = menu_origin.get()?;
+                    let picture = menu_origin.get().and_then(|origin| {
                         let at = window.mouse_position() - origin;
-                        let i = super::mail_pictures::picture_at(
-                            &n.items,
-                            f32::from(at.x),
-                            f32::from(at.y),
-                        )?;
-                        n.pictures.get(i).cloned()
+                        menu_drawn.picture_under(f32::from(at.x), f32::from(at.y))
                     });
                     let menu = match picture {
                         Some(img) => {
