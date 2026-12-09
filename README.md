@@ -175,6 +175,16 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
   pane and the Move to lists, but keep syncing and still show up in search. Settings > Account >
   Hidden folders lists every folder with a switch to show it again. Inbox, Sent, Drafts, Deleted,
   Junk, Archive and the Outbox always stay
+- The folder menu works like the one in Outlook: change the colour of a folder, pick which
+  count it shows (unread, all mails or none), move it to another parent, or move it up and
+  down in the list. Colour, count and order stay in Kopermail, a move goes to the server.
+  Rename, Move and Delete are greyed out on Inbox, Sent, Drafts and the other
+  standard folders
+
+<p align="center">
+  <img src="docs/screenshots/folder-menu.png" width="720" alt="The right click menu of a folder: Sync now, New subfolder, Rename, Change colour, Change folder count, Move, Move up, Move down, Available offline and more">
+</p>
+
 - Changes made without a connection wait: read, flag, categories, move and delete show at once in the
   list and go to the server when the account is back online, oldest first. The status bar
   says how many wait. Click it for a panel with every waiting change on its own line: what it
@@ -665,7 +675,18 @@ encrypted cache.
 
 ### Storage
 
-Settings has a Storage group with three pages. Disk usage shows the same bars per account and
+Settings has a Storage group with four pages. Mailbox on the server shows how full the mailbox
+is, like in Outlook: the used space against the limit, a bar split per folder, and a table with
+the size and number of mails of every folder. The table sorts on each column, has a filter and
+shows 25 folders a page. Pick another account at the top. Empty clears a folder on the server
+(only for the account that is open in the folder pane). When the server gives a limit,
+"Your mailbox is n% full" shows under the folders as well.
+
+<p align="center">
+  <img src="docs/screenshots/mailbox-storage.png" width="720" alt="Settings, Mailbox on the server: 1.8 GB used of 2.0 GB, a bar per folder and a sortable table with size, message count and an Empty button per folder">
+</p>
+
+Disk usage shows the same bars per account and
 where the cache of the open account lives. Kept offline lists the folders and whole accounts
 that stay readable without a connection. Clean up has the keep period, the cleanup after a sync
 and a button to clean up now.
@@ -997,9 +1018,9 @@ Every release on the [Releases page](https://github.com/bschelst/kopermail/relea
 | Platform | Files |
 |---|---|
 | Linux | `.AppImage`, `.deb`, `.rpm`, Arch `.pkg.tar.zst`, `.flatpak`, plain `.tar.gz` |
-| Windows | `-setup.exe` for x64 and ARM64: one click, it installs for your own account without admin rights, adds Start menu and desktop shortcuts and opens Kopermail. Uninstall it under Settings > Apps, your mail and settings stay. Or the `.zip` with `kopermail.exe` (unzip it, then start the exe) |
+| Windows | `-setup.exe` for x64 and ARM64: one click, it installs for your own account without admin rights, adds Start menu and desktop shortcuts and opens Kopermail. Uninstall it under Settings > Apps, your mail and settings stay. Installed like this it updates itself: once a day it looks on GitHub, downloads a new version and puts it in when you close Kopermail (off under Settings > About). Or the `.zip` with `kopermail.exe` (unzip it, then start the exe) |
 | macOS | `.zip` with `Kopermail.app` (Apple Silicon) |
-| Gateway | `kopermail-gateway-<version>-<os>`: `.tar.gz` for Linux and macOS, for Windows a one-click `-setup.exe` (no admin rights, it opens the setup of the gateway right after) or a `.zip` with the `.exe`, both for x64 and ARM64, `.apk` for Android 11 and newer |
+| Gateway | `kopermail-gateway-<version>-<os>`: `.tar.gz` for Linux and macOS, for Windows a one-click `-setup.exe` (no admin rights, it opens the setup of the gateway right after, and it updates itself at the next start, off with `updates = false` in the config) or a `.zip` with the `.exe`, both for x64 and ARM64, `.apk` for Android 11 and newer |
 | Terminal | `kopermail-tui-<version>-<os>`: `.tar.gz` for Linux and macOS, `.zip` with the `.exe` for Windows x64 |
 
 For the Microsoft session you also need Microsoft Edge, Google Chrome or Chromium. A
