@@ -90,7 +90,17 @@ pub(crate) fn with_login_hint(url: &str, hint: Option<&str>) -> Option<String> {
     if u.host_str()? != "login.microsoftonline.com" || !u.path().ends_with("/authorize") {
         return None;
     }
-    if u.query_pairs().any(|(k, _)| k == "login_hint" || k == "prompt") {
+    if u.query_pairs()
+        .any(|(k, _)| k == "login_hint" || k == "prompt")
+    {
+        return None;
+    }
+    // a authorize that came as form post has its params in the body, not in the url:
+    // opening the url again lost them and microsoft said AADSTS900144 (no client_id)
+    if !u
+        .query_pairs()
+        .any(|(k, v)| k == "client_id" && !v.is_empty())
+    {
         return None;
     }
     u.query_pairs_mut().append_pair("login_hint", hint);
@@ -124,21 +134,33 @@ mod tests {
 
     #[test]
     fn login_hint_only_on_the_authorize_page() {
-        let auth = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&state=y";
+        let auth =
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&state=y";
         let got = with_login_hint(auth, Some("dana@x.example")).unwrap_or_default();
         assert!(got.ends_with("&login_hint=dana%40x.example"));
         assert_eq!(with_login_hint(&got, Some("dana@x.example")), None);
         assert_eq!(with_login_hint(auth, None), None);
         assert_eq!(with_login_hint(auth, Some("no-address")), None);
         assert_eq!(
-            with_login_hint("https://login.microsoftonline.com/common/login", Some("a@b.c")),
+            with_login_hint(
+                "https://login.microsoftonline.com/common/login",
+                Some("a@b.c")
+            ),
             None
         );
         assert_eq!(
-            with_login_hint("https://evil.example/common/oauth2/v2.0/authorize?a=1", Some("a@b.c")),
+            with_login_hint(
+                "https://evil.example/common/oauth2/v2.0/authorize?a=1",
+                Some("a@b.c")
+            ),
             None
         );
         let picked = format!("{auth}&prompt=select_account");
         assert_eq!(with_login_hint(&picked, Some("a@b.c")), None);
+        // form post: the params are in the body, the url alone is no good
+        let posted = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
+        assert_eq!(with_login_hint(posted, Some("a@b.c")), None);
+        let empty = "https://login.microsoftonline.com/common/oauth2/authorize?client_id=&x=1";
+        assert_eq!(with_login_hint(empty, Some("a@b.c")), None);
     }
 }

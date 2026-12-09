@@ -78,7 +78,12 @@ impl Shell {
             FolderEditTarget::Rename { id } => self
                 .real_folder_name(&self.active_id, id)
                 .map(str::to_owned)
-                .or_else(|| self.folders.iter().find(|f| &f.id == id).map(|f| f.name.clone()))
+                .or_else(|| {
+                    self.folders
+                        .iter()
+                        .find(|f| &f.id == id)
+                        .map(|f| f.name.clone())
+                })
                 .unwrap_or_default(),
             FolderEditTarget::New { .. } => String::new(),
         };
@@ -188,10 +193,11 @@ impl Shell {
         account: String,
         id: String,
         this: gpui::WeakEntity<Shell>,
-        (offline, labeled): (bool, bool),
+        (offline, labeled, hidable): (bool, bool, bool),
     ) -> PopupMenu {
         let (a1, i1, t1) = (account.clone(), id.clone(), this.clone());
         let (a2, i2, t2) = (account.clone(), id.clone(), this.clone());
+        let (a3, i3, t3) = (account.clone(), id.clone(), this.clone());
         let menu = menu
             .item(
                 {
@@ -206,11 +212,11 @@ impl Shell {
                 }
                 .checked(offline)
                 .on_click(move |_, _, cx| {
-                        let _ = t1.update(cx, |s, cx| {
-                            s.toggle_offline(a1.clone(), i1.clone(), cx);
-                            cx.notify();
-                        });
-                    }),
+                    let _ = t1.update(cx, |s, cx| {
+                        s.toggle_offline(a1.clone(), i1.clone(), cx);
+                        cx.notify();
+                    });
+                }),
             )
             .item(
                 PopupMenuItem::new("Relabel...")
@@ -220,15 +226,31 @@ impl Shell {
                             s.ask_relabel_folder(a2.clone(), i2.clone(), window, cx)
                         });
                     }),
-            );
+            )
+            // not for inbox, sent and the other well-known ones
+            .when(hidable, |m| {
+                m.item(
+                    PopupMenuItem::new("Hide folder")
+                        .icon(IconName::EyeOff)
+                        .on_click(move |_, _, cx| {
+                            let _ = t3.update(cx, |s, cx| {
+                                s.set_folder_hidden(a3.clone(), i3.clone(), true, cx)
+                            });
+                        }),
+                )
+            });
         if !labeled {
             return menu;
         }
-        menu.item(PopupMenuItem::new("Reset label").icon(IconName::TagX).on_click(move |_, _, cx| {
-            let _ = this.update(cx, |s, cx| {
-                s.set_folder_label(account.clone(), id.clone(), None, cx)
-            });
-        }))
+        menu.item(
+            PopupMenuItem::new("Reset label")
+                .icon(IconName::TagX)
+                .on_click(move |_, _, cx| {
+                    let _ = this.update(cx, |s, cx| {
+                        s.set_folder_label(account.clone(), id.clone(), None, cx)
+                    });
+                }),
+        )
     }
 
     fn folder_menu(
@@ -236,7 +258,7 @@ impl Shell {
         id: String,
         this: gpui::WeakEntity<Shell>,
         account: String,
-        local: (bool, bool),
+        local: (bool, bool, bool),
         info: &FolderMenuInfo,
     ) -> PopupMenu {
         // no numbers on top: the Statistics item below shows them, twice was too much
@@ -284,9 +306,11 @@ impl Shell {
         .item(item("Statistics", IconName::Info, |s, id, _, cx| {
             s.show_folder_stats(id, cx)
         }))
-        .item(item("Export to .mbox...", IconName::Download, |s, id, _, cx| {
-            s.ask_mbox_folder(id, cx)
-        }))
+        .item(item(
+            "Export to .mbox...",
+            IconName::Download,
+            |s, id, _, cx| s.ask_mbox_folder(id, cx),
+        ))
         .item(item(
             "Mark all as read",
             IconName::CheckCheck,
@@ -401,6 +425,18 @@ impl Shell {
         })
     }
 
+    /// Is this folder id in one account only? Favorites look an id up in the open
+    /// account first, so an id two accounts have (INBOX on imap) can not be told apart.
+    pub(crate) fn favorite_id_unique(&self, id: &str) -> bool {
+        let here = usize::from(self.folders.iter().any(|f| f.id == id));
+        let there = self
+            .others
+            .iter()
+            .filter(|o| o.folders.iter().any(|f| f.id == id))
+            .count();
+        here + there == 1
+    }
+
     pub fn toggle_favorite(&mut self, id: String, cx: &mut Context<Self>) {
         // the favorites of the other accounts stay in the list, only this one changes
         let shown = self.favorite_ids();
@@ -504,7 +540,10 @@ impl Shell {
         let (name, addr) = match self.account.clone() {
             Some(a) => a,
             None if self.demo => ("Alex Morgan".into(), "you@example.com".into()),
-            None => (self.custom_label(&self.active_id).unwrap_or_default(), String::new()),
+            None => (
+                self.custom_label(&self.active_id).unwrap_or_default(),
+                String::new(),
+            ),
         };
         let unread: u64 = self.folders.iter().map(|f| u64::from(f.unread)).sum();
         let counted = self.storage_stats;
@@ -534,7 +573,12 @@ impl Shell {
                 .min_w(px(260.))
                 .gap_3()
                 .items_center()
-                .child(crate::views::avatar::avatar(&shown, photo.clone(), 40., scale))
+                .child(crate::views::avatar::avatar(
+                    &shown,
+                    photo.clone(),
+                    40.,
+                    scale,
+                ))
                 .child(
                     v_flex()
                         .flex_1()
@@ -559,8 +603,7 @@ impl Shell {
         let head = move |_: &mut gpui::Window, _: &mut gpui::App| {
             // not counted yet (a fresh start): ask the cache now, only while the card
             // shows, and not when a sync holds it
-            let stats =
-                counted.or_else(|| store.try_lock().ok().and_then(|s| s.stats().ok()));
+            let stats = counted.or_else(|| store.try_lock().ok().and_then(|s| s.stats().ok()));
             // the head of the menu: who, then the numbers as label and value
             let rows: Vec<(&'static str, String)> = [
                 Some(("Folders", folder_count.to_string())),
@@ -629,12 +672,16 @@ impl Shell {
                                 });
                             }),
                     )
-                    .item(PopupMenuItem::new("Reset name").icon(IconName::RotateCcw).on_click(move |_, _, cx| {
-                        let _ = r2.update(cx, |s, cx| {
-                            let id = s.active_id.clone();
-                            s.set_account_label(id, None, cx)
-                        });
-                    }))
+                    .item(
+                        PopupMenuItem::new("Reset name")
+                            .icon(IconName::RotateCcw)
+                            .on_click(move |_, _, cx| {
+                                let _ = r2.update(cx, |s, cx| {
+                                    let id = s.active_id.clone();
+                                    s.set_account_label(id, None, cx)
+                                });
+                            }),
+                    )
                     .separator()
                     .item(
                         PopupMenuItem::new("Sync now")
@@ -681,22 +728,24 @@ impl Shell {
                     .when(removable, |m| {
                         let t = add_this.clone();
                         let id = active.clone();
-                        m.item(PopupMenuItem::new("Remove this account").icon(IconName::Trash).on_click(
-                            move |_, _, cx| {
-                                let id = id.clone();
-                                let _ = t.update(cx, |s, cx| {
-                                    let text = s.remove_account_question(&id);
-                                    s.ask(
-                                        "Remove this account?",
-                                        text,
-                                        "Remove",
-                                        true,
-                                        move |s, cx| s.remove_account(id, cx),
-                                        cx,
-                                    )
-                                });
-                            },
-                        ))
+                        m.item(
+                            PopupMenuItem::new("Remove this account")
+                                .icon(IconName::Trash)
+                                .on_click(move |_, _, cx| {
+                                    let id = id.clone();
+                                    let _ = t.update(cx, |s, cx| {
+                                        let text = s.remove_account_question(&id);
+                                        s.ask(
+                                            "Remove this account?",
+                                            text,
+                                            "Remove",
+                                            true,
+                                            move |s, cx| s.remove_account(id, cx),
+                                            cx,
+                                        )
+                                    });
+                                }),
+                        )
                     })
                     // the page of this mailbox its own account, no item for imap
                     .when_some(view_page, |m, url| {
@@ -728,28 +777,28 @@ impl Shell {
             let on = self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES);
             let hover = p.raised;
             let row = h_flex()
-                    .id("all-inboxes")
-                    .gap_2()
-                    .pl(px(FAV_INSET - 2.))
-                    .pr_4()
-                    .py_0p5()
-                    .cursor_pointer()
-                    .map(|d| super::folder_pick::row_look(d, on, p))
-                    // the picked one keeps its colour under the mouse too
-                    .when(!on, |d| d.hover(move |s| s.bg(hover)))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.select_folder(crate::accounts::ALL_INBOXES.to_owned());
-                        this.reload_from_store();
-                        cx.notify();
-                    }))
-                    .child(div().text_color(p.muted).child(IconName::Inbox))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(self.combined_title()),
-                    );
+                .id("all-inboxes")
+                .gap_2()
+                .pl(px(FAV_INSET - 2.))
+                .pr_4()
+                .py_0p5()
+                .cursor_pointer()
+                .map(|d| super::folder_pick::row_look(d, on, p))
+                // the picked one keeps its colour under the mouse too
+                .when(!on, |d| d.hover(move |s| s.bg(hover)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.select_folder(crate::accounts::ALL_INBOXES.to_owned());
+                    this.reload_from_store();
+                    cx.notify();
+                }))
+                .child(div().text_color(p.muted).child(IconName::Inbox))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(self.combined_title()),
+                );
             // with groups: a right click picks which group it shows, or all of them
             col = if self.settings.account_groups.is_empty() {
                 col.child(row)
@@ -765,7 +814,11 @@ impl Shell {
                                 .map(|g| (Some(g.id.clone()), g.name.clone())),
                         )
                         .collect();
-                let now = self.settings.account_groups.combined_group().map(|g| g.id.clone());
+                let now = self
+                    .settings
+                    .account_groups
+                    .combined_group()
+                    .map(|g| g.id.clone());
                 // a visible picker on the row, like the calendar's "Groups" button; the
                 // same menu still opens on a right click
                 let (this2, picks2, now2) = (this.clone(), picks.clone(), now.clone());
@@ -778,27 +831,31 @@ impl Shell {
                         picks2.iter().fold(menu, |menu, (id, name)| {
                             let (t, pick) = (this2.clone(), id.clone());
                             menu.item(
-                                PopupMenuItem::new(name.clone()).checked(*id == now2).on_click(
-                                    move |_, _, cx| {
+                                PopupMenuItem::new(name.clone())
+                                    .checked(*id == now2)
+                                    .on_click(move |_, _, cx| {
                                         let pick = pick.clone();
                                         let _ = t.update(cx, |s, cx| s.combine_group(pick, cx));
-                                    },
-                                ),
+                                    }),
                             )
                         })
                     });
                 // on the right, where the counts of the other rows are
-                col.child(row.child(div().flex_1()).child(picker).context_menu(move |menu, _, _| {
-                    picks.iter().fold(menu, |menu, (id, name)| {
-                        let (t, pick) = (this.clone(), id.clone());
-                        menu.item(PopupMenuItem::new(name.clone()).checked(*id == now).on_click(
-                            move |_, _, cx| {
-                                let pick = pick.clone();
-                                let _ = t.update(cx, |s, cx| s.combine_group(pick, cx));
-                            },
-                        ))
-                    })
-                }))
+                col.child(row.child(div().flex_1()).child(picker).context_menu(
+                    move |menu, _, _| {
+                        picks.iter().fold(menu, |menu, (id, name)| {
+                            let (t, pick) = (this.clone(), id.clone());
+                            menu.item(
+                                PopupMenuItem::new(name.clone())
+                                    .checked(*id == now)
+                                    .on_click(move |_, _, cx| {
+                                        let pick = pick.clone();
+                                        let _ = t.update(cx, |s, cx| s.combine_group(pick, cx));
+                                    }),
+                            )
+                        })
+                    },
+                ))
             };
         }
         for (i, id) in self.favorite_ids().into_iter().enumerate() {
@@ -807,6 +864,10 @@ impl Shell {
             };
             // a picked group: only the favorites of its accounts
             if !self.in_group_scope(&owner) {
+                continue;
+            }
+            // a hidden folder (or one under a hidden parent) is out of the favorites too
+            if !self.is_folder_shown(&owner, &f.id) {
                 continue;
             }
             let f = &f;
@@ -825,7 +886,11 @@ impl Shell {
             let accent = p.accent;
             let tip = self.folder_row_tip(&owner, f, FAV_INSET + ROW_PARTS_W);
             let fav_owner = owner.clone();
-            let local = (self.is_offline(&owner, &f.id), self.has_folder_label(&owner, &f.id));
+            let local = (
+                self.is_offline(&owner, &f.id),
+                self.has_folder_label(&owner, &f.id),
+                self.can_hide_folder(&owner, &f.id),
+            );
             // a favorite here, so its menu offers the remove
             let menu_info = FolderMenuInfo { favorite: true };
             col = col.child(
@@ -1090,7 +1155,12 @@ impl Shell {
     ) -> Vec<gpui::AnyElement> {
         let mut rows = Vec::new();
         // `i` is the index in others, for the element ids
-        let Some((i, o)) = self.others.iter().enumerate().find(|(_, o)| o.id == account) else {
+        let Some((i, o)) = self
+            .others
+            .iter()
+            .enumerate()
+            .find(|(_, o)| o.id == account)
+        else {
             return rows;
         };
         {
@@ -1119,7 +1189,7 @@ impl Shell {
                     .id(("other-account", i))
                     // its facts on hover, like the open account has
                     .tooltip(self.account_tip(o, p))
-            .tooltip_show_delay(INFO_CARD_DELAY)
+                    .tooltip_show_delay(INFO_CARD_DELAY)
                     // the same place as the line of the open account
                     .pl_4()
                     .pr_2()
@@ -1144,7 +1214,10 @@ impl Shell {
                             self.custom_label(&o.id).unwrap_or_else(|| o.label()),
                         );
                         let current = self.account_color_index(&o.id);
-                        let muted = self.settings.general.is_muted(&o.id, chrono::Utc::now().timestamp());
+                        let muted = self
+                            .settings
+                            .general
+                            .is_muted(&o.id, chrono::Utc::now().timestamp());
                         let offline_now = self.account_offline(&o.id);
                         move |menu, window, cx| {
                             let offline_item = crate::offline::account_offline_item(
@@ -1172,20 +1245,21 @@ impl Shell {
                                     .icon(IconName::RotateCcw)
                                     .on_click(move |_, _, cx| {
                                         let id = n2.clone();
-                                        let _ = r2.update(cx, |s, cx| {
-                                            s.set_account_label(id, None, cx)
-                                        });
+                                        let _ = r2
+                                            .update(cx, |s, cx| s.set_account_label(id, None, cx));
                                     }),
                             )
                             .separator()
                             .item({
                                 let (t, id) = (this.clone(), again.clone());
-                                gpui_kit::component::menu::PopupMenuItem::new("Export account to .mbox...")
-                                    .icon(IconName::Download)
-                                    .on_click(move |_, _, cx| {
-                                        let id = id.clone();
-                                        let _ = t.update(cx, |s, cx| s.ask_mbox_account(id, cx));
-                                    })
+                                gpui_kit::component::menu::PopupMenuItem::new(
+                                    "Export account to .mbox...",
+                                )
+                                .icon(IconName::Download)
+                                .on_click(move |_, _, cx| {
+                                    let id = id.clone();
+                                    let _ = t.update(cx, |s, cx| s.ask_mbox_account(id, cx));
+                                })
                             })
                             .item(offline_item)
                             .item(
@@ -1357,7 +1431,9 @@ impl Shell {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Vec<gpui::AnyElement> {
-        let rows = tree(&o.folders);
+        // without the hidden folders of this account
+        let shown = self.shown_folders(&o.id);
+        let rows = tree(&shown);
         let mut out = Vec::new();
         let mut hidden_below: Option<usize> = None;
         for (i, (depth, f)) in rows.iter().enumerate() {
@@ -1412,54 +1488,81 @@ impl Shell {
             } else {
                 slot.into_any_element()
             };
-            let tip =
-                self.folder_row_tip(&o.id, f, 24. + INDENT * *depth as f32 + ROW_PARTS_W);
-            let local = (self.is_offline(&o.id, &f.id), self.has_folder_label(&o.id, &f.id));
-            let (menu_acct, menu_id, menu_this) = (o.id.clone(), f.id.clone(), cx.entity().downgrade());
-            out.push(name_tooltip(
-                div()
-                    .id(SharedString::from(format!("ofolder-{}-{i}", o.id)))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_1()
-                    .pl(px(24. + INDENT * *depth as f32))
-                    .pr_4()
-                    .py_0p5()
-                    .border_l_2()
-                    .border_color(gpui::transparent_black())
-                    .text_color(if f.unread > 0 { p.text } else { p.muted })
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_folder_of(&acct, folder.clone(), cx);
-                    }))
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .min_w_0()
-                            .child(arrow)
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_color(self.icon_tint(&o.id, p))
-                                    .child(icon),
-                            )
-                            .child(div().truncate().child(SharedString::from(f.name.clone()))),
-                    )
-                    .children(self.folder_count(&o.id, f, p)),
-                tip,
-            )
-            .context_menu(move |menu, _, _| {
-                Shell::folder_local_items(
-                    menu,
-                    menu_acct.clone(),
-                    menu_id.clone(),
-                    menu_this.clone(),
-                    local,
+            let tip = self.folder_row_tip(&o.id, f, 24. + INDENT * *depth as f32 + ROW_PARTS_W);
+            let local = (
+                self.is_offline(&o.id, &f.id),
+                self.has_folder_label(&o.id, &f.id),
+                self.can_hide_folder(&o.id, &f.id),
+            );
+            let (menu_acct, menu_id, menu_this) =
+                (o.id.clone(), f.id.clone(), cx.entity().downgrade());
+            // favorites keep a bare folder id, only one that no other account has
+            // points to this folder for sure
+            let fav = self.favorite_id_unique(&f.id).then(|| {
+                let on = self.favorite_ids().contains(&f.id);
+                (on, f.id.clone(), cx.entity().downgrade())
+            });
+            out.push(
+                name_tooltip(
+                    div()
+                        .id(SharedString::from(format!("ofolder-{}-{i}", o.id)))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_1()
+                        .pl(px(24. + INDENT * *depth as f32))
+                        .pr_4()
+                        .py_0p5()
+                        .border_l_2()
+                        .border_color(gpui::transparent_black())
+                        .text_color(if f.unread > 0 { p.text } else { p.muted })
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_folder_of(&acct, folder.clone(), cx);
+                        }))
+                        .child(
+                            h_flex()
+                                .gap_1()
+                                .min_w_0()
+                                .child(arrow)
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(self.icon_tint(&o.id, p))
+                                        .child(icon),
+                                )
+                                .child(div().truncate().child(SharedString::from(f.name.clone()))),
+                        )
+                        .children(self.folder_count(&o.id, f, p)),
+                    tip,
                 )
-            })
-            .into_any_element());
+                .context_menu(move |menu, _, _| {
+                    let menu = Shell::folder_local_items(
+                        menu,
+                        menu_acct.clone(),
+                        menu_id.clone(),
+                        menu_this.clone(),
+                        local,
+                    );
+                    match fav.clone() {
+                        Some((on, id, this)) => menu.separator().item(
+                            PopupMenuItem::new(if on {
+                                "Remove from Favorites"
+                            } else {
+                                "Add to Favorites"
+                            })
+                            .icon(IconName::Star)
+                            .on_click(move |_, _, cx| {
+                                let id = id.clone();
+                                let _ = this.update(cx, |s, cx| s.toggle_favorite(id, cx));
+                            }),
+                        ),
+                        None => menu,
+                    }
+                })
+                .into_any_element(),
+            );
         }
         out.push(self.search_folders_section(&o.id, p, cx));
         out
@@ -1485,13 +1588,17 @@ impl Shell {
         // group when there are groups
         for item in self.pane_layout() {
             col = match item {
-                settings::PaneItem::Heading { group, name, folded } => {
-                    col.child(self.group_heading(group, name, folded, p, cx))
-                }
+                settings::PaneItem::Heading {
+                    group,
+                    name,
+                    folded,
+                } => col.child(self.group_heading(group, name, folded, p, cx)),
                 settings::PaneItem::Account(id) if id == self.active_id => {
                     col.child(self.active_account_block(p, cx))
                 }
-                settings::PaneItem::Account(id) => col.children(self.other_account_rows(&id, p, cx)),
+                settings::PaneItem::Account(id) => {
+                    col.children(self.other_account_rows(&id, p, cx))
+                }
             };
         }
         col = col.child(self.local_section(p, cx));
@@ -1503,7 +1610,10 @@ impl Shell {
             .size_full()
             .bg(p.surface)
             // its width for the tooltips of cut names (folder_name_tip)
-            .child(crate::ui::size_probe(self.folder_pane_size.clone(), cx.entity().downgrade()))
+            .child(crate::ui::size_probe(
+                self.folder_pane_size.clone(),
+                cx.entity().downgrade(),
+            ))
             // room at the right for the scrollbar, it lies over the rows and hid the
             // last digits of the counts
             .child(div().pr(px(SCROLLBAR_ROOM)).child(col))
@@ -1513,45 +1623,46 @@ impl Shell {
     /// The open account in the pane: its line, outbox, filter and the folder tree.
     fn active_account_block(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
         let this = cx.entity().downgrade();
-        let mut col = v_flex()
-            .child(
-                h_flex()
-                    .justify_between()
-                    .px_2()
-                    .pt_2()
-                    .pb_1()
-                    .child(self.mailbox_header(
-                        "tree-head",
-                        self.mailbox_title(),
-                        self.tree_open,
-                        |s| s.tree_open = !s.tree_open,
-                        p,
-                        cx,
-                    ))
-                    .children(
-                        // no account at all: nothing to sign in to, the empty pane says so
-                        (!self.demo && !self.no_account())
-                            .then(|| super::status_accounts::signed_out_icon(&self.session, p))
-                            .flatten(),
-                    )
-                    .children(self.mute_badge(&self.active_id, p))
-                    .children(self.active_inbox_unread(p))
-                    .when(!self.folders.is_empty(), |d| d.child(self.folder_filter_button(cx)))
-                    .child(
-                        Button::new("new-folder")
-                            .icon(IconName::Plus)
-                            .xsmall()
-                            .ghost()
-                            .tooltip("New folder")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.begin_folder_edit(
-                                    FolderEditTarget::New { parent: None },
-                                    window,
-                                    cx,
-                                )
-                            })),
-                    ),
-            );
+        let mut col = v_flex().child(
+            h_flex()
+                .justify_between()
+                .px_2()
+                .pt_2()
+                .pb_1()
+                .child(self.mailbox_header(
+                    "tree-head",
+                    self.mailbox_title(),
+                    self.tree_open,
+                    |s| s.tree_open = !s.tree_open,
+                    p,
+                    cx,
+                ))
+                .children(
+                    // no account at all: nothing to sign in to, the empty pane says so
+                    (!self.demo && !self.no_account())
+                        .then(|| super::status_accounts::signed_out_icon(&self.session, p))
+                        .flatten(),
+                )
+                .children(self.mute_badge(&self.active_id, p))
+                .children(self.active_inbox_unread(p))
+                .when(!self.folders.is_empty(), |d| {
+                    d.child(self.folder_filter_button(cx))
+                })
+                .child(
+                    Button::new("new-folder")
+                        .icon(IconName::Plus)
+                        .xsmall()
+                        .ghost()
+                        .tooltip("New folder")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.begin_folder_edit(
+                                FolderEditTarget::New { parent: None },
+                                window,
+                                cx,
+                            )
+                        })),
+                ),
+        );
         // the filter box, only when asked for with the search button
         if !self.folders.is_empty() && self.folder_filter_shown(cx) {
             col = col.child(self.folder_filter_row(p, cx));
@@ -1595,15 +1706,21 @@ impl Shell {
         let filter = self.folder_filter_text(cx);
         let filtering = !filter.trim().is_empty();
         // a filter shows the tree also when it was closed
+        let shown = self.shown_folders(&self.active_id);
         let rows = if self.tree_open || filtering {
-            tree(&self.folders)
+            tree(&shown)
         } else {
             Vec::new()
         };
         let kept = super::folder_filter::keep(&rows, &filter);
         if kept.as_ref().is_some_and(|k| !k.contains(&true)) {
             col = col.child(
-                div().px_4().py_1().text_sm().text_color(p.muted).child("No folder with that name"),
+                div()
+                    .px_4()
+                    .py_1()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .child("No folder with that name"),
             );
         }
         let mut hidden_below: Option<usize> = None;
@@ -1648,6 +1765,7 @@ impl Shell {
             let local = (
                 self.is_offline(&self.active_id, &f.id),
                 self.has_folder_label(&self.active_id, &f.id),
+                self.can_hide_folder(&self.active_id, &f.id),
             );
             let menu_info = FolderMenuInfo {
                 favorite: favs.contains(&f.id),
@@ -1693,8 +1811,11 @@ impl Shell {
                     }))
                     .into_any_element()
             };
-            let tip =
-                self.folder_row_tip(&self.active_id, f, 24. + INDENT * *depth as f32 + ROW_PARTS_W);
+            let tip = self.folder_row_tip(
+                &self.active_id,
+                f,
+                24. + INDENT * *depth as f32 + ROW_PARTS_W,
+            );
             col = col.child(
                 div()
                     .id(("folder", i))
@@ -1760,11 +1881,13 @@ impl Shell {
                                 div()
                                     .flex_none()
                                     .text_color(self.icon_tint(&self.active_id, p))
-                                    .child(self.folder_icon(
-                                        &f.id,
-                                        self.real_folder_name(&self.active_id, &f.id)
-                                            .unwrap_or(&f.name),
-                                    )),
+                                    .child(
+                                        self.folder_icon(
+                                            &f.id,
+                                            self.real_folder_name(&self.active_id, &f.id)
+                                                .unwrap_or(&f.name),
+                                        ),
+                                    ),
                             )
                             .child(div().truncate().child(SharedString::from(f.name.clone()))),
                     )
@@ -1858,10 +1981,13 @@ impl PipeMute for PopupMenu {
             )
             .icon(IconName::BellOff),
         )
-        .item(item(
-            "Quiet for 8 hours",
-            Some(|| chrono::Utc::now().timestamp() + 8 * 3600),
-        ).icon(IconName::BellOff))
+        .item(
+            item(
+                "Quiet for 8 hours",
+                Some(|| chrono::Utc::now().timestamp() + 8 * 3600),
+            )
+            .icon(IconName::BellOff),
+        )
         .item(item("Quiet until tomorrow", Some(tomorrow_morning)).icon(IconName::BellOff))
         .item(item("Quiet for good", Some(|| 0)).icon(IconName::BellOff))
     }
@@ -1962,11 +2088,11 @@ impl PipeColors for PopupMenu {
                     )
                     .child(text.clone())
             })
-                .checked(current == color)
-                .on_click(move |_, _, cx| {
-                    let a = a.clone();
-                    let _ = t.update(cx, |s, cx| s.set_account_color(a, color, cx));
-                })
+            .checked(current == color)
+            .on_click(move |_, _, cx| {
+                let a = a.clone();
+                let _ = t.update(cx, |s, cx| s.set_account_color(a, color, cx));
+            })
         };
         let mut m = self.item(item("No color", None));
         for (i, (name, ..)) in ACCOUNT_PALETTE.iter().enumerate() {

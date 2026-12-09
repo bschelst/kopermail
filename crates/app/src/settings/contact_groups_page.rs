@@ -4,7 +4,10 @@
 
 //! The contact groups in Settings > Mail: a box with one group per line.
 
-use gpui::{AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div, prelude::FluentBuilder as _};
+use gpui::{
+    AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div,
+    prelude::FluentBuilder as _,
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 
@@ -14,7 +17,11 @@ use crate::ui;
 
 impl Shell {
     /// The box of the groups, filled with what is saved.
-    pub(crate) fn open_contact_groups(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_contact_groups(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
         let saved = settings::groups_text(&self.settings.mail.contact_groups);
         let area = cx.new(|cx| {
             gpui_kit::component::input::TextareaState::new(window, cx)
@@ -51,7 +58,13 @@ impl Shell {
         };
         v_flex()
             .gap_2()
-            .child(div().pt_4().text_sm().text_color(p.muted).child("Contact groups"))
+            .child(
+                div()
+                    .pt_4()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .child("Contact groups"),
+            )
             .child(ui::caption(
                 "One group per line: a name, a colon and the people, split by commas. Type the \
                  name in To, Cc or Bcc and pick it, then everybody of the group is added.",
@@ -66,7 +79,14 @@ impl Shell {
                     // the status bar with the notice sits behind the settings
                     .when_some(
                         self.notice.clone().filter(|n| n.contains("contact group")),
-                        |d, n| d.child(div().text_sm().text_color(p.muted).child(SharedString::from(n))),
+                        |d, n| {
+                            d.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(p.muted)
+                                    .child(SharedString::from(n)),
+                            )
+                        },
                     )
                     .child(
                         Button::new("groups-save")

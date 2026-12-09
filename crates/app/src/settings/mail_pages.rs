@@ -113,8 +113,8 @@ impl Shell {
                                 ),
                             )
                             .child(
-                                ui::checkbox(("sig-reply", i), "For replies", is_reply, p).on_click(
-                                    cx.listener(move |this, _, _, cx| {
+                                ui::checkbox(("sig-reply", i), "For replies", is_reply, p)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
                                         let n = n2.clone();
                                         this.update_settings(
                                             move |st| {
@@ -123,8 +123,7 @@ impl Shell {
                                             },
                                             cx,
                                         )
-                                    }),
-                                ),
+                                    })),
                             )
                             .child(div().flex_1())
                             .child(ui::button(("sig-edit", i), "Edit", p, false).on_click(
@@ -186,17 +185,17 @@ impl Shell {
                 cx.notify();
             }))
         };
-        let audience_chip = |id: &'static str,
-                             label: &'static str,
-                             v: Audience,
-                             cx: &mut Context<Self>| {
-            ui::segment(id, label, p, f.audience == v).on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(f) = this.forms.auto.as_mut() {
-                    f.audience = v;
-                }
-                cx.notify();
-            }))
-        };
+        let audience_chip =
+            |id: &'static str, label: &'static str, v: Audience, cx: &mut Context<Self>| {
+                ui::segment(id, label, p, f.audience == v).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        if let Some(f) = this.forms.auto.as_mut() {
+                            f.audience = v;
+                        }
+                        cx.notify();
+                    },
+                ))
+            };
         page = page
             .child(ui::row(
                 "Status",
@@ -291,29 +290,36 @@ impl Shell {
             ));
         }
         // while a rule is open in the editor there is no second new one
-        page = page.when(form.edit.is_none(), |page| page.child(
-            h_flex().justify_end().gap_2()
-            .when(local && !form.list.is_empty(), |d| d.child(
-                Button::new("rule-run")
-                    .label("Run rules now")
-                    .small()
-                    .outline()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.ask_run_rules_now(cx);
-                        cx.notify();
-                    })),
-            ))
-            .child(
-                Button::new("rule-new")
-                    .label("New rule")
-                    .small()
-                    .primary()
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.edit_rule(None, window, cx);
-                        cx.notify();
-                    })),
-            ),
-        ));
+        page = page.when(form.edit.is_none(), |page| {
+            page.child(
+                h_flex()
+                    .justify_end()
+                    .gap_2()
+                    .when(local && !form.list.is_empty(), |d| {
+                        d.child(
+                            Button::new("rule-run")
+                                .label("Run rules now")
+                                .small()
+                                .outline()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.ask_run_rules_in(None, None, cx);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(self.run_on_folder_menu(cx))
+                    })
+                    .child(
+                        Button::new("rule-new")
+                            .label("New rule")
+                            .small()
+                            .primary()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.edit_rule(None, window, cx);
+                                cx.notify();
+                            })),
+                    ),
+            )
+        });
         if let Some(e) = &form.edit {
             page = page.child(self.rule_editor(e, p, cx));
         }
@@ -341,6 +347,15 @@ impl Shell {
             }
             if r.me != mail::mailbox::SentMe::Any {
                 what.push(format!("I'm in {}", r.me.label()));
+            }
+            if let Some(n) = r.size_over_kb {
+                what.push(format!("bigger than {n} KB"));
+            }
+            if let Some(n) = r.size_under_kb {
+                what.push(format!("smaller than {n} KB"));
+            }
+            if r.regex {
+                what.push("(regex)".into());
             }
             let target = r.move_to.as_ref().map(|f| {
                 self.folders
@@ -412,6 +427,15 @@ impl Shell {
                                     ))
                                 }),
                         )
+                        .when(local && enabled, |d| {
+                            let id = r.id.clone();
+                            d.child(ui::button(("rule-run-one", i), "Run", p, false).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.ask_run_rules_in(None, Some(id.clone()), cx);
+                                    cx.notify();
+                                }),
+                            ))
+                        })
                         .when(local && i > 0, |d| {
                             let id = r.id.clone();
                             d.child(ui::button(("rule-up", i), "Up", p, false).on_click(
@@ -421,6 +445,18 @@ impl Shell {
                                 }),
                             ))
                         })
+                        // the first rule has no Up, an empty spot as wide keeps Run in its column
+                        .when(local && i == 0, |d| {
+                            d.child(
+                                div()
+                                    .px_3()
+                                    .py_1()
+                                    .border_1()
+                                    .border_color(gpui::transparent_black())
+                                    .text_color(gpui::transparent_black())
+                                    .child("Up"),
+                            )
+                        })
                         .when(!r.complex, |d| {
                             d.child(ui::button(("rule-edit", i), "Edit", p, false).on_click(
                                 cx.listener(move |this, _, window, cx| {
@@ -429,7 +465,7 @@ impl Shell {
                                 }),
                             ))
                         })
-                        .child(ui::danger_button(("rule-del", i), "Delete", p).on_click(
+                        .child(ui::button(("rule-del", i), "Delete", p, false).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 this.delete_rule(id2.clone(), cx);
                                 cx.notify();
@@ -485,18 +521,22 @@ impl Shell {
                             cx.notify();
                         });
                     }));
-                folders.iter().fold(crate::ui::long_menu(menu), |menu, (id, name)| {
-                    let (t, id) = (this.clone(), id.clone());
-                    menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
-                        let id = id.clone();
-                        let _ = t.update(cx, |s, cx| {
-                            if let Some(e) = s.forms.rules.as_mut().and_then(|f| f.edit.as_mut()) {
-                                e.move_to = Some(id);
-                            }
-                            cx.notify();
-                        });
-                    }))
-                })
+                folders
+                    .iter()
+                    .fold(crate::ui::long_menu(menu), |menu, (id, name)| {
+                        let (t, id) = (this.clone(), id.clone());
+                        menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
+                            let id = id.clone();
+                            let _ = t.update(cx, |s, cx| {
+                                if let Some(e) =
+                                    s.forms.rules.as_mut().and_then(|f| f.edit.as_mut())
+                                {
+                                    e.move_to = Some(id);
+                                }
+                                cx.notify();
+                            });
+                        }))
+                    })
             });
         let field =
             |label: &'static str, input: &gpui::Entity<gpui_kit::component::input::InputState>| {
@@ -504,7 +544,10 @@ impl Shell {
                     label,
                     None,
                     // wider: at 360 half of the row was empty next to a short field
-                    div().w(gpui::px(RULE_FIELD_W)).max_w_full().child(Input::new(input).small()),
+                    div()
+                        .w(gpui::px(RULE_FIELD_W))
+                        .max_w_full()
+                        .child(Input::new(input).small()),
                     p,
                 )
             };
@@ -537,22 +580,50 @@ impl Shell {
             .outline()
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
-                [None, Some(true), Some(false)].into_iter().fold(menu, |menu, f| {
-                    let t = this.clone();
-                    menu.item(PopupMenuItem::new(focus_label(f)).checked(f == focus).on_click(
-                        move |_, _, cx| {
-                            let _ = t.update(cx, |s, cx| {
-                                if let Some(e) =
-                                    s.forms.rules.as_mut().and_then(|f| f.edit.as_mut())
-                                {
-                                    e.focus = f;
-                                }
-                                cx.notify();
-                            });
-                        },
-                    ))
-                })
+                [None, Some(true), Some(false)]
+                    .into_iter()
+                    .fold(menu, |menu, f| {
+                        let t = this.clone();
+                        menu.item(
+                            PopupMenuItem::new(focus_label(f))
+                                .checked(f == focus)
+                                .on_click(move |_, _, cx| {
+                                    let _ = t.update(cx, |s, cx| {
+                                        if let Some(e) =
+                                            s.forms.rules.as_mut().and_then(|f| f.edit.as_mut())
+                                        {
+                                            e.focus = f;
+                                        }
+                                        cx.notify();
+                                    });
+                                }),
+                        )
+                    })
             });
+        // a bad pattern shows here while typing, saving refuses it too. The check is
+        // kept until a text changes
+        let texts: Vec<String> = [
+            &e.sender_contains,
+            &e.subject_contains,
+            &e.body_contains,
+            &e.recipient_contains,
+        ]
+        .into_iter()
+        .map(|x| x.read(cx).value().to_string())
+        .collect();
+        let rx = local && e.regex;
+        // with regex a comma is part of the pattern, not a split
+        let comma_hint = (rx && texts.iter().any(|t| t.contains(',')))
+            .then_some("With regex the whole field is one pattern, use | for or");
+        let regex_error = rx.then(|| e.pattern_check.error(texts)).flatten();
+        // a refused save, not shown twice when the live check says the same
+        let save_error = e.inline_error(cx).filter(|why| Some(why) != regex_error.as_ref());
+        // with regex there is no comma split, so the top line should not tell it
+        let how = if rx {
+            "When all filled in fields match (AND). Each contains field is one regex pattern."
+        } else {
+            "When all filled in fields match (AND). Inside one field, any of the comma separated values is enough (OR)."
+        };
         let this = cx.entity().downgrade();
         let me = e.me;
         let me_menu = Button::new("rule-me")
@@ -592,10 +663,7 @@ impl Shell {
                     }),
             )
             .child(field("Name", &e.name))
-            .child(ui::caption(
-                "When all filled in fields match (AND). Inside one field, any of the comma separated values is enough (OR).",
-                p,
-            ))
+            .child(ui::caption(how, p))
             .child(address("From", RuleAddress::From, cx))
             .child(field("Sender contains", &e.sender_contains))
             .child(address("Sent to", RuleAddress::SentTo, cx))
@@ -603,6 +671,20 @@ impl Shell {
             .child(ui::row("I'm in", None, me_menu, p))
             .child(field("Subject contains", &e.subject_contains))
             .child(field("Body contains", &e.body_contains))
+            .when(local, |d| {
+                d.child(field("Bigger than (KB)", &e.size_over))
+                    .child(field("Smaller than (KB)", &e.size_under))
+                    .child(flag(
+                        "rule-regex",
+                        "Treat the 'contains' fields as regex (one pattern per field, use | for or)",
+                        e.regex,
+                        |e| e.regex = !e.regex,
+                        cx,
+                    ))
+                    .children(comma_hint.map(|h| ui::caption(h, p)))
+                    .children(regex_error.map(|why| ui::caption(why, p).text_color(p.danger)))
+                    .children(save_error.map(|why| ui::caption(why, p).text_color(p.danger)))
+            })
             // same as the rows above: name left, control at the right edge
             .child(ui::row("Then", None, move_menu, p))
             .child(

@@ -160,8 +160,9 @@ dependencies = [
 
 [[package]]
 name = "agents"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
+ "netproxy",
  "reqwest",
  "serde",
  "serde_json",
@@ -330,10 +331,13 @@ dependencies = [
 
 [[package]]
 name = "app"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
+ "aes-gcm",
  "agents",
  "anyhow",
+ "argon2",
+ "ashpd",
  "base64 0.23.1",
  "chrono",
  "chrono-tz",
@@ -350,11 +354,14 @@ dependencies = [
  "ksni",
  "libc",
  "mail",
+ "mail-parser 1.0.2",
  "mcp",
+ "netproxy",
  "notify-rust",
  "outlook-core",
  "pgpmail",
  "pstmail",
+ "rand 0.9.5",
  "reqwest",
  "richtext",
  "serde",
@@ -373,6 +380,7 @@ dependencies = [
  "url",
  "uuid",
  "vault",
+ "windows-sys 0.59.0",
  "winresource",
  "zeroize",
 ]
@@ -1660,7 +1668,7 @@ dependencies = [
 
 [[package]]
 name = "cli"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "anyhow",
  "mail",
@@ -2399,12 +2407,13 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "dav"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "bytes",
  "calcard",
  "chrono",
  "chrono-tz",
+ "netproxy",
  "quick-xml",
  "reqwest",
  "serde",
@@ -2688,7 +2697,7 @@ dependencies = [
 
 [[package]]
 name = "docpreview"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "hayro",
  "libc",
@@ -3560,7 +3569,7 @@ dependencies = [
 
 [[package]]
 name = "gateway"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "anyhow",
  "argon2",
@@ -3591,7 +3600,7 @@ dependencies = [
 
 [[package]]
 name = "gateway-jni"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "anyhow",
  "gateway",
@@ -5044,7 +5053,7 @@ dependencies = [
 
 [[package]]
 name = "htmldraw"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "anyhow",
  "anyrender",
@@ -5491,7 +5500,7 @@ dependencies = [
 
 [[package]]
 name = "imapmail"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "anyhow",
  "async-imap",
@@ -5501,6 +5510,7 @@ dependencies = [
  "lettre",
  "mail",
  "mail-parser 1.0.2",
+ "netproxy",
  "outlook-core",
  "rand 0.9.5",
  "reqwest",
@@ -6331,7 +6341,7 @@ dependencies = [
 
 [[package]]
 name = "mail"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -6342,6 +6352,7 @@ dependencies = [
  "libc",
  "outlook-core",
  "pulldown-cmark",
+ "regex",
  "serde",
  "serde_json",
  "session",
@@ -6489,7 +6500,7 @@ dependencies = [
 
 [[package]]
 name = "mcp"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "anyhow",
  "axum",
@@ -6706,6 +6717,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
+]
+
+[[package]]
+name = "netproxy"
+version = "0.4.54"
+dependencies = [
+ "reqwest",
+ "rustls-platform-verifier",
+ "tokio",
+ "tokio-rustls",
+ "tokio-socks",
 ]
 
 [[package]]
@@ -7555,7 +7577,7 @@ dependencies = [
 
 [[package]]
 name = "outlook-core"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "serde",
 ]
@@ -7996,7 +8018,7 @@ dependencies = [
 
 [[package]]
 name = "pgpmail"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "anyhow",
  "pgp",
@@ -8549,14 +8571,14 @@ dependencies = [
 
 [[package]]
 name = "pst"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "tracing",
 ]
 
 [[package]]
 name = "pstmail"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -9279,7 +9301,7 @@ dependencies = [
 
 [[package]]
 name = "richtext"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "html5ever 0.27.0",
  "markup5ever_rcdom",
@@ -10098,11 +10120,12 @@ dependencies = [
 
 [[package]]
 name = "session"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
  "libc",
+ "netproxy",
  "outlook-core",
  "rustls",
  "serde",
@@ -10119,10 +10142,11 @@ dependencies = [
 
 [[package]]
 name = "settings"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "agents",
  "directories",
+ "netproxy",
  "serde",
  "serde_json",
  "tempfile",
@@ -10366,7 +10390,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "smimemail"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "aes",
  "anyhow",
@@ -10567,7 +10591,7 @@ dependencies = [
 
 [[package]]
 name = "store"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "outlook-core",
  "rusqlite",
@@ -11832,7 +11856,7 @@ dependencies = [
 
 [[package]]
 name = "tui"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "agents",
  "anyhow",
@@ -12211,7 +12235,7 @@ dependencies = [
 
 [[package]]
 name = "vault"
-version = "0.4.47"
+version = "0.4.54"
 dependencies = [
  "argon2",
  "keyring",

@@ -107,6 +107,10 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
 ### Mail
 
 - Focused and Other, with an "Other mails" line in Focused
+- New mail on imap accounts shows at once with IMAP IDLE (Settings > Mail, on by default),
+  servers without IDLE keep the timed checks
+- Translate an open mail with DeepL or your own LibreTranslate server (off by default, the key
+  stays in the keyring and the text only goes out when you click Translate)
 - Focused and Other for imap, pop3 and Gmail too, decided on this computer: list and
   newsletter headers, bulk and auto mail and no-reply senders go to Other, people in your
   contacts, people you wrote to and replies in your threads stay in Focused. "Always move to
@@ -142,7 +146,8 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
   (the changes wait for the connection), and Run rules now does the whole Inbox. Only mail that
   came in after the first sync of the account counts as new, also after a cache clear. A rule on
   the body or Cc waits until that text is there. A rule on the sender, a delete, or Focused for a
-  known person does not act on mail that failed the sender check
+  known person does not act on mail that failed the sender check. Also size bigger or smaller
+  than N KB, regex patterns (case-insensitive) and Run on folder or Run for one rule (newest 5000)
 - Automatic replies, undo send
 - Favorites with All inboxes over every account, the folder tree with counts, new and renamed folders
 - Every account has a search button and a + next to its name: the search filters its folder
@@ -166,6 +171,10 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
   that come later. Before it starts you get an estimate of the disk space it will take
 - Relabel a folder: your own name for it, only in Kopermail. The server keeps the real one,
   which shows when you hover
+- Hide a folder you never use (right-click, Hide folder): it and its subfolders leave the folder
+  pane and the Move to lists, but keep syncing and still show up in search. Settings > Account >
+  Hidden folders lists every folder with a switch to show it again. Inbox, Sent, Drafts, Deleted,
+  Junk, Archive and the Outbox always stay
 - Changes made without a connection wait: read, flag, categories, move and delete show at once in the
   list and go to the server when the account is back online, oldest first. The status bar
   says how many wait. Click it for a panel with every waiting change on its own line: what it
@@ -215,6 +224,9 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
   the wrapped link, so the check at click time stays
 - Drag to select text past the top or bottom of the mail and it scrolls along, faster the
   further out the mouse goes. This works in the reading pane and in a mail window
+- Mail tabs: middle click a mail or pick Open in new tab in its right click menu to keep it
+  open in a tab above the reading pane (up to 12). Ctrl+W closes a tab, Ctrl+Tab and
+  Ctrl+Shift+Tab switch, a normal click shows the mail in the open tab
 - Statistics in the menu of a folder or an account opens a small window with its numbers on
   the server and on this computer (cached mails, unread, full texts, local storage, the dates
   in the cache), with a button to the Statistics page
@@ -302,6 +314,18 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
 - The Local outbox is a folder under "On this computer", with its count (also 0). It lists every
   mail that waits and why; a click puts it back in a mail window to change or send it.
   "Local outbox (n)" in the status bar opens a panel with Open, Send now and Delete
+- Send later: in 1 hour, tomorrow morning (08:00), tomorrow afternoon (13:00), Monday morning or
+  a time you pick. Exchange holds the mail on the server, imap, pop3 and Gmail keep it in the
+  Local outbox until its time and send it only while Kopermail is running: a mail that came due
+  while it was closed goes at the next start. There a mail for later shows a clock and
+  "Scheduled for ...", and Cancel send puts it back in a compose as a draft without the time
+- Remind me if no reply: the bell button next to Send later (tomorrow, in 3 days, in a week or a
+  time you pick). When nobody answered in that conversation by then, the bell says "No reply
+  yet" and a click opens the sent mail. A reply in time drops the reminder. It is kept in the
+  encrypted cache of the account and looks only at the mail Kopermail has synced
+- Automatic Cc and Bcc per account in Settings > Account: they are added to every new mail,
+  reply and forward of that account, visible in Cc and Bcc so you can take one out. A saved
+  draft keeps what it had, read receipts and invitation answers get none
 - After a send, Sent Items of that account is fetched again, so the mail is there when you look
 - A forward brings the files of the original along, as attachment cards in the new mail like
   Outlook does, and the pictures in the quote of a reply or forward come along too
@@ -435,6 +459,16 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
 - Runs in the background with a small card that shows how far it is and has Stop. Stop throws
   the half file away. A mail that fails or is bigger than 64 MB is skipped, the end says how
   many were written and skipped, and how many the server had when that differs
+
+### Import mail and backup
+
+- File > Import mail takes an mbox file (Thunderbird, Apple Mail, Google Takeout), a folder of
+  `.eml` files, a Maildir, a Thunderbird profile or a `.zip` with one of those. Each source
+  folder lands under "Imported" in the open IMAP account. Doubles (same Message-ID) and mails
+  over 50 MB are skipped and counted, and Stop works at any time
+- Settings > Storage > Backup writes settings and accounts (servers, rules, signatures,
+  templates) to one `.kmbackup` file, without mail. Passwords go in only when you lock them
+  with a passphrase. Restore shows what changes first, adds accounts and never removes one
 
 <p align="center">
   <img src="docs/screenshots/pst-open.png" width="720" alt="An opened .pst in the folder pane, with one of its mails in the reading pane">
@@ -650,6 +684,11 @@ and a button to clean up now.
 - When someone reacts to a mail you sent (work account, mail of the last two weeks) you get a
   notification and a bell entry, like "Ann reacted 👍 to your message"
 - A tray icon, start minimised
+- Start Kopermail when you sign in (Settings > General): an autostart entry on Linux (also in
+  the Flatpak), the Run key on Windows, a LaunchAgent on macOS
+- A proxy of your own (Settings > General): the system proxy (default), no proxy, or a manual
+  http://, https:// or socks5:// address. Used for the web requests of the app and the sign-in
+  browser. Imap and pop3 go over a socks5 proxy too, smtp connects directly
 
 ### Keyboard shortcuts
 

@@ -28,12 +28,28 @@ const PANEL_MAX_H: f32 = 420.;
 
 /// What a waiting mail is: a refused one waits for you, the rest for the account.
 pub(crate) fn status_text(q: &Queued) -> String {
+    let later = q.draft.send_at.filter(|&at| at > chrono::Utc::now().timestamp());
     match (&q.refused, q.tries) {
         (Some(why), _) => format!("Not sent: {why}"),
+        (None, _) if later.is_some() => format!(
+            "Scheduled for {}",
+            crate::mailbox_ui::format_local(later.unwrap_or_default())
+        ),
         (None, 0) => "Waits until the account is online".to_owned(),
         (None, 1) => "Tried once, tries again soon".to_owned(),
         (None, n) => format!("Tried {n} times, tries again soon"),
     }
+}
+
+/// The time a mail for later goes, when that is still to come.
+pub(crate) fn scheduled_at(q: &Queued, now: i64) -> Option<i64> {
+    q.draft.send_at.filter(|&at| at > now)
+}
+
+/// A mail back from the outbox with Cancel send: a draft again, without its time.
+pub(crate) fn unscheduled(mut d: mail::Draft) -> mail::Draft {
+    d.send_at = None;
+    d
 }
 
 /// who it goes to, short: the first one and how many more
@@ -74,6 +90,17 @@ impl Shell {
         cx.notify();
     }
 
+    /// Cancel send on a mail for later: out of the Outbox, back in a compose as a draft
+    /// without its time, so it does not go by itself any more
+    fn outbox_cancel_send(&mut self, account: String, row: Option<i64>, subject: String, cx: &mut Context<Self>) {
+        if let Some(q) = self.outbox_take(&account, row, &subject) {
+            self.outbox_panel = false;
+            self.notice = Some("Send cancelled, the mail is a draft again".into());
+            self.open_compose_from(q.account, q.kind, Some((unscheduled(q.draft), q.dref)), cx);
+        }
+        cx.notify();
+    }
+
     fn outbox_delete(&mut self, account: String, row: Option<i64>, subject: String, cx: &mut Context<Self>) {
         let shown = if subject.trim().is_empty() { "(no subject)".to_owned() } else { subject.clone() };
         // ask, not ask_choice: that one gave Cancel and Keep side by side
@@ -95,7 +122,18 @@ impl Shell {
         );
     }
 
-    fn outbox_send_now(&mut self, account: String, cx: &mut Context<Self>) {
+    fn outbox_send_now(&mut self, account: String, row: Option<i64>, subject: String, cx: &mut Context<Self>) {
+        // Send now on a mail for later: its time is dropped, it goes like any other
+        if let Some(i) = find(&self.outbox, &account, row, &subject)
+            && self.outbox[i].draft.send_at.is_some()
+        {
+            let mut q = self.outbox.remove(i);
+            q.draft.send_at = None;
+            if let Err(e) = self.save_row(&mut q) {
+                tracing::warn!("outbox: row of a mail of {account} not updated: {e:#}");
+            }
+            self.outbox.insert(i, q);
+        }
         if self.ready_handle(&account).is_none() {
             self.notice = Some(format!(
                 "{} is not online yet, the mail goes as soon as it is",
@@ -115,8 +153,10 @@ impl Shell {
         };
         let (acct, row, subj) = (q.account.clone(), q.row, q.draft.subject.clone());
         let (a2, s2) = (acct.clone(), subj.clone());
-        let a3 = acct.clone();
+        let (a3, s3) = (acct.clone(), subj.clone());
+        let (a4, s4) = (acct.clone(), subj.clone());
         let refused = q.refused.is_some();
+        let later = scheduled_at(q, chrono::Utc::now().timestamp());
         let actions = h_flex()
             .gap_1()
             .child(
@@ -126,12 +166,24 @@ impl Shell {
                     .tooltip("Open it again to change it, it leaves the Local outbox")
                     .on_click(cx.listener(move |s, _, _, cx| s.outbox_open(acct.clone(), row, subj.clone(), cx))),
             )
+            .when_some(later.filter(|_| !refused), |d, at| {
+                d.child(
+                    Button::new(("ob-cancel", i))
+                        .label("Cancel send")
+                        .small()
+                        .tooltip(format!(
+                            "Scheduled for {}. Cancel: it goes back to a compose as a draft, without the time",
+                            crate::mailbox_ui::format_local(at)
+                        ))
+                        .on_click(cx.listener(move |s, _, _, cx| s.outbox_cancel_send(a4.clone(), row, s4.clone(), cx))),
+                )
+            })
             .when(!refused, |d| {
                 d.child(
                     Button::new(("ob-send", i))
                         .label("Send now")
                         .small()
-                        .on_click(cx.listener(move |s, _, _, cx| s.outbox_send_now(a3.clone(), cx))),
+                        .on_click(cx.listener(move |s, _, _, cx| s.outbox_send_now(a3.clone(), row, s3.clone(), cx))),
                 )
             })
             .child(
@@ -170,9 +222,13 @@ impl Shell {
             )
             // the reason may be long: it wraps, it is the thing you need to read
             .child(
-                div()
+                h_flex()
+                    .gap_1()
+                    .items_center()
                     .text_xs()
                     .text_color(if refused { p.danger } else { p.muted })
+                    // a clock in front of a mail for later, so it is not taken for a stuck one
+                    .when(later.is_some() && !refused, |d| d.child(IconName::Clock))
                     .child(status_text(q)),
             )
             .into_any_element()
@@ -473,9 +529,31 @@ mod tests {
         assert_eq!(status_text(&q(&[], 0, None)), "Waits until the account is online");
         assert_eq!(status_text(&q(&[], 3, None)), "Tried 3 times, tries again soon");
         assert_eq!(status_text(&q(&[], 0, Some("mailbox full"))), "Not sent: mailbox full");
+        // a mail for later says when it goes, not that it waits for the account
+        let mut later = q(&[], 0, None);
+        later.draft.send_at = Some(chrono::Utc::now().timestamp() + 3600);
+        assert!(status_text(&later).starts_with("Scheduled for "));
+        // its time passed (offline then): the normal text again
+        later.draft.send_at = Some(chrono::Utc::now().timestamp() - 60);
+        assert_eq!(status_text(&later), "Waits until the account is online");
         assert_eq!(to_text(&q(&[], 0, None)), "(no recipients)");
         assert_eq!(to_text(&q(&["x@example.com"], 0, None)), "x@example.com");
         assert_eq!(to_text(&q(&["x@example.com", "y@example.com"], 0, None)), "x@example.com +1 more");
+    }
+
+    #[test]
+    fn cancel_send_is_for_a_mail_still_to_go() {
+        let now = 1_000_000;
+        let mut m = q(&[], 0, None);
+        assert_eq!(scheduled_at(&m, now), None);
+        m.draft.send_at = Some(now + 60);
+        assert_eq!(scheduled_at(&m, now), Some(now + 60));
+        m.draft.send_at = Some(now - 1);
+        assert_eq!(scheduled_at(&m, now), None);
+        m.draft.send_at = Some(now + 60);
+        let d = unscheduled(m.draft.clone());
+        assert_eq!(d.send_at, None);
+        assert_eq!(d.subject, "Hi");
     }
 
     #[test]

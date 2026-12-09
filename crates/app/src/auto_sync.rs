@@ -64,7 +64,7 @@ impl Shell {
 
     /// Only the newest page of the inbox of one account, quietly. Skipped while a full
     /// sync or a other check of that account runs.
-    fn check_inbox(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn check_inbox(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.demo || self.inbox_checks.contains(id) {
             return;
         }
@@ -102,6 +102,8 @@ impl Shell {
                     Ok(Err(e)) => tracing::warn!("inbox check: {e:#}"),
                     Err(e) => tracing::warn!("inbox check stopped: {e}"),
                 }
+                // a push ping that came during this check
+                shell.push_followup(&id, cx);
                 cx.notify();
             });
         })

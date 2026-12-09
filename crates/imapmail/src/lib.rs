@@ -13,6 +13,7 @@ mod conn;
 mod convert;
 mod criteria;
 mod draft;
+pub mod idle;
 mod ids;
 pub mod oauth;
 mod ops;
@@ -235,6 +236,7 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
             imap.import(&folder, &raw, seen, flagged).await?;
             None
         }
+        Op::CreateFolder { parent, name } => Some(imap.create_folder(parent.as_deref(), &name).await?),
         Op::Me => Some(imap.me()),
         Op::Quota => Some(imap.quota().await?),
         Op::TopFolders => Some(imap.folders(None).await?),

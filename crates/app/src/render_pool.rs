@@ -18,14 +18,13 @@ pub struct Renderers {
     online: Slot,
     /// the last time the user opened (or printed) a mail, not drawing ahead
     used: std::sync::Mutex<Option<Instant>>,
-    /// the last start ahead because the mouse came over the mail list
-    warmed: std::sync::Mutex<Option<Instant>>,
 }
 
-/// a render browser no mail was opened with this long is closed
-pub(crate) const IDLE_CLOSE: Duration = Duration::from_secs(5 * 60);
+/// a render browser no mail was opened with this long is closed. Short: it holds
+/// some 450 MB and starts again in about a second
+pub(crate) const IDLE_CLOSE: Duration = Duration::from_secs(60);
 /// how often the idle check looks
-pub(crate) const IDLE_CHECK: Duration = Duration::from_secs(30);
+pub(crate) const IDLE_CHECK: Duration = Duration::from_secs(15);
 
 /// Used by the user within `idle`. Drawing ahead does not count, else the sync that
 /// draws the newest mails ahead would keep the browser up for ever.
@@ -119,20 +118,6 @@ impl Renderers {
         *self.used.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     }
 
-    /// A start ahead for the mouse over the list may go now: not when a mail was
-    /// opened lately (it runs) or such a start was less than IDLE_CLOSE ago.
-    pub(crate) fn may_warm(&self, now: Instant) -> bool {
-        if self.recently_used() {
-            return false;
-        }
-        let mut warmed = self.warmed.lock().unwrap_or_else(|e| e.into_inner());
-        if fresh(*warmed, now, IDLE_CLOSE) {
-            return false;
-        }
-        *warmed = Some(now);
-        true
-    }
-
     /// The user opened a mail lately. Drawing ahead only runs then, it does not start
     /// a browser for nothing at app start or after each sync.
     pub(crate) fn recently_used(&self) -> bool {
@@ -199,15 +184,11 @@ mod tests {
     }
 
     #[test]
-    fn a_hover_start_goes_once_per_idle_time() {
-        let pool = Renderers::default();
+    fn the_idle_close_is_about_a_minute() {
         let now = Instant::now();
-        assert!(pool.may_warm(now));
-        assert!(!pool.may_warm(now + Duration::from_secs(10)));
-        assert!(pool.may_warm(now + IDLE_CLOSE));
-        // a mail opened: the browser runs anyway, no start ahead
-        pool.touch();
-        assert!(!pool.may_warm(Instant::now() + IDLE_CLOSE * 3));
+        assert!(fresh(Some(now), now + Duration::from_secs(59), IDLE_CLOSE));
+        assert!(!fresh(Some(now), now + Duration::from_secs(61), IDLE_CLOSE));
+        assert!(IDLE_CHECK < IDLE_CLOSE);
     }
 
     #[test]

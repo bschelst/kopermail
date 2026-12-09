@@ -144,6 +144,8 @@ impl Shell {
             self.open_archive_message(id, cx);
             return;
         }
+        // with mail tabs the open tab shows this mail now
+        self.tabs_follow(&id);
         // a mail of the conversation that is not in the list stays known while it is open
         let in_list = self.visible_messages().iter().any(|m| m.id == id);
         self.outside = if in_list {
@@ -329,6 +331,8 @@ impl Shell {
                 .or_else(|| i.checked_sub(1).and_then(|j| list.get(j)))
         });
         let next = next.map(|m| m.id.clone());
+        // with tabs the tab of this mail closes, the tab next to it opens
+        let next = self.tab_after_remove(&id).or(next);
         self.with_store(|s| s.remove_message(&id));
         self.refresh_lists(cx);
         self.body = None;

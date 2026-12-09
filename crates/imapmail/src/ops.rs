@@ -417,7 +417,7 @@ impl Imap {
         if let Some(max) = cap
             && body.len() as u64 > max
         {
-            anyhow::bail!("the mail is bigger then {} MB", max / (1024 * 1024));
+            anyhow::bail!("the mail is bigger than {} MB", max / (1024 * 1024));
         }
         Ok(body.to_vec())
     }
@@ -440,6 +440,45 @@ impl Imap {
 
     /// A whole mail into a folder, with its read and flag state and its own date (a copy
     /// out of a .pst).
+    /// A new mailbox at the top or under a folder. When it is there already, that one.
+    pub async fn create_folder(&mut self, parent: Option<&str>, name: &str) -> Result<Value> {
+        let name = name.trim();
+        if !folder_name_ok(name) {
+            bail!("no good folder name");
+        }
+        let all = self.folder_list().await?;
+        let parent_name = match parent {
+            Some(id) => Some(self.mailbox(id).await?),
+            None => None,
+        };
+        // the delimiter of the server, from the parent or else any folder
+        let delim = parent_name
+            .as_ref()
+            .and_then(|p| all.iter().find(|f| &f.name == p))
+            .or_else(|| all.first())
+            .and_then(|f| f.delimiter.clone())
+            .filter(|d| !d.is_empty());
+        if let Some(d) = delim.as_deref()
+            && name.contains(d)
+        {
+            bail!("a folder name can not have {d} in it");
+        }
+        let leaf = ids::encode_mailbox(name);
+        let full = match (parent_name, delim) {
+            (Some(p), Some(d)) => format!("{p}{d}{leaf}"),
+            (Some(_), None) => bail!("this server has no subfolders"),
+            (None, _) => leaf,
+        };
+        if !all.iter().any(|f| f.name == full) {
+            let s = self.session().await?;
+            s.create(&full)
+                .await
+                .with_context(|| format!("the server made no folder {name}"))?;
+            self.folders = None;
+        }
+        Ok(json!({"Id": ids::folder_id(&full), "DisplayName": name}))
+    }
+
     pub async fn import(&mut self, folder: &str, bytes: &[u8], seen: bool, flagged: bool) -> Result<()> {
         let name = self.mailbox(folder).await?;
         let flags = match (seen, flagged) {
@@ -742,8 +781,29 @@ async fn others_marked(s: &mut crate::conn::Session, uid: u32) -> Result<bool> {
     Ok(marked.iter().any(|u| *u != uid))
 }
 
+/// A name for a new folder: not empty, not to long, no control chars and no * or %
+/// (the wildcards of LIST, a folder with them can not be listed alone anymore).
+fn folder_name_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().count() <= 200
+        && !name.chars().any(|c| c.is_control() || c == '*' || c == '%')
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn folder_names_without_wildcards_or_control_chars() {
+        use super::folder_name_ok;
+        assert!(folder_name_ok("Imported"));
+        assert!(folder_name_ok("Local Folders [2]"));
+        assert!(!folder_name_ok(""));
+        assert!(!folder_name_ok("a*b"));
+        assert!(!folder_name_ok("100%"));
+        assert!(!folder_name_ok("a\nb"));
+        assert!(!folder_name_ok("a\u{7f}"));
+        assert!(!folder_name_ok(&"x".repeat(201)));
+    }
+
     use super::*;
 
     #[test]

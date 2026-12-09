@@ -6,7 +6,10 @@
 //! per line. The From button of a new mail offers them. Only for accounts that send
 //! over smtp (imap, pop3, Gmail), outlook sends from the mailbox itself.
 
-use gpui::{AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div, prelude::FluentBuilder as _};
+use gpui::{
+    AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div,
+    prelude::FluentBuilder as _,
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 
@@ -57,7 +60,10 @@ impl Shell {
         };
         self.notice = Some(match bad {
             0 => saved,
-            b => format!("{saved}, {b} left out: one good address per line, each one time, at most {}", settings::MAX_SENDERS),
+            b => format!(
+                "{saved}, {b} left out: one good address per line, each one time, at most {}",
+                settings::MAX_SENDERS
+            ),
         });
         cx.notify();
     }
@@ -75,7 +81,11 @@ impl Shell {
             .into_iter()
             .next()
             // the main account also before its session is there
-            .or_else(|| (id == crate::accounts::PRIMARY).then(|| self.settings.general.account.clone()).flatten())
+            .or_else(|| {
+                (id == crate::accounts::PRIMARY)
+                    .then(|| self.settings.general.account.clone())
+                    .flatten()
+            })
             .unwrap_or_else(|| "the open account".to_owned());
         v_flex()
             .gap_2()
@@ -97,7 +107,14 @@ impl Shell {
                     .gap_3()
                     .when_some(
                         self.notice.clone().filter(|n| n.contains("From address")),
-                        |d, n| d.child(div().text_sm().text_color(p.muted).child(SharedString::from(n))),
+                        |d, n| {
+                            d.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(p.muted)
+                                    .child(SharedString::from(n)),
+                            )
+                        },
                     )
                     .child(
                         Button::new("send-from-save")

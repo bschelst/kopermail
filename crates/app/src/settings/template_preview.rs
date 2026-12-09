@@ -66,7 +66,13 @@ impl Shell {
         let to = ctx
             .to
             .iter()
-            .map(|p| if p.name.is_empty() { p.addr.clone() } else { p.name.clone() })
+            .map(|p| {
+                if p.name.is_empty() {
+                    p.addr.clone()
+                } else {
+                    p.name.clone()
+                }
+            })
             .collect::<Vec<_>>()
             .join(", ");
         let html = built.html.replace(crate::tvars::CURSOR, "");
@@ -144,7 +150,13 @@ impl Shell {
             h_flex()
                 .gap_2()
                 .min_w_0()
-                .child(div().w(px(64.)).flex_none().text_color(p.muted).child(label))
+                .child(
+                    div()
+                        .w(px(64.))
+                        .flex_none()
+                        .text_color(p.muted)
+                        .child(label),
+                )
                 .child(div().min_w_0().truncate().child(SharedString::from(value)))
         };
         let head = v_flex()

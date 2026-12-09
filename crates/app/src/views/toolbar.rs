@@ -137,6 +137,11 @@ impl Shell {
         // only with a microsoft 365 account: imap and outlook.com have no shared ones
         let can_share = mail && self.shared_owner().is_some();
         let has_pin = self.has_pin();
+        // imported mail goes in imap folders, the menu has no tooltips so the label says it
+        let can_import = matches!(
+            self.kind_of(&self.active_id),
+            settings::AccountKind::Imap { .. }
+        );
         Button::new("tb-file")
             .label("File")
             .small()
@@ -220,6 +225,16 @@ impl Shell {
                     PopupMenuItem::new("Open Outlook data file (.pst)...")
                         .icon(IconName::FolderOpen)
                         .on_click(act(|s, cx| s.open_pst_dialog(cx))),
+                )
+                .item(
+                    PopupMenuItem::new(if can_import {
+                        "Import mail (mbox, Maildir, .eml, Thunderbird)..."
+                    } else {
+                        "Import mail (needs an IMAP account)"
+                    })
+                    .icon(IconName::FolderInput)
+                    .disabled(!can_import)
+                    .on_click(act(|s, cx| s.open_mail_import(cx))),
                 )
                 .when(mail, |m| {
                     m.item(
@@ -379,8 +394,9 @@ impl Shell {
         // delete, move, archive and More also work on a ctrl/shift selection
         let any = has || self.selection.len() > 1;
         let this = cx.entity().downgrade();
+        // hidden folders are not a target, see hidden_folders.rs
         let folders: Vec<(String, String)> = self
-            .folders
+            .shown_folders(&self.active_id)
             .iter()
             .map(|f| (f.id.clone(), f.name.clone()))
             .collect();

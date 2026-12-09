@@ -2,23 +2,36 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Sending over smtp, with a password or a google token (XOAUTH2).
+//! Sending over smtp, with a password or a google token (XOAUTH2). With a socks5
+//! proxy set it goes over that proxy, like imap and pop3.
+
+use std::pin::Pin;
+use std::task::{Context as TaskContext, Poll};
 
 use anyhow::{Context, Result, bail};
-use lettre::transport::smtp::authentication::{Credentials, Mechanism};
+use lettre::address::Envelope;
+use lettre::transport::smtp::authentication::{Credentials, DEFAULT_MECHANISMS, Mechanism};
+use lettre::transport::smtp::client::{AsyncSmtpConnection, AsyncTokioStream, TlsParameters};
+use lettre::transport::smtp::extension::ClientId;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio_rustls::rustls::pki_types::ServerName;
 
 use crate::auth::Login;
 use crate::conn::Account;
 
 const SEND_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
-fn transport(account: &Account, login: &Login) -> Result<AsyncSmtpTransport<Tokio1Executor>> {
+fn credentials(account: &Account, login: &Login) -> (Credentials, bool) {
     let (secret, oauth) = match login {
         Login::Password(p) => (p.clone(), false),
         Login::Bearer(t) => (t.clone(), true),
     };
-    let creds = Credentials::new(account.username.clone(), secret);
+    (Credentials::new(account.username.clone(), secret), oauth)
+}
+
+fn transport(account: &Account, login: &Login) -> Result<AsyncSmtpTransport<Tokio1Executor>> {
+    let (creds, oauth) = credentials(account, login);
     let b = if account.smtp_port == 465 {
         AsyncSmtpTransport::<Tokio1Executor>::relay(&account.smtp_host)?
     } else {
@@ -33,6 +46,104 @@ fn transport(account: &Account, login: &Login) -> Result<AsyncSmtpTransport<Toki
     } else {
         b.build()
     })
+}
+
+/// The tls of port 465, made by us over the proxy connection. For lettre it is a
+/// plain stream then.
+#[derive(Debug)]
+struct ProxiedTls(tokio_rustls::client::TlsStream<tokio::net::TcpStream>);
+
+impl AsyncRead for ProxiedTls {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskContext<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.0).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for ProxiedTls {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskContext<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.0).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.0).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskContext<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.0).poll_shutdown(cx)
+    }
+}
+
+impl AsyncTokioStream for ProxiedTls {
+    fn peer_addr(&self) -> std::io::Result<std::net::SocketAddr> {
+        self.0.get_ref().0.peer_addr()
+    }
+}
+
+/// True when smtp must go over the socks5 proxy of the user.
+fn over_proxy() -> bool {
+    netproxy::mail_route(&netproxy::current()).is_some()
+}
+
+/// Send over the socks5 proxy. Same rules as the direct way: 465 is tls from the
+/// start, else STARTTLS is required. The certificate is checked for the real smtp
+/// host, never for the proxy.
+async fn send_over_proxy(
+    account: &Account,
+    login: &Login,
+    envelope: &Envelope,
+    bytes: &[u8],
+) -> Result<()> {
+    let host = account.smtp_host.clone();
+    let hello = ClientId::default();
+    let tcp = netproxy::connect_tcp(&host, account.smtp_port)
+        .await
+        .context("no connection to the smtp server over the proxy")?;
+    let mut conn = if account.smtp_port == 465 {
+        let name = ServerName::try_from(host.clone()).context("bad server name")?;
+        let tls = crate::conn::tls()?
+            .connect(name, tcp)
+            .await
+            .context("tls to the smtp server failed")?;
+        AsyncSmtpConnection::connect_with_transport(Box::new(ProxiedTls(tls)), &hello).await?
+    } else {
+        let mut c = AsyncSmtpConnection::connect_with_transport(Box::new(tcp), &hello).await?;
+        c.starttls(TlsParameters::new(host)?, &hello).await?;
+        c
+    };
+    let (creds, oauth) = credentials(account, login);
+    // a google token only goes as XOAUTH2, like in transport()
+    let mechanisms: &[Mechanism] = if oauth {
+        &[Mechanism::Xoauth2]
+    } else {
+        DEFAULT_MECHANISMS
+    };
+    conn.auth(mechanisms, &creds).await?;
+    conn.send(envelope, bytes).await?;
+    let _ = conn.quit().await;
+    Ok(())
+}
+
+/// over the proxy with the same time limit as the direct transport
+async fn send_over_proxy_timed(
+    account: &Account,
+    login: &Login,
+    envelope: &Envelope,
+    bytes: &[u8],
+) -> Result<()> {
+    tokio::time::timeout(SEND_WAIT, send_over_proxy(account, login, envelope, bytes))
+        .await
+        .context("the smtp server over the proxy is too slow")?
 }
 
 /// The mail without its Bcc header (the Bcc people get it, nobody sees them). Also for a
@@ -97,23 +208,40 @@ pub async fn send_raw(account: &Account, login: &Login, raw: &[u8]) -> Result<Ve
         .map(str::to_owned)
         .unwrap_or_else(|| account.address.clone());
     let from: lettre::Address = own.parse().context("the From address is not valid")?;
-    let envelope = lettre::address::Envelope::new(Some(from), to).context("bad envelope")?;
+    let envelope = Envelope::new(Some(from), to).context("bad envelope")?;
     let bytes = without_bcc(raw);
-    transport(account, login)?
-        .send_raw(&envelope, &bytes)
-        .await
-        .context("the mail server did not take the mail (smtp)")?;
+    if over_proxy() {
+        send_over_proxy_timed(account, login, &envelope, &bytes)
+            .await
+            .context("the mail server did not take the mail (smtp)")?;
+    } else {
+        transport(account, login)?
+            .send_raw(&envelope, &bytes)
+            .await
+            .context("the mail server did not take the mail (smtp)")?;
+    }
     Ok(bytes)
 }
 
 /// Send it over smtp: 465 is tls from the start, any other port STARTTLS (required).
 pub async fn send(account: &Account, login: &Login, m: &Message) -> Result<()> {
-    let from = m.envelope().from().map(ToString::to_string).unwrap_or_default();
-    transport(account, login)?
-        .send(m.clone())
-        .await
-        // an alias the server does not allow fails here, so the address is in the text
-        .with_context(|| format!("the mail server did not take the mail from {from} (smtp)"))?;
+    let from = m
+        .envelope()
+        .from()
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    // an alias the server does not allow fails here, so the address is in the text
+    let why = || format!("the mail server did not take the mail from {from} (smtp)");
+    if over_proxy() {
+        send_over_proxy_timed(account, login, m.envelope(), &m.formatted())
+            .await
+            .with_context(why)?;
+    } else {
+        transport(account, login)?
+            .send(m.clone())
+            .await
+            .with_context(why)?;
+    }
     Ok(())
 }
 
@@ -147,8 +275,19 @@ mod tests {
         });
         let raw = crate::draft::mime_from_fields("Me", "me@x.org", &fields, Vec::new()).unwrap();
         let m = mail_parser::MessageParser::default().parse(&raw).unwrap();
-        let bcc: Vec<_> = m.bcc().map(|l| l.mailboxes().filter_map(|x| x.address().map(str::to_owned)).collect()).unwrap_or_default();
+        let bcc: Vec<_> = m
+            .bcc()
+            .map(|l| {
+                l.mailboxes()
+                    .filter_map(|x| x.address().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
         assert_eq!(bcc, ["hidden@x.org"], "the bcc must reach send_raw");
-        assert!(!String::from_utf8(without_bcc(&raw)).unwrap().contains("hidden@"));
+        assert!(
+            !String::from_utf8(without_bcc(&raw))
+                .unwrap()
+                .contains("hidden@")
+        );
     }
 }

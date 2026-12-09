@@ -9,9 +9,10 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _, IntoElement as _,
-    MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _,
+    IntoElement as _, MouseButton, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -41,7 +42,11 @@ const RULE: f32 = 1.;
 /// from the top of the To button to the bottom of the Cc button, like outlook (with
 /// Bcc shown too it stays To and Cc). Made of the line sizes, it was 9 px too long.
 const SEND_H: f32 = {
-    let row = if BOOK_H > FIELD_H + RULE { BOOK_H } else { FIELD_H + RULE };
+    let row = if BOOK_H > FIELD_H + RULE {
+        BOOK_H
+    } else {
+        FIELD_H + RULE
+    };
     2. * LINE_PAD + row + BOOK_H
 };
 const TOKEN_TEXT: f32 = 13.;
@@ -132,12 +137,16 @@ fn token_menu(
     let rm = this.clone();
     let copy = addr.to_owned();
     let mut menu = menu
-        .item(PopupMenuItem::new("Open contact card").on_click(move |_, _, cx| {
-            let _ = open.update(cx, |v, cx| v.open_card(f, i, cx));
-        }))
-        .item(PopupMenuItem::new("Copy address").on_click(move |_, _, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
-        }))
+        .item(
+            PopupMenuItem::new("Open contact card").on_click(move |_, _, cx| {
+                let _ = open.update(cx, |v, cx| v.open_card(f, i, cx));
+            }),
+        )
+        .item(
+            PopupMenuItem::new("Copy address").on_click(move |_, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
+            }),
+        )
         .item(PopupMenuItem::new("Remove").on_click(move |_, _, cx| {
             let _ = rm.update(cx, |v, cx| v.remove_token(f, i, cx));
         }))
@@ -145,41 +154,12 @@ fn token_menu(
     for to in FIELDS.into_iter().filter(|t| *t != f) {
         let mv = this.clone();
         menu = menu.item(
-            PopupMenuItem::new(format!("Move to {}", field_label(to))).on_click(
-                move |_, _, cx| {
-                    let _ = mv.update(cx, |v, cx| v.move_token(f, i, to, cx));
-                },
-            ),
+            PopupMenuItem::new(format!("Move to {}", field_label(to))).on_click(move |_, _, cx| {
+                let _ = mv.update(cx, |v, cx| v.move_token(f, i, to, cx));
+            }),
         );
     }
     menu
-}
-
-/// Send later presets: the menu of the small arrow on the Send button.
-pub(super) fn send_menu(menu: PopupMenu, this: &WeakEntity<ComposeView>) -> PopupMenu {
-    let set = |label: &'static str, at: Option<i64>, custom: bool| {
-        let this = this.clone();
-        PopupMenuItem::new(label).on_click(move |_, _, cx| {
-            let _ = this.update(cx, |v, cx| {
-                v.send_at = at;
-                v.show_schedule_input = custom;
-                cx.notify();
-            });
-        })
-    };
-    menu.item(set(
-        "Tomorrow morning (08:00)",
-        super::bar::tomorrow_morning(),
-        false,
-    ))
-    .item(set(
-        "Monday morning (08:00)",
-        super::bar::next_monday_morning(),
-        false,
-    ))
-    .item(set("Custom time...", None, true))
-    .separator()
-    .item(set("Send now, not later", None, false))
 }
 
 impl ComposeView {
@@ -378,7 +358,8 @@ impl ComposeView {
                 d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             })
             .when(valid, |d| {
-                let (place, name2, addr2) = (self.hover_place(cx), hover_name.clone(), address_of(entry));
+                let (place, name2, addr2) =
+                    (self.hover_place(cx), hover_name.clone(), address_of(entry));
                 d.on_hover(cx.listener(move |_, over: &bool, window, cx| {
                     if *over {
                         let t = crate::hover_card::Target {
@@ -409,9 +390,10 @@ impl ComposeView {
                 v.field_input(f).update(cx, |s, cx| s.focus(window, cx));
                 cx.notify();
             }))
-            .on_drag(DraggedRecipient { field: f, index: i }, move |_, _, _, cx| {
-                cx.new(|_| crate::views::drag::DragLabel(drag_name.clone()))
-            })
+            .on_drag(
+                DraggedRecipient { field: f, index: i },
+                move |_, _, _, cx| cx.new(|_| crate::views::drag::DragLabel(drag_name.clone())),
+            )
             .context_menu(move |menu, _, _| token_menu(menu, &this, f, i, &addr))
             .into_any_element()
     }
@@ -512,7 +494,8 @@ impl ComposeView {
                         let v = view.clone();
                         let pick = who.clone();
                         m.item(PopupMenuItem::new(who).on_click(move |_, window, cx| {
-                            let _ = v.update(cx, |v, cx| v.add_address(f, pick.clone(), window, cx));
+                            let _ =
+                                v.update(cx, |v, cx| v.add_address(f, pick.clone(), window, cx));
                         }))
                     },
                 )
@@ -578,6 +561,10 @@ impl ComposeView {
             None => "Send".to_owned(),
         });
         let later = self.send_at.is_some();
+        // the big button is 60 px, only a short form of the time fits next to the clock
+        let when = self
+            .send_at
+            .map(|t| super::bar::short_send_time(t, chrono::Utc::now().timestamp()));
         div()
             .relative()
             .flex_none()
@@ -598,12 +585,19 @@ impl ComposeView {
                     .when(busy, |d| d.opacity(0.5))
                     .when(!busy, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(
-                        div()
+                    .child(match when {
+                        Some(w) => h_flex()
+                            .gap_0p5()
+                            .items_center()
+                            .text_color(p.accent)
+                            .child(div().text_size(px(16.)).child(IconName::Clock))
+                            .child(div().text_xs().child(w))
+                            .into_any_element(),
+                        None => div()
                             .text_size(px(20.))
-                            .when(later, |d| d.text_color(p.accent))
-                            .child(if later { IconName::Clock } else { IconName::Send }),
-                    )
+                            .child(IconName::Send)
+                            .into_any_element(),
+                    })
                     .child("Send")
                     .on_click(cx.listener(move |v, _, window, cx| {
                         if !v.sending {
@@ -619,7 +613,11 @@ impl ComposeView {
                         .ghost()
                         .tab_stop(false)
                         .tooltip("Send later")
-                        .dropdown_menu(move |menu, _, _| send_menu(menu, &this)),
+                        // above: below it covered the first item of the menu
+                        .tooltip_placement(gpui_kit::component::Placement::Top)
+                        .dropdown_menu(move |menu, _, _| {
+                            super::bar::send_later_menu(menu, &this, later)
+                        }),
                 ),
             )
             .into_any_element()

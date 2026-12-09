@@ -50,7 +50,12 @@ fn block(title: &str, explain: &str, p: &Palette) -> Div {
                 .text_color(p.text)
                 .child(title.to_owned()),
         )
-        .child(div().text_sm().text_color(p.muted).child(explain.to_owned()))
+        .child(
+            div()
+                .text_sm()
+                .text_color(p.muted)
+                .child(explain.to_owned()),
+        )
 }
 
 /// the share of `part` in `whole` as a width
@@ -70,7 +75,13 @@ fn size_row(a: &AccountSize, biggest: u64, p: &Palette) -> Div {
         .w(px(NAME_W))
         .flex_none()
         .min_w_0()
-        .child(div().text_sm().text_color(p.text).truncate().child(a.label.clone()))
+        .child(
+            div()
+                .text_sm()
+                .text_color(p.text)
+                .truncate()
+                .child(a.label.clone()),
+        )
         .children((!a.address.is_empty() && a.address != a.label).then(|| {
             div()
                 .text_xs()
@@ -89,9 +100,19 @@ fn size_row(a: &AccountSize, biggest: u64, p: &Palette) -> Div {
         .rounded_sm()
         .overflow_hidden()
         .child(div().h_full().w(relative(share(a.texts, all))).bg(p.accent))
-        .child(div().h_full().w(relative(share(a.files, all))).bg(p.warning))
+        .child(
+            div()
+                .h_full()
+                .w(relative(share(a.files, all)))
+                .bg(p.warning),
+        )
         // grey like on the Statistics page, a light accent looked like "Full texts"
-        .child(div().h_full().w(relative(share(rest, all))).bg(p.muted.opacity(0.7)));
+        .child(
+            div()
+                .h_full()
+                .w(relative(share(rest, all)))
+                .bg(p.muted.opacity(0.7)),
+        );
     h_flex()
         .gap_4()
         .py_2()
@@ -212,8 +233,19 @@ impl Shell {
                 p,
             ))
             .child(ui::row("Mail cache", None, protection, p))
-            .child(ui::row("In use", None, div().text_sm().text_color(p.muted).child(usage), p))
+            .child(ui::row(
+                "In use",
+                None,
+                div().text_sm().text_color(p.muted).child(usage),
+                p,
+            ))
             .child(ui::row("Location", Some(&shown), open, p))
+            .child(block(
+                "Backup",
+                "Settings and accounts in one file, to move to another computer or keep safe.",
+                p,
+            ))
+            .child(self.backup_rows(p, cx))
     }
 
     /// Settings > Kept offline: what stays readable without a connection.
@@ -258,7 +290,9 @@ impl Shell {
             ))
             .child(ui::row(
                 "Full texts kept",
-                Some(&format!("The newest win, {MIN_CACHED_BODIES} to {MAX_CACHED_BODIES}")),
+                Some(&format!(
+                    "The newest win, {MIN_CACHED_BODIES} to {MAX_CACHED_BODIES}"
+                )),
                 bodies,
                 p,
             ))
@@ -341,7 +375,9 @@ impl Shell {
             .child(self.toggle(
                 "auto-cleanup",
                 "Clean up after every sync",
-                Some("Removes mail past the keep period and extra full texts, offline folders stay"),
+                Some(
+                    "Removes mail past the keep period and extra full texts, offline folders stay",
+                ),
                 st.auto_cleanup,
                 |s| s.storage.auto_cleanup = !s.storage.auto_cleanup,
                 p,
@@ -361,7 +397,12 @@ impl Shell {
                 "Frees space by hand, nothing you still keep goes.",
                 p,
             ))
-            .child(ui::row("Maintenance", Some("Clean up and compact the cache"), actions, p))
+            .child(ui::row(
+                "Maintenance",
+                Some("Clean up and compact the cache"),
+                actions,
+                p,
+            ))
             .child(block(
                 "Danger zone",
                 "Starts the cache over, the next sync downloads the mail again.",

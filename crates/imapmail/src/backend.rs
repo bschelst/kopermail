@@ -25,7 +25,7 @@ pub(crate) trait Backend {
         let raw = self.raw(id).await?;
         let max = crate::pop::client::MAX_MAIL;
         if raw.len() as u64 > max {
-            anyhow::bail!("the mail is bigger then {} MB", max / (1024 * 1024));
+            anyhow::bail!("the mail is bigger than {} MB", max / (1024 * 1024));
         }
         Ok(raw)
     }
@@ -33,6 +33,11 @@ pub(crate) trait Backend {
     async fn keep_sent(&mut self, bytes: &[u8]) -> Result<()>;
     /// a whole mail put into a folder as it is (a copy out of a .pst)
     async fn import(&mut self, folder: &str, bytes: &[u8], seen: bool, flagged: bool) -> Result<()>;
+    /// a new folder (top or under `parent`), returns its json with the Id. Pop has only
+    /// its fixed folders.
+    async fn create_folder(&mut self, _parent: Option<&str>, _name: &str) -> Result<Value> {
+        anyhow::bail!("this account has fixed folders, a new folder can not be made")
+    }
     async fn mark_answered(&mut self, id: &str) -> Result<()>;
     async fn save_draft(&mut self, token: &str, bytes: &[u8]) -> Result<()>;
     async fn drop_draft(&mut self, token: &str) -> Result<()>;
@@ -75,6 +80,9 @@ impl Backend for Imap {
     }
     async fn import(&mut self, folder: &str, bytes: &[u8], seen: bool, flagged: bool) -> Result<()> {
         Imap::import(self, folder, bytes, seen, flagged).await
+    }
+    async fn create_folder(&mut self, parent: Option<&str>, name: &str) -> Result<Value> {
+        Imap::create_folder(self, parent, name).await
     }
     async fn mark_answered(&mut self, id: &str) -> Result<()> {
         Imap::mark_answered(self, id).await

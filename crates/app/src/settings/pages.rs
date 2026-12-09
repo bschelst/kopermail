@@ -71,6 +71,7 @@ impl Shell {
             .child(ui::heading("General", p))
             .child(self.browser_row(p, cx))
             .child(self.toggle("headless", "Hidden browser", Some("Only show the browser window when Microsoft asks you to sign in"), g.headless, |s| s.general.headless = !s.general.headless, p, cx))
+            .child(self.autostart_row(p, cx))
             .child(self.toggle("start-min", "Start minimized", None, g.start_minimized, |s| s.general.start_minimized = !s.general.start_minimized, p, cx))
             .child(self.toggle("close-tray", "Close to tray", Some("The close button keeps Kopermail running in the system tray, Quit is in the tray menu"), g.close_to_tray, |s| s.general.close_to_tray = !s.general.close_to_tray, p, cx))
             .child(self.toggle("statistics", "Statistics page", Some("Statistics of your accounts and the cached mail, in the left bar. Off: no item and no counting"), g.statistics, |s| s.general.statistics = !s.general.statistics, p, cx))
@@ -86,6 +87,7 @@ impl Shell {
                     .on_click(cx.listener(|this, _, _, cx| this.clear_saved_photos(cx))),
                 p,
             ))
+            .child(self.proxy_rows(p, cx))
             .child(self.file_buttons(p, cx))
             .child(ui::row(
                 "Reset all settings",
@@ -196,11 +198,13 @@ impl Shell {
             } else {
                 format!("{secs} s")
             };
-            chips = chips.child(ui::segment(("popup-secs", i), label, p, now == secs).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.update_settings(|s| s.notifications.popup_secs = secs, cx)
-                }),
-            ));
+            chips = chips.child(
+                ui::segment(("popup-secs", i), label, p, now == secs).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.update_settings(|s| s.notifications.popup_secs = secs, cx)
+                    },
+                )),
+            );
         }
         ui::row(
             "Popups go away after",
@@ -279,12 +283,14 @@ impl Shell {
             div().flex().flex_wrap().gap_1(),
             |row, (i, (name, label))| {
                 let name = *name;
-                row.child(ui::segment(("notif-sound-pick", i), *label, p, now == name).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.update_settings(|s| s.notifications.sound_name = name.into(), cx);
-                        crate::bell::play_sound(name);
-                    }),
-                ))
+                row.child(
+                    ui::segment(("notif-sound-pick", i), *label, p, now == name).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.update_settings(|s| s.notifications.sound_name = name.into(), cx);
+                            crate::bell::play_sound(name);
+                        }),
+                    ),
+                )
             },
         )
     }
@@ -294,9 +300,11 @@ impl Shell {
         let mut shades = div().flex().gap_1();
         for (i, shade) in Shade::ALL.iter().copied().enumerate() {
             shades = shades.child(
-                ui::segment(("shade", i), shade.label(), p, a.shade == shade).on_click(cx.listener(
-                    move |this, _, _, cx| this.update_settings(|s| s.appearance.shade = shade, cx),
-                )),
+                ui::segment(("shade", i), shade.label(), p, a.shade == shade).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.update_settings(|s| s.appearance.shade = shade, cx)
+                    }),
+                ),
             );
         }
         // a coloured square per scheme, the name as tooltip, like the outlook themes
@@ -468,7 +476,10 @@ impl Shell {
         }
         // a choice, not a counter: right away or after a few seconds
         let mut mark = div().flex().flex_wrap().gap_1();
-        for (i, v) in mark_read_values(m.mark_read_after_secs).into_iter().enumerate() {
+        for (i, v) in mark_read_values(m.mark_read_after_secs)
+            .into_iter()
+            .enumerate()
+        {
             let label = if v == 0 {
                 "Right away".to_string()
             } else {
@@ -575,6 +586,7 @@ impl Shell {
                 p,
             ))
             .children(self.sync_extra_rows(p, cx))
+            .children(self.translate_rows(p, cx))
             .child(ui::row(
                 "Save attachments in",
                 None,

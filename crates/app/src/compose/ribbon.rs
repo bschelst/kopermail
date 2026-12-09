@@ -301,7 +301,8 @@ impl ComposeView {
                         ],
                         p,
                     ))
-                    .child(m.later);
+                    .child(m.later)
+                    .child(m.remind);
             }
         }
         strip
@@ -571,7 +572,7 @@ impl ComposeView {
             Tab::Draw => strip = strip.children(self.draw_groups(p, cx)),
             Tab::Options => {
                 strip = strip
-                    .child(ribbon::big_group("Send", vec![m.later], vec![], p))
+                    .child(ribbon::big_group("Send", vec![m.later, m.remind], vec![], p))
                     .child(ribbon::big_group("PGP", self.pgp_buttons(cx), vec![], p))
                     .child(ribbon::big_group("S/MIME", self.smime_buttons(cx), vec![], p))
                     .child(ribbon::big_group(

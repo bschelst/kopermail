@@ -214,10 +214,18 @@ async fn serve(mut client: TcpStream, resolve: Resolver) -> Result<()> {
             return Ok(());
         }
     };
-    // to exactly the checked address, no second lookup
-    let mut server = tokio::time::timeout(CONNECT_WAIT, TcpStream::connect(addr))
-        .await
-        .context("connect too slow")??;
+    // to exactly the checked address, no second lookup. With a own proxy set the
+    // picture goes through it too (the ip, so the proxy does no lookup of its own)
+    let mut server: Box<dyn netproxy::Tunnel> = match netproxy::manual() {
+        Some(u) => tokio::time::timeout(CONNECT_WAIT, netproxy::tunnel_to(&u, addr))
+            .await
+            .context("connect too slow")??,
+        None => Box::new(
+            tokio::time::timeout(CONNECT_WAIT, TcpStream::connect(addr))
+                .await
+                .context("connect too slow")??,
+        ),
+    };
     if want.tunnel {
         client
             .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")

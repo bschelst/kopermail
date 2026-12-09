@@ -29,7 +29,7 @@ const OFFLINE_SWITCHES: [&str; 4] = [
 ];
 /// less processes and less on disk for a browser that only draws one page: one
 /// renderer process, no extensions, updates, sync or background traffic, tiny caches
-const LEAN_SWITCHES: [&str; 10] = [
+const LEAN_SWITCHES: [&str; 11] = [
     "--renderer-process-limit=1",
     "--disable-extensions",
     // edge keeps a few built-in extensions with their own renderer, also those not
@@ -41,6 +41,8 @@ const LEAN_SWITCHES: [&str; 10] = [
     "--no-pings",
     "--disk-cache-size=1048576",
     "--media-cache-size=1048576",
+    // the page has no scripts, only our own small reads of the boxes run: a small js heap
+    "--js-flags=--max-old-space-size=128",
 ];
 /// the picture of one mail stays below this many device pixels (~160 MB rgba)
 const MAX_PIXELS: f32 = 40_000_000.;
@@ -299,7 +301,8 @@ impl Renderer {
     /// Only the top of a big mail, a lot quicker (less to lay out, a smaller picture
     /// and snapshot). The reader shows it while `render` makes the whole one.
     pub async fn render_first(&self, html: &str, opts: RenderOptions) -> Result<RenderedMail> {
-        self.render_capped(html, opts, QUICK_TRIM, QUICK_HEIGHT).await
+        self.render_capped(html, opts, QUICK_TRIM, QUICK_HEIGHT)
+            .await
     }
 
     async fn render_capped(
@@ -744,21 +747,60 @@ pub(crate) fn public_ip(ip: std::net::IpAddr) -> bool {
                 // shared address space (carrier nat) 100.64.0.0/10
                 || (o[0] == 100 && (o[1] & 0xc0) == 64)
                 // benchmarking 198.18.0.0/15
-                || (o[0] == 198 && (o[1] & 0xfe) == 18))
+                || (o[0] == 198 && (o[1] & 0xfe) == 18)
+                // ietf protocol assignments 192.0.0.0/24
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                // reserved 240.0.0.0/4, broadcast is in there to
+                || o[0] >= 240)
         }
         IpAddr::V6(v) => {
-            let seg = v.segments();
             if let Some(v4) = v.to_ipv4_mapped() {
                 return public_ip(IpAddr::V4(v4));
             }
+            if let Some(v4) = embedded_v4(v) {
+                return public_ip(IpAddr::V4(v4));
+            }
+            let seg = v.segments();
             !(v.is_loopback()
                 || v.is_unspecified()
                 || v.is_multicast()
                 // unique local fc00::/7 and link local fe80::/10
                 || (seg[0] & 0xfe00) == 0xfc00
-                || (seg[0] & 0xffc0) == 0xfe80)
+                || (seg[0] & 0xffc0) == 0xfe80
+                // old site local fec0::/10
+                || (seg[0] & 0xffc0) == 0xfec0
+                // teredo 2001::/32, tunnel can end anywhere so never trust it
+                || (seg[0] == 0x2001 && seg[1] == 0)
+                // documentation 2001:db8::/32 and 3fff::/20
+                || (seg[0] == 0x2001 && seg[1] == 0x0db8)
+                || (seg[0] & 0xfff0) == 0x3ff0
+                // local use nat64 64:ff9b:1::/48, place of the v4 is not fixed
+                || (seg[0] == 0x64 && seg[1] == 0xff9b && seg[2] == 1))
         }
     }
+}
+
+/// The ipv4 address that sits inside a v6 one, for the forms where it is on a fixed
+/// place: v4 compatible ::a.b.c.d, nat64 64:ff9b::/96 and 6to4 2002::/16.
+fn embedded_v4(v: std::net::Ipv6Addr) -> Option<std::net::Ipv4Addr> {
+    let s = v.segments();
+    let v4 = |hi: u16, lo: u16| {
+        let [a, b] = hi.to_be_bytes();
+        let [c, d] = lo.to_be_bytes();
+        std::net::Ipv4Addr::new(a, b, c, d)
+    };
+    if s[..6].iter().all(|&x| x == 0) {
+        // also :: and ::1, they become 0.0.0.x and the v4 check refuses them
+        return Some(v4(s[6], s[7]));
+    }
+    if s[0] == 0x64 && s[1] == 0xff9b && s[2..6].iter().all(|&x| x == 0) {
+        return Some(v4(s[6], s[7]));
+    }
+    if s[0] == 0x2002 {
+        // 6to4, v4 is in bits 16..48
+        return Some(v4(s[1], s[2]));
+    }
+    None
 }
 
 /// May the online renderer load this url? https and http to public hosts only. A name
@@ -855,7 +897,10 @@ mod tests {
         assert!(cut && quick.len() <= QUICK_TRIM && quick.len() > QUICK_TRIM / 2);
         const { assert!(QUICK_TRIM < QUICK_FROM && QUICK_HEIGHT < MAX_HEIGHT) };
         // one long picture without a place to cut: kept whole
-        let pic = format!("<img src=\"data:image/png;base64,{}\">", "A".repeat(TRIM_AT + 10));
+        let pic = format!(
+            "<img src=\"data:image/png;base64,{}\">",
+            "A".repeat(TRIM_AT + 10)
+        );
         assert!(!trim_for_shot(&pic, TRIM_AT).1);
     }
 
@@ -922,7 +967,16 @@ mod tests {
         for t in ["Image", "Stylesheet", "Font", "Media"] {
             assert!(wanted_type(t), "{t}");
         }
-        for t in ["Document", "Script", "XHR", "Fetch", "Ping", "WebSocket", "Other", ""] {
+        for t in [
+            "Document",
+            "Script",
+            "XHR",
+            "Fetch",
+            "Ping",
+            "WebSocket",
+            "Other",
+            "",
+        ] {
             assert!(!wanted_type(t), "{t}");
         }
     }
@@ -946,6 +1000,52 @@ mod tests {
             assert!(!ip(bad), "{bad}");
         }
         assert!(ip("8.8.8.8") && ip("2606:4700::1111"));
+    }
+
+    #[test]
+    fn special_ranges_are_refused() {
+        let ip = |s: &str| public_ip(s.parse().unwrap());
+        for bad in [
+            // ipv4
+            "192.0.0.8",
+            "240.0.0.1",
+            "255.255.255.255",
+            "198.18.0.1",
+            "198.19.255.255",
+            "100.64.0.1",
+            "100.127.255.255",
+            "224.0.0.1",
+            "239.255.255.250",
+            // v4 compatible
+            "::127.0.0.1",
+            "::10.0.0.1",
+            "::",
+            // nat64 with a local v4
+            "64:ff9b::7f00:1",
+            "64:ff9b::a9fe:a9fe",
+            "64:ff9b:1::808:808",
+            // 6to4 with a local v4
+            "2002:7f00:1::",
+            "2002:c0a8:101::1",
+            // teredo and documentation
+            "2001::1",
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "2001:db8::1",
+            "3fff::1",
+            "fec0::1",
+        ] {
+            assert!(!ip(bad), "{bad}");
+        }
+        for good in [
+            "1.1.1.1",
+            "93.184.216.34",
+            "2606:4700::1111",
+            "2a00:1450:4001::200e",
+            "64:ff9b::808:808",
+            "2002:808:808::1",
+        ] {
+            assert!(ip(good), "{good}");
+        }
     }
 
     #[tokio::test]

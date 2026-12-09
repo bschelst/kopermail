@@ -5,12 +5,12 @@
 //! Compose toolbars: text format buttons, the options menus (importance, sensitivity,
 //! categories, send later, signatures, templates) and the send later field.
 
-use chrono::{Datelike as _, Duration as Days, Local, NaiveTime, TimeZone as _, Weekday};
-use gpui::{Context, Div, IntoElement as _, ParentElement, Styled, div};
+use chrono::{Duration as Days, Local, NaiveTime, TimeZone as _};
+use gpui::{Context, Div, IntoElement as _, ParentElement, Styled, WeakEntity, div};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Sizable as _, h_flex};
 use mail::Sensitivity;
 
@@ -46,13 +46,62 @@ pub(crate) fn tomorrow_morning() -> Option<i64> {
     at_local(Local::now().date_naive() + Days::days(1), 8)
 }
 
-pub(crate) fn next_monday_morning() -> Option<i64> {
-    let today = Local::now().date_naive();
-    let ahead = (7 - today.weekday().num_days_from_monday()) % 7;
-    let days = if ahead == 0 { 7 } else { ahead };
-    let monday = today + Days::days(i64::from(days));
-    debug_assert_eq!(monday.weekday(), Weekday::Mon);
-    at_local(monday, 8)
+/// Tomorrow after lunch, for a mail that should not be the first thing in the morning.
+pub(crate) fn tomorrow_afternoon() -> Option<i64> {
+    at_local(Local::now().date_naive() + Days::days(1), 13)
+}
+
+/// A typed send time must be in the future, else it goes out right away.
+pub(super) fn valid_send_at(at: i64, now: i64) -> bool {
+    at > now
+}
+
+/// A send time short enough for next to the clock on the big Send: the hour today,
+/// else the day of the week, further away the date.
+pub(super) fn short_send_time(at: i64, now: i64) -> String {
+    let (Some(at), Some(now)) = (
+        Local.timestamp_opt(at, 0).single(),
+        Local.timestamp_opt(now, 0).single(),
+    ) else {
+        return String::new();
+    };
+    let days = (at.date_naive() - now.date_naive()).num_days();
+    match days {
+        0 => at.format("%H:%M").to_string(),
+        1..=6 => at.format("%a").to_string(),
+        _ => at.format("%-d %b").to_string(),
+    }
+}
+
+/// The send later menu, the same on the ribbon and on the arrow of Send.
+pub(super) fn send_later_menu(
+    menu: PopupMenu,
+    this: &WeakEntity<ComposeView>,
+    scheduled: bool,
+) -> PopupMenu {
+    let set = |label: &'static str, at: Option<i64>, custom: bool| {
+        let this = this.clone();
+        PopupMenuItem::new(label).on_click(move |_, _, cx| {
+            let _ = this.update(cx, |v, cx| {
+                v.send_at = super::remind_part::picked(v.send_at, at, custom);
+                v.show_schedule_input = custom;
+                cx.notify();
+            });
+        })
+    };
+    let hour = chrono::Utc::now().timestamp() + 3600;
+    let menu = menu
+        .label("Send later")
+        .item(set("In 1 hour", Some(hour), false))
+        .item(set("Tomorrow morning (08:00)", tomorrow_morning(), false))
+        .item(set("Tomorrow afternoon (13:00)", tomorrow_afternoon(), false))
+        .item(set("Pick a time...", None, true));
+    // send now only makes sense when a time is set
+    if scheduled {
+        menu.separator().item(set("Send now", None, false))
+    } else {
+        menu
+    }
 }
 
 /// First line of a body as the name of a new signature or template.
@@ -70,6 +119,7 @@ pub(super) struct Menus {
     pub sensitivity: gpui::AnyElement,
     pub categories: gpui::AnyElement,
     pub later: gpui::AnyElement,
+    pub remind: gpui::AnyElement,
     pub signature: gpui::AnyElement,
     pub template: gpui::AnyElement,
 }
@@ -162,31 +212,14 @@ impl ComposeView {
 
         let later_menu = {
             let this = this.clone();
+            let scheduled = self.send_at.is_some();
             let label = match self.send_at {
                 Some(t) => format!("Send at {}", crate::mailbox_ui::format_local(t)),
                 None => "Send later".into(),
             };
             crate::ribbon::sized("send-later", IconName::Clock, label, true)
                 .dropdown_caret(true)
-                .dropdown_menu(move |menu, _, _| {
-                    let set = |label: &'static str, at: Option<i64>, custom: bool| {
-                        let this = this.clone();
-                        PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                            let _ = this.update(cx, |v, cx| {
-                                v.send_at = at;
-                                v.show_schedule_input = custom;
-                                cx.notify();
-                            });
-                        })
-                    };
-                    let hour = chrono::Utc::now().timestamp() + 3600;
-                    menu.item(set("In 1 hour", Some(hour), false))
-                        .item(set("Tomorrow 08:00", tomorrow_morning(), false))
-                        .item(set("Monday 08:00", next_monday_morning(), false))
-                        .item(set("Pick a time...", None, true))
-                        .separator()
-                        .item(set("Send now", None, false))
-                })
+                .dropdown_menu(move |menu, _, _| send_later_menu(menu, &this, scheduled))
         };
 
         let signature_menu = {
@@ -278,6 +311,7 @@ impl ComposeView {
             sensitivity: sensitivity_menu.into_any_element(),
             categories: categories_menu.into_any_element(),
             later: later_menu.into_any_element(),
+            remind: self.remind_menu(cx),
             signature: signature_menu.into_any_element(),
             template: template_menu.into_any_element(),
         }
@@ -303,14 +337,30 @@ impl ComposeView {
                     .primary()
                     .on_click(cx.listener(|v, _, _, cx| {
                         let text = v.schedule.read(cx).value().to_string();
+                        let now = chrono::Utc::now().timestamp();
                         match crate::mailbox_ui::parse_local(&text) {
-                            Some(t) => {
+                            Some(t) if valid_send_at(t, now) => {
                                 v.send_at = Some(t);
                                 v.show_schedule_input = false;
                                 v.error = None;
                             }
-                            None => v.error = Some("Write the time like 2026-12-01 08:00".into()),
+                            Some(_) => v.error = Some("Pick a time later than now".into()),
+                            None => {
+                                let eg = crate::mailbox_ui::tomorrow_example();
+                                v.error = Some(format!("Write the time like {eg}").into());
+                            }
                         }
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("schedule-cancel")
+                    .label("Cancel")
+                    .small()
+                    .on_click(cx.listener(|v, _, _, cx| {
+                        // the old send time stays as it was
+                        v.show_schedule_input = false;
+                        v.error = None;
                         cx.notify();
                     })),
             )
@@ -325,7 +375,17 @@ mod tests {
     fn presets_are_in_the_future() {
         let now = chrono::Utc::now().timestamp();
         assert!(tomorrow_morning().unwrap() > now);
-        assert!(next_monday_morning().unwrap() > now);
+        assert!(valid_send_at(now + 60, now));
+        // from noon, so a minute later is the same day
+        let noon = at_local(Local::now().date_naive(), 12).unwrap();
+        assert_eq!(short_send_time(noon + 60, noon), "12:01");
+        assert_eq!(short_send_time(noon + 3 * 24 * 3600, noon).len(), 3);
+        assert!(!valid_send_at(now, now));
+        assert!(!valid_send_at(now - 3600, now));
+        let (morning, afternoon) = (tomorrow_morning().unwrap(), tomorrow_afternoon().unwrap());
+        assert!(afternoon > now);
+        // the same day, five hours later (one hour more or less on a clock change)
+        assert!((4 * 3600..=6 * 3600).contains(&(afternoon - morning)));
         assert_eq!(name_from("\n  Bart\nCEO", "x"), "Bart");
         assert_eq!(name_from("", "x"), "x");
     }

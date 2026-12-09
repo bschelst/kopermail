@@ -185,7 +185,10 @@ impl Shell {
                         Some(p) => {
                             let thumb = match p {
                                 Some(png) => {
-                                    Thumb::Some(Arc::new(Image::from_bytes(ImageFormat::Png, png)))
+                                    let img = Arc::new(Image::from_bytes(ImageFormat::Png, png));
+                                    // freed in gpui too once the list forgot it
+                                    crate::image_release::watch(&img);
+                                    Thumb::Some(img)
                                 }
                                 None => Thumb::None,
                             };

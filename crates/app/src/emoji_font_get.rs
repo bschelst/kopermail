@@ -65,7 +65,7 @@ fn checked(bytes: &[u8]) -> Result<(), String> {
 }
 
 async fn download(dir: std::path::PathBuf) -> Result<(), String> {
-    let client = reqwest::Client::builder()
+    let client = netproxy::apply(reqwest::Client::builder())
         .timeout(std::time::Duration::from_secs(120))
         .https_only(true)
         .build()

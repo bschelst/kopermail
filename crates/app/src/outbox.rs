@@ -266,17 +266,35 @@ pub(crate) fn refused_title(why: &str) -> String {
     format!("1 mail not sent: {short}")
 }
 
-/// The queued mails of `account` (they go now) and the rest (they keep waiting). A
-/// refused one stays, it waits for the user and not for the server.
-fn take_for(list: Vec<Queued>, account: &str) -> (Vec<Queued>, Vec<Queued>) {
+/// The queued mails of `account` (they go now) and the rest (they keep waiting, in
+/// their order). A refused one stays, it waits for the user and not for the server,
+/// and so does one that `later` says is not due yet.
+fn take_for(
+    list: Vec<Queued>,
+    account: &str,
+    later: impl Fn(&Queued) -> bool,
+) -> (Vec<Queued>, Vec<Queued>) {
     list.into_iter()
-        .partition(|q| q.account == account && q.refused.is_none())
+        .partition(|q| q.account == account && q.refused.is_none() && !later(q))
 }
 
 /// The refused mails of `account` and the rest.
 fn take_refused(list: Vec<Queued>, account: &str) -> (Vec<Queued>, Vec<Queued>) {
     list.into_iter()
         .partition(|q| q.account == account && q.refused.is_some())
+}
+
+/// A mail for later that Kopermail keeps itself: only on a `local` account (imap, pop3,
+/// gmail), and only till its time. Exchange keeps its own, those go to the server at once.
+fn held(send_at: Option<i64>, local: bool, now: i64) -> bool {
+    local && send_at.is_some_and(|at| at > now)
+}
+
+/// How long the outbox timer sleeps: the retry pace, or till the first held mail is
+/// due. At least a second, a time that just passed never makes it spin.
+fn wake_after(due: impl Iterator<Item = i64>, now: i64) -> Duration {
+    due.map(|at| Duration::from_secs(u64::try_from(at - now).unwrap_or(1).max(1)))
+        .fold(RETRY_EVERY, Duration::min)
 }
 
 /// Every account with a mail that waits for the server, once, in the order of the list.
@@ -313,7 +331,16 @@ impl Shell {
         }
         // a PGP mail that can not be protected (no key, a recipient without a key) goes
         // back to the writer, never out unprotected
-        if let Some(Err(e)) = self.protected_mime(&account, &draft, dref.as_ref()) {
+        // imap, pop3 and gmail: a mail for later goes from here at its time, then without
+        // a send time, so signing or encrypting it then works too. Check it like that.
+        let now_draft;
+        let check = if self.is_local_account(&account) && draft.send_at.is_some() {
+            now_draft = Draft { send_at: None, ..draft.clone() };
+            &now_draft
+        } else {
+            &draft
+        };
+        if let Some(Err(e)) = self.protected_mime(&account, check, dref.as_ref()) {
             self.notice = Some(e);
             self.open_compose_from(account, kind, Some((draft, dref)), cx);
             return;
@@ -368,6 +395,11 @@ impl Shell {
             return;
         };
         let mut q = fresh(p.account, p.kind, p.draft, p.dref);
+        if self.waits_here(&mut q) {
+            // a mail for later of imap, pop3 or gmail: saved, the next start sends it
+            self.keep_on_quit(&mut q);
+            return;
+        }
         let Some(h) = self.ready_handle(&q.account) else {
             tracing::info!("outbox: no session on quit, the waiting mail is kept");
             self.keep_on_quit(&mut q);
@@ -387,7 +419,10 @@ impl Shell {
             .await
         });
         match outcome {
-            Ok(Ok(())) => tracing::info!("waiting mail sent on quit"),
+            Ok(Ok(())) => {
+                tracing::info!("waiting mail sent on quit");
+                self.add_reply_reminder(&q.account, &q.kind, &q.draft);
+            }
             Ok(Err(e)) => {
                 tracing::warn!("waiting mail not sent on quit, kept in the outbox: {e:#}");
                 if ambiguous(&e) {
@@ -465,7 +500,7 @@ impl Shell {
     }
 
     /// Like persist, but a row that is there gets the new tries, check and refused.
-    fn save_row(&mut self, q: &mut Queued) -> anyhow::Result<()> {
+    pub(crate) fn save_row(&mut self, q: &mut Queued) -> anyhow::Result<()> {
         let Some(row) = q.row else {
             return self.persist(q);
         };
@@ -573,6 +608,8 @@ impl Shell {
         }
         if loaded > 0 {
             tracing::info!("outbox: {loaded} mail(s) of {account} wait from before");
+            // a running timer may sleep past a mail for later that came back: start over
+            self.outbox_timer = None;
             self.ensure_outbox_timer(cx);
             self.flush_outbox_for(account, cx);
         }
@@ -594,7 +631,10 @@ impl Shell {
         if self.outbox.is_empty() || self.ready_handle(account).is_none() {
             return;
         }
-        let (now, rest) = take_for(std::mem::take(&mut self.outbox), account);
+        // a mail for later of a imap, pop3 or gmail account waits here till its time
+        let clock = chrono::Utc::now().timestamp();
+        let list = std::mem::take(&mut self.outbox);
+        let (now, rest) = take_for(list, account, |q| self.held_here(&q.account, &q.draft, clock));
         self.outbox = rest;
         if now.is_empty() {
             return;
@@ -606,14 +646,72 @@ impl Shell {
         cx.notify();
     }
 
-    /// Every 5 minutes while mails wait: try each account again.
+    /// Imap, pop3 and gmail have no server that keeps a mail till its send time, so
+    /// Kopermail keeps it in the Local outbox and sends it itself (only while it runs).
+    fn held_here(&self, account: &str, draft: &Draft, now: i64) -> bool {
+        held(draft.send_at, self.is_local_account(account), now)
+    }
+
+    /// The time of a held mail came (or it is not held): from now a normal send, else
+    /// the server would get a send time it does not know. true = it waits still.
+    fn waits_here(&self, q: &mut Queued) -> bool {
+        if !self.is_local_account(&q.account) || q.draft.send_at.is_none() {
+            return false;
+        }
+        if self.held_here(&q.account, &q.draft, chrono::Utc::now().timestamp()) {
+            return true;
+        }
+        q.draft.send_at = None;
+        false
+    }
+
+    /// A mail for later of a imap, pop3 or gmail account: in the Local outbox till its
+    /// time. The notice says the app must be open then, there is no server that does it.
+    fn hold(&mut self, mut q: Queued, cx: &mut Context<Self>) {
+        let at = q.draft.send_at.unwrap_or_default();
+        let saved = self.save_row(&mut q);
+        if let Err(e) = &saved {
+            tracing::warn!("outbox: mail for later of {} kept in memory only: {e:#}", q.account);
+        }
+        self.outbox.push(q);
+        // the timer can sleep longer than this mail waits, start it over
+        self.outbox_timer = None;
+        self.ensure_outbox_timer(cx);
+        let when = crate::mailbox_ui::format_local(at);
+        self.notice = Some(match saved {
+            Ok(()) => format!(
+                "Scheduled for {when}. It waits in the Local outbox, Kopermail sends it then when it is open"
+            ),
+            Err(_) => format!(
+                "Scheduled for {when}, but it could not be saved and is lost when the app closes"
+            ),
+        });
+        cx.notify();
+    }
+
+    /// The retry pace, or sooner when a held mail is due before that.
+    fn next_wake(&self) -> Duration {
+        let now = chrono::Utc::now().timestamp();
+        let held = self
+            .outbox
+            .iter()
+            .filter(|q| q.refused.is_none() && self.held_here(&q.account, &q.draft, now))
+            .filter_map(|q| q.draft.send_at);
+        wake_after(held, now)
+    }
+
+    /// Every 5 minutes while mails wait: try each account again. A held mail for later
+    /// wakes it at its time.
     fn ensure_outbox_timer(&mut self, cx: &mut Context<Self>) {
         if self.outbox_timer.is_some() {
             return;
         }
         self.outbox_timer = Some(cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(RETRY_EVERY).await;
+                let Ok(wait) = this.update(cx, |shell, _| shell.next_wake()) else {
+                    return;
+                };
+                cx.background_executor().timer(wait).await;
                 let go_on = this.update(cx, |shell, cx| {
                     let accounts = waiting_accounts(&shell.outbox);
                     if accounts.is_empty() {
@@ -667,8 +765,13 @@ impl Shell {
         cx.notify();
     }
 
-    fn send_now(&mut self, q: Queued, cx: &mut Context<Self>) {
+    fn send_now(&mut self, mut q: Queued, cx: &mut Context<Self>) {
         if self.demo {
+            return;
+        }
+        // before the offline check: a held mail needs no session yet
+        if self.waits_here(&mut q) {
+            self.hold(q, cx);
             return;
         }
         // offline (no session, or still signing in): in the outbox, not lost
@@ -729,7 +832,8 @@ impl Shell {
             let outcome = task.await;
             let _ = this.update(cx, |shell, cx| {
                 match outcome {
-                    Ok((Step::WentBefore(gone), ..)) => {
+                    Ok((Step::WentBefore(gone), kind, draft, _)) => {
+                        shell.add_reply_reminder(&account, &kind, &draft);
                         tracing::info!(
                             "outbox: a mail of {account} was in Sent Items already, not sent again ({gone} leftover draft(s) removed)"
                         );
@@ -749,8 +853,9 @@ impl Shell {
                         };
                         shell.check_failed(q, e, cx);
                     }
-                    Ok((Step::Sent(Ok(())), ..)) => {
+                    Ok((Step::Sent(Ok(())), kind, draft, _)) => {
                         shell.forget_row(&account, row);
+                        shell.add_reply_reminder(&account, &kind, &draft);
                         if let Some((who, files, subject)) = &sent_log {
                             let line = crate::devlog::sent_line(
                                 chrono::Utc::now().timestamp(),
@@ -999,9 +1104,32 @@ mod tests {
     }
 
     #[test]
+    fn a_mail_for_later_waits_here_only_on_a_local_account() {
+        let now = 1_000_000;
+        assert!(held(Some(now + 60), true, now));
+        // exchange keeps it on the server, it goes there at once
+        assert!(!held(Some(now + 60), false, now));
+        // its time came, or no time at all: a normal send
+        assert!(!held(Some(now), true, now));
+        assert!(!held(Some(now - 5), true, now));
+        assert!(!held(None, true, now));
+    }
+
+    #[test]
+    fn the_timer_wakes_for_the_first_held_mail() {
+        let now = 1_000_000;
+        assert_eq!(wake_after(std::iter::empty(), now), RETRY_EVERY);
+        assert_eq!(wake_after([now + 90, now + 30].into_iter(), now), Duration::from_secs(30));
+        // later than the retry pace: the retry pace
+        assert_eq!(wake_after([now + 3600].into_iter(), now), RETRY_EVERY);
+        // a time that just passed: one second, never zero
+        assert_eq!(wake_after([now - 10].into_iter(), now), Duration::from_secs(1));
+    }
+
+    #[test]
     fn only_the_online_account_goes() {
         let list = vec![queued("a", "1"), queued("b", "2"), queued("a", "3")];
-        let (now, rest) = take_for(list, "a");
+        let (now, rest) = take_for(list, "a", |_| false);
         let subjects: Vec<_> = now.iter().map(|q| q.draft.subject.as_str()).collect();
         assert_eq!(subjects, ["1", "3"]);
         assert_eq!(rest.len(), 1);
@@ -1010,7 +1138,7 @@ mod tests {
 
     #[test]
     fn nothing_for_an_other_account() {
-        let (now, rest) = take_for(vec![queued("b", "x")], "a");
+        let (now, rest) = take_for(vec![queued("b", "x")], "a", |_| false);
         assert!(now.is_empty());
         assert_eq!(rest.len(), 1);
     }
@@ -1151,7 +1279,7 @@ mod tests {
         r.refused = Some("bad address".into());
         let list = vec![queued("b", "1"), r, queued("a", "2")];
         // it does not go with the flush of its account
-        let (now, rest) = take_for(list, "b");
+        let (now, rest) = take_for(list, "b", |_| false);
         assert_eq!(now.len(), 1);
         assert_eq!(now[0].draft.subject, "1");
         // and keeps no timer going

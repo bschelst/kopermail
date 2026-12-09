@@ -85,11 +85,40 @@ pub(crate) fn new_people<'a>(
 
 /// The text of the note, like outlook.
 pub(crate) fn note_text(name: &str, kind: Option<ReactionKind>, subject: &str) -> String {
-    let who = if name.trim().is_empty() { "Someone" } else { name.trim() };
+    let who = if name.trim().is_empty() {
+        "Someone"
+    } else {
+        name.trim()
+    };
     let subject: String = subject.chars().take(120).collect();
     match kind {
         Some(k) => format!("{who} reacted {} to your message {subject}", k.emoji()),
         None => format!("{who} reacted to your message {subject}"),
+    }
+}
+
+/// Title and line of the card. Without a name (the list of who could not be read) the
+/// mail subject is the title, else the card said only "Reaction" and you saw not on what.
+pub(crate) fn card_texts(
+    name: &str,
+    kind: Option<ReactionKind>,
+    subject: &str,
+) -> (String, String) {
+    let name = name.trim();
+    if !name.is_empty() {
+        // the name is the title of the card already
+        let short = note_text("", kind, subject).replacen("Someone reacted", "Reacted", 1);
+        return (name.to_owned(), short);
+    }
+    let subject: String = subject.trim().chars().take(120).collect();
+    let line = match kind {
+        Some(k) => format!("Someone reacted {} to your mail", k.emoji()),
+        None => "Someone reacted to your mail (who is not known yet)".to_owned(),
+    };
+    if subject.is_empty() {
+        ("Reaction".to_owned(), line)
+    } else {
+        (subject, line)
     }
 }
 
@@ -112,7 +141,11 @@ impl Shell {
     }
 
     /// After a sync of a work account: notes for new reactions on my sent mail.
-    pub(crate) fn check_sent_reactions(&mut self, counts: Vec<SentReactionCount>, cx: &mut Context<Self>) {
+    pub(crate) fn check_sent_reactions(
+        &mut self,
+        counts: Vec<SentReactionCount>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(seen) = self.load_seen() else {
             // first time: only remember, no notes for what was there already
             self.save_seen(&next_seen(&Seen::new(), &counts));
@@ -139,7 +172,8 @@ impl Shell {
                 let got = match job.await {
                     Ok(Ok(r)) => r,
                     Ok(Err(e)) => {
-                        tracing::debug!("reactions of a sent mail: {e:#}");
+                        // info: else a note without name left no trace why
+                        tracing::info!("who reacted on a sent mail not read: {e:#}");
                         None
                     }
                     Err(_) => None,
@@ -194,9 +228,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let text = note_text(name, kind, subject);
-        let title = if name.trim().is_empty() { "Reaction".to_owned() } else { name.trim().to_owned() };
-        // the name is the title of the card already
-        let short = note_text("", kind, subject).replacen("Someone reacted", "Reacted", 1);
+        let (title, short) = card_texts(name, kind, subject);
         let item = BellItem {
             when: chrono::Utc::now().timestamp(),
             title,
@@ -213,7 +245,11 @@ impl Shell {
             return;
         }
         // locked: who and about what stays off the desktop
-        let body = if self.lock.locked { "New reaction".to_owned() } else { text };
+        let body = if self.lock.locked {
+            "New reaction".to_owned()
+        } else {
+            text
+        };
         let mut note = notify_rust::Notification::new();
         note.appname(settings::DISPLAY_NAME).summary(&body);
         if n.sound {
@@ -230,11 +266,21 @@ mod tests {
     use super::*;
 
     fn c(id: &str, sent: i64, count: u32) -> SentReactionCount {
-        SentReactionCount { id: id.into(), subject: "S".into(), sent, count }
+        SentReactionCount {
+            id: id.into(),
+            subject: "S".into(),
+            sent,
+            count,
+        }
     }
 
     fn r(addr: &str, kind: ReactionKind, at: i64) -> Reactor {
-        Reactor { name: addr.into(), address: addr.into(), kind, at: Some(at) }
+        Reactor {
+            name: addr.into(),
+            address: addr.into(),
+            kind,
+            at: Some(at),
+        }
     }
 
     #[test]
@@ -244,9 +290,9 @@ mod tests {
         seen.insert("a".into(), SeenMail { c: 1, k: vec![] });
         seen.insert("b".into(), SeenMail { c: 2, k: vec![] });
         let list = [
-            c("a", now - 10, 2),               // up
-            c("b", now - 10, 2),               // same
-            c("new", now - 5, 1),              // a new sent mail with one already
+            c("a", now - 10, 2),                   // up
+            c("b", now - 10, 2),                   // same
+            c("new", now - 5, 1),                  // a new sent mail with one already
             c("old", now - LOOK_BACK_SECS - 1, 9), // too old
             c("zero", now, 0),
         ];
@@ -260,11 +306,23 @@ mod tests {
     #[test]
     fn next_seen_keeps_people_and_drops_gone_mails() {
         let mut seen = Seen::new();
-        seen.insert("a".into(), SeenMail { c: 1, k: vec!["x|Like".into()] });
+        seen.insert(
+            "a".into(),
+            SeenMail {
+                c: 1,
+                k: vec!["x|Like".into()],
+            },
+        );
         seen.insert("gone".into(), SeenMail { c: 1, k: vec![] });
         let next = next_seen(&seen, &[c("a", 0, 3)]);
         assert_eq!(next.len(), 1);
-        assert_eq!(next["a"], SeenMail { c: 3, k: vec!["x|Like".into()] });
+        assert_eq!(
+            next["a"],
+            SeenMail {
+                c: 3,
+                k: vec!["x|Like".into()]
+            }
+        );
     }
 
     #[test]
@@ -285,12 +343,29 @@ mod tests {
     }
 
     #[test]
+    fn card_without_name_shows_the_mail() {
+        let (t, l) = card_texts("", None, " Plan for Q1 ");
+        assert_eq!(t, "Plan for Q1");
+        assert!(l.starts_with("Someone reacted"));
+        assert_eq!(card_texts(" ", None, "").0, "Reaction");
+        let (t, l) = card_texts("Ann", Some(ReactionKind::Like), "Plan");
+        assert_eq!(t, "Ann");
+        assert_eq!(l, "Reacted 👍 to your message Plan");
+    }
+
+    #[test]
     fn note_texts() {
         assert_eq!(
             note_text("Ann", Some(ReactionKind::Like), "Plan"),
             "Ann reacted 👍 to your message Plan"
         );
-        assert_eq!(note_text(" ", None, "Plan"), "Someone reacted to your message Plan");
-        assert_eq!(note_text("A", None, &"x".repeat(500)).len(), "A reacted to your message ".len() + 120);
+        assert_eq!(
+            note_text(" ", None, "Plan"),
+            "Someone reacted to your message Plan"
+        );
+        assert_eq!(
+            note_text("A", None, &"x".repeat(500)).len(),
+            "A reacted to your message ".len() + 120
+        );
     }
 }

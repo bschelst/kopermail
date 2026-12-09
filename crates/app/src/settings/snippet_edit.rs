@@ -241,7 +241,8 @@ impl Shell {
                         }
                     };
                     // the box into the defaults table, a rename and a new kind go along
-                    st.mail.sync_template_default(old.as_ref(), &new, was_on, on);
+                    st.mail
+                        .sync_template_default(old.as_ref(), &new, was_on, on);
                 }
             },
             cx,
@@ -337,9 +338,9 @@ impl Shell {
                                 .small()
                                 .outline()
                                 .tooltip("The template filled in, as the mail would look")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.open_template_preview(cx)
-                                }))
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.open_template_preview(cx)),
+                                )
                         }))
                         .child(div().flex_1())
                         .child(
@@ -382,7 +383,9 @@ impl Shell {
         let first: Vec<gpui::AnyElement> = (kind == SnippetKind::Template)
             .then(|| self.snippet_var_button(labeled, cx).into_any_element())
             .into_iter()
-            .chain(std::iter::once(self.snippet_ai_button(labeled, cx).into_any_element()))
+            .chain(std::iter::once(
+                self.snippet_ai_button(labeled, cx).into_any_element(),
+            ))
             .collect();
         let mut bar = crate::ribbon::strip(p)
             .mx_0()
@@ -399,7 +402,9 @@ impl Shell {
                     f.color,
                     f.clear,
                 ]))
-                .child(group(vec![f.bullets, f.numbers, f.outdent, f.indent, f.quote]))
+                .child(group(vec![
+                    f.bullets, f.numbers, f.outdent, f.indent, f.quote,
+                ]))
                 .child(group(vec![
                     f.align_left,
                     f.align_center,
@@ -416,10 +421,18 @@ impl Shell {
                     f.color,
                     f.clear,
                 ]))
-                .child(group(vec![f.bullets, f.numbers, f.outdent, f.indent, f.quote]))
+                .child(group(vec![
+                    f.bullets, f.numbers, f.outdent, f.indent, f.quote,
+                ]))
                 .child(group(vec![f.align_menu])),
             BarLevel::Narrow => bar
-                .child(group(vec![f.bold, f.italic, f.underline, f.highlight, f.color]))
+                .child(group(vec![
+                    f.bold,
+                    f.italic,
+                    f.underline,
+                    f.highlight,
+                    f.color,
+                ]))
                 .child(group(vec![f.align_menu, f.more])),
         };
         bar

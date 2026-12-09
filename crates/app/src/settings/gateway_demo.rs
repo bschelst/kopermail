@@ -34,7 +34,10 @@ fn wave(t: u64, period: f64, base: f64, amp: f64) -> u64 {
 
 fn conn(i: u64, user: &str, peer: &str, now: u64, long_name: bool) -> ConnStat {
     let account = if long_name {
-        format!("acct-{:08x}", 0x1a2b_3c4d_u64.wrapping_mul(i + 3) & 0xffff_ffff)
+        format!(
+            "acct-{:08x}",
+            0x1a2b_3c4d_u64.wrapping_mul(i + 3) & 0xffff_ffff
+        )
     } else {
         format!("acct-{:08x}", 0x5e6f_7a8b_u64 + i * 0x1111)
     };
@@ -44,18 +47,30 @@ fn conn(i: u64, user: &str, peer: &str, now: u64, long_name: bool) -> ConnStat {
         peer: peer.to_owned(),
         since: now.saturating_sub(300 + i * 1789),
         bytes: Bytes::new(2_300 * KB * (i + 1), 41_000 * KB * (i + 2)),
-        rate: Bytes::new(wave(i, 5.0, 1_500.0, 6_000.0), wave(i + 2, 5.0, 20_000.0, 90_000.0)),
+        rate: Bytes::new(
+            wave(i, 5.0, 1_500.0, 6_000.0),
+            wave(i + 2, 5.0, 20_000.0, 90_000.0),
+        ),
     }
 }
 
 /// The filled demo: three connections and a day with a busy morning.
 fn filled(now: u64, conns: Vec<ConnStat>) -> GatewayStats {
     let per_second = (0..SECONDS as u64)
-        .map(|t| Bytes::new(wave(t, 90.0, 800.0, 9_000.0), wave(t, 90.0, 8_000.0, 160_000.0)))
+        .map(|t| {
+            Bytes::new(
+                wave(t, 90.0, 800.0, 9_000.0),
+                wave(t, 90.0, 8_000.0, 160_000.0),
+            )
+        })
         .collect();
     let per_minute = (0..MINUTES as u64)
         .map(|t| {
-            let busy = if (480..1020).contains(&((t + 600) % 1440)) { 1.0 } else { 0.15 };
+            let busy = if (480..1020).contains(&((t + 600) % 1440)) {
+                1.0
+            } else {
+                0.15
+            };
             Bytes::new(
                 (wave(t, 240.0, 30_000.0, 400_000.0) as f64 * busy) as u64,
                 (wave(t, 240.0, 300_000.0, 6_000_000.0) as f64 * busy) as u64,
@@ -94,7 +109,13 @@ fn filled(now: u64, conns: Vec<ConnStat>) -> GatewayStats {
 fn three(now: u64) -> Vec<ConnStat> {
     vec![
         conn(0, "demo", "192.0.2.10", now, false),
-        conn(1, "demo", "2001:db8:85a3:8d3:1319:8a2e:370:7348", now, false),
+        conn(
+            1,
+            "demo",
+            "2001:db8:85a3:8d3:1319:8a2e:370:7348",
+            now,
+            false,
+        ),
         conn(2, "office.example", "198.51.100.23", now, false),
     ]
 }
@@ -213,14 +234,18 @@ mod tests {
 
     #[test]
     fn every_variant_makes_a_view() {
-        for k in ["", "offline", "auth", "old", "notset", "loading", "empty", "zero", "spike", "many"] {
+        for k in [
+            "", "offline", "auth", "old", "notset", "loading", "empty", "zero", "spike", "many",
+        ] {
             let v = view(Some(k));
             if let StatsView::Ready(s) = v {
                 assert_eq!(s.per_second.len(), SECONDS, "{k}");
                 assert!(s.per_day.len() <= DAYS, "{k}");
             }
         }
-        let StatsView::Ready(many) = view(Some("many")) else { panic!("many") };
+        let StatsView::Ready(many) = view(Some("many")) else {
+            panic!("many")
+        };
         assert_eq!(many.conns.len(), 50);
         assert!(many.conns.iter().all(|c| !c.peer.is_empty()));
     }

@@ -56,6 +56,8 @@ const SELECT_PINNED: &str = concat!(
 const CACHE_KIB: i64 = 16 * 1024;
 /// page cache of a read-only connection, these do short reads only
 const READER_CACHE_KIB: i64 = 4 * 1024;
+/// page cache of an account in the background, it only syncs and nobody reads it
+const BACKGROUND_CACHE_KIB: i64 = 4 * 1024;
 /// snoozed messages stay hidden until their time
 const VISIBLE: &str = "(l.snooze_until IS NULL OR l.snooze_until <= unixepoch())";
 const SEP: char = '\u{1e}';
@@ -262,6 +264,14 @@ impl Store {
 
     pub fn open_in_memory() -> Result<Self> {
         Self::init(Connection::open_in_memory()?, None)
+    }
+
+    /// The page cache for the open account (big) or a background one (small). Making
+    /// it smaller frees the pages above the new size right away.
+    pub fn set_background(&self, background: bool) -> Result<()> {
+        let kib = if background { BACKGROUND_CACHE_KIB } else { CACHE_KIB };
+        self.conn.pragma_update(None, "cache_size", -kib)?;
+        Ok(())
     }
 
     /// For a extra read-only connection, None for a cache in memory.
@@ -1716,5 +1726,14 @@ mod tests {
         let s = Store::open(&dir.path().join("c.db")).unwrap();
         let r = s.reader_spec().unwrap().open().unwrap();
         assert_eq!(r.pragma_number("cache_size").unwrap(), -READER_CACHE_KIB);
+    }
+
+    #[test]
+    fn a_background_account_has_a_small_page_cache() {
+        let s = Store::open_in_memory().unwrap();
+        s.set_background(true).unwrap();
+        assert_eq!(s.pragma_number("cache_size").unwrap(), -BACKGROUND_CACHE_KIB);
+        s.set_background(false).unwrap();
+        assert_eq!(s.pragma_number("cache_size").unwrap(), -CACHE_KIB);
     }
 }

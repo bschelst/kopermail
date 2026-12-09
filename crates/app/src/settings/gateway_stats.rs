@@ -118,11 +118,13 @@ impl Shell {
                     None => StatsView::NotSetUp,
                     Some((mut t, id)) => {
                         let task = rt.spawn(async move {
-                            let pw = tokio::task::spawn_blocking(move || crate::gateway::password_of(&id))
-                                .await
-                                .ok()
-                                .flatten()
-                                .unwrap_or_default();
+                            let pw = tokio::task::spawn_blocking(move || {
+                                crate::gateway::password_of(&id)
+                            })
+                            .await
+                            .ok()
+                            .flatten()
+                            .unwrap_or_default();
                             t.password = session::Secret::new(pw);
                             session::remote::fetch_stats(&t).await
                         });
@@ -167,8 +169,14 @@ mod tests {
     fn errors_go_to_the_right_state() {
         let off = StatsView::of_error(GatewayError::Unreachable("a:1".into(), "x".into()));
         assert!(matches!(off, StatsView::Offline(_)));
-        assert!(matches!(StatsView::of_error(GatewayError::Denied), StatsView::AuthFailed(_)));
-        assert!(matches!(StatsView::of_error(GatewayError::Locked(3)), StatsView::AuthFailed(_)));
+        assert!(matches!(
+            StatsView::of_error(GatewayError::Denied),
+            StatsView::AuthFailed(_)
+        ));
+        assert!(matches!(
+            StatsView::of_error(GatewayError::Locked(3)),
+            StatsView::AuthFailed(_)
+        ));
         let old = StatsView::of_error(GatewayError::Refused("old".into()));
         assert!(matches!(old, StatsView::Refused(_)));
     }

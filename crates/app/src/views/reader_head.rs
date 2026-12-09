@@ -234,6 +234,8 @@ impl Shell {
             "Mark as read"
         };
         let flag = if m.flagged { "Clear flag" } else { "Flag" };
+        // only with a translation service set, nothing goes out before the click
+        let mt = self.mt_ready().then(|| self.mt_label());
         let plain = if self.mail_view.text_only {
             "Show formatted"
         } else {
@@ -283,6 +285,11 @@ impl Shell {
                 }
                 if gone.any() {
                     menu = menu.separator();
+                }
+                if let Some(label) = mt {
+                    menu = menu
+                        .item(item(label, IconName::Languages, |s, _, cx| s.mt_translate(cx)))
+                        .separator();
                 }
                 menu.item(item(read, IconName::MailOpen, |s, _, cx| s.toggle_read(cx)))
                     .item(item(flag, IconName::Flag, |s, _, cx| s.toggle_flag(cx)))

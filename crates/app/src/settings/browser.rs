@@ -144,7 +144,9 @@ mod tests {
     fn missing_file_is_refused() {
         // absolute on every system: "/no/such" has no drive on windows, so it was
         // refused as relative there and the test failed
-        let path = std::env::temp_dir().join("no-such-dir-kopermail").join("browser-xyz");
+        let path = std::env::temp_dir()
+            .join("no-such-dir-kopermail")
+            .join("browser-xyz");
         let e = check_browser(&path).unwrap_err();
         assert!(e.contains("does not exist"), "{e}");
     }

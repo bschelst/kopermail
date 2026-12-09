@@ -36,7 +36,7 @@ async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
 /// Both files, then into the folder: first under a temporary name, so a broken
 /// download never leaves half a dictionary that looks complete.
 async fn download(offer: &'static Offer, dir: std::path::PathBuf) -> Result<(), String> {
-    let client = reqwest::Client::builder()
+    let client = netproxy::apply(reqwest::Client::builder())
         .timeout(std::time::Duration::from_secs(120))
         .https_only(true)
         .build()

@@ -329,6 +329,8 @@ impl Shell {
     /// A click on a bell item: the mail, or the calendar with the event open.
     pub fn bell_open(&mut self, target: BellTarget, cx: &mut Context<Self>) {
         match target {
+            // a reply reminder whose mail is not in the cache: nothing to open
+            BellTarget::Mail(id) if id.is_empty() => self.view = crate::state::View::Mail,
             BellTarget::Mail(id) => {
                 self.view = crate::state::View::Mail;
                 // mail of a background account: that one becomes active first

@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use gpui::{Context, StatefulInteractiveElement as _};
-use mail::local_rules::{Facts, Plan, needs_body, needs_cc, plan};
+use mail::local_rules::{Facts, Plan, RuleSet, needs_body, needs_cc};
 use mail::mailbox::{Rule, SentMe};
 use outlook_core::MessageSummary;
 use settings::{LocalRule, RuleMe};
@@ -67,6 +67,9 @@ pub(crate) fn to_rule(r: &LocalRule, i: usize) -> Rule {
         stop: r.stop,
         complex: false,
         focus: r.focus,
+        size_over_kb: r.size_over_kb,
+        size_under_kb: r.size_under_kb,
+        regex: r.regex,
     }
 }
 
@@ -89,17 +92,53 @@ pub(crate) fn from_rule(r: &Rule) -> LocalRule {
         categories: r.categories.clone(),
         focus: r.focus,
         stop: r.stop,
+        size_over_kb: r.size_over_kb,
+        size_under_kb: r.size_under_kb,
+        regex: r.regex,
     }
 }
 
+/// The size and regex part of the check, the editor shows it under those fields.
+pub(crate) fn check_local_fields(r: &Rule) -> Result<(), String> {
+    let kb_ok = |n: Option<u32>| n.is_none_or(|n| (1..=settings::MAX_RULE_KB).contains(&n));
+    if !kb_ok(r.size_over_kb) || !kb_ok(r.size_under_kb) {
+        return Err(format!(
+            "A size is between 1 and {} KB",
+            settings::MAX_RULE_KB
+        ));
+    }
+    if let (Some(over), Some(under)) = (r.size_over_kb, r.size_under_kb)
+        && under <= over
+    {
+        return Err("Smaller than must be more than bigger than, else nothing matches".into());
+    }
+    if !r.regex {
+        return Ok(());
+    }
+    let lists = [
+        &r.sender_contains,
+        &r.subject_contains,
+        &r.body_contains,
+        &r.recipient_contains,
+    ];
+    for (list, field) in lists.into_iter().zip(crate::mailbox_ui::CONTAINS_FIELDS) {
+        for p in list {
+            mail::local_rules::build_pattern(p)
+                .map_err(|why| crate::mailbox_ui::pattern_error(field, &why))?;
+        }
+    }
+    Ok(())
+}
+
 /// Can this rule be kept? The reason when not.
-pub(crate) fn check_local(r: &Rule) -> Result<(), &'static str> {
+pub(crate) fn check_local(r: &Rule) -> Result<(), String> {
     if r.name.trim().is_empty() {
-        return Err("The rule needs a name");
+        return Err("The rule needs a name".into());
     }
     if !mail::local_rules::has_condition(r) {
-        return Err("The rule needs at least one condition");
+        return Err("The rule needs at least one condition".into());
     }
+    check_local_fields(r)?;
     let acts = r.move_to.is_some()
         || r.delete
         || r.mark_read
@@ -107,14 +146,14 @@ pub(crate) fn check_local(r: &Rule) -> Result<(), &'static str> {
         || !r.categories.is_empty()
         || r.focus.is_some();
     if !acts {
-        return Err("The rule needs at least one action");
+        return Err("The rule needs at least one action".into());
     }
     if r.from
         .iter()
         .chain(&r.sent_to)
         .any(|a| mail::bare_address(a).is_none())
     {
-        return Err("From and Sent to take mail addresses");
+        return Err("From and Sent to take mail addresses".into());
     }
     Ok(())
 }
@@ -143,6 +182,7 @@ fn facts_of(m: &MessageSummary, body: Option<&outlook_core::MessageBody>) -> Fac
         // no body: no body words, the preview is not the whole text
         body: body.map(|b| b.text.clone()),
         sender_failed: m.sender_auth == outlook_core::sender_auth::FAILED,
+        size: m.size,
     }
 }
 
@@ -221,20 +261,112 @@ fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
+/// How a pass of the rules was started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Run {
+    /// on new mail after a sync
+    Auto,
+    /// by hand on a folder; `capped` when only the newest mails were looked at.
+    /// `mark`: all rules ran on the Inbox, the mails count as done for the auto pass
+    ByHand { capped: bool, mark: bool },
+}
+
+impl Run {
+    /// Mark the mails as done for the rules. Not after one rule or an other folder,
+    /// a new mail must still get all rules from the auto pass then.
+    fn marks(self) -> bool {
+        match self {
+            Run::Auto => true,
+            Run::ByHand { mark, .. } => mark,
+        }
+    }
+}
+
+/// What one pass did, worked out off the UI thread.
+#[derive(Default)]
+struct PassOut {
+    changes: Vec<Change>,
+    hit: usize,
+    later: usize,
+}
+
 /// The line in the bar after a pass. `later` mails wait for their text.
-fn rules_notice(by_hand: bool, hit: usize, later: usize) -> String {
-    // by hand an other text, the bar does not show the same line twice
-    let what = if by_hand { "Run rules" } else { "Rules" };
-    let main = match hit {
-        0 => format!("{what}: no mail matched"),
-        1 => format!("{what}: 1 mail handled"),
-        n => format!("{what}: {n} mails handled"),
+fn rules_notice(run: Run, hit: usize, later: usize) -> String {
+    let main = match (run, hit) {
+        (Run::Auto, 0) => "Rules: no mail matched".to_owned(),
+        (Run::Auto, 1) => "Rules: 1 mail handled".to_owned(),
+        (Run::Auto, n) => format!("Rules: {n} mails handled"),
+        // by hand an other text, the bar does not show the same line twice
+        (Run::ByHand { .. }, 0) => "Run rules: no mail matched".to_owned(),
+        (Run::ByHand { .. }, 1) => "Run rules: applied to 1 mail".to_owned(),
+        (Run::ByHand { .. }, n) => format!("Run rules: applied to {n} mails"),
     };
-    match later {
+    let main = match later {
         0 => main,
         1 => format!("{main}, 1 waits for its text"),
         n => format!("{main}, {n} wait for their text"),
+    };
+    if matches!(run, Run::ByHand { capped: true, .. }) {
+        format!("{main} (only the newest {} looked at)", store::MAX_LIST)
+    } else {
+        main
     }
+}
+
+/// The rules on the mails, the cache changes made here, the server ones returned.
+/// One lock per mail so the list keeps working in the mean time.
+fn rules_pass(
+    store: &Mutex<Store>,
+    rules: &[Rule],
+    mails: &[MessageSummary],
+    me: &[String],
+    mark: bool,
+) -> PassOut {
+    let wants_text = rules.iter().any(|r| needs_body(r) || needs_cc(r));
+    // patterns are built here once, not per mail
+    let all = RuleSet::new(rules);
+    let short = RuleSet::new(&without_text(rules));
+    let mut out = PassOut::default();
+    let mut done = Vec::new();
+    for m in mails {
+        let Ok(mut s) = store.lock() else {
+            break;
+        };
+        // gone in the mean time (moved by hand): nothing to do
+        let Some(cur) = s.message(&m.id).ok().flatten() else {
+            done.push(m.id.clone());
+            continue;
+        };
+        let body = s.body(&cur.id).ok().flatten();
+        let use_rules = match ready(wants_text, body.is_some(), cur.size) {
+            Ready::All => &all,
+            Ready::WithoutText => &short,
+            Ready::Later => {
+                out.later += 1;
+                continue;
+            }
+        };
+        done.push(cur.id.clone());
+        let p = use_rules.plan(&facts_of(&cur, body.as_ref()), me);
+        if !p.does_something() {
+            continue;
+        }
+        let c = plan_changes(&mut s, &cur, &p);
+        out.hit += usize::from(!c.is_empty());
+        out.changes.extend(c);
+    }
+    if !mark {
+        return out;
+    }
+    match store.lock() {
+        Ok(mut s) => {
+            if let Err(e) = s.mark_local(&done, true, now()) {
+                tracing::warn!("rule marks not kept: {e}");
+            }
+        }
+        Err(_) => tracing::warn!("rule marks not kept: the cache is locked up"),
+    }
+    out
 }
 
 impl Shell {
@@ -317,7 +449,8 @@ impl Shell {
                 s.unruled_in(&inbox, since, store::MAX_LOCAL_PASS).ok()
             })
             .unwrap_or_default();
-        self.run_rules_on(account.to_owned(), new, false, cx);
+        let rules = self.local_rules_of(account);
+        self.run_rules_on(account.to_owned(), new, rules, Run::Auto, cx);
     }
 
     /// From when on the rules run on their own for an account: the first local sync.
@@ -403,41 +536,15 @@ impl Shell {
         }
     }
 
-    /// "Run rules now": every mail of the Inbox in the cache, also the ones done before.
-    pub(crate) fn run_rules_now(&mut self, cx: &mut Context<Self>) {
-        let account = self.active_id.clone();
-        if self.local_rules_of(&account).is_empty() {
-            self.notice = Some("No rules that are on".into());
-            return;
-        }
-        let list = self
-            .inbox_of(&account)
-            .zip(self.store_for(&account))
-            .and_then(|(inbox, st)| {
-                st.lock()
-                    .ok()
-                    .and_then(|s| s.messages(&inbox, store::MAX_LOCAL_PASS).ok())
-            })
-            .unwrap_or_default();
-        if list.is_empty() {
-            self.notice = Some("The Inbox has no mail in the cache".into());
-            return;
-        }
-        if self.rules_busy.contains(&account) {
-            self.notice = Some("The rules run already, try again in a moment".into());
-            return;
-        }
-        self.run_rules_on(account, list, true, cx);
-    }
-
     /// The rules on these mails. One pass per account at a time, so a second sync in
     /// the mean time does not run them twice. A body is fetched only for a rule that
     /// needs it, a mail is marked done only after a plan with all its facts.
-    fn run_rules_on(
+    pub(crate) fn run_rules_on(
         &mut self,
         account: String,
         mails: Vec<MessageSummary>,
-        by_hand: bool,
+        rules: Vec<Rule>,
+        run: Run,
         cx: &mut Context<Self>,
     ) {
         let Some(store) = self.store_for(&account) else {
@@ -446,8 +553,10 @@ impl Shell {
         if mails.is_empty() || self.rules_busy.contains(&account) {
             return;
         }
-        let rules = self.local_rules_of(&account);
         if rules.is_empty() {
+            if !run.marks() {
+                return;
+            }
             // nothing to run: done, a rule made later is for newer mail
             let ids: Vec<String> = mails.iter().map(|m| m.id.clone()).collect();
             if let Ok(mut s) = store.lock() {
@@ -474,7 +583,7 @@ impl Shell {
         };
         let handle = self.ready_handle(&account).filter(|_| !self.demo);
         let (Some(h), false) = (handle, missing.is_empty()) else {
-            self.apply_rules(&account, &rules, &mails, by_hand, cx);
+            self.apply_rules(account, rules, mails, run, cx);
             return;
         };
         let st = store.clone();
@@ -493,74 +602,63 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let _ = job.await;
             let _ = this.update(cx, |s, cx| {
-                s.apply_rules(&account, &rules, &mails, by_hand, cx);
+                s.apply_rules(account, rules, mails, run, cx);
                 cx.notify();
             });
         })
         .detach();
     }
 
+    /// The matching itself runs off the UI thread, the notice and the server changes
+    /// after it here. The account stays busy until then.
     fn apply_rules(
         &mut self,
-        account: &str,
-        rules: &[Rule],
-        mails: &[MessageSummary],
-        by_hand: bool,
+        account: String,
+        rules: Vec<Rule>,
+        mails: Vec<MessageSummary>,
+        run: Run,
         cx: &mut Context<Self>,
     ) {
-        self.rules_busy.remove(account);
-        let Some(store) = self.store_for(account) else {
+        let Some(store) = self.store_for(&account) else {
+            self.rules_busy.remove(&account);
             return;
         };
-        let me = self.own_addresses(account);
-        let wants_text = rules.iter().any(|r| needs_body(r) || needs_cc(r));
-        let short = without_text(rules);
-        let mut changes = Vec::new();
-        let (mut hit, mut later) = (0, 0);
-        let mut done = Vec::new();
-        if let Ok(mut s) = store.lock() {
-            for m in mails {
-                // gone in the mean time (moved by hand): nothing to do
-                let Some(cur) = s.message(&m.id).ok().flatten() else {
-                    done.push(m.id.clone());
-                    continue;
-                };
-                let body = s.body(&cur.id).ok().flatten();
-                let use_rules = match ready(wants_text, body.is_some(), cur.size) {
-                    Ready::All => rules,
-                    Ready::WithoutText => short.as_slice(),
-                    Ready::Later => {
-                        later += 1;
-                        continue;
+        let me = self.own_addresses(&account);
+        let job = self
+            .rt
+            .spawn_blocking(move || rules_pass(&store, &rules, &mails, &me, run.marks()));
+        cx.spawn(async move |this, cx| {
+            let out = job.await;
+            let _ = this.update(cx, |s, cx| {
+                s.rules_busy.remove(&account);
+                match out {
+                    Ok(out) => s.after_rules_pass(account, out, run, cx),
+                    Err(e) => {
+                        tracing::warn!("rules pass stopped: {e}");
+                        s.notice = Some("The rules stopped half way, see the log".into());
                     }
-                };
-                done.push(cur.id.clone());
-                let p = plan(use_rules, &facts_of(&cur, body.as_ref()), &me);
-                if !p.does_something() {
-                    continue;
                 }
-                let c = plan_changes(&mut s, &cur, &p);
-                hit += usize::from(!c.is_empty());
-                changes.extend(c);
-            }
-            if let Err(e) = s.mark_local(&done, true, now()) {
-                tracing::warn!("rule marks not kept: {e}");
-            }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn after_rules_pass(
+        &mut self,
+        account: String,
+        out: PassOut,
+        run: Run,
+        cx: &mut Context<Self>,
+    ) {
+        if run != Run::Auto || out.hit > 0 {
+            self.notice = Some(rules_notice(run, out.hit, out.later));
         }
-        if by_hand || hit > 0 {
-            self.notice = Some(rules_notice(by_hand, hit, later));
-        }
-        if changes.is_empty() {
+        if out.changes.is_empty() {
             return;
         }
         self.refresh_lists(cx);
-        self.send_changes_for(
-            account.to_owned(),
-            "Running rules",
-            changes,
-            |_, _, _| {},
-            cx,
-        );
+        self.send_changes_for(account, "Running rules", out.changes, |_, _, _| {}, cx);
     }
 
     /// A Focused/Other or category change by hand on mails of an imap or pop account:
@@ -732,17 +830,6 @@ impl Shell {
             })
             .collect()
     }
-
-    pub(crate) fn ask_run_rules_now(&mut self, cx: &mut Context<Self>) {
-        self.ask(
-            "Run the rules now?",
-            "They run on all mail of the Inbox that is on this computer, also on mail they ran on before.",
-            "Run rules",
-            false,
-            |s, cx| s.run_rules_now(cx),
-            cx,
-        );
-    }
 }
 
 #[cfg(test)]
@@ -801,10 +888,60 @@ mod tests {
         assert!(
             check_local(&Rule {
                 from: vec!["nope".into()],
-                ..ok
+                ..ok.clone()
             })
             .is_err()
         );
+        // size alone is a condition, a range that can never match is not
+        let size = Rule {
+            subject_contains: vec![],
+            size_over_kb: Some(100),
+            ..ok.clone()
+        };
+        assert!(check_local(&size).is_ok());
+        assert!(
+            check_local(&Rule {
+                size_under_kb: Some(100),
+                ..size.clone()
+            })
+            .is_err()
+        );
+        assert!(
+            check_local(&Rule {
+                size_under_kb: Some(500),
+                ..size.clone()
+            })
+            .is_ok()
+        );
+        assert!(
+            check_local(&Rule {
+                size_over_kb: Some(0),
+                ..size
+            })
+            .is_err()
+        );
+        // a bad pattern is refused with the reason
+        let bad = Rule {
+            regex: true,
+            subject_contains: vec!["(open".into()],
+            ..ok.clone()
+        };
+        assert!(check_local(&bad).is_err_and(|why| why.starts_with("Subject contains: ")));
+        assert!(
+            check_local(&Rule {
+                subject_contains: vec!["^in(voice|vite)$".into()],
+                ..bad
+            })
+            .is_ok()
+        );
+        // round trip keeps the new fields
+        let r = from_rule(&Rule {
+            size_over_kb: Some(7),
+            regex: true,
+            ..ok
+        });
+        assert_eq!((r.size_over_kb, r.regex), (Some(7), true));
+        assert_eq!(to_rule(&r, 0).size_over_kb, Some(7));
     }
 
     #[test]
@@ -817,6 +954,14 @@ mod tests {
             preview: "start".into(),
             ..MessageSummary::default()
         };
+        let f = facts_of(
+            &MessageSummary {
+                size: 2048,
+                ..m.clone()
+            },
+            None,
+        );
+        assert_eq!(f.size, 2048);
         let f = facts_of(&m, None);
         assert_eq!(f.to, ["Bob <bob@example.com>", "carl@example.com"]);
         assert_eq!(f.body, None, "the preview is no body");
@@ -870,11 +1015,72 @@ mod tests {
 
     #[test]
     fn the_bar_says_what_waits() {
-        assert_eq!(rules_notice(false, 2, 0), "Rules: 2 mails handled");
+        assert_eq!(rules_notice(Run::Auto, 2, 0), "Rules: 2 mails handled");
+        let hand = Run::ByHand {
+            capped: false,
+            mark: false,
+        };
         assert_eq!(
-            rules_notice(true, 0, 3),
+            rules_notice(hand, 0, 3),
             "Run rules: no mail matched, 3 wait for their text"
         );
+        assert_eq!(rules_notice(hand, 12, 0), "Run rules: applied to 12 mails");
+        assert_eq!(
+            rules_notice(
+                Run::ByHand {
+                    capped: true,
+                    mark: true
+                },
+                1,
+                0
+            ),
+            "Run rules: applied to 1 mail (only the newest 5000 looked at)"
+        );
+    }
+
+    #[test]
+    fn only_a_full_run_marks_mail_done() {
+        assert!(Run::Auto.marks());
+        assert!(
+            Run::ByHand {
+                capped: false,
+                mark: true
+            }
+            .marks()
+        );
+        assert!(
+            !Run::ByHand {
+                capped: true,
+                mark: false
+            }
+            .marks()
+        );
+        let mut s = Store::open_in_memory().unwrap();
+        let m = MessageSummary {
+            id: "1".into(),
+            folder_id: "inbox".into(),
+            subject: "Weekly deals".into(),
+            received: 10,
+            ..MessageSummary::default()
+        };
+        s.upsert_messages(std::slice::from_ref(&m)).unwrap();
+        s.mark_local(&["1".to_owned()], false, now()).unwrap();
+        let store = Mutex::new(s);
+        let one = vec![Rule {
+            id: "a".into(),
+            name: "a".into(),
+            enabled: true,
+            subject_contains: vec!["deals".into()],
+            flag: true,
+            ..Rule::default()
+        }];
+        let unruled = |st: &Mutex<Store>| st.lock().unwrap().unruled_in("inbox", 0, 50).unwrap();
+        // one rule by hand: the other rules still have to run on it
+        let out = rules_pass(&store, &one, std::slice::from_ref(&m), &[], false);
+        assert_eq!(out.hit, 1);
+        assert_eq!(unruled(&store).len(), 1);
+        rules_pass(&store, &one, std::slice::from_ref(&m), &[], true);
+        assert!(unruled(&store).is_empty());
     }
 
     #[test]

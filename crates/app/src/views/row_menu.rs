@@ -44,11 +44,18 @@ pub(super) fn row_menu(
     let Some(shell) = this.upgrade() else {
         return menu;
     };
-    let (many, unread, flagged, pinned, folders, cats, chosen) = {
+    let (many, unread, flagged, pinned, folders, cats, chosen, tab_ok) = {
         let s = shell.read(cx);
         let m = s.selected();
+        // without tabs and with this mail open before the right click a new tab gives
+        // nothing: one tab alone is no tab, so the item is not there
+        let tab_ok = s.selected_message.as_deref().is_some_and(|id| {
+            s.can_tab(id)
+                && (s.mail_tabs.shown()
+                    || s.mail_tabs.before_menu.as_deref().is_some_and(|b| b != id))
+        });
         let folders: Vec<(String, String)> = s
-            .folders
+            .shown_folders(&s.active_id)
             .iter()
             .filter(|f| f.parent_id.is_none())
             .take(MOVE_FOLDERS)
@@ -62,6 +69,7 @@ pub(super) fn row_menu(
             folders,
             s.categories.clone(),
             m.map(|m| m.categories.clone()).unwrap_or_default(),
+            tab_ok,
         )
     };
     // in a Focused/Other inbox: this sender always to the one or the other, like outlook
@@ -207,7 +215,23 @@ pub(super) fn row_menu(
                     .on_click(move |_, window, cx| {
                         let _ = t.update(cx, |s, cx| s.create_rule_from_selected(window, cx));
                     })
-            })
+            });
+        if tab_ok {
+            menu = menu.item(item(
+                this,
+                "Open in new tab",
+                Some(IconName::PanelTop),
+                |s, cx| {
+                    // the right click opened this mail in the open tab already: the
+                    // mail of before goes back in there
+                    let keep = s.mail_tabs.before_menu.take();
+                    if let Some(id) = s.selected_message.clone() {
+                        s.open_in_new_tab(id, keep, cx);
+                    }
+                },
+            ));
+        }
+        menu = menu
             .item(item(
                 this,
                 "Open in new window",

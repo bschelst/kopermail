@@ -7,8 +7,8 @@
 //! graphs of the statistics page.
 
 use gpui::{
-    Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement as _, ParentElement, SharedString, StatefulInteractiveElement as _, Styled, div,
+    Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement as _,
+    ParentElement, SharedString, StatefulInteractiveElement as _, Styled, div,
     prelude::FluentBuilder as _, px,
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -54,15 +54,15 @@ fn totals_row(s: &GatewayStats, p: &Palette) -> Div {
                 v_flex()
                     .flex_1()
                     .min_w(px(190.))
-                .child(ui::caption(label, p))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text)
-                        .whitespace_nowrap()
-                        .child(value),
-                ),
+                    .child(ui::caption(label, p))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .whitespace_nowrap()
+                            .child(value),
+                    ),
             );
         }
         out = out.child(line);
@@ -82,10 +82,24 @@ fn swatch(color: Hsla, label: &str, p: &Palette) -> Div {
 fn graph(c: &Chart, p: &Palette) -> Div {
     let peak = c.peak();
     let top = nice_top(peak);
-    let fmt = |v: u64| if c.is_rate { rate_text(v) } else { size_text(v) };
+    let fmt = |v: u64| {
+        if c.is_rate {
+            rate_text(v)
+        } else {
+            size_text(v)
+        }
+    };
     // out is the most by far (the pages come back), it gets the accent
     let (inn, out) = (p.text.opacity(0.55), p.accent);
-    let grid = |at: f32| div().absolute().left_0().right_0().top(px(at)).h(px(1.)).bg(p.border);
+    let grid = |at: f32| {
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(px(at))
+            .h(px(1.))
+            .bg(p.border)
+    };
     let y_label = |at: f32, v: u64| {
         div()
             .absolute()
@@ -102,7 +116,10 @@ fn graph(c: &Chart, p: &Palette) -> Div {
         .w(px(AXIS_W))
         .h(px(PLOT_H))
         // a empty graph has no scale, only its zero line
-        .when(peak > 0, |d| d.child(y_label(0., top)).child(y_label(PLOT_H / 2., top / 2)))
+        .when(peak > 0, |d| {
+            d.child(y_label(0., top))
+                .child(y_label(PLOT_H / 2., top / 2))
+        })
         .child(y_label(PLOT_H, 0));
     let mut bars = h_flex().absolute().inset_0().items_end().gap(px(1.));
     for (i, b) in c.points.iter().enumerate() {
@@ -150,7 +167,13 @@ fn graph(c: &Chart, p: &Palette) -> Div {
                     .child("No traffic in this time"),
             )
         });
-    let label = |t: &str| div().text_xs().text_color(p.muted).whitespace_nowrap().child(t.to_owned());
+    let label = |t: &str| {
+        div()
+            .text_xs()
+            .text_color(p.muted)
+            .whitespace_nowrap()
+            .child(t.to_owned())
+    };
     let what = if c.is_rate { "Throughput" } else { "Per day" };
     v_flex()
         .w_full()
@@ -159,11 +182,20 @@ fn graph(c: &Chart, p: &Palette) -> Div {
             h_flex()
                 .gap_4()
                 .items_center()
-                .child(div().text_sm().text_color(p.text).child(format!("{what}, peak {}", fmt(peak))))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.text)
+                        .child(format!("{what}, peak {}", fmt(peak))),
+                )
                 .child(swatch(inn, "in", p))
                 .child(swatch(out, "out", p)),
         )
-        .child(v_flex().pt(px(8.)).child(h_flex().w_full().child(axis).child(plot)))
+        .child(
+            v_flex()
+                .pt(px(8.))
+                .child(h_flex().w_full().child(axis).child(plot)),
+        )
         .child(
             h_flex()
                 .w_full()
@@ -181,10 +213,9 @@ fn graph(c: &Chart, p: &Palette) -> Div {
 /// nothing is cut and there is no empty room. Too wide: it scrolls sideways.
 fn table(s: &GatewayStats, p: &Palette) -> Div {
     if s.conns.is_empty() {
-        return div()
-            .text_sm()
-            .text_color(p.muted)
-            .child("No open connections right now. They show here while an account uses the gateway.");
+        return div().text_sm().text_color(p.muted).child(
+            "No open connections right now. They show here while an account uses the gateway.",
+        );
     }
     let rows: Vec<[String; 6]> = s.conns.iter().map(|c| row(c, s.now)).collect();
     let cell = |text: String, head: bool, last: bool| {
@@ -197,7 +228,11 @@ fn table(s: &GatewayStats, p: &Palette) -> Div {
             .text_sm()
             .border_b_1()
             .border_color(p.border)
-            .when(head, |d| d.font_weight(FontWeight::SEMIBOLD).text_color(p.muted).bg(p.surface))
+            .when(head, |d| {
+                d.font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.muted)
+                    .bg(p.surface)
+            })
             .when(!head, |d| d.text_color(p.text))
             .when(last, |d| d.border_b_0())
             .child(text)
@@ -212,11 +247,19 @@ fn table(s: &GatewayStats, p: &Palette) -> Div {
         for (ri, r) in rows.iter().enumerate() {
             let text = r[ci].clone();
             // a giving cell gets its text in a truncating div, not twice
-            let c = cell(if gives { String::new() } else { text.clone() }, false, ri + 1 == rows.len());
+            let c = cell(
+                if gives { String::new() } else { text.clone() },
+                false,
+                ri + 1 == rows.len(),
+            );
             col = col.child(if gives {
-                c.id(("gw-cell", ci * 10_000 + ri)).overflow_hidden().child(div().truncate().child(text.clone())).tooltip(
-                    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx),
-                ).into_any_element()
+                c.id(("gw-cell", ci * 10_000 + ri))
+                    .overflow_hidden()
+                    .child(div().truncate().child(text.clone()))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+                    })
+                    .into_any_element()
             } else {
                 c.into_any_element()
             });
@@ -230,7 +273,12 @@ fn table(s: &GatewayStats, p: &Palette) -> Div {
             col.flex_none()
         });
     }
-    div().border_1().border_color(p.border).rounded_md().overflow_hidden().child(cols)
+    div()
+        .border_1()
+        .border_color(p.border)
+        .rounded_md()
+        .overflow_hidden()
+        .child(cols)
 }
 
 /// user and from: the columns that may get a ... on a narrow page
@@ -245,7 +293,13 @@ impl Shell {
                 Button::new(("gateway-range", i))
                     .label(r.label())
                     .small()
-                    .map(|b| if self.gateway_stats.range == r { b.primary() } else { b.outline() })
+                    .map(|b| {
+                        if self.gateway_stats.range == r {
+                            b.primary()
+                        } else {
+                            b.outline()
+                        }
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| this.set_gateway_range(r, cx))),
             );
         }
@@ -256,20 +310,29 @@ impl Shell {
         let st = &self.gateway_stats;
         // with more gateways: say which one the numbers are of
         let title = match self.stats_gateway() {
-            Some(g) if self.settings.general.gateways.len() > 1 => format!("Connections of {}", g.shown_name()),
+            Some(g) if self.settings.general.gateways.len() > 1 => {
+                format!("Connections of {}", g.shown_name())
+            }
             _ => "Connections".to_owned(),
         };
         let mut out = v_flex().gap_3().pb_4().child(ui::section_title(title, p));
         let retry = "Kopermail asks again every 5 seconds while this page is open.";
         let body = match &st.view {
-            StatsView::Loading => state_box("Asking the gateway…", "The open connections and the throughput come in a moment.", p.muted, p),
+            StatsView::Loading => state_box(
+                "Asking the gateway…",
+                "The open connections and the throughput come in a moment.",
+                p.muted,
+                p,
+            ),
             StatsView::NotSetUp => state_box(
                 "No gateway yet",
                 "Save a gateway above. Its open connections and throughput then show here.",
                 p.muted,
                 p,
             ),
-            StatsView::Offline(e) => state_box("Gateway offline", &format!("{e}\n{retry}"), p.danger, p),
+            StatsView::Offline(e) => {
+                state_box("Gateway offline", &format!("{e}\n{retry}"), p.danger, p)
+            }
             StatsView::AuthFailed(e) => state_box(
                 "Sign-in refused",
                 &format!("{e}. Check the user and password above, then Save."),
@@ -278,9 +341,16 @@ impl Shell {
             ),
             StatsView::Refused(e) => state_box("No statistics", e, p.warning, p),
             StatsView::Ready(s) => {
-                let addr = self.stats_gateway().map(|g| g.address.clone()).unwrap_or_default();
+                let addr = self
+                    .stats_gateway()
+                    .map(|g| g.address.clone())
+                    .unwrap_or_default();
                 let ago = st.fetched.map_or(0, |t| t.elapsed().as_secs());
-                let when = if ago < 2 { "just now".to_owned() } else { format!("{ago} s ago") };
+                let when = if ago < 2 {
+                    "just now".to_owned()
+                } else {
+                    format!("{ago} s ago")
+                };
                 v_flex()
                     .gap_4()
                     .child(ui::caption(

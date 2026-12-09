@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use gpui::AppContext as _;
 use gpui::{
     AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement as _,
     ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _, div,
@@ -16,7 +17,6 @@ use gpui::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui::AppContext as _;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 
 use super::jump::{self, Cmd, Group, Item, Look, Row, Sources, Target};
@@ -61,19 +61,22 @@ impl Shell {
             return;
         }
         let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Jump to a mail, folder, person, event or setting")
+            InputState::new(window, cx)
+                .placeholder("Jump to a mail, folder, person, event or setting")
         });
         input.update(cx, |s, cx| s.focus(window, cx));
-        let sub = cx.subscribe_in(&input, window, |this: &mut Self, i, ev: &InputEvent, window, cx| {
-            match ev {
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this: &mut Self, i, ev: &InputEvent, window, cx| match ev {
                 InputEvent::Change => {
                     let q = i.read(cx).value().to_string();
                     this.jump_typed(q, cx);
                 }
                 InputEvent::PressEnter { .. } => this.jump_pick(None, window, cx),
                 _ => {}
-            }
-        });
+            },
+        );
         if !self.people.loaded && !self.people.loading {
             self.load_people(cx);
         }
@@ -161,14 +164,17 @@ impl Shell {
         let mut folders = Vec::new();
         let mut accounts = vec![(self.active_id.clone(), self.account_name(&self.active_id))];
         let own = self.account_name(&self.active_id);
-        folders.extend(self.folders.iter().map(|f| {
-            (self.active_id.clone(), own.clone(), f.id.clone(), f.name.clone(), favs.contains(&f.id))
+        // hidden folders stay out of the jump list too, like in the folder pane
+        folders.extend(self.shown_folders(&self.active_id).into_iter().map(|f| {
+            let fav = favs.contains(&f.id);
+            (self.active_id.clone(), own.clone(), f.id, f.name, fav)
         }));
         for a in &self.others {
             let name = self.account_name(&a.id);
             accounts.push((a.id.clone(), name.clone()));
-            folders.extend(a.folders.iter().map(|f| {
-                (a.id.clone(), name.clone(), f.id.clone(), f.name.clone(), favs.contains(&f.id))
+            folders.extend(self.shown_folders(&a.id).into_iter().map(|f| {
+                let fav = favs.contains(&f.id);
+                (a.id.clone(), name.clone(), f.id, f.name, fav)
             }));
         }
         let contacts = self
@@ -188,7 +194,12 @@ impl Shell {
             .cal
             .all
             .iter()
-            .chain(self.cal.cache.iter().flat_map(|(_, c)| c.ranges.iter().flat_map(|(_, _, ev)| ev.iter())))
+            .chain(
+                self.cal
+                    .cache
+                    .iter()
+                    .flat_map(|(_, c)| c.ranges.iter().flat_map(|(_, _, ev)| ev.iter())),
+            )
             .filter(|e| !e.is_cancelled)
             .map(|e| (e.id.clone(), e.subject.clone(), e.start, e.location.clone()))
             .collect();
@@ -219,7 +230,8 @@ impl Shell {
         let src = self.jump_sources(o);
         let fmt = self.settings.regional.time_format;
         let when = move |t: i64| crate::views::list::short_date(t, fmt);
-        let can_offline = !self.demo && matches!(self.session, outlook_core::SessionState::Ready { .. });
+        let can_offline =
+            !self.demo && matches!(self.session, outlook_core::SessionState::Ready { .. });
         let items = jump::build(&src, &q, can_offline, &when);
         if let Some(o) = self.jump.open.as_mut() {
             o.rows = jump::rows(&items, &o.open);
@@ -284,7 +296,11 @@ impl Shell {
                 self.people.open = Some(id);
             }
             Target::Address(a) => self.compose_to(a, cx),
-            Target::Mail { account, folder, id } => {
+            Target::Mail {
+                account,
+                folder,
+                id,
+            } => {
                 self.go_module(View::Mail, window, cx);
                 self.open_folder_of(&account, folder, cx);
                 self.open_message(id, cx);
@@ -340,15 +356,32 @@ impl Shell {
     }
 
     /// The layer over the window, None while it is shut.
-    pub(crate) fn jump_layer(&self, p: &Palette, window: &gpui::Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn jump_layer(
+        &self,
+        p: &Palette,
+        window: &gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let o = self.jump.open.as_ref()?;
         let scale = window.scale_factor();
-        let mut list = div().id("jump-list").track_scroll(&o.scroll).max_h(px(LIST_H)).overflow_y_scroll().py_1();
+        let mut list = div()
+            .id("jump-list")
+            .track_scroll(&o.scroll)
+            .max_h(px(LIST_H))
+            .overflow_y_scroll()
+            .py_1();
         for (n, row) in o.rows.iter().enumerate() {
             list = list.child(self.jump_row(p, o, n, *row, scale, cx));
         }
         if o.items.is_empty() {
-            list = list.child(div().px_4().py_3().text_sm().text_color(p.muted).child("Nothing found"));
+            list = list.child(
+                div()
+                    .px_4()
+                    .py_3()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .child("Nothing found"),
+            );
         }
         let w = (f32::from(window.viewport_size().width) - 32.).clamp(280., WIDTH);
         let panel = v_flex()
@@ -419,7 +452,15 @@ impl Shell {
         )
     }
 
-    fn jump_row(&self, p: &Palette, o: &JumpOpen, n: usize, row: Row, scale: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn jump_row(
+        &self,
+        p: &Palette,
+        o: &JumpOpen,
+        n: usize,
+        row: Row,
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let on = n == o.sel;
         let line = |id: (&'static str, usize)| {
             h_flex()
@@ -437,7 +478,9 @@ impl Shell {
                         cx.notify();
                     }
                 }))
-                .on_click(cx.listener(move |this, _, window, cx| this.jump_pick(Some(n), window, cx)))
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.jump_pick(Some(n), window, cx)),
+                )
         };
         match row {
             Row::Header(g) => div()
@@ -482,9 +525,21 @@ impl Shell {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(div().text_sm().text_color(p.text).truncate().child(it.title.clone()))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .truncate()
+                                    .child(it.title.clone()),
+                            )
                             .when(!it.sub.is_empty(), |d| {
-                                d.child(div().text_xs().text_color(p.muted).truncate().child(it.sub.clone()))
+                                d.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(p.muted)
+                                        .truncate()
+                                        .child(it.sub.clone()),
+                                )
                             }),
                     )
                     .into_any_element()
@@ -494,7 +549,10 @@ impl Shell {
 }
 
 /// Mails and seen addresses of all accounts for `q`, newest first. Runs off the ui thread.
-fn ask_cache(stores: &[(String, std::sync::Arc<std::sync::Mutex<store::Store>>)], q: &str) -> (Vec<MailHit>, Vec<String>) {
+fn ask_cache(
+    stores: &[(String, std::sync::Arc<std::sync::Mutex<store::Store>>)],
+    q: &str,
+) -> (Vec<MailHit>, Vec<String>) {
     let mut mails: Vec<MailHit> = Vec::new();
     let mut addresses = Vec::new();
     for (i, (acc, store)) in stores.iter().enumerate() {
@@ -502,7 +560,16 @@ fn ask_cache(stores: &[(String, std::sync::Arc<std::sync::Mutex<store::Store>>)]
             continue;
         };
         let hits = s.search(q, jump::MAIL_MAX as u32).unwrap_or_default();
-        mails.extend(hits.into_iter().map(|m| (acc.clone(), m.folder_id, m.id, m.subject, m.from, m.received)));
+        mails.extend(hits.into_iter().map(|m| {
+            (
+                acc.clone(),
+                m.folder_id,
+                m.id,
+                m.subject,
+                m.from,
+                m.received,
+            )
+        }));
         if i == 0 {
             addresses = s.suggest_addresses(q, 6).unwrap_or_default();
         }

@@ -170,6 +170,8 @@ pub struct Draft {
     pub outbox_id: Option<String>,
     /// an other From address of the account (alias, send as), None is the account itself
     pub from: Option<String>,
+    /// "Remind me if no reply": unix seconds, kept on this computer only, never sent
+    pub remind_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

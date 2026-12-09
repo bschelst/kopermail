@@ -190,6 +190,13 @@ impl Shell {
             );
         }
         col = col.child(bar);
+        // a translation (DeepL / LibreTranslate) takes the place of the mail
+        if let Some((t, instead)) = self.translated_block(p, cx) {
+            if instead {
+                return col.child(t).into_any_element();
+            }
+            col = col.child(t);
+        }
         if view.trackers.count > 0 && !view.text_only {
             col = col.child(self.trackers_line(&view.trackers, p));
         }
@@ -660,7 +667,15 @@ impl Shell {
             .size_full(),
         );
         // the AI panel: right, bottom or floating, as set
-        self.with_ai(body, p, cx)
+        let pane = self.with_ai(body, p, cx);
+        // the mail tabs over it all, only from two tabs on
+        match self.mail_tab_strip(p, cx) {
+            Some(strip) => v_flex()
+                .size_full()
+                .child(strip)
+                .child(pane.flex_1().min_h_0()),
+            None => pane,
+        }
     }
 
     fn reader_body(&self, p: &Palette, cx: &mut Context<Self>) -> Div {

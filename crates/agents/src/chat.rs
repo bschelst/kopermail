@@ -225,7 +225,7 @@ fn endpoint(profile: &AgentProfile) -> Result<(String, String, bool, String), St
 
 fn client(timeout: std::time::Duration) -> Result<reqwest::Client, String> {
     // no redirects: the key header would go along to an other host
-    reqwest::Client::builder()
+    netproxy::apply(reqwest::Client::builder())
         .timeout(timeout)
         .redirect(reqwest::redirect::Policy::none())
         .build()

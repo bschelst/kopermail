@@ -2892,6 +2892,14 @@ impl App {
         self.loading_assets.remove(&asset_id);
     }
 
+    /// Remove an asset from GPUI's cache and return its value when it had finished
+    /// loading. Unlike [`Self::fetch_asset`] this never starts a load.
+    pub fn take_asset<A: Asset>(&mut self, source: &A::Source) -> Option<A::Output> {
+        let asset_id = (TypeId::of::<A>(), hash(source));
+        let entry = self.loading_assets.remove(&asset_id)?;
+        entry.downcast_ref::<CachedLoad<A::Output>>()?.get()
+    }
+
     /// Check whether an asset is present in GPUI's cache (loading or loaded),
     /// without fetching it.
     #[cfg(any(test, feature = "test-support"))]

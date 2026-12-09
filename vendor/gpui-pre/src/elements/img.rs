@@ -584,6 +584,20 @@ impl ImageSource {
         }
     }
 
+    /// Remove this image source from the asset system and free its texture in the
+    /// sprite atlas of every window. Nothing is loaded when it was not cached. Pass the
+    /// window that is being updated right now, if any: it is not in `App.windows` then.
+    pub fn release(&self, window: Option<&mut Window>, cx: &mut App) {
+        let loaded = match self {
+            ImageSource::Resource(resource) => cx.take_asset::<ImgResourceLoader>(resource),
+            ImageSource::Custom(_) | ImageSource::Render(_) => None,
+            ImageSource::Image(data) => cx.take_asset::<AssetLogger<ImageDecoder>>(data),
+        };
+        if let Some(Ok(image)) = loaded {
+            cx.drop_image(image, window);
+        }
+    }
+
     /// Check whether this image source is present in the asset system (loading
     /// or loaded), without fetching it.
     #[cfg(any(test, feature = "test-support"))]

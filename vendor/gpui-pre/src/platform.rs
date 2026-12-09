@@ -3283,6 +3283,12 @@ impl Image {
         ImageSource::Image(self).remove_asset(cx);
     }
 
+    /// Drop this image from the asset cache and free its sprite atlas texture, see
+    /// [`ImageSource::release`]. Nothing is loaded when it was not cached.
+    pub fn release(self: Arc<Self>, window: Option<&mut Window>, cx: &mut App) {
+        ImageSource::Image(self).release(window, cx);
+    }
+
     /// Check whether this image is present in GPUI's asset cache (loading or
     /// loaded), without fetching it.
     #[cfg(any(test, feature = "test-support"))]

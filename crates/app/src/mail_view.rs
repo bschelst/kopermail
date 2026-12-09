@@ -68,11 +68,17 @@ impl Drawn {
         let png = std::mem::take(&mut d.mail.png);
         let png = if d.native.is_some() { Vec::new() } else { png };
         let texts = Arc::new(std::mem::take(&mut d.mail.text));
+        let image = Arc::new(Image::from_bytes(ImageFormat::Png, png));
+        // out of gpui again once this mail left the cache and the screen
+        crate::image_release::watch(&image);
+        for p in d.native.iter().flat_map(|n| &n.pictures) {
+            crate::image_release::watch(p);
+        }
         Arc::new(Self {
             key,
             asked,
             texts,
-            image: Arc::new(Image::from_bytes(ImageFormat::Png, png)),
+            image,
             mail: d.mail,
             native: d.native,
             side: crate::views::mail_pictures::SideLayout::new(d.page),
@@ -671,6 +677,7 @@ impl Shell {
         self.rt.spawn(async move {
             // let the window draw its first frames first
             tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            crate::mem_log::log_memory("start");
             let swept = tokio::task::spawn_blocking(session::sweep_render_profiles).await;
             tracing::debug!("render profile sweep: {swept:?}");
             loop {
@@ -679,25 +686,6 @@ impl Shell {
                     return;
                 };
                 let _ = tokio::task::spawn_blocking(move || cell.close_idle()).await;
-            }
-        });
-    }
-
-    /// The mouse is over the mail list: start the browser ahead, without counting as
-    /// a use (the idle check closes it soon when no mail gets opened). At most once
-    /// per idle time, a mouse that goes in and out does not start it again and again.
-    pub(crate) fn hover_warm_renderer(&mut self) {
-        if self.settings.mail.new_drawing || self.mail_view.text_only {
-            return;
-        }
-        if !self.renderer.may_warm(std::time::Instant::now()) {
-            return;
-        }
-        let cell = self.renderer.clone();
-        let browser = self.settings.general.browser.clone();
-        self.rt.spawn(async move {
-            if let Err(e) = cell.get(browser.as_deref(), false, false).await {
-                tracing::debug!("render browser not started on hover: {e:#}");
             }
         });
     }

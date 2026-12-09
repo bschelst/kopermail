@@ -246,6 +246,12 @@ fn browser_args(profile: &Path, headless: bool, start: &str) -> Vec<OsString> {
         // every start
         "--hide-crash-restore-bubble".into(),
     ];
+    // the proxy choice of the settings, nothing for the system one
+    args.extend(
+        netproxy::browser_args(&netproxy::current())
+            .into_iter()
+            .map(OsString::from),
+    );
     if headless {
         args.push("--window-size=1100,800".into());
         args.push("--headless=new".into());
@@ -279,18 +285,67 @@ struct Leftovers {
     before: std::collections::HashSet<u32>,
 }
 
+/// Profiles where the clean up after a gone browser still has to run. A new start on
+/// such a profile waits for it, else the clean up stops the new browser to (it is not
+/// in `before`): that killed the sign-in window right after the hidden one closed.
+fn reaping() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, usize>> {
+    static R: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, usize>>> =
+        std::sync::OnceLock::new();
+    R.get_or_init(Default::default)
+}
+
+fn reap_pending(profile: &Path) -> bool {
+    reaping()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(profile)
+        .is_some_and(|n| *n > 0)
+}
+
+fn reap_mark(profile: &Path, add: bool) {
+    let mut m = reaping().lock().unwrap_or_else(|e| e.into_inner());
+    if add {
+        *m.entry(profile.to_path_buf()).or_insert(0) += 1;
+    } else if let Some(n) = m.get_mut(profile) {
+        *n = n.saturating_sub(1);
+        if *n == 0 {
+            m.remove(profile);
+        }
+    }
+}
+
+/// Wait till the clean up of a earlier browser on this profile is done, max a few
+/// seconds: a stuck one must not block the sign in forever.
+async fn wait_for_reap(profile: &Path) {
+    let end = tokio::time::Instant::now() + REAP_WAIT_MAX;
+    while reap_pending(profile) && tokio::time::Instant::now() < end {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+const REAP_WAIT_MAX: Duration = Duration::from_secs(3);
+
 impl Drop for Launched {
     fn drop(&mut self) {
-        let Some(l) = self.leftovers.take() else { return };
+        let Some(l) = self.leftovers.take() else {
+            return;
+        };
+        // mark before the kill, a new start can come while that runs
+        reap_mark(&l.profile, true);
         self.kill_blocking(Duration::from_millis(500));
         // a own thread: a drop may be on the runtime, this sleeps a bit
-        let _ = std::thread::Builder::new()
+        let profile = l.profile.clone();
+        let spawned = std::thread::Builder::new()
             .name("browser-leftovers".into())
             .spawn(move || {
                 // the zygotes see their browser go only a moment later
                 std::thread::sleep(Duration::from_millis(500));
                 crate::leftovers::reap(&l.profile, &l.before);
+                reap_mark(&l.profile, false);
             });
+        if spawned.is_err() {
+            reap_mark(&profile, false);
+        }
     }
 }
 
@@ -466,10 +521,12 @@ async fn launch_at(
         if YIELD_PROFILES.load(Ordering::Relaxed) {
             return last.map_err(|e| e.context("the window app uses this browser profile"));
         }
-        let n = crate::stale::end_browsers_on(profile).await.unwrap_or_else(|err| {
-            tracing::warn!("could not end the old browser on the profile: {err:#}");
-            0
-        });
+        let n = crate::stale::end_browsers_on(profile)
+            .await
+            .unwrap_or_else(|err| {
+                tracing::warn!("could not end the old browser on the profile: {err:#}");
+                0
+            });
         tracing::warn!("a other browser held the profile, ended {n} process(es), starting again");
         tokio::time::sleep(wait).await;
         last = launch_once(exe, profile, headless, start, extra).await;
@@ -499,10 +556,14 @@ async fn launch_once(
     args.extend(extra.iter().map(OsString::from));
     // the devtools pipe is fds 3 and 4 in the browser; in a flatpak those go along to the host
     if flatpak_app(exe).is_some() {
+        wait_for_reap(profile).await;
         // a flatpak chromium does not hand over to a other one on the profile, both
         // run then and fight over its files: never start next to one
         if !profile_free(profile).await {
-            return Err(HandedOff { exe: exe.to_path_buf() }.into());
+            return Err(HandedOff {
+                exe: exe.to_path_buf(),
+            }
+            .into());
         }
         let p = profile.to_path_buf();
         let _ = tokio::task::spawn_blocking(move || crate::leftovers::reap_orphans(&p)).await;
@@ -549,7 +610,10 @@ async fn launch_once(
     tokio::time::sleep(Duration::from_millis(300)).await;
     if let Ok(Some(status)) = child.try_wait() {
         if status.success() {
-            return Err(HandedOff { exe: exe.to_path_buf() }.into());
+            return Err(HandedOff {
+                exe: exe.to_path_buf(),
+            }
+            .into());
         }
         let hint = if is_snap(exe) {
             " (this is a snap build, set a .deb Chrome, Edge or Chromium in settings.json)"
@@ -778,6 +842,30 @@ mod pipe {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn a_new_start_waits_for_the_clean_up_of_the_old_browser() {
+        let p = PathBuf::from("/nonexistent/kopermail-test-reap-profile");
+        assert!(!reap_pending(&p));
+        reap_mark(&p, true);
+        reap_mark(&p, true);
+        assert!(reap_pending(&p));
+        reap_mark(&p, false);
+        assert!(reap_pending(&p), "one clean up still runs");
+        let q = p.clone();
+        let done = tokio::spawn(async move { wait_for_reap(&q).await });
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        assert!(!done.is_finished(), "waits while the clean up runs");
+        reap_mark(&p, false);
+        tokio::time::timeout(Duration::from_secs(1), done)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!reap_pending(&p));
+        // a extra end never goes below zero
+        reap_mark(&p, false);
+        assert!(!reap_pending(&p));
+    }
+
     #[test]
     fn detects_snap_wrapper_script() {
         let dir = tempfile::tempdir().unwrap();
@@ -794,8 +882,16 @@ mod tests {
     fn headless_flag_only_when_asked() {
         let p = Path::new("/tmp/profile");
         let start = "https://outlook.office.com/mail/";
-        assert!(browser_args(p, true, start).iter().any(|a| a == "--headless=new"));
-        assert!(!browser_args(p, false, start).iter().any(|a| a == "--headless=new"));
+        assert!(
+            browser_args(p, true, start)
+                .iter()
+                .any(|a| a == "--headless=new")
+        );
+        assert!(
+            !browser_args(p, false, start)
+                .iter()
+                .any(|a| a == "--headless=new")
+        );
         assert!(
             browser_args(p, false, start)
                 .iter()
@@ -825,13 +921,22 @@ mod tests {
         let window = session_switches(false);
         assert!(hidden.contains(&"--renderer-process-limit=1"));
         assert!(hidden.contains(&"--in-process-gpu"));
-        assert!(!window.iter().any(|a| a.starts_with("--renderer-process-limit")));
+        assert!(
+            !window
+                .iter()
+                .any(|a| a.starts_with("--renderer-process-limit"))
+        );
         assert!(!window.contains(&"--in-process-gpu"));
         for args in [hidden, window] {
             assert!(args.contains(&"--disable-sync"));
             assert!(!args.contains(&"--disable-extensions"));
             // one --enable-features at most, a second one would win over the first
-            assert!(args.iter().filter(|a| a.starts_with("--enable-features")).count() <= 1);
+            assert!(
+                args.iter()
+                    .filter(|a| a.starts_with("--enable-features"))
+                    .count()
+                    <= 1
+            );
             // it crashed edge on start with a used profile
             assert!(!args.iter().any(|a| a.contains("NetworkServiceInProcess")));
         }
@@ -848,10 +953,16 @@ mod tests {
         assert!(!args.iter().any(|a| a == "about:blank"));
         // the hidden one starts blank, the page comes over devtools
         let hidden = browser_args(p, true, "https://outlook.office.com/mail/");
-        assert_eq!(hidden.last().map(|a| a.as_os_str()), Some("about:blank".as_ref()));
+        assert_eq!(
+            hidden.last().map(|a| a.as_os_str()),
+            Some("about:blank".as_ref())
+        );
         // nothing odd goes in the switch
         assert_eq!(app_page("javascript:alert(1)"), "about:blank");
         assert_eq!(app_page("https://a b"), "about:blank");
-        assert_eq!(app_page(" https://login.live.com/ "), "https://login.live.com/");
+        assert_eq!(
+            app_page(" https://login.live.com/ "),
+            "https://login.live.com/"
+        );
     }
 }

@@ -304,6 +304,8 @@ impl Shell {
             .child(ui::heading("Account", p))
             .child(self.accounts_list(p, cx))
             .child(self.send_from_section(p, cx))
+            .child(self.auto_copies_section(p, cx))
+            .child(self.hidden_folders_section(p, cx))
             .child(self.groups_section(p, cx))
             .child(self.toggle(
                 "combined-inbox",
@@ -422,7 +424,7 @@ impl Shell {
             .child(self.file_buttons(p, cx))
     }
 
-    pub(super) fn page_about(&self, p: &Palette) -> Div {
+    pub(super) fn page_about(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
             .flex_col()
@@ -473,10 +475,52 @@ impl Shell {
                     .on_click(|_, _, cx| cx.open_url(env!("CARGO_PKG_REPOSITORY"))),
                 p,
             ))
+            .child(self.update_row(p, cx))
+            .child(self.toggle(
+                "check-updates",
+                "Check for updates automatically",
+                Some("Once a day Kopermail asks GitHub for the newest release. Nothing about you goes along, and nothing is installed"),
+                self.settings.general.check_updates,
+                |s| s.general.check_updates = !s.general.check_updates,
+                p,
+                cx,
+            ))
     }
 
+    /// The outcome of the last check, a Check now button, and the page of a newer release.
+    fn update_row(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        use crate::update_check::Status;
+        let (text, link) = match &self.update.status {
+            Status::NotChecked => ("Not checked yet".to_owned(), None),
+            Status::Checking => ("Checking...".to_owned(), None),
+            Status::UpToDate => ("You have the newest version".to_owned(), None),
+            Status::Newer { version, url } => {
+                (format!("Kopermail {version} is out"), Some(url.clone()))
+            }
+            Status::Failed(e) => (format!("Could not check: {e}"), None),
+        };
+        let newer = link.is_some();
+        let right = gpui_kit::component::h_flex()
+            .gap_3()
+            .items_center()
+            .child(
+                div()
+                    .text_color(if newer { p.accent } else { p.muted })
+                    .child(text),
+            )
+            .when_some(link, |d, url| {
+                d.child(
+                    ui::button(("update-get", 0usize), "Download", p, true)
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                )
+            })
+            .child(
+                ui::button(("update-check", 0usize), "Check now", p, false)
+                    .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(true, cx))),
+            );
+        ui::row("Updates", None, right, p)
+    }
 }
-
 
 /// The license id of Cargo.toml as people know it, the id itself when it is another one.
 fn license_name(id: &str) -> &str {
@@ -492,7 +536,10 @@ mod license_tests {
     #[test]
     fn the_license_of_cargo_toml_is_shown() {
         assert_eq!(env!("CARGO_PKG_LICENSE"), "GPL-3.0-only");
-        assert_eq!(super::license_name(env!("CARGO_PKG_LICENSE")), "GNU GPL v3.0");
+        assert_eq!(
+            super::license_name(env!("CARGO_PKG_LICENSE")),
+            "GNU GPL v3.0"
+        );
         assert!(env!("CARGO_PKG_REPOSITORY").starts_with("https://github.com/"));
     }
 }

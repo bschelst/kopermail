@@ -13,7 +13,11 @@ use crate::theme::Palette;
 use crate::ui;
 
 fn mins_label(v: u32) -> String {
-    if v == 0 { "Off".into() } else { format!("{v} min") }
+    if v == 0 {
+        "Off".into()
+    } else {
+        format!("{v} min")
+    }
 }
 
 impl Shell {
@@ -28,6 +32,7 @@ impl Shell {
             .map(|(k, g)| self.group_sync_row(k, &g.id, &g.name, g.sync_every_mins, p, cx))
             .collect();
         rows.push(self.inbox_check_row(p, cx));
+        rows.push(self.push_row(p, cx));
         rows
     }
 
@@ -47,16 +52,21 @@ impl Shell {
             let label = v.map_or_else(|| "Same".to_owned(), mins_label);
             let gid = id.to_owned();
             seg = seg.child(
-                ui::segment(SharedString::from(format!("group-sync-{k}-{i}")), label, p, v == now)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let gid = gid.clone();
-                        this.update_settings(
-                            move |s| {
-                                s.account_groups = s.account_groups.with_sync_every(&gid, v);
-                            },
-                            cx,
-                        )
-                    })),
+                ui::segment(
+                    SharedString::from(format!("group-sync-{k}-{i}")),
+                    label,
+                    p,
+                    v == now,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let gid = gid.clone();
+                    this.update_settings(
+                        move |s| {
+                            s.account_groups = s.account_groups.with_sync_every(&gid, v);
+                        },
+                        cx,
+                    )
+                })),
             );
         }
         // say what Same is now, else you have to scroll up to see it
@@ -65,6 +75,26 @@ impl Shell {
             mins_label(self.settings.mail.sync_every_mins)
         );
         ui::row(format!("Sync {name}"), Some(&desc), seg, p)
+    }
+
+    /// IMAP IDLE: the server says when a mail comes in, no waiting on the timer
+    fn push_row(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        div().child(
+            ui::toggle_row(
+                "push-imap-idle",
+                "Push new mail (IMAP IDLE)",
+                Some(
+                    "IMAP accounts: one extra connection waits on the Inbox and new mail \
+                     shows at once. Servers without IDLE keep the timed checks.",
+                ),
+                self.settings.push.imap_idle,
+                p,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.update_settings(|s| s.push.imap_idle = !s.push.imap_idle, cx);
+                this.push_apply(cx);
+            })),
+        )
     }
 
     fn inbox_check_row(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -78,11 +108,9 @@ impl Shell {
         let mut seg = div().flex().gap_1();
         for (i, v) in choices.into_iter().enumerate() {
             seg = seg.child(
-                ui::segment(("inbox-check", i), mins_label(v), p, v == now).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.update_settings(|s| s.mail.inbox_check_mins = v, cx)
-                    }),
-                ),
+                ui::segment(("inbox-check", i), mins_label(v), p, v == now).on_click(cx.listener(
+                    move |this, _, _, cx| this.update_settings(|s| s.mail.inbox_check_mins = v, cx),
+                )),
             );
         }
         ui::row("Check the inbox every", Some(hint), seg, p)

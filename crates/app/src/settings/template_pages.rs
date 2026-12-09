@@ -116,7 +116,13 @@ impl Shell {
         };
         v_flex()
             .gap_2()
-            .child(div().pt_4().text_sm().text_color(p.muted).child("Your quotes"))
+            .child(
+                div()
+                    .pt_4()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .child("Your quotes"),
+            )
             .child(ui::caption(
                 "One quote per line, up to 200. {{KM_Cookie}} in a template or signature \
                  puts a random one of them in.",
@@ -135,7 +141,10 @@ impl Shell {
                             .clone()
                             .filter(|n| n.to_ascii_lowercase().contains("quote"))
                             .map(|n| {
-                                div().text_sm().text_color(p.muted).child(SharedString::from(n))
+                                div()
+                                    .text_sm()
+                                    .text_color(p.muted)
+                                    .child(SharedString::from(n))
                             }),
                     )
                     .child(
@@ -170,7 +179,12 @@ impl Shell {
                     .child(kind_title(kind)),
             );
             let mut any = false;
-            for (i, t) in m.templates.iter().enumerate().filter(|(_, t)| t.kind == kind) {
+            for (i, t) in m
+                .templates
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| t.kind == kind)
+            {
                 any = true;
                 out = out.child(self.template_row(i, t, p, cx));
             }
@@ -217,12 +231,7 @@ impl Shell {
                 let n = name.clone();
                 ui::button(("tpl-edit", i), "Edit", p, false).on_click(cx.listener(
                     move |this, _, window, cx| {
-                        this.edit_snippet(
-                            super::SnippetKind::Template,
-                            Some(n.clone()),
-                            window,
-                            cx,
-                        )
+                        this.edit_snippet(super::SnippetKind::Template, Some(n.clone()), window, cx)
                     },
                 ))
             })
@@ -230,7 +239,10 @@ impl Shell {
                 ui::danger_button(("tpl-del", i), "Delete", p).on_click(cx.listener(
                     move |this, _, _, cx| {
                         let n = name.clone();
-                        this.update_settings(move |st| st.mail.templates.retain(|t| t.name != n), cx)
+                        this.update_settings(
+                            move |st| st.mail.templates.retain(|t| t.name != n),
+                            cx,
+                        )
                     },
                 )),
             )
@@ -311,11 +323,11 @@ impl Shell {
             )
             .child(table)
             .child(ui::caption(
-            "A new mail, reply or forward starts with it, filled in. In the mail window the \
+                "A new mail, reply or forward starts with it, filled in. In the mail window the \
              Templates menu swaps it for another one. An account without its own choice \
              uses the one of all accounts.",
-            p,
-        ))
+                p,
+            ))
     }
 
     fn default_pick(
@@ -402,21 +414,23 @@ impl Shell {
                 .dropdown_menu(move |mut menu, _, _| {
                     for k in TemplateKind::ALL {
                         let t = this.clone();
-                        menu = menu.item(PopupMenuItem::new(k.label()).checked(k == kind_now).on_click(
-                            move |_, _, cx| {
-                                let _ = t.update(cx, |s, cx| {
-                                    let has = s.settings.mail.kind_has_default(k);
-                                    if let Some(e) = s.snippet_edit.as_mut() {
-                                        e.tkind = k;
-                                        // a new one not clicked yet: on when that kind has none
-                                        if e.original.is_none() && !e.tdefault_touched {
-                                            e.tdefault = !has;
+                        menu = menu.item(
+                            PopupMenuItem::new(k.label())
+                                .checked(k == kind_now)
+                                .on_click(move |_, _, cx| {
+                                    let _ = t.update(cx, |s, cx| {
+                                        let has = s.settings.mail.kind_has_default(k);
+                                        if let Some(e) = s.snippet_edit.as_mut() {
+                                            e.tkind = k;
+                                            // a new one not clicked yet: on when that kind has none
+                                            if e.original.is_none() && !e.tdefault_touched {
+                                                e.tdefault = !has;
+                                            }
                                         }
-                                    }
-                                    cx.notify();
-                                });
-                            },
-                        ));
+                                        cx.notify();
+                                    });
+                                }),
+                        );
                     }
                     menu
                 })
@@ -429,7 +443,10 @@ impl Shell {
             .iter()
             .map(|s| s.name.clone())
             .collect();
-        let sig_label = format!("Signature: {}", sig_now.as_deref().unwrap_or("of the account"));
+        let sig_label = format!(
+            "Signature: {}",
+            sig_now.as_deref().unwrap_or("of the account")
+        );
         let sig_pick = Button::new("tpl-sig")
             .outline()
             .small()
@@ -439,11 +456,12 @@ impl Shell {
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 let mut menu = menu.max_h(gpui::px(MENU_MAX_H)).scrollable(true);
-                let options =
-                    std::iter::once(None).chain(sigs.iter().cloned().map(Some));
+                let options = std::iter::once(None).chain(sigs.iter().cloned().map(Some));
                 for name in options {
                     let t = this.clone();
-                    let label = name.clone().unwrap_or_else(|| "The one of the account".into());
+                    let label = name
+                        .clone()
+                        .unwrap_or_else(|| "The one of the account".into());
                     let on = name == sig_now;
                     menu = menu.item(PopupMenuItem::new(label).checked(on).on_click(
                         move |_, _, cx| {
@@ -486,7 +504,10 @@ mod tests {
 
     #[test]
     fn quotes_lose_empty_lines_and_spaces() {
-        assert_eq!(tidy_quotes("  Carpe diem \n\n\r\nLess is more\n"), "Carpe diem\nLess is more");
+        assert_eq!(
+            tidy_quotes("  Carpe diem \n\n\r\nLess is more\n"),
+            "Carpe diem\nLess is more"
+        );
         assert_eq!(tidy_quotes(" \n "), "");
     }
 }

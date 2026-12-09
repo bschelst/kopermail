@@ -171,6 +171,10 @@ pub static COMMANDS: &[Command] = &[
     cmd("group.3", "Switch to account group 3", G::Navigate, MAIL, &[], mk::<sh::Group3>),
     cmd("group.4", "Switch to account group 4", G::Navigate, MAIL, &[], mk::<sh::Group4>),
     cmd("group.5", "Switch to account group 5", G::Navigate, MAIL, &[], mk::<sh::Group5>),
+    // the mail tabs above the reader, like a browser
+    cmd("tab.close", "Close the mail tab", G::Navigate, MAIL, &["ctrl-w"], mk::<sh::CloseMailTab>),
+    cmd("tab.next", "Next mail tab", G::Navigate, MAIL, &["ctrl-tab"], mk::<sh::NextMailTab>),
+    cmd("tab.prev", "Previous mail tab", G::Navigate, MAIL, &["ctrl-shift-tab"], mk::<sh::PrevMailTab>),
     // the editor, like in outlook. secondary is ctrl, cmd on a mac
     fixed("editor.backspace", "Delete left", &["backspace", "shift-backspace"], mk::<ed::Backspace>),
     fixed("editor.delete", "Delete right", &["delete"], mk::<ed::Delete>),

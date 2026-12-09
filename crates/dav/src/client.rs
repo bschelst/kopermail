@@ -95,7 +95,7 @@ fn host_key(u: &Url) -> String {
 
 impl DavClient {
     pub fn new(login: Login) -> Result<Self> {
-        let http = reqwest::Client::builder()
+        let http = netproxy::apply(reqwest::Client::builder())
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(90))

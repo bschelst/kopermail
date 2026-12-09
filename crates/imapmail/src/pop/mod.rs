@@ -67,7 +67,7 @@ async fn connect(a: &Account, login: &Login) -> Result<PopClient> {
     let Login::Password(password) = login else {
         bail!("this pop3 account signs in with a password only");
     };
-    let tcp = tokio::time::timeout(CONNECT_WAIT, TcpStream::connect((a.imap_host.as_str(), a.imap_port)))
+    let tcp = tokio::time::timeout(CONNECT_WAIT, netproxy::connect_tcp(a.imap_host.as_str(), a.imap_port))
         .await
         .context("the pop3 server did not answer in time")?
         .with_context(|| format!("cannot reach {}", a.imap_host))?;

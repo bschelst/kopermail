@@ -404,7 +404,7 @@ impl Shell {
         let url = format!("{KEYSERVER}{}", encode(&address));
         self.notice = Some(format!("Looking up {address} on keys.openpgp.org..."));
         let job = self.rt.spawn(async move {
-            let client = reqwest::Client::builder()
+            let client = netproxy::apply(reqwest::Client::builder())
                 .timeout(std::time::Duration::from_secs(20))
                 .build()
                 .map_err(|e| e.to_string())?;

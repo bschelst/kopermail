@@ -155,7 +155,7 @@ pub fn parse(text: &str) -> Result<Written> {
     let body: Vec<&str> = lines.take_while(|l| l.trim_end() != CUT).collect();
     w.body = body.join("\n").trim_end().to_owned();
     if w.people() > MAX_PEOPLE {
-        bail!("more then {MAX_PEOPLE} people, that is to many for one mail");
+        bail!("more than {MAX_PEOPLE} people, that is too many for one mail");
     }
     Ok(w)
 }
@@ -247,13 +247,13 @@ fn files(value: &str) -> Result<Vec<PathBuf>> {
             bail!("{raw} is no file");
         }
         if meta.len() > MAX_FILE {
-            bail!("{raw} is bigger then {} MB", MAX_FILE / 1024 / 1024);
+            bail!("{raw} is bigger than {} MB", MAX_FILE / 1024 / 1024);
         }
         total += meta.len();
         out.push(path);
     }
     if total > MAX_FILES {
-        bail!("the files are bigger then {} MB together", MAX_FILES / 1024 / 1024);
+        bail!("the files are bigger than {} MB together", MAX_FILES / 1024 / 1024);
     }
     Ok(out)
 }

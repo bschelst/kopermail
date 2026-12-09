@@ -46,6 +46,9 @@ impl Shell {
             .and_then(|id| self.store.lock().ok().and_then(|s| s.newest(id).ok()))
             .unwrap_or(0);
         let store = self.store.clone();
+        // the account can change before the sync ends
+        let synced_id = self.active_id.clone();
+        let push_id = synced_id.clone();
         // the whole folder tree on the first sync, on the Sync button and every half hour
         let full_tree = manual
             || self
@@ -72,6 +75,7 @@ impl Shell {
                 Ok(Ok(r)) => r.sent_reactions.take(),
                 _ => None,
             };
+            let clean = matches!(&outcome, Ok(Ok(r)) if r.failed_folders == 0);
             let _ = this.update(cx, |shell, cx| {
                 shell.sync = match outcome {
                     Ok(Ok(r)) if r.failed_folders == 0 => {
@@ -91,6 +95,12 @@ impl Shell {
                 };
                 shell.reload_from_store();
                 if matches!(shell.sync, SyncStatus::Done(_)) {
+                    // reply reminders due before now may be judged, only when no folder failed
+                    if clean {
+                        shell
+                            .synced_this_run
+                            .insert(synced_id, chrono::Utc::now().timestamp());
+                    }
                     shell.fill_short_list(cx);
                     // imap and pop: Focused/Other and the rules of this app on the new mail
                     let open = shell.active_id.clone();
@@ -111,6 +121,8 @@ impl Shell {
                         shell.load_categories(cx);
                     }
                 }
+                // a push ping that came during the sync
+                shell.push_followup(&push_id, cx);
                 cx.notify();
             });
         })

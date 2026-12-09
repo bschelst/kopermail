@@ -7,6 +7,8 @@
 //! scheduled send, autosave to Drafts and undo send through the shell.
 
 mod ai;
+mod auto_copies;
+mod remind_part;
 mod bar;
 mod checks;
 mod closing;
@@ -44,6 +46,7 @@ mod hours_calc;
 mod quick_bar;
 
 pub(crate) use bar::tomorrow_morning;
+pub(crate) use remind_part::MAX_REMIND_AHEAD;
 pub(crate) use format::{format_parts_for, snippet_doc, snippet_html};
 pub(crate) use tpl_part::build as build_template;
 
@@ -94,6 +97,8 @@ pub struct ComposeView {
     senders: Vec<String>,
     /// one of `senders` picked as From, None is the account itself
     from: Option<String>,
+    /// the keys of the automatic Cc/Bcc put in at the start, see auto_copies.rs
+    auto_keys: Vec<String>,
     /// the Draw tab: pens and the canvas
     draw: draw::DrawState,
     /// signed or encrypted with PGP (Options tab)
@@ -149,6 +154,8 @@ pub struct ComposeView {
     categories: Vec<String>,
     all_categories: Vec<Category>,
     send_at: Option<i64>,
+    /// "Remind me if no reply", see remind_part.rs
+    remind: remind_part::Remind,
     attachments: Vec<Attachment>,
     links: Vec<LinkAttachment>,
     link_url: Entity<InputState>,
@@ -267,6 +274,8 @@ pub struct ComposeInit {
     pub account: String,
     /// its other From addresses (aliases, send as)
     pub senders: Vec<String>,
+    /// the automatic Cc and Bcc of the account, empty for a saved draft
+    pub auto_copies: (Vec<String>, Vec<String>),
     /// the reader shows the web pictures of the original: they come along in the quote
     pub web_pictures: bool,
     /// :) to an emoji while typing (Settings > Mail)
@@ -464,7 +473,7 @@ pub(crate) fn with_suggestion(text: &str, pick: &str) -> String {
 fn input(
     window: &mut Window,
     cx: &mut Context<ComposeView>,
-    ph: &'static str,
+    ph: impl Into<SharedString>,
     value: &str,
 ) -> Entity<InputState> {
     let value = value.to_owned();
@@ -658,13 +667,17 @@ impl ComposeView {
             recips::with_names(&draft.cc, &init.name_stores),
             recips::with_names(&draft.bcc, &init.name_stores),
         );
-        let recips = recips::Recipients::from_lists(&to_n, &cc_n, &bcc_n);
+        let mut recips = recips::Recipients::from_lists(&to_n, &cc_n, &bcc_n);
+        let auto_keys = auto_copies::add_copies(&mut recips, &init.auto_copies.0, &init.auto_copies.1);
+        let recips_bcc_empty = recips.bcc.is_empty();
         let to = input(window, cx, "", "");
         let cc = input(window, cx, "", "");
         let bcc = input(window, cx, "", "");
         let reply_to = input(window, cx, "Replies go to", &join(&draft.reply_to));
         let subject = input(window, cx, "Add a subject", &draft.subject);
-        let schedule = input(window, cx, "2026-12-01 08:00", "");
+        let example = SharedString::from(crate::mailbox_ui::tomorrow_example());
+        let schedule = input(window, cx, example.clone(), "");
+        let remind_input = input(window, cx, example, "");
         let link_url = input(
             window,
             cx,
@@ -796,6 +809,7 @@ impl ComposeView {
             from_label,
             senders: init.senders.clone(),
             from: picked_from,
+            auto_keys,
             draw: draw::DrawState::opened(
                 // the demo can show the Draw tab without a click
                 init.demo && std::env::args().any(|a| a == "--demo-open=compose-draw"),
@@ -821,7 +835,7 @@ impl ComposeView {
             show_table_form: false,
             table_hover: std::rc::Rc::default(),
             schedule,
-            show_bcc: !draft.bcc.is_empty(),
+            show_bcc: !recips_bcc_empty,
             send_warn: None,
             tab: if init.demo && std::env::args().any(|a| a == "--demo-open=compose-draw") {
                 ribbon::Tab::Draw
@@ -840,6 +854,7 @@ impl ComposeView {
             categories: draft.categories.clone(),
             all_categories: init.categories,
             send_at: draft.send_at,
+            remind: remind_part::Remind::new(draft.remind_at, remind_input),
             attachments: draft.attachments,
             links: draft.links,
             link_url,
@@ -1174,6 +1189,7 @@ impl ComposeView {
         };
         self.recips.to = join(to, &self.recips.to);
         self.recips.cc = join(cc, &self.recips.cc);
+        auto_copies::drop_doubles(&mut self.recips, &self.auto_keys);
         self.recipients_changed(cx);
         cx.notify();
         put
@@ -1249,6 +1265,7 @@ impl ComposeView {
             delivery_receipt: self.delivery_receipt,
             categories: self.categories.clone(),
             send_at: self.send_at,
+            remind_at: self.remind.at,
             pgp: self.pgp,
             smime: self.smime.and_then(|m| m.some()),
             // the outbox gives a new mark when it goes out, this mail was not sent yet
@@ -2171,6 +2188,7 @@ impl ComposeView {
                     .when(self.show_schedule_input, |d| {
                         d.child(self.schedule_row(&p, cx))
                     })
+                    .when(self.remind.show_input, |d| d.child(self.remind_row(&p, cx)))
                     .when(self.show_hyperlink, |d| d.child(self.hyperlink_row(&p, cx)))
                     .when(self.show_table_form && self.html, |d| d.child(self.table_row(&p, cx)))
                     .when(self.show_link_input, |d| d.child(self.link_row(&p, cx)))
@@ -2321,6 +2339,9 @@ impl Shell {
         from: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        // the automatic Cc/Bcc: a new mail, reply or forward (also one with people in it
+        // already, like mailto), not a saved draft or a mail back from the outbox
+        let auto = from.is_none() && prefill.as_ref().is_none_or(|(_, r)| r.is_none());
         // the account it is written from, the open one when nothing else is said
         let from = from
             .filter(|a| a == &self.active_id || self.others.iter().any(|o| &o.id == a))
@@ -2464,6 +2485,11 @@ impl Shell {
                 mail_settings.send_from.get(&from).cloned().unwrap_or_default()
             } else {
                 Vec::new()
+            },
+            auto_copies: if auto {
+                auto_copies::copies_for(&mail_settings.auto_copies, &from)
+            } else {
+                Default::default()
             },
             account: from,
             web_pictures,

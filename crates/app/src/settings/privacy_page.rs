@@ -5,7 +5,9 @@
 //! Settings > Privacy & security: tracker protection (off until the user turns it on)
 //! and the phishing warnings.
 
-use gpui::{Context, Div, ParentElement as _, StatefulInteractiveElement as _, prelude::FluentBuilder as _};
+use gpui::{
+    Context, Div, ParentElement as _, StatefulInteractiveElement as _, prelude::FluentBuilder as _,
+};
 use gpui_kit::component::v_flex;
 
 use crate::state::Shell;
@@ -36,7 +38,10 @@ impl Shell {
                     p,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.update_settings(|s| s.privacy.block_trackers = !s.privacy.block_trackers, cx);
+                    this.update_settings(
+                        |s| s.privacy.block_trackers = !s.privacy.block_trackers,
+                        cx,
+                    );
                     // the drawn mails had the old rule, the open one is drawn again
                     // a Show pictures click stays
                     let shown = this.mail_view.key.as_ref().is_some_and(|k| k.1);

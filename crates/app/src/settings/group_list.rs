@@ -7,10 +7,10 @@
 
 use gpui::{Context, Div, IntoElement, ParentElement, SharedString, Styled, div, px};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::{Disableable as _, Sizable as _};
 
 use crate::state::Shell;
 use crate::theme::Palette;
@@ -22,7 +22,11 @@ const ARROW_W: f32 = 28.;
 
 impl Shell {
     /// The group of an account as a small list button; None without groups.
-    pub(super) fn group_pick(&self, account: &str, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    pub(super) fn group_pick(
+        &self,
+        account: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
         let groups = &self.settings.account_groups;
         if groups.is_empty() {
             return None;
@@ -32,7 +36,12 @@ impl Shell {
             .group_of(account)
             .map_or_else(|| "No group".to_owned(), |g| g.name.clone());
         let picks: Vec<(Option<String>, String)> = std::iter::once((None, "No group".to_owned()))
-            .chain(groups.groups.iter().map(|g| (Some(g.id.clone()), g.name.clone())))
+            .chain(
+                groups
+                    .groups
+                    .iter()
+                    .map(|g| (Some(g.id.clone()), g.name.clone())),
+            )
             .collect();
         let this = cx.entity().downgrade();
         let account = account.to_owned();
@@ -71,17 +80,11 @@ impl Shell {
             .flex_col()
             .pb_4()
             .child(ui::section_title("Account groups", p))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .pb_2()
-                    .child(
-                        "Groups like Work and Home put accounts together in the folder pane. \
+            .child(div().text_sm().text_color(p.muted).pb_2().child(
+                "Groups like Work and Home put accounts together in the folder pane. \
                          Pick one at the top of the pane to see only its accounts. An account \
                          in no group shows under Other accounts.",
-                    ),
-            );
+            ));
         let last = groups.len().saturating_sub(1);
         for (k, g) in groups.iter().enumerate() {
             let count = g.accounts.len();
@@ -118,7 +121,13 @@ impl Shell {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let ids = [id.to_owned(), id.to_owned(), id.to_owned(), id.to_owned(), id.to_owned()];
+        let ids = [
+            id.to_owned(),
+            id.to_owned(),
+            id.to_owned(),
+            id.to_owned(),
+            id.to_owned(),
+        ];
         let [n_id, r_id, d_id, up_id, down_id] = ids;
         let arrow = |up: bool, gid: String, cx: &mut Context<Self>| {
             let show = if up { k > 0 } else { k < last };
@@ -126,14 +135,22 @@ impl Shell {
                 // an empty place keeps the arrows in line
                 return div().w(px(ARROW_W)).flex_none().into_any_element();
             }
-            Button::new(if up { ("group-up", k) } else { ("group-down", k) })
-                .icon(if up { IconName::ChevronUp } else { IconName::ChevronDown })
-                .xsmall()
-                .ghost()
-                .w(px(ARROW_W))
-                .tooltip(if up { "Move up" } else { "Move down" })
-                .on_click(cx.listener(move |this, _, _, cx| this.move_group(gid.clone(), up, cx)))
-                .into_any_element()
+            Button::new(if up {
+                ("group-up", k)
+            } else {
+                ("group-down", k)
+            })
+            .icon(if up {
+                IconName::ChevronUp
+            } else {
+                IconName::ChevronDown
+            })
+            .xsmall()
+            .ghost()
+            .w(px(ARROW_W))
+            .tooltip(if up { "Move up" } else { "Move down" })
+            .on_click(cx.listener(move |this, _, _, cx| this.move_group(gid.clone(), up, cx)))
+            .into_any_element()
         };
         let up = arrow(true, up_id, cx);
         let down = arrow(false, down_id, cx);
@@ -178,9 +195,9 @@ impl Shell {
                     .small()
                     .danger()
                     .tooltip("Delete the group, its accounts stay")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.ask_delete_group(d_id.clone(), cx)
-                    })),
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.ask_delete_group(d_id.clone(), cx)),
+                    ),
             )
             .child(up)
             .child(down)

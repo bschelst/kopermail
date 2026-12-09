@@ -85,6 +85,9 @@ impl Shell {
 
     /// Start the imap or pop3 engine of an account, its events come back with its id.
     pub(crate) fn start_server_session(&mut self, rt: &mut AccountRt, cx: &mut Context<Self>) {
+        // a old watcher stops first: now pop, a failed start or new login data. The
+        // imap arm below starts it again
+        self.push_forget(&rt.id);
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let (handle, commands) = session::handle();
         let task = match rt.kind.clone() {
@@ -113,6 +116,7 @@ impl Shell {
                     username,
                 };
                 tracing::info!("account {}: imap session", rt.id);
+                self.push_register(&rt.id, account.clone(), auth.clone(), cx);
                 self.rt.spawn(async move {
                     if let Err(e) = imapmail::run(account, auth, tx, commands).await {
                         tracing::warn!("imap session ended: {e:#}");

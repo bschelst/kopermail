@@ -66,6 +66,11 @@ pub enum Op {
         seen: bool,
         flagged: bool,
     },
+    /// a new folder at the top or under `parent`, for the mail import of the app
+    CreateFolder {
+        parent: Option<String>,
+        name: String,
+    },
     Unknown,
 }
 
@@ -116,6 +121,14 @@ fn answer_of(seg: &str) -> Option<Answer> {
         "createreplyall" => Some(Answer::ReplyAll),
         "createforward" => Some(Answer::Forward),
         _ => None,
+    }
+}
+
+/// the body of a new folder: only a DisplayName, the name is checked by the backend
+fn new_folder(parent: Option<String>, body: &serde_json::Value) -> Op {
+    match body.get("DisplayName").and_then(serde_json::Value::as_str) {
+        Some(name) => Op::CreateFolder { parent, name: name.to_owned() },
+        None => Op::Unknown,
     }
 }
 
@@ -198,6 +211,12 @@ pub fn route(req: &FetchRequest) -> Op {
             Op::Delete((*id).to_owned())
         }
         (Method::Post, [m]) if m.eq_ignore_ascii_case("messages") => Op::NewDraft,
+        (Method::Post, [m]) if m.eq_ignore_ascii_case("mailfolders") => new_folder(None, &body),
+        (Method::Post, [m, id, c])
+            if m.eq_ignore_ascii_case("mailfolders") && c.eq_ignore_ascii_case("childfolders") =>
+        {
+            new_folder(Some((*id).to_owned()), &body)
+        }
         (Method::Post, [m]) if m.eq_ignore_ascii_case("sendMail") => match &req.body {
             Some(serde_json::Value::String(b64)) => Op::SendMime(b64.clone()),
             _ => Op::Unknown,
@@ -356,6 +375,13 @@ mod tests {
             Op::Import { folder: "inbox".into(), mime: "QQ==".into(), seen: false, flagged: false }
         );
         assert_eq!(route(&post("/api/beta/me/mailfolders/inbox/x-import")), Op::Unknown);
+        let mut top = post("/api/beta/me/mailfolders");
+        top.body = Some(serde_json::json!({"DisplayName": "Imported"}));
+        assert_eq!(route(&top), Op::CreateFolder { parent: None, name: "Imported".into() });
+        let mut sub = post("/api/beta/me/mailfolders/f.SU5CT1g/childfolders");
+        sub.body = Some(serde_json::json!({"DisplayName": "Inbox"}));
+        assert_eq!(route(&sub), Op::CreateFolder { parent: Some("f.SU5CT1g".into()), name: "Inbox".into() });
+        assert_eq!(route(&post("/api/beta/me/mailfolders")), Op::Unknown);
         assert_eq!(route(&get("/api/beta/me/calendarview")), Op::Unknown);
         assert_eq!(route(&get("https://evil.example/api/beta/me")), Op::Unknown);
     }

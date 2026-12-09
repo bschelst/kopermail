@@ -93,9 +93,50 @@ fn decode_utf16_b64(chunk: &str) -> Option<String> {
     String::from_utf16(&units).ok()
 }
 
+/// The other way: a name as people typed it to "modified utf-7" for CREATE.
+pub fn encode_mailbox(name: &str) -> String {
+    let mut out = String::new();
+    let mut wide: Vec<u16> = Vec::new();
+    let flush = |wide: &mut Vec<u16>, out: &mut String| {
+        if wide.is_empty() {
+            return;
+        }
+        let bytes: Vec<u8> = wide.iter().flat_map(|u| u.to_be_bytes()).collect();
+        let b64 = base64::engine::general_purpose::STANDARD_NO_PAD.encode(bytes);
+        out.push('&');
+        out.push_str(&b64.replace('/', ","));
+        out.push('-');
+        wide.clear();
+    };
+    for c in name.chars() {
+        if (' '..='~').contains(&c) {
+            flush(&mut wide, &mut out);
+            if c == '&' {
+                out.push_str("&-");
+            } else {
+                out.push(c);
+            }
+        } else {
+            let mut buf = [0u16; 2];
+            wide.extend_from_slice(c.encode_utf16(&mut buf));
+        }
+    }
+    flush(&mut wide, &mut out);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mailbox_names_encode_and_back() {
+        assert_eq!(encode_mailbox("Envoyés"), "Envoy&AOk-s");
+        assert_eq!(encode_mailbox("Werk & co"), "Werk &- co");
+        for n in ["Envoyés", "Werk & co", "日本語", "plain", "a😀b"] {
+            assert_eq!(display_name(&encode_mailbox(n)), n);
+        }
+    }
 
     #[test]
     fn ids_go_round() {

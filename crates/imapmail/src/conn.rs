@@ -86,7 +86,7 @@ async fn start_tls(tcp: TcpStream) -> Result<TcpStream> {
     Ok(client.into_inner())
 }
 
-fn tls() -> Result<TlsConnector> {
+pub(crate) fn tls() -> Result<TlsConnector> {
     use rustls_platform_verifier::ConfigVerifierExt as _;
     let config = ClientConfig::with_platform_verifier().context("no system certificates")?;
     Ok(TlsConnector::from(Arc::new(config)))
@@ -96,7 +96,8 @@ pub async fn connect(a: &Account, login: &crate::auth::Login) -> Result<Session>
     a.check()?;
     let tcp = tokio::time::timeout(
         CONNECT_WAIT,
-        TcpStream::connect((a.imap_host.as_str(), a.imap_port)),
+        // direct, or over the socks5 proxy of the user
+        netproxy::connect_tcp(a.imap_host.as_str(), a.imap_port),
     )
     .await
     .context("the mail server did not answer in time")?

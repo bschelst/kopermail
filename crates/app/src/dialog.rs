@@ -18,6 +18,8 @@ use crate::theme::Palette;
 
 /// gets the text of the field, empty when the dialog has none
 type OnYes = Box<dyn FnOnce(&mut Shell, String, &mut Context<Shell>)>;
+/// checks the typed text before the dialog closes, Err is shown under the field
+type Check = Box<dyn Fn(&str) -> Result<(), String>>;
 
 pub struct Confirm {
     pub title: String,
@@ -36,6 +38,9 @@ pub struct Confirm {
     secret: bool,
     /// a Statistics window: its own body instead of the text
     card: Option<crate::views::stats_card::StatsCard>,
+    /// a text dialog that stays open on a bad text, with the reason under the field
+    check: Option<Check>,
+    error: Option<String>,
 }
 
 impl Confirm {
@@ -66,6 +71,8 @@ impl Shell {
             alt: None,
             secret: false,
             card: None,
+            check: None,
+            error: None,
         });
         cx.notify();
     }
@@ -96,6 +103,8 @@ impl Shell {
             alt: Some((first.into(), Box::new(move |s, _, cx| g(s, false, cx)))),
             secret: false,
             card: None,
+            check: None,
+            error: None,
         });
         cx.notify();
     }
@@ -124,6 +133,8 @@ impl Shell {
             alt: Some(("Open Statistics page".into(), Box::new(|s, _, cx| s.open_stats(cx)))),
             secret: false,
             card: Some(card),
+            check: None,
+            error: None,
         });
         cx.notify();
     }
@@ -162,6 +173,8 @@ impl Shell {
             alt: None,
             secret: false,
             card: None,
+            check: None,
+            error: None,
         });
         cx.notify();
     }
@@ -193,6 +206,8 @@ impl Shell {
             alt: None,
             secret: true,
             card: None,
+            check: None,
+            error: None,
         });
         cx.notify();
     }
@@ -209,7 +224,32 @@ impl Shell {
         }
     }
 
+    /// The open text dialog checks the text first, a bad one keeps it open with the
+    /// reason under the field in stead of a notice behind it.
+    pub(crate) fn check_dialog(&mut self, f: impl Fn(&str) -> Result<(), String> + 'static) {
+        if let Some(d) = self.dialog.as_mut()
+            && d.input.is_some()
+        {
+            d.check = Some(Box::new(f));
+        }
+    }
+
     pub(crate) fn answer(&mut self, yes: bool, cx: &mut Context<Self>) {
+        if yes && let Some(d) = self.dialog.as_mut() {
+            let bad = match (&d.check, &d.input) {
+                (Some(check), Some(i)) => {
+                    let v = i.read(cx).value();
+                    let v = if d.secret { v.to_string() } else { v.trim().to_owned() };
+                    check(&v).err()
+                }
+                _ => None,
+            };
+            if bad.is_some() {
+                d.error = bad;
+                cx.notify();
+                return;
+            }
+        }
         if let Some(d) = self.dialog.take()
             && yes
         {
@@ -277,6 +317,9 @@ impl Shell {
                         div()
                             .pt_1()
                             .child(gpui_kit::component::input::Input::new(i))
+                    }))
+                    .children(d.error.as_ref().map(|e| {
+                        div().text_sm().text_color(p.danger).child(e.clone())
                     })),
             );
         let footer = h_flex()

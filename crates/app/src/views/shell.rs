@@ -57,7 +57,10 @@ actions!(
         Group2,
         Group3,
         Group4,
-        Group5
+        Group5,
+        CloseMailTab,
+        NextMailTab,
+        PrevMailTab
     ]
 );
 
@@ -802,6 +805,29 @@ impl Shell {
             .on_action(cx.listener(|this, _: &Group3, _, cx| this.choose_group_nr(2, cx)))
             .on_action(cx.listener(|this, _: &Group4, _, cx| this.choose_group_nr(3, cx)))
             .on_action(cx.listener(|this, _: &Group5, _, cx| this.choose_group_nr(4, cx)))
+            // the mail tabs: only with the strip there and no text field in the focus,
+            // else the key goes further
+            .on_action(cx.listener(|this, _: &CloseMailTab, window, cx| {
+                if !this.mail_tab_keys_free(window, cx) {
+                    cx.propagate();
+                    return;
+                }
+                this.close_mail_tab(this.mail_tabs.active_index(), cx);
+            }))
+            .on_action(cx.listener(|this, _: &NextMailTab, window, cx| {
+                if !this.mail_tab_keys_free(window, cx) {
+                    cx.propagate();
+                    return;
+                }
+                this.step_mail_tab(true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PrevMailTab, window, cx| {
+                if !this.mail_tab_keys_free(window, cx) {
+                    cx.propagate();
+                    return;
+                }
+                this.step_mail_tab(false, cx);
+            }))
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "escape" {
                     this.escape_pressed(cx);
@@ -857,6 +883,7 @@ impl Shell {
             .children(self.pst_dialog_layer(&p, cx))
             .children(self.jump_layer(&p, window, cx))
             .children(self.mbox_card_layer(&p, cx))
+            .children(self.mail_import_layer(&p, cx))
             .children(self.dialog_layer(&p, cx))
             .children(self.viewer_layer(cx))
             .children(self.doc_viewer_layer(cx))

@@ -10,8 +10,8 @@ pub use gateway_page::GatewayForm;
 pub(crate) mod gateway_demo;
 mod gateway_stats;
 pub use gateway_stats::GatewayStatsState;
-mod gateway_stats_view;
 mod dev_page;
+mod gateway_stats_view;
 mod snippet_ai;
 mod snippet_edit;
 mod snippet_vars;
@@ -19,15 +19,19 @@ mod snippet_vars;
 pub use snippet_edit::{SnippetEdit, SnippetKind};
 pub(crate) use storage_page::human_size;
 mod mail_pages;
-mod pages;
+mod network_rows;
+pub(crate) use network_rows::PROXY_RESTART;
 pub(crate) mod account_list;
+mod auto_copies_page;
 mod contact_groups_page;
-mod senders_page;
-mod privacy_page;
 mod group_list;
+mod pages;
 mod pages_more;
+mod privacy_page;
+mod senders_page;
 mod storage_page;
 mod sync_rows;
+mod translate_rows;
 mod template_pages;
 mod template_preview;
 mod work_hours;
@@ -107,21 +111,25 @@ impl Section {
     /// Words a search in the settings finds this page by, besides its name.
     fn keywords(self) -> &'static str {
         match self {
-            Self::General => "browser hidden start tray close holidays combined inbox calendar statistics stats presence teams status online dot photo photos picture avatar clear",
+            Self::General => {
+                "browser hidden start tray close holidays combined inbox calendar statistics stats presence teams status online dot photo photos picture avatar clear login sign in autostart startup boot proxy socks socks5 network"
+            }
             Self::Notifications => "sound bell popup desktop preview quiet mute",
             Self::Appearance => {
                 "theme dark light colour color scheme font size zoom compact ribbon picture header name title"
             }
             Self::Mail => {
-                "reading pane conversation focused preview read images remote undo send spelling spell favorites"
+                "reading pane conversation focused preview read images remote undo send spelling spell favorites translate deepl libretranslate idle push"
             }
             Self::Signatures => "signature template snippet quotes cookie",
             Self::AutoReplies => "out of office away vacation holiday automatic reply",
             Self::Rules => "rule filter move inbox",
-            Self::Privacy => "privacy security tracker trackers tracking pixel spy links utm clean block phishing look-alike lookalike external sender warning",
+            Self::Privacy => {
+                "privacy security tracker trackers tracking pixel spy links utm clean block phishing look-alike lookalike external sender warning"
+            }
             Self::Pgp => "encrypt sign key gpg openpgp",
             Self::Smime => "encrypt sign certificate smime s/mime p12 pfx x509",
-            Self::Storage => "storage disk usage space size cache location account local file",
+            Self::Storage => "storage disk usage space size cache location account local file backup export restore",
             Self::StorageOffline => {
                 "storage offline available folders accounts attachments files full texts opened mails kept cache"
             }
@@ -129,17 +137,21 @@ impl Section {
                 "storage clean cleanup compact clear cache keep period days sync delete free space"
             }
             Self::Regional => "time zone format 24 hour week start date month names numbers",
-            Self::Calendar => "calendar working hours work days work week all accounts combined caldav carddav dav contacts address books nextcloud radicale baikal sogo icloud fastmail",
+            Self::Calendar => {
+                "calendar working hours work days work week all accounts combined caldav carddav dav contacts address books nextcloud radicale baikal sogo icloud fastmail"
+            }
             Self::Todo => "to do tasks delete confirm starred important planned smart lists",
             Self::Shortcuts => "keyboard shortcuts keys hotkeys keymap bindings",
             Self::Lock => "lock pin code screen auto lock minutes security privacy",
             Self::Agents => "ai assistant claude codex prompt instructions summarize translate",
             Self::Mcp => "token port agents server folders",
-            Self::Account => "account sign in sign out add remove imap outlook.com gmail colour",
+            Self::Account => {
+                "account sign in sign out add remove imap outlook.com gmail colour hide hidden folders cc bcc copies"
+            }
             Self::Gateway => "gateway gateways vm windows remote browser edge chrome other machine",
             Self::Developer => "log debug endpoints",
             Self::Help => "help shortcuts keys",
-            Self::About => "version licence license",
+            Self::About => "version licence license update updates",
         }
     }
 
@@ -364,7 +376,9 @@ impl Shell {
             Section::General => self.page_general(p, cx),
             Section::Notifications => self.page_notifications(p, cx),
             Section::Appearance => self.page_appearance(p, cx),
-            Section::Mail => self.page_mail(p, cx).child(self.contact_groups_section(p, cx)),
+            Section::Mail => self
+                .page_mail(p, cx)
+                .child(self.contact_groups_section(p, cx)),
             Section::Signatures => self.page_signatures(p, cx),
             Section::AutoReplies => self.page_auto_replies(p, cx),
             Section::Rules => self.page_rules(p, cx),
@@ -384,7 +398,7 @@ impl Shell {
             Section::Account => self.page_account(p, cx),
             Section::Gateway => self.page_gateway(p, cx),
             Section::Help => self.page_help(p, cx),
-            Section::About => self.page_about(p),
+            Section::About => self.page_about(p, cx),
             Section::Developer => self.page_developer(p, cx),
         };
         // the menu scrolls on its own too, a low window cut off the last sections
@@ -409,12 +423,7 @@ impl Shell {
                 gpui::linear_color_stop(p.surface.opacity(0.), 0.),
                 gpui::linear_color_stop(p.surface, 1.),
             ));
-        let nav = div()
-            .relative()
-            .flex_none()
-            .h_full()
-            .child(nav)
-            .child(fade);
+        let nav = div().relative().flex_none().h_full().child(nav).child(fade);
         // min_w_0: the card is a flex row, without it the widest row of a page set the
         // width and the right side fell outside the card at 1024 px
         div().flex().flex_1().min_h_0().min_w_0().child(nav).child(
@@ -542,7 +551,10 @@ impl Shell {
             Section::Pgp => self.open_pgp_settings(window, cx),
             Section::Signatures => self.open_quotes(window, cx),
             Section::Mail => self.open_contact_groups(window, cx),
-            Section::Account => self.open_send_from(window, cx),
+            Section::Account => {
+                self.open_send_from(window, cx);
+                self.open_auto_copies(window, cx);
+            }
             Section::Shortcuts => self.open_shortcuts(window, cx),
             Section::Gateway => self.open_gateway_settings(window, cx),
             _ => {}
@@ -600,7 +612,11 @@ impl Shell {
 fn dialog_look(p: &Palette) -> (gpui::Hsla, gpui::Hsla, gpui::Hsla) {
     if p.bg.l < 0.5 {
         let card = gpui::hsla(p.bg.h, p.bg.s, (p.bg.l + 0.07).min(1.), 1.);
-        (card, gpui::hsla(0., 0., 0., 0.62), gpui::hsla(0., 0., 1., 0.16))
+        (
+            card,
+            gpui::hsla(0., 0., 0., 0.62),
+            gpui::hsla(0., 0., 1., 0.16),
+        )
     } else {
         (p.bg, gpui::hsla(0., 0., 0., 0.45), p.border)
     }
@@ -627,7 +643,11 @@ mod search_tests {
 
     #[test]
     fn the_storage_pages_are_found() {
-        for s in [Section::Storage, Section::StorageOffline, Section::StorageCleanup] {
+        for s in [
+            Section::Storage,
+            Section::StorageOffline,
+            Section::StorageCleanup,
+        ] {
             assert!(s.matches("storage"), "{s:?}");
             assert!(s.matches("cache"), "{s:?}");
         }
@@ -636,8 +656,15 @@ mod search_tests {
         assert!(Section::StorageCleanup.matches("compact"));
         assert!(Section::StorageCleanup.matches("period"));
         // every page is in the menu once
-        let all: Vec<Section> = super::GROUPS.iter().flat_map(|(_, s)| s.iter().copied()).collect();
-        for s in [Section::Storage, Section::StorageOffline, Section::StorageCleanup] {
+        let all: Vec<Section> = super::GROUPS
+            .iter()
+            .flat_map(|(_, s)| s.iter().copied())
+            .collect();
+        for s in [
+            Section::Storage,
+            Section::StorageOffline,
+            Section::StorageCleanup,
+        ] {
             assert_eq!(all.iter().filter(|x| **x == s).count(), 1);
         }
     }

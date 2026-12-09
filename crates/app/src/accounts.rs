@@ -63,8 +63,12 @@ impl AccountRt {
         real: &mut std::collections::HashMap<String, String>,
     ) {
         if let Ok(s) = self.store.lock() {
-            self.folders =
-                crate::folder_labels::labeled(s.folders().unwrap_or_default(), &self.id, labels, real);
+            self.folders = crate::folder_labels::labeled(
+                s.folders().unwrap_or_default(),
+                &self.id,
+                labels,
+                real,
+            );
             self.ranks = s.folder_ranks().unwrap_or_default().into_iter().collect();
         }
     }
@@ -122,7 +126,49 @@ fn open_cache(shell: &Shell, database: &std::path::Path) -> anyhow::Result<Store
         std::fs::create_dir_all(dir)?;
     }
     let (store, _) = Store::open_encrypted(database, key.hex())?;
+    // opened here is always a background account: a small page cache, it gets the
+    // big one when it becomes the open account
+    if let Err(e) = store.set_background(true) {
+        tracing::debug!("page cache not made small: {e}");
+    }
     Ok(store)
+}
+
+/// The page cache size of a account cache, without waiting on a sync that holds it.
+fn set_cache_background(rt: &tokio::runtime::Runtime, store: &Arc<Mutex<Store>>, background: bool) {
+    let apply = move |st: &Store| {
+        if let Err(e) = st.set_background(background) {
+            tracing::debug!("page cache size not changed: {e}");
+        }
+    };
+    // two quick switches can give two waiting tasks in any order: each one sets
+    // the last wanted size, not his own
+    let key = Arc::as_ptr(store) as usize;
+    wanted_sizes().insert(key, background);
+    if let Ok(st) = store.try_lock() {
+        apply(&st);
+        return;
+    }
+    let store = store.clone();
+    rt.spawn_blocking(move || match store.lock() {
+        Ok(st) => {
+            let last = wanted_sizes().get(&key).copied().unwrap_or(background);
+            if let Err(e) = st.set_background(last) {
+                tracing::debug!("page cache size not changed: {e}");
+            }
+        }
+        Err(_) => tracing::debug!("page cache size not changed: store poisoned"),
+    });
+}
+
+/// The page cache size wanted last per cache, for the tasks that wait on a busy one.
+fn wanted_sizes() -> std::sync::MutexGuard<'static, std::collections::HashMap<usize, bool>> {
+    static WANTED: std::sync::OnceLock<Mutex<std::collections::HashMap<usize, bool>>> =
+        std::sync::OnceLock::new();
+    WANTED
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
 }
 
 impl Shell {
@@ -775,7 +821,12 @@ impl Shell {
                         tracing::warn!("background account sync: {e:#}");
                         s.explain_shared_error(&id, &format!("{e:#}"));
                     }
-                    Ok(_) => {
+                    Ok(r) => {
+                        // reply reminders due before now may be judged, only when no folder failed
+                        if r.failed_folders == 0 {
+                            s.synced_this_run
+                                .insert(id.clone(), chrono::Utc::now().timestamp());
+                        }
                         s.after_local_sync(&id, cx);
                         s.announce_other(&id, since, cx);
                         s.fill_offline_folders(&id, cx);
@@ -784,6 +835,8 @@ impl Shell {
                 if s.selected_folder.as_deref() == Some(ALL_INBOXES) {
                     s.reload_from_store();
                 }
+                // a push ping that came during the sync
+                s.push_followup(&id, cx);
                 cx.notify();
             });
         })
@@ -920,6 +973,10 @@ impl Shell {
         self.dots.reset();
         self.photos.forget_disk();
         self.account_gen = self.account_gen.wrapping_add(1);
+        // a translation belongs to a mail of the old account, mail ids repeat
+        self.mt_clear();
+        // the mail tabs are of the old account, they go
+        self.mail_tabs.clear();
         self.dir_cards = Default::default();
         // a mail in the undo send window keeps waiting: it knows its own account and
         // goes out trough that one, also after the switch
@@ -966,6 +1023,11 @@ impl Shell {
             (!next.address.is_empty()).then(|| (next.name.clone(), next.address.clone()));
         current.unread_count = current.unread();
         self.others.push(current);
+        // the open account reads a lot, the one that went to the back only syncs
+        set_cache_background(&self.rt, &self.store, false);
+        if let Some(o) = self.others.last() {
+            set_cache_background(&self.rt, &o.store, true);
+        }
         self.bind_shared_all();
         // everything that was about the other mailbox starts over
         self.selected_folder = None;
@@ -1033,6 +1095,7 @@ impl Shell {
             }
             o.pump = None;
             self.others.remove(i);
+            self.push_forget(&id);
             let lost = self.drop_outbox_of(&id);
             self.drop_local_drafts_of(&id);
             if lost > 0 {

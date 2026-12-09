@@ -74,6 +74,12 @@ pub struct Settings {
     /// tracker protection, off by default
     #[serde(default)]
     pub privacy: super::Privacy,
+    /// translate a mail with DeepL or LibreTranslate, off by default
+    #[serde(default)]
+    pub translate: super::Translate,
+    /// new mail pushed over IMAP IDLE
+    #[serde(default)]
+    pub push: super::Push,
 }
 
 /// The google cloud "Desktop app" oauth client of the user. Only the id is here, the
@@ -450,6 +456,8 @@ pub struct General {
     pub account_labels: Vec<AccountLabel>,
     /// a name of your own for a folder, only shown here (never sent to the server)
     pub folder_labels: Vec<crate::FolderLabel>,
+    /// folders not shown in the pane and the Move to lists, per account by id
+    pub hidden_folders: Vec<crate::HiddenFolder>,
     /// working hours, minutes from midnight; the calendar shades the rest
     pub work_start: u16,
     pub work_end: u16,
@@ -457,6 +465,12 @@ pub struct General {
     pub work_days: Vec<u8>,
     /// the Statistics page in the rail; off: no item, no counting
     pub statistics: bool,
+    /// once a day: is there a newer Kopermail on GitHub (only asks, never installs)
+    pub check_updates: bool,
+    /// the proxy of the http clients (and socks5 for imap/pop3)
+    pub proxy_mode: crate::ProxyMode,
+    /// the own proxy, `scheme://host:port`, only used with ProxyMode::Manual
+    pub proxy_url: String,
     /// the one gateway of a older file, only read: sanitized() moves it in `gateways`
     #[serde(rename = "gateway", skip_serializing)]
     pub legacy_gateway: Gateway,
@@ -569,10 +583,14 @@ impl Default for General {
             account_order: Vec::new(),
             account_labels: Vec::new(),
             folder_labels: Vec::new(),
+            hidden_folders: Vec::new(),
             work_start: DEFAULT_WORK_START,
             work_end: DEFAULT_WORK_END,
             work_days: vec![0, 1, 2, 3, 4],
             statistics: true,
+            check_updates: true,
+            proxy_mode: crate::ProxyMode::System,
+            proxy_url: String::new(),
             legacy_gateway: Gateway::default(),
             gateways: Vec::new(),
             default_gateway: None,
@@ -841,6 +859,9 @@ pub struct Mail {
     /// other From addresses per account id (aliases, send as)
     #[serde(default)]
     pub send_from: std::collections::BTreeMap<String, Vec<String>>,
+    /// automatic Cc and Bcc per account id, put on every mail written from it
+    #[serde(default)]
+    pub auto_copies: std::collections::BTreeMap<String, crate::AutoCopies>,
     /// :) and friends turn into an emoji while typing a mail
     #[serde(default = "yes")]
     pub emoticons: bool,
@@ -994,6 +1015,7 @@ impl Default for Mail {
             cookies: String::new(),
             contact_groups: Vec::new(),
             send_from: Default::default(),
+            auto_copies: Default::default(),
             emoticons: true,
             emoji_recent: Vec::new(),
             search_scope: SearchScope::Mailbox,
@@ -1134,6 +1156,7 @@ impl Mail {
             cookies: crate::folder_prefs::clean_cookies(self.cookies),
             contact_groups: crate::clean_groups(self.contact_groups),
             send_from: crate::clean_senders(self.send_from),
+            auto_copies: crate::clean_auto_copies(self.auto_copies),
             ..self
         }
     }
@@ -1380,6 +1403,7 @@ impl Settings {
                 account_order: self.general.account_order.clone(),
                 account_labels: self.general.account_labels.clone(),
                 folder_labels: self.general.folder_labels.clone(),
+                hidden_folders: self.general.hidden_folders.clone(),
                 muted: self.general.muted.clone(),
                 ..General::default()
             },
@@ -1510,6 +1534,20 @@ impl Settings {
                 folder_labels: crate::folder_prefs::clean_labels(
                     self.general.folder_labels.clone(),
                 ),
+                hidden_folders: crate::net_folders::clean_hidden(
+                    self.general.hidden_folders.clone(),
+                ),
+                // a manual proxy without a good address: the system one, like before
+                proxy_url: crate::net_folders::clean_proxy_url(&self.general.proxy_url),
+                proxy_mode: match self.general.proxy_mode {
+                    crate::ProxyMode::Manual
+                        if crate::net_folders::clean_proxy_url(&self.general.proxy_url)
+                            .is_empty() =>
+                    {
+                        crate::ProxyMode::System
+                    }
+                    m => m,
+                },
                 gateways,
                 default_gateway,
                 legacy_gateway: Gateway::default(),
@@ -1585,6 +1623,7 @@ impl Settings {
             dav: super::clean_dav(self.dav),
             panes: self.panes.sanitized(),
             local_mail: self.local_mail.sanitized(),
+            translate: self.translate.clone().sanitized(),
             account_groups,
             ..self
         }

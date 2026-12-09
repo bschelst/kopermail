@@ -219,6 +219,8 @@ impl MailWindow {
                 match r {
                     Ok((page, Ok(m))) => {
                         let img = Arc::new(Image::from_bytes(ImageFormat::Png, m.png.clone()));
+                        // the window closed: out of gpui too
+                        crate::image_release::watch(&img);
                         w.drawn = Some((img, m));
                         w.lay_out_pictures(page, cx);
                     }

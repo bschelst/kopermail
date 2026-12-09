@@ -109,9 +109,12 @@ fn defaults_are_the_keys_of_before() {
     let now: BTreeSet<(String, &str, &str)> = COMMANDS
         .iter()
         .flat_map(|c| keys::keys_of(&none, c).into_iter().map(move |k| (k, c.context, c.id)))
-        // f1 and the ctrl+k ones are new, the rest must stay
+        // f1, the ctrl+k ones and the mail tab keys are new, the rest must stay
         .filter(|(_, _, id)| {
-            *id != "app.shortcuts" && *id != "editor.link" && *id != "app.jump"
+            *id != "app.shortcuts"
+                && *id != "editor.link"
+                && *id != "app.jump"
+                && !id.starts_with("tab.")
         })
         .collect();
     let before: BTreeSet<(String, &str, &str)> =

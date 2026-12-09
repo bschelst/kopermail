@@ -5,7 +5,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2024"
-version = "0.4.47"
+version = "0.4.54"
 license = "GPL-3.0-only"
 repository = "https://github.com/bschelst/kopermail"
 publish = false
@@ -31,6 +31,7 @@ url = "2"
 
 outlook-core = { path = "crates/core" }
 settings = { path = "crates/settings" }
+netproxy = { path = "crates/netproxy" }
 session = { path = "crates/session" }
 imapmail = { path = "crates/imapmail" }
 pgpmail = { path = "crates/pgpmail" }

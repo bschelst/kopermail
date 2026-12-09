@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui::{
     AnyElement, Context, FontWeight, Image, ImageFormat, IntoElement, ParentElement, Styled, div,
@@ -23,8 +24,12 @@ const MAX_KNOWN: usize = 2000;
 const MAX_QUEUE: usize = 200;
 /// a longer one is no address, the cache refuses it too
 const MAX_ADDRESS: usize = store::MAX_PHOTO_ADDRESS;
-/// the biggest a photo is kept in memory, in pixels square
-const MAX_SRC: u32 = 256;
+/// the biggest a photo is kept in memory, in pixels square: twice the biggest avatar
+/// (88 px on the people card), so it stays sharp on a 2x screen. 256 cost 256 KB each
+const MAX_SRC: u32 = 176;
+/// photos kept in memory, the least used go first (asked again from the disk cache
+/// when they show up again)
+const MAX_PHOTOS: usize = 300;
 
 pub enum Photo {
     Asked,
@@ -47,6 +52,8 @@ const MAX_DECODE: u32 = 2048;
 pub struct Pic {
     src: image::RgbaImage,
     sized: std::sync::Mutex<HashMap<u32, Arc<Image>>>,
+    /// the tick of Photos when it was last asked, for the least used one
+    used: AtomicU64,
 }
 
 impl Pic {
@@ -66,6 +73,8 @@ impl Pic {
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .ok()?;
         let img = Arc::new(Image::from_bytes(ImageFormat::Png, png));
+        // out of gpui again when this size or the whole photo is dropped
+        crate::image_release::watch(&img);
         if sized.len() >= MAX_SIZES
             && let Some(k) = sized.keys().next().copied()
         {
@@ -90,6 +99,8 @@ pub struct Photos {
     reader: Option<Reader>,
     /// the setting is off: no photos asked or shown, the initials only
     off: bool,
+    /// counts up on every get, the photos remember when they were asked last
+    clock: AtomicU64,
 }
 
 impl Photos {
@@ -98,8 +109,51 @@ impl Photos {
             return None;
         }
         match self.known.get(&address.to_ascii_lowercase()) {
-            Some(Photo::Some(img)) => Some(img.clone()),
+            Some(Photo::Some(img)) => {
+                let now = self.clock.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+                img.used.store(now, Ordering::Relaxed);
+                Some(img.clone())
+            }
             _ => None,
+        }
+    }
+
+    /// The answer for one address. A new photo counts as used now, else it would be
+    /// the first to go before it was shown even once.
+    fn insert(&mut self, key: String, got: Fetched) {
+        let photo = match got {
+            Fetched::Pic(p) => {
+                let now = self.clock.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+                p.used.store(now, Ordering::Relaxed);
+                Photo::Some(p)
+            }
+            Fetched::NoPhoto => Photo::None,
+            Fetched::Failed => Photo::Failed(std::time::Instant::now()),
+        };
+        let added = matches!(photo, Photo::Some(_));
+        self.known.insert(key, photo);
+        if added {
+            self.cap_photos();
+        }
+    }
+
+    /// Not more then MAX_PHOTOS photos: the least used go. The ones on screen are
+    /// asked every frame, so those are never the least used.
+    fn cap_photos(&mut self) {
+        let mut photos: Vec<(u64, String)> = self
+            .known
+            .iter()
+            .filter_map(|(k, p)| match p {
+                Photo::Some(pic) => Some((pic.used.load(Ordering::Relaxed), k.clone())),
+                _ => None,
+            })
+            .collect();
+        let Some(over) = photos.len().checked_sub(MAX_PHOTOS).filter(|n| *n > 0) else {
+            return;
+        };
+        photos.sort_unstable();
+        for (_, k) in photos.into_iter().take(over) {
+            self.known.remove(&k);
         }
     }
 
@@ -263,11 +317,7 @@ impl Shell {
                         return;
                     }
                     let had = matches!(got, Fetched::Pic(_));
-                    shell.photos.known.insert(key, match got {
-                        Fetched::Pic(p) => Photo::Some(p),
-                        Fetched::NoPhoto => Photo::None,
-                        Fetched::Failed => Photo::Failed(std::time::Instant::now()),
-                    });
+                    shell.photos.insert(key, got);
                     shell.next_photos(cx);
                     if had {
                         cx.notify();
@@ -514,6 +564,7 @@ pub fn to_pic(bytes: &[u8]) -> Option<Arc<Pic>> {
     Some(Arc::new(Pic {
         src: square.to_rgba8(),
         sized: std::sync::Mutex::new(HashMap::new()),
+        used: AtomicU64::new(0),
     }))
 }
 
@@ -579,6 +630,34 @@ mod tests {
         assert_ne!(p.generation, g);
         assert!(p.wants("a@x.com"));
         assert!(p.wants("b@x.com"));
+    }
+
+    #[test]
+    fn the_kept_photo_is_twice_the_biggest_avatar() {
+        // the people card draws 88 px, a 2x screen wants 176
+        assert!(MAX_SRC >= 2 * 88);
+        let p = to_pic(&png(1000, 1000)).unwrap();
+        assert_eq!(p.src.dimensions(), (176, 176));
+    }
+
+    #[test]
+    fn the_least_used_photos_go_first() {
+        let mut p = Photos::default();
+        let one = png(4, 4);
+        for i in 0..MAX_PHOTOS {
+            p.insert(format!("p{i}@x.com"), Fetched::Pic(to_pic(&one).unwrap()));
+        }
+        // p0 is shown now, so p1 is the oldest
+        assert!(p.get("p0@x.com").is_some());
+        p.insert("new@x.com".into(), Fetched::Pic(to_pic(&one).unwrap()));
+        assert!(p.get("p0@x.com").is_some());
+        assert!(p.get("p1@x.com").is_none());
+        assert!(p.get("new@x.com").is_some());
+        let kept = p.known.values().filter(|v| matches!(v, Photo::Some(_))).count();
+        assert_eq!(kept, MAX_PHOTOS);
+        // no photo and failures do not count
+        p.insert("none@x.com".into(), Fetched::NoPhoto);
+        assert!(p.get("p2@x.com").is_some());
     }
 
     #[test]

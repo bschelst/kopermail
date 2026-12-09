@@ -8,15 +8,21 @@ mod account_edit;
 mod account_groups;
 mod att_actions;
 mod att_cards;
+mod autostart;
+mod hidden_folders;
 mod hover_card;
 mod hover_dir;
 mod hover_parts;
 mod presence_dots;
 mod mem_trim;
+mod mem_log;
+mod image_release;
 mod picviewer;
 mod docviewer;
 mod demo_docs;
 mod mbox_export;
+mod mail_import;
+mod backup;
 mod demo_pictures;
 mod account_menu;
 mod account_pick;
@@ -47,6 +53,7 @@ mod demo_more;
 mod devlog;
 mod emoji_font_get;
 mod emoji_look;
+mod update_check;
 mod dialog;
 mod drive;
 mod drive_browse;
@@ -63,8 +70,10 @@ mod langs;
 mod list_view;
 mod block_sender;
 mod ignore_conversation;
+mod imap_push;
 mod sender_safety;
 mod local_rules;
+mod rules_run;
 mod link;
 mod lock;
 mod lock_pattern;
@@ -73,6 +82,7 @@ mod mark_many;
 mod no_account;
 mod mail_view;
 mod render_pool;
+mod mail_tabs;
 mod mail_window;
 mod mail_window_bar;
 mod modal;
@@ -104,6 +114,7 @@ mod quick_steps;
 mod reactions_note;
 mod receipt;
 mod remind;
+mod reply_remind;
 mod ribbon;
 mod settings;
 mod spell;
@@ -117,6 +128,8 @@ mod storage;
 mod sync;
 mod theme;
 mod tips;
+mod translate_api;
+mod translate_view;
 mod tvars;
 mod todo;
 mod todo_view;
@@ -786,6 +799,12 @@ fn main() -> Result<()> {
         settings.developer.log_to_file,
         &log_dir,
     );
+    // left overs of a import that was killed, wiped on a own thread
+    if !demo && let Ok(dirs) = ::settings::project_dirs() {
+        mail_import::wipe_tmp_at_start(dirs.data_dir());
+    }
+    // the proxy before any client or browser is made
+    netproxy::set(settings.general.proxy());
     // the lock is not taken from the file alone, the keyring copy wins (after the log
     // is up, so a changed file shows in it)
     if !demo {

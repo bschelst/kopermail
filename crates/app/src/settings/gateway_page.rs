@@ -82,7 +82,9 @@ fn form_changed(saved: &Gateway, t: &Typed) -> bool {
 fn check_address(text: &str) -> Result<(), String> {
     let (host, port, v6) = match text.strip_prefix('[') {
         Some(rest) => {
-            let (h, p) = rest.split_once("]:").ok_or("Write a IPv6 address as [ip]:port")?;
+            let (h, p) = rest
+                .split_once("]:")
+                .ok_or("Write a IPv6 address as [ip]:port")?;
             (h, p, true)
         }
         None => {
@@ -96,7 +98,9 @@ fn check_address(text: &str) -> Result<(), String> {
         host.parse::<std::net::Ipv6Addr>().is_ok()
     } else {
         !host.is_empty()
-            && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
     };
     if !host_ok {
         return Err("The host part of the address is not valid".into());
@@ -129,7 +133,10 @@ fn parse_form(t: &Typed, saved: &Gateway, all: &[Gateway]) -> Result<Gateway, St
         .iter()
         .find(|g| g.id != saved.id && settings::same_address(&g.address, &t.address))
     {
-        return Err(format!("Gateway \"{}\" has this address already", other.shown_name()));
+        return Err(format!(
+            "Gateway \"{}\" has this address already",
+            other.shown_name()
+        ));
     }
     if parse_fingerprint(&t.fingerprint).is_none() {
         return Err(
@@ -151,12 +158,21 @@ fn parse_form(t: &Typed, saved: &Gateway, all: &[Gateway]) -> Result<Gateway, St
 }
 
 /// The fields of a gateway, filled with what is saved.
-fn new_section(g: &Gateway, open: bool, window: &mut Window, cx: &mut Context<Shell>) -> GatewaySection {
+fn new_section(
+    g: &Gateway,
+    open: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> GatewaySection {
     let has_password = crate::gateway::password_of(&g.id).is_some();
     let mut typed = Vec::new();
     let mut field = |hint: &str, v: String| {
         let hint = hint.to_owned();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint).default_value(v));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(hint)
+                .default_value(v)
+        });
         typed.push(cx.subscribe(&input, |_, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
                 cx.notify();
@@ -166,10 +182,17 @@ fn new_section(g: &Gateway, open: bool, window: &mut Window, cx: &mut Context<Sh
     };
     let name = field("Like: Work VM", g.name.clone());
     let address = field("192.168.122.10:9443", g.address.clone());
-    let fingerprint = field("AB:CD:... (kopermail-gateway fingerprint)", g.fingerprint.clone());
+    let fingerprint = field(
+        "AB:CD:... (kopermail-gateway fingerprint)",
+        g.fingerprint.clone(),
+    );
     let user = field("User on the gateway", g.user.clone());
     let password = field(
-        if has_password { PASSWORD_SAVED } else { "Password of that user" },
+        if has_password {
+            PASSWORD_SAVED
+        } else {
+            "Password of that user"
+        },
         String::new(),
     );
     // hidden from the start, the eye in the field shows it on request
@@ -191,7 +214,14 @@ fn new_section(g: &Gateway, open: bool, window: &mut Window, cx: &mut Context<Sh
 
 /// identity of where a account's browser runs, to see if it moved
 fn target_key(g: Option<&Gateway>) -> Option<(&str, &str, &str, &str)> {
-    g.map(|g| (g.id.as_str(), g.address.as_str(), g.fingerprint.as_str(), g.user.as_str()))
+    g.map(|g| {
+        (
+            g.id.as_str(),
+            g.address.as_str(),
+            g.fingerprint.as_str(),
+            g.user.as_str(),
+        )
+    })
 }
 
 impl Shell {
@@ -206,18 +236,29 @@ impl Shell {
                 new_section(g, open, window, cx)
             })
             .collect();
-        self.gateway_form = Some(GatewayForm { sections, error: None });
+        self.gateway_form = Some(GatewayForm {
+            sections,
+            error: None,
+        });
         self.gateway_stats.gateway_id = None;
         self.start_gateway_stats(cx);
         cx.notify();
     }
 
     fn gateway_section(&self, id: &str) -> Option<&GatewaySection> {
-        self.gateway_form.as_ref()?.sections.iter().find(|s| s.id == id)
+        self.gateway_form
+            .as_ref()?
+            .sections
+            .iter()
+            .find(|s| s.id == id)
     }
 
     fn gateway_section_mut(&mut self, id: &str) -> Option<&mut GatewaySection> {
-        self.gateway_form.as_mut()?.sections.iter_mut().find(|s| s.id == id)
+        self.gateway_form
+            .as_mut()?
+            .sections
+            .iter_mut()
+            .find(|s| s.id == id)
     }
 
     /// The Microsoft accounts (a gateway only runs Outlook web sessions): id and name.
@@ -309,7 +350,8 @@ impl Shell {
                     .iter()
                     .map(|g| if g.id == id { new.clone() } else { g.clone() })
                     .collect();
-                let moved = self.apply_gateways(&list, new_list, password_changed.then_some(id), cx);
+                let moved =
+                    self.apply_gateways(&list, new_list, password_changed.then_some(id), cx);
                 let text = match moved {
                     0 => "Saved".to_owned(),
                     1 => "Saved, 1 account connects again".to_owned(),
@@ -341,17 +383,25 @@ impl Shell {
     }
 
     /// The typed values as a target, the typed password or else the saved one.
-    fn gateway_target_of_form(&self, id: &str, cx: &Context<Self>) -> Result<GatewayTarget, String> {
+    fn gateway_target_of_form(
+        &self,
+        id: &str,
+        cx: &Context<Self>,
+    ) -> Result<GatewayTarget, String> {
         let sec = self.gateway_section(id).ok_or("No form")?;
         let t = typed(sec, cx);
         if t.address.is_empty() {
             return Err("Fill in the address of the gateway first".into());
         }
         let all = &self.settings.general.gateways;
-        let saved = all.iter().find(|g| g.id == id).cloned().unwrap_or_else(|| Gateway {
-            id: id.to_owned(),
-            ..Gateway::default()
-        });
+        let saved = all
+            .iter()
+            .find(|g| g.id == id)
+            .cloned()
+            .unwrap_or_else(|| Gateway {
+                id: id.to_owned(),
+                ..Gateway::default()
+            });
         let g = parse_form(&t, &saved, all)?;
         let password = if t.password.is_empty() {
             crate::gateway::password_of(id).ok_or("Fill in the password of the gateway user")?
@@ -465,7 +515,11 @@ impl Shell {
             self.add_account(cx);
             return;
         };
-        let which = if name == host { host } else { format!("{name}, {host}") };
+        let which = if name == host {
+            host
+        } else {
+            format!("{name}, {host}")
+        };
         self.ask_choice(
             "Where should this account sign in?",
             format!(
@@ -497,13 +551,20 @@ impl Shell {
         else {
             return;
         };
-        if !self.new_via_gateway || g.gateways.iter().any(|x| x.accounts.iter().any(|a| a == id)) {
+        if !self.new_via_gateway
+            || g.gateways
+                .iter()
+                .any(|x| x.accounts.iter().any(|a| a == id))
+        {
             return;
         }
         let id = id.to_owned();
         tracing::info!("account {id}: its browser runs on gateway {target}");
         self.update_settings(
-            move |s| s.general.gateways = settings::with_account_on(&s.general.gateways, &id, Some(target.as_str())),
+            move |s| {
+                s.general.gateways =
+                    settings::with_account_on(&s.general.gateways, &id, Some(target.as_str()))
+            },
             cx,
         );
     }
@@ -572,7 +633,10 @@ impl Shell {
             .into_iter()
             .map(|(id, _)| id)
             .filter(|acc| {
-                let (was, is) = (settings::gateway_for(old, acc), settings::gateway_for(&new, acc));
+                let (was, is) = (
+                    settings::gateway_for(old, acc),
+                    settings::gateway_for(&new, acc),
+                );
                 target_key(was) != target_key(is)
                     || is.is_some_and(|g| new_password_on == Some(g.id.as_str()))
             })
@@ -608,25 +672,17 @@ impl Shell {
         let general = &self.settings.general;
         let mut page = v_flex()
             .child(ui::heading("Gateways", p))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .pb_4()
-                    .child(
-                        "For a mail server that only lets a browser on a certain system in: \
+            .child(div().text_sm().text_color(p.muted).pb_4().child(
+                "For a mail server that only lets a browser on a certain system in: \
                          kopermail-gateway runs on that system (a Windows vm, say) and the \
                          browser of the accounts below runs there. Start it with \
                          \"kopermail-gateway init\" and \"user add\", then fill this in. \
                          You can have up to five gateways, each account picks one.",
-                    ),
-            )
-            .child(
-                div().text_sm().text_color(p.muted).pb_4().child(
-                    "Note: when an account must sign in again, its sign-in window opens on \
+            ))
+            .child(div().text_sm().text_color(p.muted).pb_4().child(
+                "Note: when an account must sign in again, its sign-in window opens on \
                      the gateway machine, not here. Sign in there (in the vm).",
-                ),
-            );
+            ));
         if let Some(f) = &self.gateway_form {
             for (i, sec) in f.sections.iter().enumerate() {
                 if let Some(g) = general.gateways.iter().find(|g| g.id == sec.id) {
@@ -647,14 +703,20 @@ impl Shell {
                             .small()
                             .outline()
                             .disabled(full)
-                            .on_click(cx.listener(|this, _, window, cx| this.add_gateway(window, cx))),
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.add_gateway(window, cx)),
+                            ),
                     )
                     .child(div().text_xs().text_color(p.muted).child(if full {
                         format!("That is the most, {MAX_GATEWAYS} gateways")
                     } else {
                         format!("{count} of {MAX_GATEWAYS}")
                     }))
-                    .children(f.error.clone().map(|e| div().text_sm().text_color(p.danger).child(e))),
+                    .children(
+                        f.error
+                            .clone()
+                            .map(|e| div().text_sm().text_color(p.danger).child(e)),
+                    ),
             );
         }
         page.child(self.gateway_accounts(p, cx))
@@ -737,13 +799,21 @@ impl Shell {
         let t = typed(sec, cx);
         let changed = form_changed(g, &t);
         // nothing to save: say it is saved when it is filled in, else just grey
-        let save_label = if changed || g.address.is_empty() { "Save" } else { "Saved ✓" };
+        let save_label = if changed || g.address.is_empty() {
+            "Save"
+        } else {
+            "Saved ✓"
+        };
         // the old result is stale as soon as someone types
         let ok = sec.ok.clone().filter(|_| !changed);
         let muted = p.muted;
         let label = move |text: &'static str| div().text_xs().text_color(muted).child(text);
-        let (test_id, remove_id, save_id, default_id) =
-            (sec.id.clone(), sec.id.clone(), sec.id.clone(), sec.id.clone());
+        let (test_id, remove_id, save_id, default_id) = (
+            sec.id.clone(),
+            sec.id.clone(),
+            sec.id.clone(),
+            sec.id.clone(),
+        );
         v_flex()
             .gap_2()
             .pb_3()
@@ -769,7 +839,11 @@ impl Shell {
                             .flex_1()
                             .min_w_0()
                             .text_sm()
-                            .children(sec.error.clone().map(|e| div().text_color(p.danger).child(e)))
+                            .children(
+                                sec.error
+                                    .clone()
+                                    .map(|e| div().text_color(p.danger).child(e)),
+                            )
                             .children(
                                 ok.filter(|_| sec.error.is_none())
                                     .map(|t| div().text_color(p.success).child(t)),
@@ -788,11 +862,17 @@ impl Shell {
                     })
                     .child(
                         Button::new(("gateway-test", i))
-                            .label(if sec.testing { "Testing…" } else { "Test connection" })
+                            .label(if sec.testing {
+                                "Testing…"
+                            } else {
+                                "Test connection"
+                            })
                             .small()
                             .outline()
                             .disabled(sec.testing)
-                            .on_click(cx.listener(move |this, _, _, cx| this.test_gateway(&test_id, cx))),
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.test_gateway(&test_id, cx)),
+                            ),
                     )
                     .child(
                         Button::new(("gateway-remove", i))
@@ -800,7 +880,9 @@ impl Shell {
                             .small()
                             .outline()
                             .disabled(sec.testing)
-                            .on_click(cx.listener(move |this, _, _, cx| this.remove_gateway(&remove_id, cx))),
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.remove_gateway(&remove_id, cx)
+                            })),
                     )
                     .child(
                         Button::new(("gateway-save", i))
@@ -826,13 +908,9 @@ impl Shell {
             .collect();
         let mut out = v_flex().child(ui::section_title("Accounts and their gateway", p));
         if ready.is_empty() {
-            return out.child(
-                div()
-                    .pt_2()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .child("Save a gateway first, then pick here which accounts run their browser on it."),
-            );
+            return out.child(div().pt_2().text_sm().text_color(p.muted).child(
+                "Save a gateway first, then pick here which accounts run their browser on it.",
+            ));
         }
         for (i, (acc, name)) in self.gateway_candidates().into_iter().enumerate() {
             let current = general
@@ -848,10 +926,12 @@ impl Shell {
                 .dropdown_caret(true)
                 .dropdown_menu(move |menu, _, _| {
                     let (t, a) = (this.clone(), acc.clone());
-                    let menu = menu.item(PopupMenuItem::new("On this computer").on_click(move |_, _, cx| {
-                        let a = a.clone();
-                        let _ = t.update(cx, |s, cx| s.set_account_gateway(a, None, cx));
-                    }));
+                    let menu = menu.item(PopupMenuItem::new("On this computer").on_click(
+                        move |_, _, cx| {
+                            let a = a.clone();
+                            let _ = t.update(cx, |s, cx| s.set_account_gateway(a, None, cx));
+                        },
+                    ));
                     choices.iter().fold(menu, |menu, (gid, gname)| {
                         let (t, a, gid) = (this.clone(), acc.clone(), gid.clone());
                         menu.item(PopupMenuItem::new(gname.clone()).on_click(move |_, _, cx| {
@@ -872,7 +952,9 @@ mod tests {
     fn address_check_refuses_odd_ports_and_url_parts() {
         assert!(super::check_address("192.168.122.10:9443").is_ok());
         assert!(super::check_address("[::1]:9443").is_ok());
-        for bad in ["x:+9443", "x:09443", "::1:9443", "a/b:1", "u@h:1", "h:0", "h:65536", "h:"] {
+        for bad in [
+            "x:+9443", "x:09443", "::1:9443", "a/b:1", "u@h:1", "h:0", "h:65536", "h:",
+        ] {
             assert!(super::check_address(bad).is_err(), "{bad}");
         }
     }

@@ -154,13 +154,8 @@ impl Shell {
                     .flex_1()
                     .min_h_0()
                     .relative()
-                    // the mouse comes to the list: a click on a mail is near, start the
-                    // render browser now so that mail does not wait for it
-                    .on_hover(cx.listener(|this, over: &bool, _, _| {
-                        if *over {
-                            this.hover_warm_renderer();
-                        }
-                    }))
+                    // no browser start on hover anymore, it cost some 450 MB for every
+                    // mouse that only passed over the list. The click starts it
                     .child(rows)
                     .vertical_scrollbar(&self.list_state),
             )
@@ -738,12 +733,20 @@ fn message_row(
     // the attached picture, small, like outlook shows it under the mail
     if let Some(img) = face.thumb.clone().filter(|_| !compact) {
         row = row.child(
+            // a fixed box around it: gpui sets the ratio of the picture once it is
+            // decoded, then a square one grew to 120x120 over the next mail
             div().pt_1().child(
-                gpui::img(img)
+                div()
+                    .flex_none()
                     .w(px(THUMB_W))
                     .h(px(THUMB_H))
-                    .object_fit(gpui::ObjectFit::Contain)
-                    .rounded_md(),
+                    .overflow_hidden()
+                    .child(
+                        gpui::img(img)
+                            .size_full()
+                            .object_fit(gpui::ObjectFit::Contain)
+                            .rounded_md(),
+                    ),
             ),
         );
     }
@@ -970,6 +973,7 @@ pub(super) fn row_frame(
 ) -> impl IntoElement {
     let id = m.id.clone();
     let menu_id = id.clone();
+    let tab_id = id.clone();
     let unread = !m.is_read;
     let hover = p.raised;
     let group = SharedString::from(format!("row-{i}"));
@@ -998,12 +1002,23 @@ pub(super) fn row_frame(
         .on_mouse_down(
             gpui::MouseButton::Right,
             cx.listener(move |this, _, _, cx| {
+                // "Open in new tab" of the menu puts this one back in the open tab
+                this.mail_tabs.before_menu = this.selected_message.clone();
                 // right click on a mail outside the picked ones works on that one mail
                 if !this.selection.contains(&menu_id) {
                     this.selection.clear();
                     this.click_message(menu_id.clone(), false, false, cx);
                 }
                 cx.notify();
+            }),
+        )
+        // middle click: the mail in a new tab, the open one stays in its tab
+        .on_mouse_down(
+            gpui::MouseButton::Middle,
+            cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                let keep = this.selected_message.clone();
+                this.open_in_new_tab(tab_id.clone(), keep, cx);
             }),
         )
         // the bar is its own div: as border it gave its colour also to the line under

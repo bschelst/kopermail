@@ -146,22 +146,23 @@ impl Shell {
             None => who,
         };
         let open_group = self.group_pick(&self.active_id, cx);
-        let open_line = line(&open_kind, who, "Open now".into(), open_group)
-            .child(edit("acct-edit-open".into(), self.active_id.clone(), cx));
+        let open_line = line(&open_kind, who, "Open now".into(), open_group).child(edit(
+            "acct-edit-open".into(),
+            self.active_id.clone(),
+            cx,
+        ));
         // fixed slots: sign in/out, then remove. An added account is removed, the
         // first one can only sign out (same word as in its dialog)
         let open_line = if self.active_is_extra() {
-            open_line
-                .child(div().w(px(SIGN_W)).flex_none())
-                .child(
-                    Button::new("acct-remove-open")
-                        .label("Remove")
-                        .small()
-                        .danger()
-                        .w(px(REMOVE_W))
-                        .tooltip("Remove this account and its cache from this computer")
-                        .on_click(cx.listener(|this, _, _, cx| this.ask_remove_active(cx))),
-                )
+            open_line.child(div().w(px(SIGN_W)).flex_none()).child(
+                Button::new("acct-remove-open")
+                    .label("Remove")
+                    .small()
+                    .danger()
+                    .w(px(REMOVE_W))
+                    .tooltip("Remove this account and its cache from this computer")
+                    .on_click(cx.listener(|this, _, _, cx| this.ask_remove_active(cx))),
+            )
         } else {
             open_line
                 .child(
@@ -208,29 +209,40 @@ impl Shell {
                 line(&o.kind, label.clone(), state, group)
                     .child(edit(("acct-edit", i).into(), o.id.clone(), cx))
                     // a microsoft 365 account signs in and out on its own
-                    .when(!matches!(o.kind, settings::AccountKind::Microsoft | settings::AccountKind::Personal), |row| {
-                        row.child(div().w(px(SIGN_W)).flex_none())
-                    })
-                    .when(matches!(o.kind, settings::AccountKind::Microsoft | settings::AccountKind::Personal), |row| {
-                        let id = o.id.clone();
-                        let signed_in = matches!(o.session, outlook_core::SessionState::Ready { .. });
-                        row.child(
-                            Button::new(("acct-sign", i))
-                                .w(px(SIGN_W))
-                                .label(if signed_in { "Sign out" } else { "Sign in" })
-                                .small()
-                                .when(signed_in, |b| b.danger())
-                                .when(!signed_in, |b| b.outline())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if signed_in {
-                                        this.sign_out_other(&id, cx);
-                                    } else {
-                                        this.sign_in_again(&id, cx);
-                                    }
-                                    cx.notify();
-                                })),
-                        )
-                    })
+                    .when(
+                        !matches!(
+                            o.kind,
+                            settings::AccountKind::Microsoft | settings::AccountKind::Personal
+                        ),
+                        |row| row.child(div().w(px(SIGN_W)).flex_none()),
+                    )
+                    .when(
+                        matches!(
+                            o.kind,
+                            settings::AccountKind::Microsoft | settings::AccountKind::Personal
+                        ),
+                        |row| {
+                            let id = o.id.clone();
+                            let signed_in =
+                                matches!(o.session, outlook_core::SessionState::Ready { .. });
+                            row.child(
+                                Button::new(("acct-sign", i))
+                                    .w(px(SIGN_W))
+                                    .label(if signed_in { "Sign out" } else { "Sign in" })
+                                    .small()
+                                    .when(signed_in, |b| b.danger())
+                                    .when(!signed_in, |b| b.outline())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if signed_in {
+                                            this.sign_out_other(&id, cx);
+                                        } else {
+                                            this.sign_in_again(&id, cx);
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                        },
+                    )
                     .child(
                         Button::new(("acct-remove", i))
                             .label("Remove")
@@ -449,18 +461,23 @@ type Logo = std::sync::LazyLock<std::sync::Arc<gpui::Image>>;
 /// A svg logo for a add button. The svg has a small size of its own, else it is
 /// drawn at the size of its view box.
 fn svg_logo(bytes: &'static [u8]) -> std::sync::Arc<gpui::Image> {
-    std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, bytes.to_vec()))
+    std::sync::Arc::new(gpui::Image::from_bytes(
+        gpui::ImageFormat::Svg,
+        bytes.to_vec(),
+    ))
 }
 
 /// The mark of gmail on its button, like the squares of microsoft on theirs.
 pub(crate) fn gmail_logo() -> gpui::Img {
-    static LOGO: Logo = Logo::new(|| svg_logo(include_bytes!("../../../../assets/icons/gmail.svg")));
+    static LOGO: Logo =
+        Logo::new(|| svg_logo(include_bytes!("../../../../assets/icons/gmail.svg")));
     gpui::img(LOGO.clone()).w(px(16.)).h(px(12.)).flex_none()
 }
 
 /// The "Y!" of yahoo on its button.
 fn yahoo_logo() -> gpui::Img {
-    static LOGO: Logo = Logo::new(|| svg_logo(include_bytes!("../../../../assets/icons/yahoo.svg")));
+    static LOGO: Logo =
+        Logo::new(|| svg_logo(include_bytes!("../../../../assets/icons/yahoo.svg")));
     gpui::img(LOGO.clone()).size(px(14.)).flex_none()
 }
 

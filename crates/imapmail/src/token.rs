@@ -180,7 +180,8 @@ impl TokenSource {
     pub fn new(client: GoogleClient, refresh: String, on_rotate: Option<OnRotate>) -> Self {
         Self {
             client,
-            http: reqwest::Client::new(),
+            // with the proxy of the user, the plain client when that can not be made
+            http: netproxy::client().unwrap_or_else(|_| reqwest::Client::new()),
             state: tokio::sync::Mutex::new(State {
                 refresh,
                 access: None,

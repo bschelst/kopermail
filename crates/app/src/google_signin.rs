@@ -139,7 +139,7 @@ impl Shell {
             let url = sign_in.url.clone();
             let _ = this.update(cx, |_, cx| cx.open_url(&url));
             let done = rt
-                .spawn(async move { sign_in.finish(&reqwest::Client::new()).await })
+                .spawn(async move { sign_in.finish(&netproxy::client().unwrap_or_else(|_| reqwest::Client::new())).await })
                 .await;
             let res = match done {
                 Ok(Ok(t)) => t.refresh.ok_or_else(|| "google gave no refresh token".to_owned()),

@@ -795,12 +795,17 @@ impl Shell {
     pub(crate) fn start_sync_timer(&mut self, cx: &mut Context<Self>) {
         self.sync_timer = Some(cx.spawn(async move |this, cx| {
             let mut beat = crate::auto_sync::Beat::default();
+            let mut mem = crate::mem_log::MemBeat::default();
             loop {
                 cx.background_executor()
                     .timer(Duration::from_secs(60))
                     .await;
+                if mem.tick() {
+                    crate::mem_log::log_memory("half hour");
+                }
                 let alive = this.update(cx, |shell, cx| {
                     shell.wake_snoozed(cx);
+                    shell.reply_reminder_tick(cx);
                     // words added to the dictionary go into the settings
                     let learned = crate::spell::take_learned();
                     if !learned.is_empty() {
@@ -816,6 +821,7 @@ impl Shell {
                         );
                     }
                     shell.bell_tick(cx);
+                    shell.update_tick(cx);
                     shell.auto_sync_tick(&mut beat, cx);
                     cx.notify();
                 });

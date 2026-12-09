@@ -63,11 +63,69 @@ pub struct RuleEdit {
     /// only local rules: to Focused (true) or Other (false)
     pub focus: Option<bool>,
     pub categories: Entity<InputState>,
+    /// only local rules: size in KB, empty is no condition
+    pub size_over: Entity<InputState>,
+    pub size_under: Entity<InputState>,
+    /// only local rules: the "contains" fields are one regex pattern each
+    pub regex: bool,
+    /// the last checked patterns and their error, for the editor
+    pub pattern_check: PatternCheck,
+    /// a refused save of the size or regex fields, shown under them as long as
+    /// those fields are as they were then
+    pub save_error: Option<(Vec<String>, String)>,
     /// addresses for the field that has the focus, like the To of a mail
     pub suggestions: Vec<String>,
     pub suggest_for: Option<RuleAddress>,
     lookup: Option<Task<()>>,
     _subs: Vec<Subscription>,
+}
+
+/// The texts of the "contains" fields with their first bad pattern. Patterns are only
+/// build again when a text changes, not on every frame of the editor.
+#[derive(Default)]
+pub struct PatternCheck(std::cell::RefCell<Option<(Vec<String>, Option<String>)>>);
+
+impl PatternCheck {
+    pub fn error(&self, texts: Vec<String>) -> Option<String> {
+        let Ok(mut last) = self.0.try_borrow_mut() else {
+            return first_bad_pattern(&texts);
+        };
+        if let Some((t, e)) = last.as_ref()
+            && *t == texts
+        {
+            return e.clone();
+        }
+        let e = first_bad_pattern(&texts);
+        *last = Some((texts, e.clone()));
+        e
+    }
+}
+
+/// The "contains" fields in the order of the editor, for the name in an error.
+pub const CONTAINS_FIELDS: [&str; 4] = [
+    "Sender contains",
+    "Subject contains",
+    "Body contains",
+    "To or Cc contains",
+];
+
+/// A bad pattern with the field in front: "Sender contains: unclosed group".
+pub fn pattern_error(field: &str, why: &str) -> String {
+    format!("{field}: {}", why.strip_prefix("Bad regex pattern: ").unwrap_or(why))
+}
+
+/// The first bad one of the field texts, each as one pattern. Empty ones are skipped.
+fn first_bad_pattern(texts: &[String]) -> Option<String> {
+    texts
+        .iter()
+        .zip(CONTAINS_FIELDS)
+        .map(|(t, f)| (t.trim(), f))
+        .filter(|(t, _)| !t.is_empty())
+        .find_map(|(t, f)| {
+            mail::local_rules::build_pattern(t)
+                .err()
+                .map(|why| pattern_error(f, &why))
+        })
 }
 
 /// The address fields of a rule that get suggestions.
@@ -79,6 +137,28 @@ pub enum RuleAddress {
 }
 
 impl RuleEdit {
+    /// The size and contains fields and the regex flag, what a save error is about.
+    pub fn checked_texts(&self, cx: &gpui::App) -> Vec<String> {
+        [
+            &self.size_over,
+            &self.size_under,
+            &self.sender_contains,
+            &self.subject_contains,
+            &self.body_contains,
+            &self.recipient_contains,
+        ]
+        .into_iter()
+        .map(|x| x.read(cx).value().to_string())
+        .chain(std::iter::once(self.regex.to_string()))
+        .collect()
+    }
+
+    /// The save error for under the fields, gone once one of them changed.
+    pub fn inline_error(&self, cx: &gpui::App) -> Option<String> {
+        let (texts, why) = self.save_error.as_ref()?;
+        (*texts == self.checked_texts(cx)).then(|| why.clone())
+    }
+
     pub fn address_field(&self, f: RuleAddress) -> &Entity<InputState> {
         match f {
             RuleAddress::From => &self.from,
@@ -86,6 +166,10 @@ impl RuleEdit {
             RuleAddress::ForwardTo => &self.forward_to,
         }
     }
+}
+
+fn kb_text(n: Option<u32>) -> String {
+    n.map(|n| n.to_string()).unwrap_or_default()
 }
 
 /// "2026-12-01 08:00" in local time to unix seconds.
@@ -103,6 +187,12 @@ pub fn format_local(ts: i64) -> String {
         .single()
         .map(|t| t.format(TIME_FORMAT).to_string())
         .unwrap_or_default()
+}
+
+/// Tomorrow 08:00 in the same form, as example in a time field. A fixed date gets old.
+pub fn tomorrow_example() -> String {
+    let day = Local::now().date_naive() + chrono::Duration::days(1);
+    format!("{} 08:00", day.format("%Y-%m-%d"))
 }
 
 /// A new rule from a mail: the sender and the subject without Re:/Fw:. The form has no
@@ -127,6 +217,39 @@ pub fn rule_from_mail(from: &str, address: &str, subject: &str, sequence: u32) -
         from: [addr].into_iter().filter(|a| !a.is_empty()).collect(),
         subject_contains: [subject].into_iter().filter(|s| !s.is_empty()).collect(),
         ..Rule::default()
+    }
+}
+
+/// A size field of the rule editor: empty is no condition, else whole KB.
+pub fn parse_kb(text: &str) -> Result<Option<u32>, String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    t.parse::<u32>()
+        .ok()
+        .filter(|n| (1..=settings::MAX_RULE_KB).contains(n))
+        .map(Some)
+        .ok_or_else(|| {
+            format!(
+                "A size is a whole number of KB, 1 to {}",
+                settings::MAX_RULE_KB
+            )
+        })
+}
+
+/// A "contains" field: words split on , and ; or, for a regex rule, one pattern as
+/// typed (a pattern has commas of its own, use | for or).
+fn text_field(text: &str, regex: bool) -> Vec<String> {
+    if regex {
+        let t = text.trim();
+        if t.is_empty() {
+            Vec::new()
+        } else {
+            vec![t.to_owned()]
+        }
+    } else {
+        words(text)
     }
 }
 
@@ -253,7 +376,12 @@ impl Shell {
         let local = self.is_local_account(&self.active_id);
         let account = self.active_id.clone();
         // an other account was opened since: its own list
-        if self.forms.rules.as_ref().is_some_and(|f| f.account != account) {
+        if self
+            .forms
+            .rules
+            .as_ref()
+            .is_some_and(|f| f.account != account)
+        {
             self.forms.rules = None;
         }
         let form = self.forms.rules.get_or_insert(RulesForm {
@@ -319,12 +447,7 @@ impl Shell {
             sequence: r.sequence,
             enabled: r.enabled,
             name: line(window, cx, "e.g. Newsletters", r.name.clone()),
-            from: line(
-                window,
-                cx,
-                "e.g. newsletter@shop.com",
-                r.from.join(", "),
-            ),
+            from: line(window, cx, "e.g. newsletter@shop.com", r.from.join(", ")),
             sender_contains: line(window, cx, "e.g. shop.com", r.sender_contains.join(", ")),
             subject_contains: line(
                 window,
@@ -341,7 +464,12 @@ impl Shell {
                 r.recipient_contains.join(", "),
             ),
             me: r.me,
-            forward_to: line(window, cx, "e.g. colleague@example.com", r.forward_to.join(", ")),
+            forward_to: line(
+                window,
+                cx,
+                "e.g. colleague@example.com",
+                r.forward_to.join(", "),
+            ),
             move_to: r.move_to.clone(),
             delete: r.delete,
             mark_read: r.mark_read,
@@ -349,33 +477,45 @@ impl Shell {
             stop: r.stop,
             focus: r.focus,
             categories: line(window, cx, "e.g. Shops, Bills", r.categories.join(", ")),
+            size_over: line(window, cx, "KB, e.g. 5000", kb_text(r.size_over_kb)),
+            size_under: line(window, cx, "KB, e.g. 20", kb_text(r.size_under_kb)),
+            regex: r.regex,
+            pattern_check: PatternCheck::default(),
+            save_error: None,
             suggestions: Vec::new(),
             suggest_for: None,
             lookup: None,
             _subs: Vec::new(),
         };
-        let subs = [RuleAddress::From, RuleAddress::SentTo, RuleAddress::ForwardTo]
-            .into_iter()
-            .map(|f| {
-                cx.subscribe_in(
-                    edit.address_field(f),
-                    window,
-                    move |this, st, ev: &InputEvent, window, cx| match ev {
-                        InputEvent::Change => {
-                            let text = st.read(cx).value().to_string();
-                            this.rule_suggest(f, &text, window, cx);
-                            cx.notify();
-                        }
-                        InputEvent::Blur => {
-                            this.rule_suggest_clear();
-                            cx.notify();
-                        }
-                        _ => {}
-                    },
-                )
-            })
-            .collect();
-        let edit = RuleEdit { _subs: subs, ..edit };
+        let subs = [
+            RuleAddress::From,
+            RuleAddress::SentTo,
+            RuleAddress::ForwardTo,
+        ]
+        .into_iter()
+        .map(|f| {
+            cx.subscribe_in(
+                edit.address_field(f),
+                window,
+                move |this, st, ev: &InputEvent, window, cx| match ev {
+                    InputEvent::Change => {
+                        let text = st.read(cx).value().to_string();
+                        this.rule_suggest(f, &text, window, cx);
+                        cx.notify();
+                    }
+                    InputEvent::Blur => {
+                        this.rule_suggest_clear();
+                        cx.notify();
+                    }
+                    _ => {}
+                },
+            )
+        })
+        .collect();
+        let edit = RuleEdit {
+            _subs: subs,
+            ..edit
+        };
         if let Some(f) = self.forms.rules.as_mut() {
             f.edit = Some(edit);
         }
@@ -386,17 +526,32 @@ impl Shell {
             return;
         };
         let read = |x: &Entity<InputState>| x.read(cx).value().to_string();
+        let local = self.forms.rules.as_ref().is_some_and(|f| f.local);
+        let sizes = if local {
+            parse_kb(&read(&e.size_over))
+                .and_then(|o| parse_kb(&read(&e.size_under)).map(|u| (o, u)))
+        } else {
+            Ok((None, None))
+        };
+        let (size_over_kb, size_under_kb) = match sizes {
+            Ok(s) => s,
+            Err(why) => {
+                self.rule_save_error(why, cx);
+                return;
+            }
+        };
+        let regex = local && e.regex;
         let rule = Rule {
             id: e.id.clone(),
             name: read(&e.name),
             enabled: e.enabled,
             sequence: e.sequence,
             from: words(&read(&e.from)),
-            sender_contains: words(&read(&e.sender_contains)),
-            subject_contains: words(&read(&e.subject_contains)),
-            body_contains: words(&read(&e.body_contains)),
+            sender_contains: text_field(&read(&e.sender_contains), regex),
+            subject_contains: text_field(&read(&e.subject_contains), regex),
+            body_contains: text_field(&read(&e.body_contains), regex),
             sent_to: words(&read(&e.sent_to)),
-            recipient_contains: words(&read(&e.recipient_contains)),
+            recipient_contains: text_field(&read(&e.recipient_contains), regex),
             me: e.me,
             forward_to: words(&read(&e.forward_to)),
             move_to: e.move_to.clone(),
@@ -407,8 +562,16 @@ impl Shell {
             stop: e.stop,
             complex: false,
             focus: e.focus,
+            size_over_kb,
+            size_under_kb,
+            regex,
         };
-        if self.forms.rules.as_ref().is_some_and(|f| f.local) {
+        if local {
+            // size and regex problems show under those fields, the rest as a notice
+            if let Err(why) = crate::local_rules::check_local_fields(&rule) {
+                self.rule_save_error(why, cx);
+                return;
+            }
             self.save_local_rule(rule, cx);
             return;
         }
@@ -433,6 +596,14 @@ impl Shell {
             },
             cx,
         );
+    }
+
+    /// A refused save, kept on the editor for under the size and regex fields.
+    fn rule_save_error(&mut self, why: String, cx: &mut Context<Self>) {
+        if let Some(e) = self.forms.rules.as_mut().and_then(|f| f.edit.as_mut()) {
+            e.save_error = Some((e.checked_texts(cx), why));
+        }
+        cx.notify();
     }
 
     pub fn toggle_rule(&mut self, id: String, enabled: bool, cx: &mut Context<Self>) {
@@ -517,8 +688,8 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let found = crate::compose::suggest_token(text)
-            .map(|t| (cached_suggestions(&self.store, &t), t));
+        let found =
+            crate::compose::suggest_token(text).map(|t| (cached_suggestions(&self.store, &t), t));
         let server = (self.handle.clone(), self.demo, self.rt.clone());
         let Some(e) = self.rule_edit_mut() else {
             return;
@@ -586,11 +757,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_pattern_check_follows_the_text() {
+        let c = PatternCheck::default();
+        let t = |s: &str| vec![s.to_owned(), String::new()];
+        assert_eq!(c.error(t("shop")), None);
+        let e = c.error(t("(shop"));
+        assert!(
+            e.as_deref().is_some_and(|e| e.starts_with("Sender contains: ")),
+            "{e:?}"
+        );
+        // same text again: the kept answer
+        assert_eq!(c.error(t("(shop")), e);
+        assert!(c.error(t(".*")).is_some_and(|e| e.contains("every mail")));
+        assert_eq!(c.error(t("  ")), None);
+    }
+
+    #[test]
     fn local_times_round_trip() {
         let ts = parse_local("2026-12-01 08:00").unwrap();
         assert_eq!(format_local(ts), "2026-12-01 08:00");
         assert!(parse_local("tomorrow").is_none());
         assert_eq!(words("a, b;; c"), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn size_fields_and_pattern_fields() {
+        assert_eq!(parse_kb(" "), Ok(None));
+        assert_eq!(parse_kb(" 250 "), Ok(Some(250)));
+        assert!(parse_kb("0").is_err());
+        assert!(parse_kb("-5").is_err());
+        assert!(parse_kb("1.5").is_err());
+        assert!(parse_kb("lots").is_err());
+        assert!(parse_kb(&(settings::MAX_RULE_KB + 1).to_string()).is_err());
+        // a pattern keeps its commas, words are split
+        assert_eq!(text_field(" a{1,3}|b ", true), ["a{1,3}|b"]);
+        assert!(text_field("  ", true).is_empty());
+        assert_eq!(text_field("a{1,3}", false), ["a{1", "3}"]);
     }
 
     #[test]

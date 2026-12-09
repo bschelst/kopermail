@@ -8,8 +8,8 @@
 //! place of the selection or all text as one undo step.
 
 use gpui::{
-    AppContext as _, Context, Div, Entity, ParentElement, SharedString, Styled,
-    Window, div, prelude::*,
+    AppContext as _, Context, Div, Entity, ParentElement, SharedString, Styled, Window, div,
+    prelude::*,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -87,7 +87,8 @@ impl Shell {
         if !self.ai_on() {
             return None;
         }
-        self.chosen_ai().filter(|p| self.demo || self.ai.allowed(&p.id))
+        self.chosen_ai()
+            .filter(|p| self.demo || self.ai.allowed(&p.id))
     }
 
     fn snippet_ai_fail(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -109,12 +110,11 @@ impl Shell {
             return;
         }
         let kind = (e.kind == SnippetKind::Template).then_some(e.tkind);
-        let wish = e
-            .ai
-            .input
-            .as_ref()
-            .map(|i| i.read(cx).value().trim().to_owned())
-            .unwrap_or_default();
+        let wish =
+            e.ai.input
+                .as_ref()
+                .map(|i| i.read(cx).value().trim().to_owned())
+                .unwrap_or_default();
         let ed = e.editor.read(cx);
         let doc = ed.doc();
         let before = doc.flat_text();
@@ -131,7 +131,8 @@ impl Shell {
         };
         let sent = layout::outgoing(&part, &|cid| ed.picture_pixels(cid));
         if sent.html.len() > layout::MAX_HTML {
-            return self.snippet_ai_fail("This text is too long for one go, select a part of it", cx);
+            return self
+                .snippet_ai_fail("This text is too long for one go, select a part of it", cx);
         }
         let prompt = assist::prompt(ask, &wish, kind, target.is_some(), &sent.html);
         let started = std::time::Instant::now();
@@ -150,7 +151,9 @@ impl Shell {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(800))
                     .await;
-                let _ = this.update(cx, |s, cx| s.snippet_ai_done(started, Ok(DEMO_ANSWER.into()), cx));
+                let _ = this.update(cx, |s, cx| {
+                    s.snippet_ai_done(started, Ok(DEMO_ANSWER.into()), cx)
+                });
             })
             .detach();
             cx.notify();
@@ -269,27 +272,43 @@ impl Shell {
             return None;
         }
         let prof = self.chosen_ai().filter(|_| self.ai_on());
-        let mut col = v_flex().gap_2().p_3().border_1().border_color(p.accent).bg(p.surface).child(
-            h_flex()
-                .gap_2()
-                .items_center()
-                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("AI"))
-                .child(div().flex_1())
-                .children(prof.as_ref().map(|pr| {
-                    div().text_xs().text_color(p.muted).child(SharedString::from(pr.name.clone()))
-                }))
-                .child(
-                    Button::new("snip-ai-close")
-                        .icon(IconName::Close)
-                        .xsmall()
-                        .ghost()
-                        .on_click(cx.listener(|this, _, window, cx| this.toggle_snippet_ai(window, cx))),
-                ),
-        );
+        let mut col = v_flex()
+            .gap_2()
+            .p_3()
+            .border_1()
+            .border_color(p.accent)
+            .bg(p.surface)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("AI"))
+                    .child(div().flex_1())
+                    .children(prof.as_ref().map(|pr| {
+                        div()
+                            .text_xs()
+                            .text_color(p.muted)
+                            .child(SharedString::from(pr.name.clone()))
+                    }))
+                    .child(
+                        Button::new("snip-ai-close")
+                            .icon(IconName::Close)
+                            .xsmall()
+                            .ghost()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_snippet_ai(window, cx)
+                            })),
+                    ),
+            );
         let Some(prof) = prof else {
-            return Some(col.child(
-                div().text_sm().text_color(p.muted).child("Pick an assistant first in Settings > Agents."),
-            ));
+            return Some(
+                col.child(
+                    div()
+                        .text_sm()
+                        .text_color(p.muted)
+                        .child("Pick an assistant first in Settings > Agents."),
+                ),
+            );
         };
         if !self.demo && !self.ai.allowed(&prof.id) {
             let id = prof.id.clone();
@@ -318,9 +337,17 @@ impl Shell {
         }
         let mut row = h_flex().gap_2().flex_wrap().items_center();
         for (i, ask) in Ask::ALL.into_iter().enumerate() {
-            let b = Button::new(("snip-ai-ask", i)).label(ask.label()).small().disabled(busy);
-            let b = if ask == Ask::Write { b.primary() } else { b.outline() };
-            row = row.child(b.on_click(cx.listener(move |this, _, _, cx| this.snippet_ai_run(ask, cx))));
+            let b = Button::new(("snip-ai-ask", i))
+                .label(ask.label())
+                .small()
+                .disabled(busy);
+            let b = if ask == Ask::Write {
+                b.primary()
+            } else {
+                b.outline()
+            };
+            row = row
+                .child(b.on_click(cx.listener(move |this, _, _, cx| this.snippet_ai_run(ask, cx))));
         }
         col = col.child(row);
         if busy {

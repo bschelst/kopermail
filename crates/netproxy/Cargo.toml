@@ -1,0 +1,16 @@
+[package]
+name = "netproxy"
+description = "The proxy choice of the user, for every http client and mail connection"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "socks"] }
+tokio.workspace = true
+# socks5 for the imap and pop3 connections, reqwest uses its own
+tokio-socks = "0.5"
+# a https proxy for the pictures of the renderer, same crypto as imapmail
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "logging", "tls12"] }
+rustls-platform-verifier = "0.7"

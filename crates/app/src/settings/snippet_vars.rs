@@ -143,12 +143,9 @@ impl Shell {
         Some(
             v_flex()
                 .gap_1()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(p.muted)
-                        .child("Preview, with the open mail or an example (| is where the cursor goes)"),
-                )
+                .child(div().text_xs().text_color(p.muted).child(
+                    "Preview, with the open mail or an example (| is where the cursor goes)",
+                ))
                 .child(
                     div()
                         .p_2()
@@ -184,7 +181,8 @@ fn preview_text(html: &str) -> String {
 mod tests {
     #[test]
     fn empty_lines_stay_in_the_preview() {
-        let t = super::preview_text("<div>Hello,</div><div><br></div><div><br></div><div>rgds,</div>");
+        let t =
+            super::preview_text("<div>Hello,</div><div><br></div><div><br></div><div>rgds,</div>");
         assert_eq!(t, "Hello,\n\n\nrgds,");
     }
 }

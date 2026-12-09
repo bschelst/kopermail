@@ -246,6 +246,15 @@ impl Shell {
         then: impl FnOnce(&mut Self, Sent, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
+        // a deleted or moved mail has no tab anymore, also in the demo
+        let gone: Vec<String> = changes
+            .iter()
+            .filter(|c| matches!(c.op, PendingOp::Move(_) | PendingOp::Delete { .. }))
+            .map(|c| c.id.clone())
+            .collect();
+        if !gone.is_empty() {
+            self.tabs_forget(&account, &gone, cx);
+        }
         if self.demo || changes.is_empty() {
             return;
         }

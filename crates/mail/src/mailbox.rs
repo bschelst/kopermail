@@ -249,6 +249,12 @@ pub struct Rule {
     pub complex: bool,
     /// only for rules that run in this app: Some(true) to Focused, Some(false) to Other
     pub focus: Option<bool>,
+    /// only local rules: the whole mail is bigger than this many KB
+    pub size_over_kb: Option<u32>,
+    /// only local rules: the whole mail is smaller than this many KB
+    pub size_under_kb: Option<u32>,
+    /// only local rules: the "contains" fields are regex patterns, not words
+    pub regex: bool,
 }
 
 /// Where the mailbox owner has to be in the recipients. The server has one bool per
@@ -392,7 +398,7 @@ pub(crate) fn parse_rules(v: &Value) -> Vec<Rule> {
                     || has_unknown(c, &KNOWN_CONDITIONS)
                     || has_unknown(a, &KNOWN_ACTIONS)
                     || field(r, "Exceptions").is_some_and(|e| has_unknown(Some(e), &[])),
-                focus: None,
+                ..Rule::default()
             })
         })
         .collect();

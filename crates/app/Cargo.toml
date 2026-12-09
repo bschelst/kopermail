@@ -36,6 +36,7 @@ mcp = { path = "../mcp" }
 outlook-core.workspace = true
 session.workspace = true
 settings.workspace = true
+netproxy.workspace = true
 imapmail.workspace = true
 pgpmail.workspace = true
 smimemail.workspace = true
@@ -51,6 +52,12 @@ serde.workspace = true
 serde_json.workspace = true
 agents.workspace = true
 flate2 = "1"
+# the mail import reads mails with it, like the .pst code
+mail-parser = "1"
+# backup: passwords locked with a passphrase (argon2id key, aes-256-gcm)
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+argon2 = "0.5"
+rand = "0.9"
 tempfile.workspace = true
 
 [dev-dependencies]
@@ -64,7 +71,13 @@ libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3", features = ["blocking"] }
+# start at sign in from inside a flatpak, over the Background portal (gpui has it already)
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "background"] }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tray-icon = { version = "0.21", default-features = false }
+
+# the Run key for "Start Kopermail when you sign in"
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Registry"] }
 

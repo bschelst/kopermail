@@ -5,6 +5,7 @@
 //! User settings, stored as json in the config dir.
 
 mod account_groups;
+mod auto_copies;
 mod dav;
 mod emoji;
 mod folder_prefs;
@@ -13,6 +14,7 @@ mod list_columns;
 mod contact_groups;
 mod local_rules;
 mod model;
+mod net_folders;
 mod panes;
 mod pgp;
 mod privacy;
@@ -22,12 +24,14 @@ mod shortcuts;
 mod smime;
 mod sync_plan;
 mod templates;
+mod translate;
 
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub use account_groups::*;
+pub use auto_copies::*;
 pub use dav::*;
 pub use emoji::*;
 pub use folder_prefs::*;
@@ -36,6 +40,7 @@ pub use list_columns::*;
 pub use contact_groups::*;
 pub use local_rules::*;
 pub use model::*;
+pub use net_folders::*;
 pub use panes::*;
 pub use pgp::*;
 pub use privacy::*;
@@ -45,6 +50,7 @@ pub use shortcuts::*;
 pub use smime::*;
 pub use sync_plan::*;
 pub use templates::*;
+pub use translate::*;
 
 const FILE_NAME: &str = "settings.json";
 

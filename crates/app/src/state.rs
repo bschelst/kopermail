@@ -90,6 +90,12 @@ pub struct Shell {
     /// the Send from box of Settings > Account: the account it was filled for and the box.
     /// The account is kept, a switch while it is open does not save it on the other one
     pub send_from_area: Option<(String, Entity<gpui_kit::component::input::TextareaState>)>,
+    /// Settings > Account, automatic Cc and Bcc: the account and its two boxes
+    pub auto_copy_areas: Option<(
+        String,
+        Entity<gpui_kit::component::input::TextareaState>,
+        Entity<gpui_kit::component::input::TextareaState>,
+    )>,
     pub session: SessionState,
     pub endpoints: BTreeSet<ObservedEndpoint>,
     /// the page of "Endpoints seen" in Settings > Developer, from 0
@@ -97,7 +103,8 @@ pub struct Shell {
     /// folders a bulk action (empty, mark all read...) works on now, they show a spinner
     pub bulk_busy: std::collections::HashSet<String>,
     /// "Available offline" folders that fill now (or did), key: account and folder
-    pub offline_jobs: std::collections::HashMap<String, std::sync::Arc<mail::offline::OfflineProgress>>,
+    pub offline_jobs:
+        std::collections::HashMap<String, std::sync::Arc<mail::offline::OfflineProgress>>,
     /// the server name of a folder with a label of its own, key: account and folder
     pub folder_real: std::collections::HashMap<String, String>,
     /// which coming meeting the chip at the top shows: 0 the next, the arrows step on
@@ -175,12 +182,20 @@ pub struct Shell {
     pub thread: Vec<MessageSummary>,
     /// the open mail when it is not in the list (opened from the conversation)
     pub outside: Option<MessageSummary>,
+    /// mails open in tabs above the reader, see mail_tabs.rs
+    pub mail_tabs: crate::mail_tabs::MailTabs,
+    /// the scroll of the tab strip, and the (active tab, count) it was last scrolled for
+    pub mail_tab_scroll: gpui::ScrollHandle,
+    pub mail_tab_seen: std::cell::Cell<Option<(usize, usize)>>,
     pub categories: Vec<mail::mailbox::Category>,
     pub pending_send: Option<PendingSend>,
     /// a spelling dictionary being downloaded (its code)
     pub(crate) dict_busy: Option<String>,
     /// "Add a dictionary...": the search field of the open picker
-    pub(crate) dict_search: Option<(gpui::Entity<gpui_kit::component::input::InputState>, gpui::Subscription)>,
+    pub(crate) dict_search: Option<(
+        gpui::Entity<gpui_kit::component::input::InputState>,
+        gpui::Subscription,
+    )>,
     /// the last new-mail notification on the desktop, a next one soon after replaces it
     pub(crate) mail_note: Option<crate::mail_ops::MailNote>,
     /// the last click was in the mail list (not in the mail): ctrl+a picks all mails
@@ -189,6 +204,8 @@ pub struct Shell {
     pub(crate) outbox: Vec<crate::outbox::Queued>,
     /// tries the outbox again every few minutes while mails wait
     pub(crate) outbox_timer: Option<Task<()>>,
+    /// the newest release on GitHub, see update_check
+    pub(crate) update: crate::update_check::UpdateCheck,
     /// changes of mails that wait for the server, of every account (the status bar)
     pub(crate) pending_ops: Vec<store::PendingRow>,
     /// accounts whose waiting changes go to the server right now
@@ -323,6 +340,11 @@ pub struct Shell {
     pub bell_filter: crate::bell::BellFilter,
     /// the other accounts with their folder tree open in the pane
     pub others_open: std::collections::HashSet<String>,
+    /// per account the time of the last full sync without failed folders in this run:
+    /// only reply reminders due before it are judged, the cache knows those replies
+    pub(crate) synced_this_run: std::collections::HashMap<String, i64>,
+    /// reply reminders not in the cache yet (it was busy when the send finished)
+    pub(crate) pending_reminders: Vec<crate::reply_remind::Pending>,
     /// the OneDrive page: recent files
     pub drive: crate::drive::DriveState,
     /// the in-place archive in the folder pane (read only)
@@ -363,6 +385,8 @@ pub struct Shell {
     pub(crate) doc_viewer: Option<gpui::Entity<crate::docviewer::DocViewer>>,
     /// the .mbox export that runs (or just ended)
     pub(crate) mbox_job: Option<crate::mbox_export::MboxJob>,
+    /// the mail import that runs (or just ended)
+    pub(crate) mail_import: Option<crate::mail_import::ImportJob>,
     /// accounts where a pass of the local rules runs now (fetching texts): no second one
     pub(crate) rules_busy: std::collections::HashSet<String>,
     /// small pictures of attachments under list rows
@@ -379,6 +403,8 @@ pub struct Shell {
     /// page of the folder list on the MCP settings page
     /// per account the page of its folder list in Settings > MCP
     pub mcp_folder_page: std::collections::HashMap<String, usize>,
+    /// page of the Hidden folders list in Settings > Account
+    pub hidden_folder_page: usize,
     /// the opened mail drawn as html
     pub mail_view: crate::mail_view::MailView,
     pub(crate) renderer: crate::mail_view::SharedRenderer,
@@ -404,6 +430,13 @@ pub struct Shell {
     pub(crate) sync_timer: Option<Task<()>>,
     /// accounts with a inbox check on the way, never two at once for one account
     pub(crate) inbox_checks: std::collections::HashSet<String>,
+    /// the IMAP IDLE watchers of the imap accounts
+    pub(crate) push: crate::imap_push::Push,
+    /// the translation of the open mail (DeepL or LibreTranslate)
+    pub(crate) mt: crate::translate_view::MtState,
+    /// the language search under "Translate into" on Settings > Mail, while open
+    pub(crate) mt_lang_pick:
+        Option<(Entity<crate::langs::picker::LangPicker>, gpui::Subscription)>,
     /// mails already announced (bell, card, desktop): the fast inbox check and the full
     /// sync both saw the same new mail and it came twice
     pub(crate) announced: std::collections::HashSet<String>,
@@ -455,9 +488,13 @@ impl Shell {
                 // esc empties the box, that leaves the search like in outlook
                 .clean_on_escape()
         });
-        let account_menu_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search an account"));
-        let folder_filter =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Filter folders").clean_on_escape());
+        let account_menu_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search an account"));
+        let folder_filter = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Filter folders")
+                .clean_on_escape()
+        });
         // each letter filters the tree at once
         cx.observe(&folder_filter, |_, _, cx| cx.notify()).detach();
         let subscription =
@@ -486,6 +523,8 @@ impl Shell {
         // a mail in the undo send window must not get lost when the app closes
         let on_quit = cx.on_app_quit(|this: &mut Self, _| {
             this.send_pending_blocking();
+            // reminders the busy cache did not take yet, now it may wait
+            this.flush_reply_reminders(true);
             // render browsers and their profile dirs in the temp dir away
             let _rt = this.rt.enter();
             this.renderer.shutdown();
@@ -494,6 +533,8 @@ impl Shell {
         // closing the main window drops the shell before any quit hook runs
         let on_release = cx.on_release(|this: &mut Self, _| {
             this.send_pending_blocking();
+            // reminders the busy cache did not take yet, now it may wait
+            this.flush_reply_reminders(true);
             let _rt = this.rt.enter();
             this.renderer.shutdown();
         });
@@ -514,6 +555,7 @@ impl Shell {
             quotes_area: None,
             groups_area: None,
             send_from_area: None,
+            auto_copy_areas: None,
             session: SessionState::Idle,
             endpoints: BTreeSet::new(),
             endpoint_page: 0,
@@ -563,6 +605,9 @@ impl Shell {
             rich: Vec::new(),
             thread: Vec::new(),
             outside: None,
+            mail_tabs: Default::default(),
+            mail_tab_scroll: gpui::ScrollHandle::new(),
+            mail_tab_seen: std::cell::Cell::new(None),
             categories: Vec::new(),
             pending_send: None,
             dict_busy: None,
@@ -571,6 +616,7 @@ impl Shell {
             keys_on_list: false,
             outbox: Vec::new(),
             outbox_timer: None,
+            update: Default::default(),
             pending_ops: Vec::new(),
             pending_replaying: Default::default(),
             pending_timer: None,
@@ -635,6 +681,8 @@ impl Shell {
             outbox_panel: false,
             local: Default::default(),
             others_open: Default::default(),
+            synced_this_run: Default::default(),
+            pending_reminders: Vec::new(),
             drive: Default::default(),
             archive: Default::default(),
             pst: Default::default(),
@@ -664,6 +712,7 @@ impl Shell {
             viewer: None,
             doc_viewer: None,
             mbox_job: None,
+            mail_import: None,
             rules_busy: Default::default(),
             thumbs: Default::default(),
             header_expanded: false,
@@ -672,6 +721,7 @@ impl Shell {
             no_older: Default::default(),
             filled: std::collections::HashSet::new(),
             mcp_folder_page: Default::default(),
+            hidden_folder_page: 0,
             mail_view: crate::mail_view::MailView::default(),
             renderer: std::sync::Arc::default(),
             scale: window.scale_factor(),
@@ -688,6 +738,9 @@ impl Shell {
             conv_children: std::collections::HashMap::new(),
             sync_timer: None,
             inbox_checks: std::collections::HashSet::new(),
+            push: Default::default(),
+            mt: Default::default(),
+            mt_lang_pick: None,
             announced: std::collections::HashSet::new(),
             main_window: window.window_handle(),
             _subscriptions: vec![subscription, on_quit, on_release, on_sign_out],
@@ -718,6 +771,7 @@ impl Shell {
             shell.start_mcp(cx);
         }
         shell.start_renderer_upkeep();
+        shell.start_image_sweep(cx);
         shell.start_link();
         shell
     }
@@ -743,7 +797,12 @@ impl Shell {
         if self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES) {
             // the combined inbox: the folders still of the active account
             if let Ok(store) = self.store.lock() {
-                self.folders = crate::folder_labels::labeled(store.folders().unwrap_or_default(), &self.active_id, &self.settings.general.folder_labels, &mut self.folder_real);
+                self.folders = crate::folder_labels::labeled(
+                    store.folders().unwrap_or_default(),
+                    &self.active_id,
+                    &self.settings.general.folder_labels,
+                    &mut self.folder_real,
+                );
                 self.inbox_id = store.folder_by_rank(0).ok().flatten();
             }
             self.messages = self.all_inboxes(self.list_limit);
@@ -753,7 +812,12 @@ impl Shell {
             return;
         }
         let Ok(store) = self.store.lock() else { return };
-        self.folders = crate::folder_labels::labeled(store.folders().unwrap_or_default(), &self.active_id, &self.settings.general.folder_labels, &mut self.folder_real);
+        self.folders = crate::folder_labels::labeled(
+            store.folders().unwrap_or_default(),
+            &self.active_id,
+            &self.settings.general.folder_labels,
+            &mut self.folder_real,
+        );
         self.drafts = store.draft_proposals().unwrap_or_default();
         self.inbox_id = store.folder_by_rank(0).ok().flatten();
         self.folder_ranks = store
@@ -996,9 +1060,9 @@ impl Shell {
         self.notice = Some(format!("Syncing {name}..."));
         let store = self.store.clone();
         let asked = folder.clone();
-        let task = self.rt.spawn(async move {
-            mail::fetch_older(&h, &store, &folder, 0, store::MAX_PAGE).await
-        });
+        let task = self
+            .rt
+            .spawn(async move { mail::fetch_older(&h, &store, &folder, 0, store::MAX_PAGE).await });
         cx.spawn(async move |this, cx| {
             let out = task.await;
             let _ = this.update(cx, |shell, cx| {
@@ -1031,9 +1095,9 @@ impl Shell {
     pub(crate) fn refresh_folder_quietly(&mut self, folder: String, cx: &mut Context<Self>) {
         let Some(h) = self.handle.clone() else { return };
         let store = self.store.clone();
-        let task = self.rt.spawn(async move {
-            mail::fetch_older(&h, &store, &folder, 0, store::MAX_PAGE).await
-        });
+        let task = self
+            .rt
+            .spawn(async move { mail::fetch_older(&h, &store, &folder, 0, store::MAX_PAGE).await });
         cx.spawn(async move |this, cx| {
             let out = task.await;
             let _ = this.update(cx, |shell, cx| {
@@ -1057,7 +1121,11 @@ impl Shell {
         }
         let Some(h) = self.handle.clone() else { return };
         // rank 2 is Sent Items, see the well known folders of the sync
-        let Some(sent) = self.store.lock().ok().and_then(|s| s.folder_by_rank(2).ok().flatten())
+        let Some(sent) = self
+            .store
+            .lock()
+            .ok()
+            .and_then(|s| s.folder_by_rank(2).ok().flatten())
         else {
             return;
         };
@@ -1120,6 +1188,11 @@ impl Shell {
         self.settings = std::mem::take(&mut self.settings).sanitized();
         crate::compose::set_dark_page(self.settings.mail.compose_dark_page);
         self.photos.set_off(!self.settings.general.show_photos);
+        netproxy::set(self.settings.general.proxy());
+        // the sign-in browser got its proxy at its start, it is not restarted here
+        if before.general.proxy() != self.settings.general.proxy() {
+            self.notice = Some(crate::settings::PROXY_RESTART.into());
+        }
         // the demo works on defaults in memory, the real file stays as it is
         if !self.demo
             && let Err(e) = settings::save(&self.paths.settings, &self.settings)
