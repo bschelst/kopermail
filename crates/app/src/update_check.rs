@@ -4,7 +4,9 @@
 
 //! Check for updates: the newest release on GitHub against the version that runs.
 //! Only a GET of the public release of the repository, no id or data of you goes
-//! along. It never downloads or installs anything, it only tells and links the page.
+//! along. A copy from the windows installer downloads the new version then and puts
+//! it in when Kopermail closes (self_update.rs); every other copy only tells and links the
+//! page.
 
 use std::time::{Duration, Instant};
 
@@ -16,6 +18,8 @@ use crate::state::Shell;
 const EVERY: Duration = Duration::from_secs(24 * 3600);
 /// a release answer is small, more is not a release
 const MAX_BYTES: usize = 256 * 1024;
+/// the installer package is some tens of MB, a slow line gets this long
+const DOWNLOAD_LIMIT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Status {
@@ -27,6 +31,14 @@ pub enum Status {
         version: String,
         url: String,
     },
+    /// installer copy: the new version comes down now
+    Downloading {
+        version: String,
+    },
+    /// installer copy: downloaded, it goes in when Kopermail closes or with Restart now
+    Ready {
+        version: String,
+    },
     Failed(String),
 }
 
@@ -36,6 +48,8 @@ pub struct UpdateCheck {
     last: Option<Instant>,
     /// the newer version the status bar told about, so it says it once per run
     told: Option<String>,
+    /// a copy of the windows installer (None: not asked yet)
+    installed: Option<bool>,
 }
 
 /// The api url of the latest release, from the repository url of Cargo.toml.
@@ -115,7 +129,15 @@ impl Shell {
 
     /// `by_hand`: the button on the About page, it always says the outcome.
     pub(crate) fn check_for_updates(&mut self, by_hand: bool, cx: &mut Context<Self>) {
-        if self.update.status == Status::Checking {
+        if matches!(
+            self.update.status,
+            Status::Checking | Status::Downloading { .. } | Status::Ready { .. }
+        ) {
+            // busy, or the newest is already here: nothing to ask again
+            if by_hand {
+                self.tell_update(true);
+                cx.notify();
+            }
             return;
         }
         if self.demo {
@@ -145,12 +167,78 @@ impl Shell {
                         Status::Failed(e)
                     }
                 };
-                s.tell_update(by_hand);
+                if matches!(s.update.status, Status::Newer { .. }) && s.installed_copy() {
+                    s.download_update(by_hand, cx);
+                } else {
+                    s.tell_update(by_hand);
+                }
                 cx.notify();
             });
         })
         .detach();
         cx.notify();
+    }
+
+    /// a copy from the windows installer, that can update it self (asked once)
+    fn installed_copy(&mut self) -> bool {
+        *self
+            .update
+            .installed
+            .get_or_insert_with(crate::self_update::installed)
+    }
+
+    /// Download what the check found. Goes wrong: the link to the page as before.
+    fn download_update(&mut self, by_hand: bool, cx: &mut Context<Self>) {
+        let Status::Newer { version, url } = self.update.status.clone() else {
+            return;
+        };
+        self.update.status = Status::Downloading {
+            version: version.clone(),
+        };
+        let job = self.rt.spawn_blocking(crate::self_update::download_newest);
+        // a stalled download (a proxy that hangs) may not keep the status on Downloading
+        let job = self.rt.spawn(async move {
+            match tokio::time::timeout(DOWNLOAD_LIMIT, job).await {
+                Ok(done) => done.map_err(|e| e.to_string()).and_then(|r| r),
+                Err(_) => Err("the download took too long".into()),
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let out = job.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let _ = this.update(cx, |s, cx| {
+                s.update.status = match out {
+                    Ok(Some(ready)) => Status::Ready { version: ready },
+                    // the feed of the installer does not have it (yet): only the link
+                    Ok(None) => Status::Newer { version, url },
+                    Err(e) => {
+                        tracing::warn!("update download: {e}");
+                        Status::Newer { version, url }
+                    }
+                };
+                s.tell_update(by_hand);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Restart now: the updater waits for the close, then a normal quit (the mail in
+    /// the undo send window goes out, like at every quit), then it opens again.
+    pub(crate) fn restart_into_update(&mut self, cx: &mut Context<Self>) {
+        match crate::self_update::update_after_quit() {
+            Ok(()) => {
+                // the updater waits up to a minute for the close; say what happens
+                self.notice = Some("Kopermail closes now, updates and opens again".into());
+                cx.notify();
+                cx.quit();
+            }
+            Err(e) => {
+                self.notice = Some(format!(
+                    "Could not update now: {e}. It goes in when you close Kopermail"
+                ));
+                cx.notify();
+            }
+        }
     }
 
     /// A newer version once in the status bar; by hand every outcome.
@@ -162,6 +250,17 @@ impl Shell {
                     self.notice =
                         Some(format!("Kopermail {version} is out, see Help > About to get it"));
                 }
+            }
+            Status::Ready { version } => {
+                if by_hand || self.update.told.as_deref() != Some(version.as_str()) {
+                    self.update.told = Some(version.clone());
+                    self.notice = Some(format!(
+                        "Kopermail {version} is downloaded, it goes in when you close Kopermail"
+                    ));
+                }
+            }
+            Status::Downloading { version } if by_hand => {
+                self.notice = Some(format!("Kopermail {version} is downloading"));
             }
             Status::UpToDate if by_hand => {
                 self.notice = Some("Kopermail is up to date".into());

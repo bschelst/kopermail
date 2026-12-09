@@ -479,7 +479,7 @@ impl Shell {
             .child(self.toggle(
                 "check-updates",
                 "Check for updates automatically",
-                Some("Once a day Kopermail asks GitHub for the newest release. Nothing about you goes along, and nothing is installed"),
+                Some("Once a day Kopermail asks GitHub for the newest release. No account data or id goes along, GitHub only sees your IP address and the Kopermail version. Installed with the Windows installer, the new version downloads and goes in when you close Kopermail; else you get a link"),
                 self.settings.general.check_updates,
                 |s| s.general.check_updates = !s.general.check_updates,
                 p,
@@ -490,16 +490,22 @@ impl Shell {
     /// The outcome of the last check, a Check now button, and the page of a newer release.
     fn update_row(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         use crate::update_check::Status;
+        let ready = matches!(self.update.status, Status::Ready { .. });
         let (text, link) = match &self.update.status {
             Status::NotChecked => ("Not checked yet".to_owned(), None),
             Status::Checking => ("Checking...".to_owned(), None),
+            Status::Downloading { version } => (format!("Downloading Kopermail {version}..."), None),
+            Status::Ready { version } => (
+                format!("Kopermail {version} is downloaded, it goes in when you close Kopermail"),
+                None,
+            ),
             Status::UpToDate => ("You have the newest version".to_owned(), None),
             Status::Newer { version, url } => {
                 (format!("Kopermail {version} is out"), Some(url.clone()))
             }
             Status::Failed(e) => (format!("Could not check: {e}"), None),
         };
-        let newer = link.is_some();
+        let newer = link.is_some() || ready;
         let right = gpui_kit::component::h_flex()
             .gap_3()
             .items_center()
@@ -508,6 +514,12 @@ impl Shell {
                     .text_color(if newer { p.accent } else { p.muted })
                     .child(text),
             )
+            .when(ready, |d| {
+                d.child(
+                    ui::button(("update-restart", 0usize), "Restart now", p, true)
+                        .on_click(cx.listener(|this, _, _, cx| this.restart_into_update(cx))),
+                )
+            })
             .when_some(link, |d, url| {
                 d.child(
                     ui::button(("update-get", 0usize), "Download", p, true)

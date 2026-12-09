@@ -365,6 +365,9 @@ fn serve(paths: Paths, mut args: Args) -> Result<()> {
     }
     cfg.validate()?;
     cfg.check_bind(&paths.config())?;
+    if cfg.updates {
+        crate::self_update::apply_pending(cfg.listen_addr()?);
+    }
     let users = Users::load(&paths.users())?;
     if users.list.is_empty() {
         bail!("no users yet, add one first: kopermail-gateway user add <name>");
@@ -379,6 +382,9 @@ fn serve(paths: Paths, mut args: Args) -> Result<()> {
         tracing::warn!("cannot write the connection details: {e:#}");
     }
     let tray = cfg.tray && !no_tray;
+    if cfg.updates {
+        crate::self_update::start();
+    }
     let shared = Shared::new(paths, cfg, users);
 
     // two worker threads are plenty: the work is copying bytes and a few handshakes

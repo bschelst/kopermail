@@ -137,6 +137,14 @@ pub struct Config {
     /// loopback, so a gateway that already served a vm keeps working.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allow_remote: Option<bool>,
+    /// a copy of the windows installer downloads a new version once a day, it goes in
+    /// at the next start. Only in the file when off, so a older gateway still reads it
+    #[serde(skip_serializing_if = "is_true")]
+    pub updates: bool,
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
 }
 
 impl Default for Config {
@@ -149,6 +157,7 @@ impl Default for Config {
             tray: true,
             max_connections: 8,
             allow_remote: None,
+            updates: true,
         }
     }
 }
@@ -251,9 +260,20 @@ mod tests {
             tray: false,
             max_connections: 3,
             allow_remote: Some(true),
+            updates: false,
         };
         cfg.save(&path).unwrap();
         assert_eq!(Config::load(&path).unwrap(), cfg);
+    }
+
+    #[test]
+    fn updates_on_is_not_written_so_a_older_gateway_reads_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gateway.toml");
+        Config::default().save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("updates"), "{text}");
+        assert!(Config::load(&path).unwrap().updates);
     }
 
     #[test]

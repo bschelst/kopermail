@@ -241,7 +241,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kopermail-installers-windows-amd64
-          path: packaging/windows/output/*-setup.exe
+          path: packaging/windows/output/*
           if-no-files-found: error
 
       # kopermail-tui: mail in the terminal. Not required yet, a failed build only
@@ -316,7 +316,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kopermail-installers-windows-arm64
-          path: packaging/windows/output/*-setup.exe
+          path: packaging/windows/output/*
           if-no-files-found: error
 
   macos:
@@ -565,6 +565,18 @@ jobs:
               "release/kopermail-$ver-windows-$arch-setup.exe" "installer-windows-$arch"
             take "dist/kopermail-installers-windows-$arch/kopermail-gateway-$ver-windows-$arch-setup.exe" \
               "release/kopermail-gateway-$ver-windows-$arch-setup.exe" "gateway-installer-windows-$arch"
+          done
+          # the update feed of the installed copies: per program and cpu a releases json
+          # and the package it names (the windows build gave them their final names)
+          for arch in x64 arm64; do
+            [[ $arch == x64 ]] && dir=amd64 || dir=arm64
+            for prog in app gateway; do
+              [[ $prog == app ]] && id=Kopermail.App || id=Kopermail.Gateway
+              take "dist/kopermail-installers-windows-$dir/releases.$prog-win-$arch.json" \
+                "release/releases.$prog-win-$arch.json" "feed-$prog-win-$arch"
+              take "dist/kopermail-installers-windows-$dir/$id-$ver-$prog-win-$arch-full.nupkg" \
+                "release/$id-$ver-$prog-win-$arch-full.nupkg" "package-$prog-win-$arch"
+            done
           done
           take dist/kopermail-gateway-android/kopermail-gateway.apk "release/kopermail-gateway-$ver-android.apk" "gateway-android"
           # the tui is optional for now: not there is a warning, no missing asset

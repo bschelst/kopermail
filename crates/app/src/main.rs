@@ -80,6 +80,7 @@ mod lock_pattern;
 mod mail_ops;
 mod folder_look;
 mod mailbox_storage;
+mod self_update;
 mod mark_many;
 mod no_account;
 mod mail_view;
@@ -759,6 +760,9 @@ fn main() -> Result<()> {
     // "start at login" goes too, else the Run key points to a exe that is gone
     #[cfg(windows)]
     velopack::VelopackApp::build()
+        // not at a start: a second start would update under a running copy, it goes
+        // in at the close (self_update.rs)
+        .set_auto_apply_on_startup(false)
         .on_before_uninstall_fast_callback(|_| {
             let _ = autostart::set(false);
         })

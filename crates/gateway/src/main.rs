@@ -7,6 +7,7 @@
 //! with a user and password, and then drives the browser here over its devtools pipe.
 
 mod autostart;
+mod self_update;
 mod cli;
 mod icon;
 mod setup;
@@ -24,6 +25,9 @@ fn main() -> std::process::ExitCode {
     // the Run key points to a exe that is gone
     #[cfg(windows)]
     velopack::VelopackApp::build()
+        // not at every start: `status` or `user add` next to a running gateway may not
+        // update under it, serve does it when the port is free (self_update.rs)
+        .set_auto_apply_on_startup(false)
         .on_before_uninstall_fast_callback(|_| {
             let _ = autostart::remove();
         })

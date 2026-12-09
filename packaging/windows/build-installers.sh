@@ -5,7 +5,10 @@
 #
 # Builds the two one-click Windows installers (mail program and gateway) with Velopack,
 # on a Windows runner in Git Bash. Usage: build-installers.sh x64|arm64
-# Out: packaging/windows/output/kopermail{,-gateway}-<version>-windows-<arch>-setup.exe
+# Out in packaging/windows/output, all for the GitHub release:
+#   kopermail{,-gateway}-<version>-windows-<arch>-setup.exe   the installers
+#   releases.<channel>.json and <id>-<version>-<channel>-full.nupkg   the update feed:
+#   a installed copy finds its updates there (channel app-win-x64, gateway-win-arm64..)
 #
 # A install goes to %LOCALAPPDATA%\<pack id> without admin rights, the uninstall
 # deletes that whole folder. So the pack ids must never be the name of a data folder
@@ -82,9 +85,9 @@ out="$here/output"
 rm -rf "$out"
 mkdir -p "$out"
 
-# $1 pack id, $2 title, $3 exe name, $4 icon, $5 splash, $6 file name start
+# $1 pack id, $2 title, $3 exe name, $4 icon, $5 splash, $6 file name start, $7 channel
 pack() {
-  local id="$1" title="$2" exe="$3" icon="$4" splash="$5" name="$6"
+  local id="$1" title="$2" exe="$3" icon="$4" splash="$5" name="$6" channel="$7"
   # the uninstall deletes %LOCALAPPDATA%\<id>: never the name of a data folder
   case "${id,,}" in
     kopermail | kopermail-gateway | kopermail-tui)
@@ -109,17 +112,35 @@ pack() {
     --icon "$(winpath "$icon")" \
     --splashImage "$(winpath "$splash")" \
     --runtime "win10-$arch" \
-    --channel "win-$arch" \
+    --channel "$channel" \
     --noPortable \
     --outputDir "$(winpath "$work")"
   local setup
   setup="$(find "$work" -maxdepth 1 -iname '*Setup.exe' | head -1)"
   [[ -n "$setup" ]] || { echo "vpk made no Setup.exe for $id" >&2; ls -l "$work" >&2; exit 1; }
   cp "$setup" "$out/$name-$version-windows-$arch_name-setup.exe"
+
+  # the update feed. Both programs and both cpus go in one GitHub release, so every
+  # package name gets its channel (the feed refers to it by name, the sha in the feed
+  # is about the content and stays right)
+  local feed_json="$work/releases.$channel.json" full want
+  [[ -f "$feed_json" ]] || { echo "vpk made no releases.$channel.json" >&2; ls -l "$work" >&2; exit 1; }
+  full="$(find "$work" -maxdepth 1 -iname '*-full.nupkg' | head -1)"
+  [[ -n "$full" ]] || { echo "vpk made no full package for $id" >&2; exit 1; }
+  want="$id-$version-$channel-full.nupkg"
+  if [[ "$(basename "$full")" != "$want" ]]; then
+    local old_name
+    old_name="$(basename "$full")"
+    grep -qF "\"$old_name\"" "$feed_json" || { echo "$old_name not in the feed" >&2; exit 1; }
+    sed -i "s/\"${old_name//./\\.}\"/\"$want\"/" "$feed_json"
+  fi
+  cp "$full" "$out/$want"
+  cp "$feed_json" "$out/releases.$channel.json"
+  grep -qF "\"$want\"" "$out/releases.$channel.json" || { echo "feed does not name $want" >&2; exit 1; }
 }
 
 pack Kopermail.App "Kopermail" kopermail.exe \
-  "$root/assets/icons/kopermail.ico" "$here/splash-kopermail.png" kopermail
+  "$root/assets/icons/kopermail.ico" "$here/splash-kopermail.png" kopermail "app-win-$arch"
 pack Kopermail.Gateway "Kopermail Gateway" kopermail-gateway.exe \
-  "$root/assets/icons/kopermail-gateway.ico" "$here/splash-gateway.png" kopermail-gateway
+  "$root/assets/icons/kopermail-gateway.ico" "$here/splash-gateway.png" kopermail-gateway "gateway-win-$arch"
 ls -l "$out"

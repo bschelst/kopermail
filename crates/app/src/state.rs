@@ -527,6 +527,8 @@ impl Shell {
             });
         // a mail in the undo send window must not get lost when the app closes
         let on_quit = cx.on_app_quit(|this: &mut Self, _| {
+            // a downloaded update goes in when this process is gone (windows installer)
+            crate::self_update::update_at_close();
             this.send_pending_blocking();
             // reminders the busy cache did not take yet, now it may wait
             this.flush_reply_reminders(true);
@@ -537,6 +539,7 @@ impl Shell {
         });
         // closing the main window drops the shell before any quit hook runs
         let on_release = cx.on_release(|this: &mut Self, _| {
+            crate::self_update::update_at_close();
             this.send_pending_blocking();
             // reminders the busy cache did not take yet, now it may wait
             this.flush_reply_reminders(true);
