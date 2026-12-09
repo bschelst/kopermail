@@ -5,13 +5,18 @@
 //! Settings > Mailbox on the server: the Storage page of outlook. The use against the
 //! quota with a bar per folder, and the biggest folders with Empty.
 
-use gpui::{Context, Div, FontWeight, Hsla, ParentElement, Styled, div, px, relative};
+use gpui::{
+    Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement as _, ParentElement, Styled,
+    StatefulInteractiveElement as _, div, px, relative,
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::input::Input;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 
 use super::storage_page::human_size;
-use crate::mailbox_storage::{Load, MAX_ROWS, Usage, bar_parts, percent};
+use crate::mailbox_storage::{Load, PAGE_ROWS, SortBy, Usage, bar_parts, percent, table_rows};
 use crate::state::Shell;
 use crate::theme::Palette;
 use crate::ui;
@@ -68,8 +73,49 @@ fn cell(w: f32, p: &Palette) -> Div {
 }
 
 impl Shell {
+    /// the account the page shows, the open one when nothing was picked yet
+    fn storage_account(&self) -> String {
+        let a = &self.mailbox_storage.account;
+        if a.is_empty() { self.active_id.clone() } else { a.clone() }
+    }
+
+    /// the account on top, a click gives every account to pick from
+    fn storage_account_picker(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let shown = self.storage_account();
+        let accounts: Vec<(String, String)> = self
+            .ordered_accounts()
+            .into_iter()
+            .filter(|id| id == &self.active_id || self.others.iter().any(|o| &o.id == id))
+            .map(|id| {
+                let name = self.account_name_short(&id);
+                (id, name)
+            })
+            .collect();
+        let this = cx.entity().downgrade();
+        Button::new("mailbox-storage-account")
+            .label(self.account_name_short(&shown))
+            .icon(IconName::User)
+            .small()
+            .outline()
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                let mut menu = crate::ui::long_menu(menu);
+                for (id, name) in &accounts {
+                    let (t, id) = (this.clone(), id.clone());
+                    menu = menu.item(PopupMenuItem::new(name.clone()).checked(id == shown).on_click(
+                        move |_, _, cx| {
+                            let id = id.clone();
+                            let _ = t.update(cx, |s, cx| s.show_mailbox_storage(id, cx));
+                        },
+                    ));
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
     pub(super) fn page_mailbox_storage(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let account = self.active_id.clone();
+        let account = self.storage_account();
         let refresh = Button::new("mailbox-storage-refresh")
             .label("Refresh")
             .small()
@@ -77,14 +123,13 @@ impl Shell {
             .on_click(cx.listener(move |s, _, _, cx| s.load_mailbox_storage(account.clone(), cx)));
         let head = h_flex()
             .items_center()
+            .gap_2()
             .child(div().flex_1().child(ui::heading("Mailbox on the server", p)))
+            .child(self.storage_account_picker(cx))
             .child(refresh);
-        let name = self.account_name_short(&self.active_id);
         let body = match &self.mailbox_storage.load {
-            Some(Load::Ready(u)) if self.mailbox_storage.account == self.active_id => {
-                self.mailbox_usage(u, p, cx)
-            }
-            Some(Load::Failed(why)) if self.mailbox_storage.account == self.active_id => div()
+            Some(Load::Ready(u)) => self.mailbox_usage(u, p, cx),
+            Some(Load::Failed(why)) => div()
                 .pt_4()
                 .text_sm()
                 .text_color(p.danger)
@@ -94,15 +139,7 @@ impl Shell {
                 p,
             )),
         };
-        v_flex()
-            .child(head)
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .child(format!("{name}. The open account, pick another one in the folder pane to see its mailbox.")),
-            )
-            .child(body)
+        v_flex().child(head).child(body)
     }
 
     fn mailbox_usage(&self, u: &Usage, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -146,6 +183,34 @@ impl Shell {
             .child(self.folder_table(u, p, cx))
     }
 
+    /// a column head, a click sorts on it (again: the other way)
+    fn sort_head(&self, by: SortBy, label: &'static str, w: Option<f32>, p: &Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let view = self.mailbox_storage.view;
+        let arrow = (view.by == by).then(|| {
+            gpui_kit::component::Icon::new(if view.down { IconName::ArrowDown } else { IconName::ArrowUp })
+                .size(px(12.))
+                .text_color(p.text)
+        });
+        let cellbox = match w {
+            Some(w) => h_flex().w(px(w)).flex_none(),
+            None => h_flex().flex_1().pl_2(),
+        };
+        cellbox
+            .id(label)
+            .gap_1()
+            .items_center()
+            .cursor_pointer()
+            .text_color(if view.by == by { p.text } else { p.muted })
+            .hover(|s| s.text_color(p.text))
+            .child(label)
+            .children(arrow)
+            .on_click(cx.listener(move |s, _, _, cx| {
+                s.mailbox_storage.view = s.mailbox_storage.view.sorted_on(by);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
     fn folder_table(&self, u: &Usage, p: &Palette, cx: &mut Context<Self>) -> Div {
         if u.folders.is_empty() {
             return div()
@@ -153,28 +218,42 @@ impl Shell {
                 .text_color(p.muted)
                 .child("This server gives no size per folder.");
         }
+        let filter = self.storage_filter.read(cx).value().to_string();
+        let view = self.mailbox_storage.view;
+        let (rows, total) = table_rows(&u.folders, &filter, view);
+        let filter_box = h_flex().pb_2().child(
+            div().w(px(260.)).child(
+                Input::new(&self.storage_filter)
+                    .small()
+                    .prefix(div().text_color(p.muted).child(IconName::Search))
+                    .cleanable(true),
+            ),
+        );
         let head = h_flex()
             .py_2()
             .border_b_1()
             .border_color(p.border)
             .text_sm()
-            .text_color(p.muted)
-            .child(div().flex_1().pl_2().child("Folder"))
-            .child(cell(SIZE_W, p).text_color(p.muted).child("Size"))
-            .child(cell(COUNT_W, p).text_color(p.muted).child("Message count"))
+            .child(self.sort_head(SortBy::Name, "Folder", None, p, cx))
+            .child(self.sort_head(SortBy::Size, "Size", Some(SIZE_W), p, cx))
+            .child(self.sort_head(SortBy::Count, "Message count", Some(COUNT_W), p, cx))
             .child(cell(MANAGE_W, p).text_color(p.muted).child("Manage"));
-        // Empty works on the open account, the page only shows that one
-        let mine = self.mailbox_storage.account == self.active_id;
-        let rows = u.folders.iter().take(MAX_ROWS).enumerate().map(|(i, f)| {
+        // Empty works on the open account, an other one is greyed with the why
+        let mine = self.storage_account() == self.active_id;
+        let lines = rows.iter().enumerate().map(|(i, f)| {
             let icon = self.folder_icon(&f.id, &f.name);
             let id = f.id.clone();
-            let empty = (mine && f.count > 0).then(|| {
-                Button::new(("mailbox-empty", i))
+            let empty = (f.count > 0).then(|| {
+                let b = Button::new(("mailbox-empty", i))
                     .label("Empty")
                     .icon(IconName::Trash)
                     .small()
-                    .ghost()
-                    .on_click(cx.listener(move |s, _, _, cx| s.empty_folder(id.clone(), cx)))
+                    .ghost();
+                if mine {
+                    b.on_click(cx.listener(move |s, _, _, cx| s.empty_folder(id.clone(), cx)))
+                } else {
+                    b.disabled(true).tooltip("Open this account in the folder pane to empty its folders")
+                }
             });
             h_flex()
                 .py_2()
@@ -203,6 +282,52 @@ impl Shell {
                 .child(cell(COUNT_W, p).child(f.count.to_string()))
                 .child(cell(MANAGE_W, p).children(empty))
         });
-        v_flex().child(head).children(rows)
+        let table = v_flex().child(filter_box).child(head).children(lines);
+        if total == 0 {
+            return table.child(div().py_3().pl_2().text_sm().text_color(p.muted).child("No folder matches the filter."));
+        }
+        table.child(self.table_pager(total, view.page, p, cx))
+    }
+
+    /// "1-25 of 80" with Previous and Next, only when there is more than one page
+    fn table_pager(&self, total: usize, page: usize, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let pages = total.div_ceil(PAGE_ROWS);
+        let page = page.min(pages.saturating_sub(1));
+        let from = page * PAGE_ROWS + 1;
+        let to = (from + PAGE_ROWS - 1).min(total);
+        let line = h_flex()
+            .pt_3()
+            .gap_2()
+            .items_center()
+            .child(div().flex_1().text_sm().text_color(p.muted).child(format!("{from}-{to} of {total} folders")));
+        if pages < 2 {
+            return line;
+        }
+        let step = move |back: bool| {
+            move |s: &mut Shell, _: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut Context<Shell>| {
+                let v = &mut s.mailbox_storage.view;
+                v.page = if back { page.saturating_sub(1) } else { (page + 1).min(pages - 1) };
+                cx.notify();
+            }
+        };
+        line.child(
+            Button::new("mailbox-page-back")
+                .icon(IconName::ChevronLeft)
+                .label("Previous")
+                .small()
+                .ghost()
+                .disabled(page == 0)
+                .on_click(cx.listener(step(true))),
+        )
+        .child(div().text_sm().text_color(p.text).child(format!("Page {} of {pages}", page + 1)))
+        .child(
+            Button::new("mailbox-page-next")
+                .label("Next")
+                .icon(IconName::ChevronRight)
+                .small()
+                .ghost()
+                .disabled(page + 1 >= pages)
+                .on_click(cx.listener(step(false))),
+        )
     }
 }

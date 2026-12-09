@@ -24,8 +24,8 @@ const FRESH: Duration = Duration::from_secs(5 * 60);
 /// the bar under the folders: checked a while after the start, then once a day
 const FIRST_CHECK: Duration = Duration::from_secs(3 * 60);
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
-/// rows in the folder table, the biggest ones
-pub(crate) const MAX_ROWS: usize = 25;
+/// rows on one page of the folder table
+pub(crate) const PAGE_ROWS: usize = 25;
 /// parts in the bar, the rest is "Other"
 pub(crate) const BAR_PARTS: usize = 3;
 
@@ -52,6 +52,65 @@ pub(crate) enum Load {
     Failed(String),
 }
 
+/// The column the folder table is sorted on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum SortBy {
+    Name,
+    #[default]
+    Size,
+    Count,
+}
+
+/// How the table shows: sorted on, down or up, the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TableView {
+    pub by: SortBy,
+    pub down: bool,
+    pub page: usize,
+}
+
+impl Default for TableView {
+    fn default() -> Self {
+        Self { by: SortBy::Size, down: true, page: 0 }
+    }
+}
+
+impl TableView {
+    /// a click on a column: the same one turns around, a other one starts biggest
+    /// first (names a to z)
+    pub(crate) fn sorted_on(self, by: SortBy) -> Self {
+        let down = if by == self.by { !self.down } else { by != SortBy::Name };
+        Self { by, down, page: 0 }
+    }
+}
+
+/// The rows to show: filtered on the name (no case), sorted, and how many matched.
+pub(crate) fn table_rows<'a>(
+    folders: &'a [FolderUse],
+    filter: &str,
+    view: TableView,
+) -> (Vec<&'a FolderUse>, usize) {
+    let needle = filter.trim().to_lowercase();
+    let mut rows: Vec<&FolderUse> = folders
+        .iter()
+        .filter(|f| needle.is_empty() || f.name.to_lowercase().contains(&needle))
+        .collect();
+    rows.sort_by(|a, b| {
+        let o = match view.by {
+            SortBy::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            SortBy::Size => a.bytes.cmp(&b.bytes),
+            SortBy::Count => a.count.cmp(&b.count),
+        };
+        let o = if view.down { o.reverse() } else { o };
+        o.then_with(|| a.name.cmp(&b.name)).then_with(|| a.id.cmp(&b.id))
+    });
+    let total = rows.len();
+    let last = total.saturating_sub(1) / PAGE_ROWS;
+    let page = view.page.min(last);
+    let shown = rows.into_iter().skip(page * PAGE_ROWS).take(PAGE_ROWS).collect();
+    (shown, total)
+}
+
 #[derive(Default)]
 pub(crate) struct MailboxStorage {
     /// the account the page shows, and how far it is
@@ -62,6 +121,8 @@ pub(crate) struct MailboxStorage {
     pub quota: HashMap<String, (u64, u64)>,
     /// the daily check runs
     pub checking: bool,
+    /// sort and page of the folder table
+    pub view: TableView,
 }
 
 /// How full, 0..=100, when the quota is known.
@@ -80,8 +141,10 @@ pub(crate) fn full_warning(used: u64, limit: u64) -> Option<u8> {
 /// biggest first. A folder the list does not know (a hidden one of the system) counts
 /// in the total, not in the table.
 pub(crate) fn join(sizes: &[(String, u64)], folders: &[Folder]) -> Vec<FolderUse> {
+    let mut once = std::collections::HashSet::new();
     let mut out: Vec<FolderUse> = sizes
         .iter()
+        .filter(|(id, _)| once.insert(id.as_str()))
         .filter_map(|(id, bytes)| {
             let f = folders.iter().find(|f| &f.id == id)?;
             Some(FolderUse {
@@ -92,6 +155,21 @@ pub(crate) fn join(sizes: &[(String, u64)], folders: &[Folder]) -> Vec<FolderUse
             })
         })
         .collect();
+    // more folders with the same name (a "new" in two places): the parent in front
+    let mut names: HashMap<String, usize> = HashMap::new();
+    for f in &out {
+        *names.entry(f.name.clone()).or_default() += 1;
+    }
+    for f in out.iter_mut().filter(|f| names.get(&f.name).is_some_and(|n| *n > 1)) {
+        let parent = folders
+            .iter()
+            .find(|x| x.id == f.id)
+            .and_then(|x| x.parent_id.as_ref())
+            .and_then(|pid| folders.iter().find(|x| &x.id == pid));
+        if let Some(parent) = parent {
+            f.name = format!("{} / {}", parent.name, f.name);
+        }
+    }
     out.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
     out
 }
@@ -116,12 +194,20 @@ pub(crate) fn bar_parts(u: &Usage) -> Vec<(Option<String>, u64)> {
 impl Shell {
     /// The page opens: the numbers of the open account, unless they are fresh.
     pub(crate) fn open_mailbox_storage(&mut self, cx: &mut Context<Self>) {
-        let account = self.active_id.clone();
+        self.show_mailbox_storage(self.active_id.clone(), cx);
+    }
+
+    /// The page for this account (the picker on top), asked again unless fresh.
+    pub(crate) fn show_mailbox_storage(&mut self, account: String, cx: &mut Context<Self>) {
+        if self.mailbox_storage.account != account {
+            self.mailbox_storage.view.page = 0;
+        }
         if self.demo {
-            let u = demo_usage(&self.folders);
+            let u = demo_usage(&self.folders_for_storage(&account));
             self.mailbox_storage.quota.insert(account.clone(), (u.used, u.limit.unwrap_or(0)));
             self.mailbox_storage.account = account;
             self.mailbox_storage.load = Some(Load::Ready(Arc::new(u)));
+            cx.notify();
             return;
         }
         let fresh = self.mailbox_storage.account == account
@@ -333,6 +419,44 @@ mod tests {
         let got = join(&sizes, &folders);
         assert_eq!(got.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Deleted Items", "Inbox"]);
         assert_eq!(got[0].count, 6026);
+    }
+
+    #[test]
+    fn a_folder_the_server_gives_twice_is_one_row() {
+        let folders = [folder("n", "new", 5)];
+        let sizes = [("n".into(), 9), ("n".into(), 9), ("n".into(), 9)];
+        assert_eq!(join(&sizes, &folders).len(), 1);
+    }
+
+    #[test]
+    fn same_names_get_the_parent_in_front() {
+        let mut a = folder("a", "new", 1);
+        a.parent_id = Some("bt".into());
+        let folders = [folder("bt", "BT", 1), a, folder("b", "new", 1)];
+        let sizes = [("a".into(), 2), ("b".into(), 1), ("bt".into(), 3)];
+        let names: Vec<String> = join(&sizes, &folders).into_iter().map(|f| f.name).collect();
+        assert_eq!(names, ["BT", "BT / new", "new"]);
+    }
+
+    #[test]
+    fn the_table_filters_sorts_and_pages() {
+        let f = |n: &str, b: u64, c: u32| FolderUse { id: n.into(), name: n.into(), bytes: b, count: c };
+        let all: Vec<FolderUse> = (0..30).map(|i| f(&format!("f{i:02}"), i, 30 - i as u32)).collect();
+        let (rows, total) = table_rows(&all, "", TableView::default());
+        assert_eq!((rows.len(), total, rows[0].name.as_str()), (PAGE_ROWS, 30, "f29"));
+        let second = TableView { page: 1, ..TableView::default() };
+        assert_eq!(table_rows(&all, "", second).0.len(), 5);
+        // a page past the end shows the last one
+        let far = TableView { page: 9, ..TableView::default() };
+        assert_eq!(table_rows(&all, "", far).0[0].name, "f04");
+        let (rows, total) = table_rows(&all, "F1", TableView::default());
+        assert_eq!((rows.len(), total), (10, 10));
+        let by_count = TableView::default().sorted_on(SortBy::Count);
+        assert_eq!(table_rows(&all, "", by_count).0[0].name, "f00");
+        let by_name = TableView::default().sorted_on(SortBy::Name);
+        assert!(!by_name.down);
+        assert_eq!(table_rows(&all, "", by_name).0[0].name, "f00");
+        assert!(by_name.sorted_on(SortBy::Name).down);
     }
 
     #[test]

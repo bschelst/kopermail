@@ -108,7 +108,12 @@ pub async fn folder_sizes(api: &impl MailApi) -> Result<Option<Vec<(String, u64)
         rows(&top).into_iter().map(|(i, k, b)| (i, k, b, 0)).collect();
     let mut out = Vec::new();
     let mut seen = 0usize;
+    // a server that gives the same folder on more pages (or a loop in the tree): once
+    let mut walked = std::collections::HashSet::new();
     while let Some((id, kids, bytes, level)) = queue.pop_front() {
+        if !walked.insert(id.clone()) {
+            continue;
+        }
         seen += 1;
         if seen > MAX_FOLDERS || (kids > 0 && level >= MAX_DEPTH) {
             tracing::warn!("folder sizes: tree too big or deep, no size");

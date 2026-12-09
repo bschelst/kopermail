@@ -142,6 +142,8 @@ pub struct Shell {
     pub account_menu_search: Entity<InputState>,
     /// the filter box above the folder tree
     pub folder_filter: Entity<InputState>,
+    /// the filter above the folder table of Settings > Mailbox on the server
+    pub storage_filter: Entity<InputState>,
     /// the filter box shown, from the search button in the account header
     pub folder_filter_open: bool,
     /// Some while a search is active, the list then shows these instead of the folder
@@ -502,6 +504,19 @@ impl Shell {
         });
         // each letter filters the tree at once
         cx.observe(&folder_filter, |_, _, cx| cx.notify()).detach();
+        let storage_filter = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Filter folders")
+                .clean_on_escape()
+        });
+        // a other filter starts at the first page again
+        cx.subscribe(&storage_filter, |this: &mut Self, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                this.mailbox_storage.view.page = 0;
+                cx.notify();
+            }
+        })
+        .detach();
         let subscription =
             cx.subscribe_in(&search, window, |this, state, ev: &InputEvent, _, cx| {
                 let text = state.read(cx).value().to_string();
@@ -590,6 +605,7 @@ impl Shell {
             search,
             account_menu_search,
             folder_filter,
+            storage_filter,
             folder_filter_open: false,
             search_results: None,
             search_ticket: Default::default(),

@@ -38,6 +38,8 @@ const ALLOWED: &[&str] = &[
     "Page.reload",
     // downloads off in a android WebView, Browser.setDownloadBehavior is not there
     "Page.setDownloadBehavior",
+    // park.rs wakes a frozen page again (frozen -> active), it gives no extra power
+    "Page.setWebLifecycleState",
     // rusty-teams: removes its page script again
     "Page.removeScriptToEvaluateOnNewDocument",
     // rusty-teams: its page script calls back through a binding, no more power then
