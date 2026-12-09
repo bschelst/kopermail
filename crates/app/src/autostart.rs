@@ -413,6 +413,8 @@ mod tests {
         assert!(!flatpak_id_ok(""));
     }
 
+    // xdg is only linux, on windows is "/cfg" not absolute (no drive) so skip there
+    #[cfg(unix)]
     #[test]
     fn autostart_dir_follows_xdg() {
         let home = Path::new("/home/u");
