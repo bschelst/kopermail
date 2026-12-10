@@ -188,6 +188,13 @@ public class SessionService extends Service {
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setUserAgentString(chromeAgent(settings.getUserAgentString()));
+        // without this a window.open loads in this same webview, a token popup of teams
+        // (brk-multihub://) took the whole page over. Now onCreateWindow says no to it
+        settings.setSupportMultipleWindows(true);
+        // this webview hangs in no window, so android sees the renderer as not visible and
+        // lets it drop, then it gets frozen: no timers, fetches hang, teams can not renew
+        // its token. Keep it as important as this foreground service self
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         // outlook refreshes its token in a hidden iframe of login.microsoftonline.com,
@@ -224,6 +231,12 @@ public class SessionService extends Service {
                 if (PASSKEY_MARK.equals(m.message())) passkeyAsked();
                 // the rest of the console is of no use here, and never in the log
                 return true;
+            }
+
+            @Override public boolean onCreateWindow(WebView v, boolean dialog, boolean user,
+                    android.os.Message result) {
+                // no popups: window.open gives null to the page, the session stays where it is
+                return false;
             }
         });
         web.loadUrl("about:blank");
