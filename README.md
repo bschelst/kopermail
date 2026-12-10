@@ -87,6 +87,12 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
       <sub>Spy pixels out, tracking out of links, warnings for misleading links and look-alike senders.</sub>
     </td>
   </tr>
+  <tr>
+    <td colspan="3" valign="top">
+      <b>New: add-ons and themes</b><br>
+      <sub>Settings &gt; Add-ons installs themes with one click: colours and pictures for every part of the window. Nine themes to start with, from northern lights to kittens. A theme holds no code.</sub>
+    </td>
+  </tr>
 </table>
 
 <p align="right"><sub>Everything else is in the <a href="#features">full feature list</a>.</sub></p>
@@ -99,6 +105,9 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
 </p>
 <p align="center">
   <img src="docs/screenshots/statistics.png" width="860" alt="The statistics page: the local size of every account, then the totals over all accounts">
+</p>
+<p align="center">
+  <img src="docs/screenshots/themes.png" width="860" alt="Six themes from the gallery: Desert Dusk, Sakura Mist, Deep Ocean, Alpine Morning, Midnight Forest and Kitten Blush">
 </p>
 <p align="center"><sub>Screenshots from <code>kopermail --demo</code>, with made-up mail.</sub></p>
 
@@ -738,12 +747,20 @@ and a button to clean up now.
   the font for that style is not installed, the other style is used, and Appearance says so.
   A skin tone for hands and people put in from the emoji picker. On Linux, Install next to the
   black and white style fetches its font (Noto Emoji) into your own font folder, no root needed
-- Themes in Settings > Add-ons. A theme gives its own colours to the top bar, the side bar,
-  the ribbon, the folders, the message list and the reader, and can put a picture behind any
-  of them. Install one from the gallery on GitHub or add your own theme file. A theme holds
-  no code. Kopermail refuses colours that are hard to read, redraws every picture as a new
-  PNG and keeps a layer over it so the text stays readable. How to make one:
-  [themes/README.md](themes/README.md)
+- Add-ons in Settings > Add-ons. For now these are themes: a theme gives its own colours to
+  the top bar, the side bar, the ribbon, the folders, the message list and the reader, and can
+  put a picture behind any of them. The From Kopermail tab is the gallery, Install puts a theme
+  on your computer and Use turns it on. Nine themes so far: Aurora Fjord, Harbour Night, Linen
+  Morning, Desert Dusk, Sakura Mist, Deep Ocean, Alpine Morning, Midnight Forest and Kitten
+  Blush. Or add your own theme file with Add theme file. Installed themes live in the
+  `addons/themes` folder of the Kopermail settings. A theme holds no code. Kopermail refuses
+  colours that are hard to read, redraws every picture as a new PNG and keeps a layer over it
+  so the text stays readable. While a theme is on, Theme and Color scheme in Appearance are
+  greyed out. How to make one: [themes/README.md](themes/README.md)
+
+<p align="center">
+  <img src="docs/screenshots/addons.png" width="720" alt="Settings, Add-ons, the From Kopermail tab: the theme gallery with a preview, a description and an Install button per theme">
+</p>
 
 ### AI
 
