@@ -1656,6 +1656,8 @@ impl Shell {
     /// The folder pane, with under it the "mailbox is n% full" bar like outlook when the
     /// mailbox of the open account is nearly full. Fixed at the bottom, not scrolled.
     pub(super) fn folder_pane_with_quota(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
+        // the colours of a theme for the folder pane, if it has own ones
+        let p = &p.area(::settings::ThemeArea::Folders);
         let Some(pc) = self.mailbox_full_percent() else {
             return self.folder_pane(p, cx).into_any_element();
         };
@@ -1726,11 +1728,12 @@ impl Shell {
         col = col.child(self.local_section(p, cx));
         // opened .pst files, not of any account
         col = col.children(self.pst_sections(p, cx));
-        div()
+        let pane = div()
             .id("folder-pane")
             .relative()
             .size_full()
-            .bg(p.surface)
+            .bg(p.surface);
+        crate::theme::backdrop(pane, ::settings::ThemeArea::Folders, p, cx)
             // its width for the tooltips of cut names (folder_name_tip)
             .child(crate::ui::size_probe(
                 self.folder_pane_size.clone(),

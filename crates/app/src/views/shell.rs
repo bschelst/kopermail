@@ -435,6 +435,7 @@ impl Shell {
     }
 
     fn top_bar(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = &p.area(::settings::ThemeArea::TopBar);
         let in_settings = matches!(self.view, View::Settings(_));
         let system_bar =
             crate::chrome::opened_with(window, cx, self.settings.appearance.system_title_bar);
@@ -480,8 +481,8 @@ impl Shell {
                             .gap_1()
                             .occlude()
                             .child(div().flex_1().min_w_0().child(self.search_box(p, window, cx)))
-                            // the operators (from:, is:unread ...) as tooltip
-                            .child(self.search_help_button()),
+                            // the operators (from:, is:unread ...), a click shows them all
+                            .child(self.search_help_button(cx)),
                     )
                 });
         let who = self.account.as_ref().map(|(name, addr)| {
@@ -564,7 +565,8 @@ impl Shell {
                         .object_fit(gpui::ObjectFit::Cover),
                 )
                 .child(div().absolute().inset_0().bg(gpui::hsla(0., 0., 0., 0.45))),
-            None => bar,
+            // the own header picture goes first, else the one of the theme
+            None => crate::theme::backdrop(bar, ::settings::ThemeArea::TopBar, p, cx),
         };
         // as wide as the left side, then the search stays in the middle
         let right = h_flex()
@@ -873,7 +875,8 @@ impl Shell {
             .children(self.bell_panel_view(&p, cx))
             // while an operator is typed its hints, else people and meetings
             .children(
-                self.search_hint_panel(&p, window, cx)
+                self.search_help_panel(&p, cx)
+                    .or_else(|| self.search_hint_panel(&p, window, cx))
                     .or_else(|| self.global_panel(&p, window, cx)),
             )
             .children(self.toast_layer(&p, cx))

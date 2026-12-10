@@ -21,6 +21,7 @@ enum Goal {
 
 impl Shell {
     pub(super) fn rail(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let p = &p.area(::settings::ThemeArea::Rail);
         let items: [(&'static str, IconName, &'static str, Goal); 7] = [
             ("rail-mail", IconName::Inbox, "Mail", Goal::View(View::Mail)),
             (
@@ -64,6 +65,7 @@ impl Shell {
             .bg(p.surface)
             .border_r_1()
             .border_color(p.border);
+        rail = crate::theme::backdrop(rail, ::settings::ThemeArea::Rail, p, cx);
         // org and onedrive only with an account that has them (none with only imap)
         let has = |page| !self.accounts_for(page).is_empty();
         let (org_ok, drive_ok, todo_ok) = (

@@ -18,18 +18,24 @@ use outlook_core::search_query::{complete, completions, without_span};
 use crate::state::Shell;
 use crate::theme::Palette;
 
-/// the tooltip of the question mark beside the search box
-const HELP: &str = "Search operators, all of them must match:\n\
-from:ana   to:bob   cc:jan\n\
-subject:report   body:invoice\n\
-has:attachment\n\
-is:unread  is:read  is:flagged  is:pinned\n\
-in:inbox   in:\"Old projects\"\n\
-category:red\n\
-before:2026-11-30   after:yesterday   on:today\n\
-size:>2m   size:<100k\n\
-\"a whole phrase\"   -word  -from:x (leave out)\n\
-Other words search everywhere. Enter searches the server.";
+/// the operators in the panel of the question mark: example, what it finds
+const HELP_ROWS: [(&str, &str); 13] = [
+    ("from:ana", "from this sender"),
+    ("to:bob   cc:jan", "sent to this person"),
+    ("subject:report", "word in the subject"),
+    ("body:invoice", "word in the text"),
+    ("has:attachment", "with attachments"),
+    ("is:unread   is:read", "read or not"),
+    ("is:flagged   is:pinned", "flagged or pinned"),
+    ("in:inbox   in:\"Old projects\"", "in one folder"),
+    ("category:red", "with this category"),
+    ("before:2026-11-30   after:yesterday", "older or newer"),
+    ("on:today", "on one day"),
+    ("size:>2m   size:<100k", "bigger or smaller"),
+    ("\"a whole phrase\"   -word   -from:x", "exact words, leave out"),
+];
+/// width of the example column in the panel
+const HELP_OP_W: f32 = 250.;
 
 /// height of the hint list, more rows scroll
 const HINTS_MAX_H: f32 = 260.;
@@ -37,13 +43,100 @@ const HINTS_MAX_H: f32 = 260.;
 const CHIPS_MAX_H: f32 = 64.;
 
 impl Shell {
-    /// The question mark with the syntax as its tooltip.
-    pub(crate) fn search_help_button(&self) -> Button {
+    /// The question mark, a click opens the panel with all operators.
+    pub(crate) fn search_help_button(&self, cx: &mut Context<Self>) -> Button {
         Button::new("search-help")
             .icon(IconName::CircleQuestionMark)
             .xsmall()
             .ghost()
-            .tooltip(HELP)
+            .tooltip("Search operators")
+            .on_click(cx.listener(|s, _, _, cx| {
+                s.search_help_open = true;
+                cx.notify();
+            }))
+    }
+
+    /// All search operators under the search box, open from the question mark. A click
+    /// outside or the x closes it.
+    pub(crate) fn search_help_panel(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.search_help_open {
+            return None;
+        }
+        let rows = HELP_ROWS.iter().map(|(op, what)| {
+            h_flex()
+                .gap_3()
+                .px_3()
+                .py_1()
+                .items_center()
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(HELP_OP_W))
+                        .text_sm()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(p.accent)
+                        .child(*op),
+                )
+                .child(div().flex_1().min_w_0().text_xs().text_color(p.muted).child(*what))
+        });
+        let close = cx.listener(|s, _, _, cx| {
+            s.search_help_open = false;
+            cx.notify();
+        });
+        let head = h_flex()
+            .px_3()
+            .pt_2()
+            .pb_1()
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child("Search operators"),
+            )
+            .child(
+                Button::new("search-help-close")
+                    .icon(IconName::Close)
+                    .xsmall()
+                    .ghost()
+                    .tooltip("Close")
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.search_help_open = false;
+                        cx.notify();
+                    })),
+            );
+        let foot = div()
+            .px_3()
+            .pt_1()
+            .pb_2()
+            .text_xs()
+            .text_color(p.muted)
+            .child("All of them must match. Other words search everywhere, Enter searches the server.");
+        let panel = v_flex()
+            .id("search-help-panel")
+            .w(px(560.))
+            .bg(p.surface)
+            .border_1()
+            .border_color(p.border)
+            .rounded_md()
+            .shadow_lg()
+            .occlude()
+            .on_mouse_down_out(move |ev, window, cx| close(ev, window, cx))
+            .child(head)
+            .children(rows)
+            .child(foot);
+        Some(
+            div()
+                .absolute()
+                .top(px(crate::views::shell::TOP_BAR_H))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(panel)
+                .into_any_element(),
+        )
     }
 
     /// The operators that fit the word being typed, under the search box. None when

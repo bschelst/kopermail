@@ -99,7 +99,8 @@ impl IntoElement for EditorElement {
 
 impl gpui::Element for EditorElement {
     type RequestLayoutState = ();
-    type PrepaintState = ();
+    /// grab spots on the corners of the selected picture, with their cursor
+    type PrepaintState = Vec<(gpui::Hitbox, gpui::CursorStyle)>;
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -145,7 +146,7 @@ impl gpui::Element for EditorElement {
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
-    ) {
+    ) -> Self::PrepaintState {
         let e = self.editor.read(cx);
         ensure(
             &e.cache,
@@ -157,6 +158,21 @@ impl gpui::Element for EditorElement {
             window,
         );
         e.cache.borrow_mut().origin = bounds.origin;
+        // the handles get a resize cursor, a press there pulls the picture
+        let Some((at, _, _)) = e.selected_picture() else {
+            return Vec::new();
+        };
+        let Some(pic_box) = e.cache.borrow().layout.as_ref().and_then(|l| l.picture_box(at)) else {
+            return Vec::new();
+        };
+        let g = super::pic_resize::grab();
+        super::pic_resize::corners(pic_box)
+            .into_iter()
+            .map(|(c, p)| {
+                let r = Bounds::new(bounds.origin + p - Point::new(g, g), size(g * 2., g * 2.));
+                (window.insert_hitbox(r, gpui::HitboxBehavior::Normal), c.cursor())
+            })
+            .collect()
     }
 
     fn paint(
@@ -165,10 +181,13 @@ impl gpui::Element for EditorElement {
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut (),
-        _: &mut (),
+        handles: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
+        for (hitbox, cursor) in handles.iter() {
+            window.set_cursor_style(*cursor, hitbox);
+        }
         let editor = self.editor.read(cx);
         let focused = editor.focus.is_focused(window);
         let dark = editor.dark;

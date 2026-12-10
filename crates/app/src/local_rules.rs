@@ -172,7 +172,7 @@ fn lower_address(s: &str) -> Option<String> {
 }
 
 /// What a rule can see of a mail: the list row, and the cached body when there is one.
-fn facts_of(m: &MessageSummary, body: Option<&outlook_core::MessageBody>) -> Facts {
+pub(crate) fn facts_of(m: &MessageSummary, body: Option<&outlook_core::MessageBody>) -> Facts {
     Facts {
         from: m.from.clone(),
         from_address: m.from_address.clone(),

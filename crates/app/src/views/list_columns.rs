@@ -258,7 +258,9 @@ impl Shell {
     ) -> Div {
         let unread = !m.is_read;
         // unread like outlook: sender, subject, date and size bold in the accent colour
-        let ink = if unread { p.accent } else { p.text };
+        let ink = self
+            .rule_ink(m, p)
+            .unwrap_or(if unread { p.accent } else { p.text });
         let cell = || {
             h_flex()
                 .items_center()

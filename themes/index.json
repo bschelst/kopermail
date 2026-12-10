@@ -1,0 +1,68 @@
+{
+  "themes": [
+    {
+      "id": "aurora-fjord",
+      "name": "Aurora Fjord",
+      "author": "Kopermail",
+      "description": "Northern lights over a dark fjord, behind the top bar, the folders and the reader.",
+      "files": [
+        {
+          "name": "aurora-fjord.json",
+          "sha256": "942512b6e84048f3f69af7518fcf238289a6212c1ea7c0d70e1d72cb33c7dddf"
+        },
+        {
+          "name": "aurora-fjord-top.jpg",
+          "sha256": "cf17ddcc560a3ac5f3d5a64d7167a23061773dbd61cae0e33f18172d5766cdac"
+        },
+        {
+          "name": "aurora-fjord-folders.jpg",
+          "sha256": "850bbcbfb7f7a7ff69372cb53de4e31155a6e18e3fec80c2f5873b93dce9e600"
+        },
+        {
+          "name": "aurora-fjord-reader.jpg",
+          "sha256": "3ead23e3f1d5f72392e6138674692dec088c4632630dff31248ee29db7bae310"
+        }
+      ],
+      "preview": {
+        "name": "aurora-fjord-preview.png",
+        "sha256": "ea84ef935915c29af6a1894cc731dc05a7651d6794487db4428c2cc8424dfb58"
+      }
+    },
+    {
+      "id": "harbour-night",
+      "name": "Harbour Night",
+      "author": "Kopermail",
+      "description": "Deep blue and amber, with harbour lights behind the folders.",
+      "files": [
+        {
+          "name": "harbour-night.json",
+          "sha256": "5bffd79b2e1d4b66c86f14ce3a38d6403d1be69d4459938fd3f315eebfdfa1ff"
+        },
+        {
+          "name": "harbour-night-folders.jpg",
+          "sha256": "27d792c1d949ceafd6277ca7c5854fd3378b63743f9a188a1067f1c869304fa3"
+        }
+      ],
+      "preview": {
+        "name": "harbour-night-preview.png",
+        "sha256": "4b3b6c2373b42d33d3679917cfa14e82c2c8574d60a95906a88371811ab914a9"
+      }
+    },
+    {
+      "id": "linen-morning",
+      "name": "Linen Morning",
+      "author": "Kopermail",
+      "description": "Warm paper tones with a calm green accent. Easy on the eyes in daylight.",
+      "files": [
+        {
+          "name": "linen-morning.json",
+          "sha256": "a98b9e98fba1886ef8940137275f6bfe25b41efd9e11b26c84f8f4712774ab0b"
+        }
+      ],
+      "preview": {
+        "name": "linen-morning-preview.png",
+        "sha256": "312ab5e61628f7a9246001b062e7cbe9286734c844ead29eca60c1efcc85100b"
+      }
+    }
+  ]
+}

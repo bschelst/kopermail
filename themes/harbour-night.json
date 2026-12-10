@@ -1,0 +1,19 @@
+{
+  "name": "Harbour Night",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#1b2130",
+    "surface": "#232a3b",
+    "border": "#364057",
+    "text": "#e7eaf0",
+    "muted": "#a9b1c2",
+    "accent": "#e0a458"
+  },
+  "areas": {
+    "rail": { "background": "#141926" },
+    "folders": { "background": "#151a27", "selected": "#2c3850", "image": "harbour-night-folders.jpg", "veil": 0.72 },
+    "list": { "background": "#1b2130", "selected": "#2c3850" },
+    "reader": { "background": "#161b28", "card": "#1f2636" }
+  }
+}

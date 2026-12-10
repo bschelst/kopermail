@@ -16,6 +16,7 @@ mod mention;
 mod emoticon;
 mod table_ops;
 mod pointer;
+mod pic_resize;
 pub(crate) mod spell_lang;
 pub(crate) use spell_lang::SpellLangPicked;
 pub use marker::PopupKey;
@@ -237,6 +238,8 @@ pub struct RichEditor {
     pub(crate) cache: Rc<RefCell<Cache>>,
     pub(crate) version: u64,
     dragging: bool,
+    /// a corner of the selected picture is pulled, see pic_resize.rs
+    resize: Option<pic_resize::PicResize>,
     /// the link under the mouse, see pointer.rs
     hover_link: Option<String>,
     placeholder: &'static str,
@@ -380,6 +383,7 @@ impl RichEditor {
             cache: Rc::default(),
             version: 0,
             dragging: false,
+            resize: None,
             hover_link: None,
             placeholder: "Write your message",
             dark: false,
@@ -1190,6 +1194,11 @@ impl RichEditor {
         // the page around the editor must not move the cursor to the end again
         cx.stop_propagation();
         window.focus(&self.focus, cx);
+        // a handle of the selected picture: pull it bigger or smaller
+        if ev.click_count == 1 && !ev.modifiers.shift && self.start_pic_resize(ev.position) {
+            cx.notify();
+            return;
+        }
         let Some(p) = self.hit(ev.position) else {
             return;
         };
@@ -1234,6 +1243,14 @@ impl RichEditor {
     fn mouse_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         if ev.pressed_button.is_none() {
             self.follow_link(ev.position, cx);
+        }
+        if self.is_resizing() {
+            if ev.pressed_button == Some(MouseButton::Left) {
+                self.resize_to(ev.position, cx);
+            } else {
+                self.end_resize(cx);
+            }
+            return;
         }
         if !self.dragging || ev.pressed_button != Some(MouseButton::Left) {
             self.dragging = false;
@@ -1462,7 +1479,10 @@ impl Render for RichEditor {
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|e, _, _, _| e.dragging = false),
+                cx.listener(|e, _, _, cx| {
+                    e.dragging = false;
+                    e.end_resize(cx);
+                }),
             )
             .child(element::EditorElement::new(cx.entity(), self.placeholder))
             .context_menu({

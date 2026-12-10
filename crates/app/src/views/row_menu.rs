@@ -215,6 +215,14 @@ pub(super) fn row_menu(
                     .on_click(move |_, window, cx| {
                         let _ = t.update(cx, |s, cx| s.create_rule_from_selected(window, cx));
                     })
+            })
+            .item({
+                let t = this.clone();
+                PopupMenuItem::new("Colour mails from this sender...")
+                    .icon(IconName::Paintbrush)
+                    .on_click(move |_, window, cx| {
+                        let _ = t.update(cx, |s, cx| s.colour_rule_from_selected(window, cx));
+                    })
             });
         if tab_ok {
             menu = menu.item(item(

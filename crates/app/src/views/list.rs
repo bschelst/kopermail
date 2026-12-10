@@ -50,6 +50,7 @@ impl Shell {
     }
 
     pub(super) fn message_pane(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let p = &p.area(::settings::ThemeArea::List);
         let list = self.visible_messages();
         let busy = self.fetching_older
             || (self.in_archive() && self.archive.list_loading)
@@ -143,8 +144,8 @@ impl Shell {
                 .child(tab("tab-focused", "Focused", store::Focus::Focused, cx))
                 .child(tab("tab-other", "Other", store::Focus::Other, cx))
         });
-        v_flex()
-            .size_full()
+        let root = v_flex().size_full().bg(p.bg);
+        crate::theme::backdrop(root, ::settings::ThemeArea::List, p, cx)
             .children(tabs)
             .child(self.list_title_row(busy && list.is_empty(), list.len(), p, cx))
             .children(self.search_actions(p, cx))
@@ -332,8 +333,31 @@ impl Shell {
             checked: self.selection.contains(&m.id),
             drag_ids: self.drag_ids(&m.id),
             account: self.all_inboxes_tag(&m.id),
+            tint: self.rule_ink(m, p),
         };
         message_row(i, m, selected, (count, open), &dots, look, face, p, cx).into_any_element()
+    }
+
+    /// The colour of the first colour rule that fits the mail, None without one.
+    /// The rules are made ready once and again only when they change.
+    pub(super) fn rule_ink(&self, m: &MessageSummary, p: &Palette) -> Option<gpui::Hsla> {
+        let rules = &self.settings.mail.colour_rules;
+        if rules.is_empty() {
+            return None;
+        }
+        let set = {
+            let mut cache = self.colour_set.borrow_mut();
+            if cache.as_ref().is_none_or(|(had, _)| had != rules) {
+                let made = crate::colour_rules::ColourRules::new(rules);
+                *cache = Some((rules.clone(), Rc::new(made)));
+            }
+            cache.as_ref().map(|(_, s)| s.clone())?
+        };
+        // All inboxes knows the account of each mail, else it is the open account
+        let owner = self.mail_owner.get(&m.id).unwrap_or(&self.active_id);
+        let dark_list = p.bg.l < 0.5;
+        set.colour_of(m, owner)
+            .map(|c| crate::colour_rules::hsla_of(c, dark_list))
     }
 
     /// All inboxes: name and colour of the account a mail comes from, else nothing.
@@ -562,6 +586,8 @@ struct Face {
     drag_ids: Rc<[String]>,
     /// All inboxes: the account the mail is from, its name and colour
     account: Option<(SharedString, gpui::Hsla)>,
+    /// the colour of a colour rule that fits this mail
+    tint: Option<gpui::Hsla>,
 }
 
 /// The account of a mail in All inboxes: a dot in its colour and its short name.
@@ -641,7 +667,7 @@ fn message_row(
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_color(if unread { p.accent } else { p.text })
+            .text_color(face.tint.unwrap_or(if unread { p.accent } else { p.text }))
             .child(SharedString::from(if m.subject.is_empty() {
                 "(no subject)".to_string()
             } else {
@@ -710,6 +736,7 @@ fn message_row(
                                 .min_w_0()
                                 .truncate()
                                 .when(unread, |d| d.font_weight(FontWeight::BOLD))
+                                .when_some(face.tint, |d, c| d.text_color(c))
                                 .child(SharedString::from(who.clone())),
                         ),
                 )
@@ -758,6 +785,7 @@ fn message_row(
                                 .min_w_0()
                                 .truncate()
                                 .when(unread, |d| d.font_weight(FontWeight::BOLD))
+                                .when_some(face.tint, |d, c| d.text_color(c))
                                 .child(SharedString::from(who.clone())),
                         ),
                     )

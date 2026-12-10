@@ -738,6 +738,12 @@ and a button to clean up now.
   the font for that style is not installed, the other style is used, and Appearance says so.
   A skin tone for hands and people put in from the emoji picker. On Linux, Install next to the
   black and white style fetches its font (Noto Emoji) into your own font folder, no root needed
+- Themes in Settings > Add-ons. A theme gives its own colours to the top bar, the side bar,
+  the ribbon, the folders, the message list and the reader, and can put a picture behind any
+  of them. Install one from the gallery on GitHub or add your own theme file. A theme holds
+  no code. Kopermail refuses colours that are hard to read, redraws every picture as a new
+  PNG and keeps a layer over it so the text stays readable. How to make one:
+  [themes/README.md](themes/README.md)
 
 ### AI
 
@@ -1018,9 +1024,9 @@ Every release on the [Releases page](https://github.com/bschelst/kopermail/relea
 | Platform | Files |
 |---|---|
 | Linux | `.AppImage`, `.deb`, `.rpm`, Arch `.pkg.tar.zst`, `.flatpak`, plain `.tar.gz` |
-| Windows | `-setup.exe` for x64 and ARM64: one click, it installs for your own account without admin rights, adds Start menu and desktop shortcuts and opens Kopermail. Uninstall it under Settings > Apps, your mail and settings stay. Installed like this it updates itself: once a day it looks on GitHub, downloads a new version and puts it in when you close Kopermail (off under Settings > About). Or the `.zip` with `kopermail.exe` (unzip it, then start the exe) |
+| Windows | `-setup.zip` for x64 and ARM64, with the `-setup.exe` in it: one click, it installs for your own account without admin rights, adds Start menu and desktop shortcuts and opens Kopermail. Uninstall it under Settings > Apps, your mail and settings stay. Installed like this it updates itself: once a day it looks on GitHub, downloads a new version and puts it in when you close Kopermail (off under Settings > About). Or the `.zip` with `kopermail.exe` (unzip it, then start the exe) |
 | macOS | `.zip` with `Kopermail.app` (Apple Silicon) |
-| Gateway | `kopermail-gateway-<version>-<os>`: `.tar.gz` for Linux and macOS, for Windows a one-click `-setup.exe` (no admin rights, it opens the setup of the gateway right after, and it updates itself at the next start, off with `updates = false` in the config) or a `.zip` with the `.exe`, both for x64 and ARM64, `.apk` for Android 11 and newer |
+| Gateway | `kopermail-gateway-<version>-<os>`: `.tar.gz` for Linux and macOS, for Windows a one-click `-setup.exe` in a `-setup.zip` (no admin rights, it opens the setup of the gateway right after, and it updates itself at the next start, off with `updates = false` in the config) or a `.zip` with the `.exe`, both for x64 and ARM64, `.apk` for Android 11 and newer |
 | Terminal | `kopermail-tui-<version>-<os>`: `.tar.gz` for Linux and macOS, `.zip` with the `.exe` for Windows x64 |
 
 For the Microsoft session you also need Microsoft Edge, Google Chrome or Chromium. A

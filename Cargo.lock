@@ -160,7 +160,7 @@ dependencies = [
 
 [[package]]
 name = "agents"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "netproxy",
  "reqwest",
@@ -181,6 +181,7 @@ checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
  "const-random",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -331,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "app"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "aes-gcm",
  "agents",
@@ -1670,7 +1671,7 @@ dependencies = [
 
 [[package]]
 name = "cli"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "anyhow",
  "mail",
@@ -2418,7 +2419,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "dav"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "bytes",
  "calcard",
@@ -2665,7 +2666,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users 0.5.3",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2708,7 +2709,7 @@ dependencies = [
 
 [[package]]
 name = "docpreview"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "hayro",
  "libc",
@@ -2877,9 +2878,9 @@ dependencies = [
 
 [[package]]
 name = "email-encoding"
-version = "0.4.3"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f690ae2169f2ceb3f45b28b6fcd8fa16839f2f5c8818546774b9425f5f71004"
+checksum = "3a39e1f97267413d1585683852a5abb1dd99046e53ad175512f193565a1edc2b"
 dependencies = [
  "base64 0.23.1",
  "memchr",
@@ -3049,7 +3050,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3580,7 +3581,7 @@ dependencies = [
 
 [[package]]
 name = "gateway"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "anyhow",
  "argon2",
@@ -3612,7 +3613,7 @@ dependencies = [
 
 [[package]]
 name = "gateway-jni"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "anyhow",
  "gateway",
@@ -5065,7 +5066,7 @@ dependencies = [
 
 [[package]]
 name = "htmldraw"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "anyhow",
  "anyrender",
@@ -5512,7 +5513,7 @@ dependencies = [
 
 [[package]]
 name = "imapmail"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "anyhow",
  "async-imap",
@@ -6025,9 +6026,9 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "lettre"
-version = "0.11.24"
+version = "0.11.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f294f3d7cdb313e578acef7d7727d4e8d897e0fcd0d6d58c19959cec95073f19"
+checksum = "35263186e88019728d6587ceb8f70b0ce8fd1b9eb53de5b0707fbf9aecff237e"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -6353,7 +6354,7 @@ dependencies = [
 
 [[package]]
 name = "mail"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -6512,7 +6513,7 @@ dependencies = [
 
 [[package]]
 name = "mcp"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "anyhow",
  "axum",
@@ -6733,7 +6734,7 @@ dependencies = [
 
 [[package]]
 name = "netproxy"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "reqwest",
  "rustls-platform-verifier",
@@ -6880,7 +6881,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -7589,7 +7590,7 @@ dependencies = [
 
 [[package]]
 name = "outlook-core"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "serde",
 ]
@@ -8030,7 +8031,7 @@ dependencies = [
 
 [[package]]
 name = "pgpmail"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "anyhow",
  "pgp",
@@ -8583,14 +8584,14 @@ dependencies = [
 
 [[package]]
 name = "pst"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "tracing",
 ]
 
 [[package]]
 name = "pstmail"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -8723,7 +8724,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9313,7 +9314,7 @@ dependencies = [
 
 [[package]]
 name = "richtext"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "html5ever 0.27.0",
  "markup5ever_rcdom",
@@ -9627,7 +9628,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9695,7 +9696,7 @@ dependencies = [
  "security-framework 3.7.0",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9984,7 +9985,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.22.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -10132,7 +10133,7 @@ dependencies = [
 
 [[package]]
 name = "session"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -10154,7 +10155,7 @@ dependencies = [
 
 [[package]]
 name = "settings"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "agents",
  "directories",
@@ -10413,7 +10414,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "smimemail"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "aes",
  "anyhow",
@@ -10495,7 +10496,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -10591,7 +10592,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "psm",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -10614,7 +10615,7 @@ dependencies = [
 
 [[package]]
 name = "store"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "outlook-core",
  "rusqlite",
@@ -11207,10 +11208,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -11252,7 +11253,7 @@ dependencies = [
  "parking_lot",
  "rustix 1.1.6",
  "signal-hook",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -11879,7 +11880,7 @@ dependencies = [
 
 [[package]]
 name = "tui"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "agents",
  "anyhow",
@@ -11942,7 +11943,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -12300,7 +12301,7 @@ dependencies = [
 
 [[package]]
 name = "vault"
-version = "0.4.63"
+version = "0.4.69"
 dependencies = [
  "argon2",
  "keyring",
@@ -13057,7 +13058,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -13766,7 +13767,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -14451,7 +14452,7 @@ dependencies = [
  "memchr",
  "nix 0.32.0",
  "typed-path",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
  "zeroize",
  "zopfli",
 ]

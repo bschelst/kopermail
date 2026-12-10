@@ -26,7 +26,9 @@ impl Border {
     }
 }
 
+/// the sizes in the Size menu, a pulled corner gives any size from MIN_SCALE up
 pub const SCALES: [u8; 4] = [25, 50, 75, 100];
+pub const MIN_SCALE: u8 = 1;
 pub const DEFAULT_BORDER_COLOR: u32 = 0x808080;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -38,7 +40,7 @@ pub struct ImageFx {
     /// raised 3d frame
     pub bevel: bool,
     pub rounded: bool,
-    /// percent of its own width, one of SCALES
+    /// percent of its own width, MIN_SCALE..=100
     pub scale: u8,
 }
 
@@ -114,7 +116,7 @@ impl ImageFx {
                         fx.border_color = c;
                     } else if let Some(z) = part.strip_prefix('z')
                         && let Ok(z) = z.parse::<u8>()
-                        && SCALES.contains(&z)
+                        && (MIN_SCALE..=100).contains(&z)
                     {
                         fx.scale = z;
                     }
@@ -151,7 +153,9 @@ mod tests {
     #[test]
     fn junk_is_no_format() {
         assert_eq!(ImageFx::from_attr(""), None);
-        assert_eq!(ImageFx::from_attr("z33;cxyz;b9;javascript:x"), None);
+        assert_eq!(ImageFx::from_attr("z0;z101;z999;cxyz;b9;javascript:x"), None);
+        // a pulled corner gives any size, not only the menu ones
+        assert_eq!(ImageFx::from_attr("z33").map(|f| f.scale), Some(33));
         assert_eq!(ImageFx::from_attr(&"s;".repeat(40)), None);
         // a bad colour keeps the default, the rest stays
         let fx = ImageFx::from_attr("b1;cnothex").unwrap();

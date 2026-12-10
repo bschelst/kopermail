@@ -99,7 +99,7 @@ impl Shell {
                     if clean {
                         shell
                             .synced_this_run
-                            .insert(synced_id, chrono::Utc::now().timestamp());
+                            .insert(synced_id.clone(), chrono::Utc::now().timestamp());
                     }
                     shell.fill_short_list(cx);
                     // imap and pop: Focused/Other and the rules of this app on the new mail
@@ -107,7 +107,7 @@ impl Shell {
                     shell.after_local_sync(&open, cx);
                     shell.notify_new_mail(since, cx);
                     if let Some(counts) = reacted {
-                        shell.check_sent_reactions(counts, cx);
+                        shell.check_sent_reactions(counts, &synced_id, cx);
                     }
                     shell.auto_cleanup(cx);
                     // offline folders: what came new is fetched whole

@@ -144,6 +144,8 @@ pub struct Shell {
     pub folder_filter: Entity<InputState>,
     /// the filter above the folder table of Settings > Mailbox on the server
     pub storage_filter: Entity<InputState>,
+    /// the search on the Add-ons page
+    pub addon_filter: Entity<InputState>,
     /// the filter box shown, from the search button in the account header
     pub folder_filter_open: bool,
     /// Some while a search is active, the list then shows these instead of the folder
@@ -158,6 +160,11 @@ pub struct Shell {
     pub(crate) list_state: gpui::ListState,
     /// (folder or search, entries) of the list last frame, a change measures again
     pub(crate) list_shape: std::cell::Cell<(u64, u64)>,
+    /// the open editor of Settings > Colour rules
+    pub(crate) colour_edit: Option<crate::settings::ColourEdit>,
+    /// the colour rules ready to match, made again when they change
+    pub(crate) colour_set:
+        std::cell::RefCell<Option<(Vec<settings::ColourRule>, std::rc::Rc<crate::colour_rules::ColourRules>)>>,
     /// the picked mails as a drag takes them, made once per frame by the list
     pub(crate) drag_cache: std::cell::RefCell<Option<std::rc::Rc<[String]>>>,
     /// the plain text body as the reader shows it, kept so a frame does not copy it
@@ -315,6 +322,8 @@ pub struct Shell {
     pub snippet_edit: Option<crate::settings::SnippetEdit>,
     /// the background picture of the top bar, made from the setting
     pub header_image: Option<std::sync::Arc<gpui::Image>>,
+    /// the theme files and the gallery on github (Settings > Appearance)
+    pub themes: crate::theme_files::ThemesState,
     /// date groups folded in the message list
     pub collapsed_groups: std::collections::HashSet<String>,
     /// the Filter and sort menus above the list
@@ -344,6 +353,8 @@ pub struct Shell {
     pub(crate) pane_ui: crate::views::pane_grip::PaneUi,
     /// the notifications panel of the bell is open, and what it shows
     pub bell_panel: bool,
+    /// the search operators panel, the question mark beside the search box opens it
+    pub search_help_open: bool,
     pub bell_filter: crate::bell::BellFilter,
     /// the other accounts with their folder tree open in the pane
     pub others_open: std::collections::HashSet<String>,
@@ -517,6 +528,12 @@ impl Shell {
             }
         })
         .detach();
+        let addon_filter = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Search add-ons")
+                .clean_on_escape()
+        });
+        cx.observe(&addon_filter, |_, _, cx| cx.notify()).detach();
         let subscription =
             cx.subscribe_in(&search, window, |this, state, ev: &InputEvent, _, cx| {
                 let text = state.read(cx).value().to_string();
@@ -606,6 +623,7 @@ impl Shell {
             account_menu_search,
             folder_filter,
             storage_filter,
+            addon_filter,
             folder_filter_open: false,
             search_results: None,
             search_ticket: Default::default(),
@@ -613,6 +631,8 @@ impl Shell {
             search_reader: Default::default(),
             list_state: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(600.)),
             list_shape: Default::default(),
+            colour_set: Default::default(),
+            colour_edit: None,
             drag_cache: Default::default(),
             plain_body: Default::default(),
             list_limit: PAGE,
@@ -698,6 +718,7 @@ impl Shell {
             saving_files: Default::default(),
             snippet_edit: None,
             header_image: None,
+            themes: crate::theme_files::ThemesState::default(),
             collapsed_groups: Default::default(),
             list_filter: Default::default(),
             list_sort: Default::default(),
@@ -722,6 +743,7 @@ impl Shell {
             folder_pane_size: Default::default(),
             pane_ui: Default::default(),
             bell_panel: false,
+            search_help_open: false,
             bell_filter: Default::default(),
             server_search: false,
             server_searching: None,
@@ -1689,10 +1711,39 @@ fn picture_format(head: &[u8]) -> Option<image::ImageFormat> {
 /// first: a plain file, not too big, a real png, jpeg or gif by its bytes (not its
 /// name), and not too many pixels, before the whole picture is decoded.
 fn make_header_strip(src: &std::path::Path, target: &std::path::Path) -> anyhow::Result<()> {
-    use std::io::Read as _;
     const W: u32 = 1920;
     const H: u32 = 120;
-    let meta = std::fs::metadata(src)?;
+    let img = decode_checked_picture(src)?;
+    let scaled = img.resize_to_fill(W, H, image::imageops::FilterType::Lanczos3);
+    if let Some(dir) = target.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    scaled.save_with_format(target, image::ImageFormat::Png)?;
+    Ok(())
+}
+
+/// A picture from outside (the user, a theme), decoded with care: a plain file (no
+/// link), not too big, a real png, jpeg or gif by its bytes (not its name), and not too
+/// many pixels, before the whole picture is decoded. The caller saves it again as a
+/// new png, only that one is ever shown.
+pub(crate) fn decode_checked_picture(src: &std::path::Path) -> anyhow::Result<image::DynamicImage> {
+    decode_with_limits(src, MAX_PICTURE_SIDE, 256 * 1024 * 1024)
+}
+
+/// A theme picture comes from a stranger and is made small anyway: a lower roof, so a
+/// gallery full of big pictures can not push the laptop into swap (4000 px is 64 MB
+/// of pixels at most)
+pub(crate) fn decode_theme_picture(src: &std::path::Path) -> anyhow::Result<image::DynamicImage> {
+    decode_with_limits(src, 4000, 96 * 1024 * 1024)
+}
+
+fn decode_with_limits(
+    src: &std::path::Path,
+    side: u32,
+    alloc: u64,
+) -> anyhow::Result<image::DynamicImage> {
+    use std::io::Read as _;
+    let meta = std::fs::symlink_metadata(src)?;
     if !meta.is_file() {
         anyhow::bail!("that is no normal file");
     }
@@ -1706,19 +1757,13 @@ fn make_header_strip(src: &std::path::Path, target: &std::path::Path) -> anyhow:
     let mut reader = image::ImageReader::open(src)?;
     reader.set_format(format);
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_PICTURE_SIDE);
-    limits.max_image_height = Some(MAX_PICTURE_SIDE);
-    limits.max_alloc = Some(256 * 1024 * 1024);
+    limits.max_image_width = Some(side);
+    limits.max_image_height = Some(side);
+    limits.max_alloc = Some(alloc);
     reader.limits(limits);
-    let img = reader
+    reader
         .decode()
-        .map_err(|e| anyhow::anyhow!("the picture can not be read ({e})"))?;
-    let scaled = img.resize_to_fill(W, H, image::imageops::FilterType::Lanczos3);
-    if let Some(dir) = target.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    scaled.save_with_format(target, image::ImageFormat::Png)?;
-    Ok(())
+        .map_err(|e| anyhow::anyhow!("the picture can not be read ({e})"))
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@
 
 use gpui::{
     Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement as _, ParentElement, Styled,
-    StatefulInteractiveElement as _, div, px, relative,
+    StatefulInteractiveElement as _, div, prelude::FluentBuilder as _, px, relative,
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::assets::IconName;
@@ -269,13 +269,30 @@ impl Shell {
                         .items_center()
                         .child(gpui_kit::component::Icon::new(icon).size(px(16.)).text_color(p.text))
                         .child(
-                            div()
+                            // the parents grey in front, so two "new" folders are not the
+                            // same; when it is to long the path gives way, not the name
+                            h_flex()
                                 .min_w_0()
-                                .truncate()
                                 .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child(f.name.clone()),
+                                .when(!f.path.is_empty(), |d| {
+                                    d.child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_color(p.muted)
+                                            .child(format!("{} /", f.path)),
+                                    )
+                                    .child(div().flex_none().w(px(4.)))
+                                })
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .max_w(px(320.))
+                                        .truncate()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.text)
+                                        .child(f.name.clone()),
+                                ),
                         ),
                 )
                 .child(cell(SIZE_W, p).child(human_size(f.bytes)))

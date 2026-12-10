@@ -27,7 +27,7 @@ const TODO_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// The call got lost because the session loaded outlook again (token over), not
 /// because to do refused: worth one more try.
-fn session_reloading(e: &anyhow::Error) -> bool {
+pub(crate) fn session_reloading(e: &anyhow::Error) -> bool {
     let text = format!("{e:#}");
     ["navigated or closed", "did not finish loading", "the token is over"]
         .iter()

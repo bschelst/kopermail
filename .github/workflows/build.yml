@@ -559,12 +559,13 @@ jobs:
           done
           take_zip dist/kopermail-gateway-windows-amd64/kopermail-gateway.exe "release/kopermail-gateway-$ver-windows-amd64.zip" "gateway-windows-amd64"
           take_zip dist/kopermail-gateway-windows-arm64/kopermail-gateway.exe "release/kopermail-gateway-$ver-windows-arm64.zip" "gateway-windows-arm64"
-          # the windows installers, two per architecture (mail program and gateway)
+          # the windows installers, two per architecture (mail program and gateway). Also
+          # in a zip: browsers and smartscreen block a bare unsigned setup.exe from the web
           for arch in amd64 arm64; do
-            take "dist/kopermail-installers-windows-$arch/kopermail-$ver-windows-$arch-setup.exe" \
-              "release/kopermail-$ver-windows-$arch-setup.exe" "installer-windows-$arch"
-            take "dist/kopermail-installers-windows-$arch/kopermail-gateway-$ver-windows-$arch-setup.exe" \
-              "release/kopermail-gateway-$ver-windows-$arch-setup.exe" "gateway-installer-windows-$arch"
+            take_zip "dist/kopermail-installers-windows-$arch/kopermail-$ver-windows-$arch-setup.exe" \
+              "release/kopermail-$ver-windows-$arch-setup.zip" "installer-windows-$arch"
+            take_zip "dist/kopermail-installers-windows-$arch/kopermail-gateway-$ver-windows-$arch-setup.exe" \
+              "release/kopermail-gateway-$ver-windows-$arch-setup.zip" "gateway-installer-windows-$arch"
           done
           # the update feed of the installed copies: per program and cpu a releases json
           # and the package it names (the windows build gave them their final names)

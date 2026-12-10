@@ -730,6 +730,9 @@ pub struct Appearance {
     pub shade: Shade,
     /// id of a color scheme, unknown ids fall back to the default in the ui
     pub scheme: String,
+    /// a theme file of the user (id = file name in the themes folder), it goes over
+    /// the shade and the scheme. None or a file that is gone: the normal look
+    pub theme: Option<String>,
     pub font_size: f32,
     pub compact: bool,
     /// a picture behind the top bar, like the themes of outlook on the web
@@ -765,6 +768,7 @@ impl Default for Appearance {
         Self {
             shade: Shade::System,
             scheme: "rusty".into(),
+            theme: None,
             font_size: 14.0,
             compact: false,
             header_image: None,
@@ -862,6 +866,9 @@ pub struct Mail {
     /// contact groups: one name in To, Cc or Bcc for a few people
     #[serde(default)]
     pub contact_groups: Vec<crate::ContactGroup>,
+    /// mails that fit a rule get a own colour in the list, like outlook conditional formatting
+    #[serde(default)]
+    pub colour_rules: Vec<crate::ColourRule>,
     /// other From addresses per account id (aliases, send as)
     #[serde(default)]
     pub send_from: std::collections::BTreeMap<String, Vec<String>>,
@@ -1020,6 +1027,7 @@ impl Default for Mail {
             compose_dark_page: true,
             cookies: String::new(),
             contact_groups: Vec::new(),
+            colour_rules: Vec::new(),
             send_from: Default::default(),
             auto_copies: Default::default(),
             emoticons: true,
@@ -1161,6 +1169,7 @@ impl Mail {
             template_defaults,
             cookies: crate::folder_prefs::clean_cookies(self.cookies),
             contact_groups: crate::clean_groups(self.contact_groups),
+            colour_rules: crate::clean_colour_rules(self.colour_rules),
             send_from: crate::clean_senders(self.send_from),
             auto_copies: crate::clean_auto_copies(self.auto_copies),
             ..self
@@ -1567,6 +1576,12 @@ impl Settings {
                 font_size,
                 scheme,
                 title: self.appearance.title.as_deref().and_then(clean_title),
+                // only a clean id, it becomes a file name in the themes folder
+                theme: self
+                    .appearance
+                    .theme
+                    .clone()
+                    .filter(|t| crate::theme_id(t).as_deref() == Some(t.as_str())),
                 ..self.appearance
             },
             mail: self.mail.sanitized(),

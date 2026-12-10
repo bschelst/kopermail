@@ -1,0 +1,19 @@
+{
+  "name": "Linen Morning",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#f6f2ea",
+    "surface": "#fffdf8",
+    "border": "#ddd5c6",
+    "text": "#2a2723",
+    "muted": "#6b645a",
+    "accent": "#2f6f5e"
+  },
+  "areas": {
+    "rail": { "background": "#ece5d8" },
+    "folders": { "background": "#f0eadf", "selected": "#dfe9e3" },
+    "list": { "selected": "#e3ede8" },
+    "reader": { "background": "#f6f2ea", "card": "#ffffff" }
+  }
+}

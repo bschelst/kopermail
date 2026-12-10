@@ -13,18 +13,23 @@ use super::RichEditor;
 impl RichEditor {
     /// a selection drag is on now
     pub fn is_dragging(&self) -> bool {
-        self.dragging
+        self.dragging || self.is_resizing()
     }
 
     /// The drag ended outside the text.
     pub fn end_drag(&mut self, cx: &mut Context<Self>) {
         self.dragging = false;
+        self.end_resize(cx);
         cx.notify();
     }
 
     /// The end of the selection to the point under the mouse (a window point, also
     /// above or below the text: the nearest line).
     pub fn drag_head_to(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.is_resizing() {
+            self.resize_to(at, cx);
+            return;
+        }
         if !self.dragging {
             return;
         }

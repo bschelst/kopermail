@@ -1,0 +1,22 @@
+{
+  "name": "Aurora Fjord",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#0f1620",
+    "surface": "#16202b",
+    "border": "#2a3a48",
+    "text": "#e6f1f2",
+    "muted": "#9fb3bb",
+    "accent": "#5fe0b5",
+    "on_accent": "#06231a"
+  },
+  "areas": {
+    "top_bar": { "background": "#0a1019", "image": "aurora-fjord-top.jpg", "veil": 0.6 },
+    "rail": { "background": "#0b111a" },
+    "ribbon": { "background": "#111a24" },
+    "folders": { "background": "#0b121b", "selected": "#1d3340", "image": "aurora-fjord-folders.jpg", "veil": 0.62 },
+    "list": { "background": "#0f1620", "selected": "#1d3340" },
+    "reader": { "background": "#0d141d", "card": "#152029", "image": "aurora-fjord-reader.jpg", "veil": 0.86 }
+  }
+}

@@ -34,8 +34,39 @@ pub(crate) const BAR_PARTS: usize = 3;
 pub(crate) struct FolderUse {
     pub id: String,
     pub name: String,
+    /// the parent folders, "Postvak IN / BT", empty for a folder at the top
+    pub path: String,
     pub bytes: u64,
     pub count: u32,
+}
+
+impl FolderUse {
+    /// path and name together, for the filter, the sort and the bar
+    pub(crate) fn full_name(&self) -> String {
+        if self.path.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{} / {}", self.path, self.name)
+        }
+    }
+}
+
+/// The parents of a folder from the top down, joined with " / ". A loop or a too deep
+/// tree stops, so bad data of the server can not hang the page.
+fn parent_path(id: &str, folders: &[Folder]) -> String {
+    let mut names = Vec::new();
+    let mut seen = std::collections::HashSet::from([id]);
+    let mut at = folders.iter().find(|f| f.id == id).and_then(|f| f.parent_id.as_deref());
+    while let Some(pid) = at {
+        if names.len() >= 32 || !seen.insert(pid) {
+            break;
+        }
+        let Some(parent) = folders.iter().find(|f| f.id == pid) else { break };
+        names.push(parent.name.as_str());
+        at = parent.parent_id.as_deref();
+    }
+    names.reverse();
+    names.join(" / ")
 }
 
 /// The mailbox on the server: in use, the quota when known, the folders biggest first.
@@ -84,7 +115,7 @@ impl TableView {
     }
 }
 
-/// The rows to show: filtered on the name (no case), sorted, and how many matched.
+/// The rows to show: filtered on the path and name (no case), sorted, and how many matched.
 pub(crate) fn table_rows<'a>(
     folders: &'a [FolderUse],
     filter: &str,
@@ -93,11 +124,13 @@ pub(crate) fn table_rows<'a>(
     let needle = filter.trim().to_lowercase();
     let mut rows: Vec<&FolderUse> = folders
         .iter()
-        .filter(|f| needle.is_empty() || f.name.to_lowercase().contains(&needle))
+        // on the whole path, so "bt" also finds the folders under BT
+        .filter(|f| needle.is_empty() || f.full_name().to_lowercase().contains(&needle))
         .collect();
     rows.sort_by(|a, b| {
         let o = match view.by {
-            SortBy::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            // on the path: subfolders stay right under their parent, like a tree
+            SortBy::Name => a.full_name().to_lowercase().cmp(&b.full_name().to_lowercase()),
             SortBy::Size => a.bytes.cmp(&b.bytes),
             SortBy::Count => a.count.cmp(&b.count),
         };
@@ -150,27 +183,13 @@ pub(crate) fn join(sizes: &[(String, u64)], folders: &[Folder]) -> Vec<FolderUse
             Some(FolderUse {
                 id: id.clone(),
                 name: f.name.clone(),
+                path: parent_path(id, folders),
                 bytes: *bytes,
                 count: f.total,
             })
         })
         .collect();
-    // more folders with the same name (a "new" in two places): the parent in front
-    let mut names: HashMap<String, usize> = HashMap::new();
-    for f in &out {
-        *names.entry(f.name.clone()).or_default() += 1;
-    }
-    for f in out.iter_mut().filter(|f| names.get(&f.name).is_some_and(|n| *n > 1)) {
-        let parent = folders
-            .iter()
-            .find(|x| x.id == f.id)
-            .and_then(|x| x.parent_id.as_ref())
-            .and_then(|pid| folders.iter().find(|x| &x.id == pid));
-        if let Some(parent) = parent {
-            f.name = format!("{} / {}", parent.name, f.name);
-        }
-    }
-    out.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
+    out.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.full_name().cmp(&b.full_name())));
     out
 }
 
@@ -181,7 +200,7 @@ pub(crate) fn bar_parts(u: &Usage) -> Vec<(Option<String>, u64)> {
         .iter()
         .filter(|f| f.bytes > 0)
         .take(BAR_PARTS)
-        .map(|f| (Some(f.name.clone()), f.bytes))
+        .map(|f| (Some(f.full_name()), f.bytes))
         .collect();
     let named: u64 = parts.iter().map(|(_, b)| *b).sum();
     let rest = u.used.saturating_sub(named);
@@ -429,18 +448,59 @@ mod tests {
     }
 
     #[test]
-    fn same_names_get_the_parent_in_front() {
-        let mut a = folder("a", "new", 1);
-        a.parent_id = Some("bt".into());
-        let folders = [folder("bt", "BT", 1), a, folder("b", "new", 1)];
-        let sizes = [("a".into(), 2), ("b".into(), 1), ("bt".into(), 3)];
-        let names: Vec<String> = join(&sizes, &folders).into_iter().map(|f| f.name).collect();
-        assert_eq!(names, ["BT", "BT / new", "new"]);
+    fn every_folder_gets_its_whole_path() {
+        let under = |id: &str, name: &str, parent: &str| {
+            let mut f = folder(id, name, 1);
+            f.parent_id = Some(parent.into());
+            f
+        };
+        let folders = [
+            folder("in", "Postvak IN", 1),
+            under("bt", "BT", "in"),
+            under("a", "new", "bt"),
+            folder("b", "new", 1),
+        ];
+        let sizes = [("a".into(), 2), ("b".into(), 1), ("bt".into(), 3), ("in".into(), 4)];
+        let got: Vec<String> = join(&sizes, &folders).iter().map(FolderUse::full_name).collect();
+        assert_eq!(got, ["Postvak IN", "Postvak IN / BT", "Postvak IN / BT / new", "new"]);
+        // the name self stays the leaf, the path is apart (grey on the page)
+        let deep = join(&sizes, &folders).into_iter().find(|f| f.id == "a").unwrap();
+        assert_eq!((deep.name.as_str(), deep.path.as_str()), ("new", "Postvak IN / BT"));
+    }
+
+    #[test]
+    fn a_parent_loop_does_not_hang() {
+        let mut a = folder("a", "A", 1);
+        a.parent_id = Some("b".into());
+        let mut b = folder("b", "B", 1);
+        b.parent_id = Some("a".into());
+        assert_eq!(parent_path("a", &[a, b]), "B");
+    }
+
+    #[test]
+    fn the_filter_finds_folders_under_a_parent() {
+        let f = |n: &str, path: &str| FolderUse {
+            id: n.into(),
+            name: n.into(),
+            path: path.into(),
+            bytes: 1,
+            count: 1,
+        };
+        let all = [f("new", "BT"), f("new2", ""), f("BT", "")];
+        let (rows, total) = table_rows(&all, "bt", TableView::default());
+        assert_eq!(total, 2);
+        assert!(rows.iter().all(|r| r.full_name().to_lowercase().contains("bt")));
     }
 
     #[test]
     fn the_table_filters_sorts_and_pages() {
-        let f = |n: &str, b: u64, c: u32| FolderUse { id: n.into(), name: n.into(), bytes: b, count: c };
+        let f = |n: &str, b: u64, c: u32| FolderUse {
+            id: n.into(),
+            name: n.into(),
+            path: String::new(),
+            bytes: b,
+            count: c,
+        };
         let all: Vec<FolderUse> = (0..30).map(|i| f(&format!("f{i:02}"), i, 30 - i as u32)).collect();
         let (rows, total) = table_rows(&all, "", TableView::default());
         assert_eq!((rows.len(), total, rows[0].name.as_str()), (PAGE_ROWS, 30, "f29"));
@@ -461,7 +521,13 @@ mod tests {
 
     #[test]
     fn the_bar_has_the_biggest_and_the_rest_as_other() {
-        let f = |n: &str, b: u64| FolderUse { id: n.into(), name: n.into(), bytes: b, count: 1 };
+        let f = |n: &str, b: u64| FolderUse {
+            id: n.into(),
+            name: n.into(),
+            path: String::new(),
+            bytes: b,
+            count: 1,
+        };
         let u = Usage {
             used: 1000,
             limit: None,

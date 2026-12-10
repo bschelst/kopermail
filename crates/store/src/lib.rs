@@ -770,6 +770,53 @@ impl Store {
         if prefix.is_empty() {
             return Ok(Vec::new());
         }
+        let limit = limit.clamp(1, MAX_SUGGESTIONS);
+        // who you wrote to first, like outlook. Before only senders came from the
+        // cache, someone you only mailed was only found by the server, and that one
+        // came late or not at all
+        let mut out = self.sent_to_matches(prefix, limit)?;
+        let mut seen: std::collections::HashSet<String> =
+            out.iter().map(|l| suggestion_key(l)).collect();
+        for l in self.sender_matches(prefix, limit)? {
+            if out.len() >= limit as usize {
+                break;
+            }
+            if seen.insert(suggestion_key(&l)) {
+                out.push(l);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The To people of the Sent Items (rank 2 of the sync) that fit the typed part,
+    /// newest mail first.
+    fn sent_to_matches(&self, prefix: &str, limit: u32) -> Result<Vec<String>> {
+        let any = format!("%{}%", like_escape(prefix));
+        let mut st = self.conn.prepare(
+            "SELECT recipients FROM messages
+             WHERE folder_id IN (SELECT id FROM folders WHERE rank = 2)
+               AND recipients LIKE ?1 ESCAPE '\\'
+             ORDER BY received DESC LIMIT 200",
+        )?;
+        let rows = st.query_map(params![any], |r| r.get::<_, String>(0))?;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for line in rows {
+            for one in line?.split("; ") {
+                let one = one.trim();
+                if !recipient_fits(one, prefix) || !seen.insert(suggestion_key(one)) {
+                    continue;
+                }
+                out.push(one.to_owned());
+                if out.len() >= limit as usize {
+                    return Ok(out);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn sender_matches(&self, prefix: &str, limit: u32) -> Result<Vec<String>> {
         let escaped = like_escape(prefix);
         let starts = format!("{escaped}%");
         let words = format!("% {escaped}%");
@@ -779,7 +826,6 @@ impl Store {
                OR sender LIKE ?1 ESCAPE '\\' OR sender LIKE ?2 ESCAPE '\\')
              GROUP BY lower(from_address) ORDER BY last DESC LIMIT ?3",
         )?;
-        let limit = limit.clamp(1, MAX_SUGGESTIONS);
         let rows = st.query_map(params![starts, words, limit], |r| {
             let name: String = r.get(0)?;
             let addr: String = r.get(1)?;
@@ -1185,9 +1231,79 @@ fn like_escape(s: &str) -> String {
         .replace('_', "\\_")
 }
 
+/// "Name <address>" or a bare address split, the address lower case
+fn split_recipient(line: &str) -> (&str, String) {
+    match line.rsplit_once('<') {
+        Some((name, rest)) if rest.ends_with('>') => (
+            name.trim(),
+            rest.trim_end_matches('>').trim().to_ascii_lowercase(),
+        ),
+        _ => ("", line.trim().to_ascii_lowercase()),
+    }
+}
+
+/// the address of a suggestion line, so one person comes only once
+fn suggestion_key(line: &str) -> String {
+    split_recipient(line).1
+}
+
+/// same rule as the senders: the address starts with it, or a word of the name does
+fn recipient_fits(line: &str, prefix: &str) -> bool {
+    let (name, addr) = split_recipient(line);
+    let p = prefix.to_lowercase();
+    if !addr.contains('@') {
+        return false;
+    }
+    addr.starts_with(&p)
+        || name
+            .to_lowercase()
+            .split_whitespace()
+            .any(|w| w.starts_with(&p))
+        || name.to_lowercase().starts_with(&p)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn people_you_wrote_to_come_first_in_the_suggestions() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.upsert_folders(&[
+            Folder {
+                id: "in".into(),
+                name: "Inbox".into(),
+                ..Default::default()
+            },
+            Folder {
+                id: "sent".into(),
+                name: "Sent Items".into(),
+                ..Default::default()
+            },
+        ])
+        .unwrap();
+        s.set_folder_ranks(&[("in".into(), 0), ("sent".into(), 2)])
+            .unwrap();
+        let mut a = msg("a", 10);
+        a.folder_id = "in".into();
+        a.from = "Andy Matthews".into();
+        a.from_address = "andy.matthews@x.example".into();
+        let mut b = msg("b", 5);
+        b.folder_id = "sent".into();
+        b.to = "matt.burrows@y.example; Mayur Chauhan <mayur@x.example>".into();
+        s.upsert_messages(&[a, b]).unwrap();
+        let got = s.suggest_addresses("matt", 6).unwrap();
+        assert_eq!(
+            got,
+            ["matt.burrows@y.example", "Andy Matthews <andy.matthews@x.example>"]
+        );
+        assert_eq!(
+            s.suggest_addresses("mayur", 6).unwrap(),
+            ["Mayur Chauhan <mayur@x.example>"]
+        );
+        // a word in the middle of a address is no hit, like by the senders
+        assert!(s.suggest_addresses("burrows", 6).unwrap().is_empty());
+    }
 
     fn msg(id: &str, received: i64) -> MessageSummary {
         MessageSummary {

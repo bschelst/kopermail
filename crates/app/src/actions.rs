@@ -16,6 +16,9 @@ use session::SessionHandle;
 use crate::pending::Change;
 use crate::state::Shell;
 
+/// waking a parked outlook tab takes 2-3 s (log), then the second try of a open
+const OPEN_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
+
 impl Shell {
     /// Run a server call on the tokio runtime, report a failure in the status bar.
     pub(crate) fn server<T, Fut>(
@@ -204,7 +207,14 @@ impl Shell {
                     "Opening the message",
                     move |h| async move {
                         let t = std::time::Instant::now();
-                        let body = mail::fetch_body(&h, &mid).await;
+                        let mut body = mail::fetch_body(&h, &mid).await;
+                        if body.as_ref().is_err_and(crate::todo::session_reloading) {
+                            // the parked tab woke up (or outlook loaded again) right on the
+                            // click, the call got lost in the navigate: once more when it is back
+                            tracing::info!("mail text lost in a page load, trying again");
+                            tokio::time::sleep(OPEN_RETRY_AFTER).await;
+                            body = mail::fetch_body(&h, &mid).await;
+                        }
                         tracing::info!("mail text fetched in {} ms", t.elapsed().as_millis());
                         body
                     },

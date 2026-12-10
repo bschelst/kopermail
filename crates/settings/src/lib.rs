@@ -13,6 +13,7 @@ mod folder_prefs;
 mod gateways;
 mod list_columns;
 mod contact_groups;
+mod colour_rules;
 mod local_rules;
 mod model;
 mod net_folders;
@@ -26,6 +27,7 @@ mod smime;
 mod sync_plan;
 mod templates;
 mod translate;
+mod user_theme;
 
 use std::fs;
 use std::io::Write;
@@ -40,6 +42,7 @@ pub use folder_prefs::*;
 pub use gateways::*;
 pub use list_columns::*;
 pub use contact_groups::*;
+pub use colour_rules::*;
 pub use local_rules::*;
 pub use model::*;
 pub use net_folders::*;
@@ -53,6 +56,7 @@ pub use smime::*;
 pub use sync_plan::*;
 pub use templates::*;
 pub use translate::*;
+pub use user_theme::*;
 
 const FILE_NAME: &str = "settings.json";
 

@@ -133,7 +133,9 @@ impl Shell {
                 |_, _, _, _| {},
             )
             .w_full()
-            .h(gpui::px(0.)),
+            .h(gpui::px(0.))
+            // a measure only, it may not push the rest down with a gap of its own
+            .mb(gpui::px(-8.)),
         );
         if view.needs_redraw(self.reader_width.get()) {
             let allow = view.key.as_ref().is_some_and(|k| k.1);
@@ -189,7 +191,10 @@ impl Shell {
                     })),
             );
         }
-        col = col.child(bar);
+        // a empty bar gave a gap of air above the mail
+        if view.blocked || view.text_only {
+            col = col.child(bar);
+        }
         // a translation (DeepL / LibreTranslate) takes the place of the mail
         if let Some((t, instead)) = self.translated_block(p, cx) {
             if instead {
@@ -648,6 +653,7 @@ impl Shell {
 
     /// The open mail, with the AI panel at its right when that is open.
     pub(super) fn reader_pane(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let p = &p.area(::settings::ThemeArea::Reader);
         // the pane measured also without an open mail: the mails drawn ahead need it
         let pane_cell = self.reader_pane_w.clone();
         let body = self.reader_body(p, cx).relative().child(
@@ -674,11 +680,10 @@ impl Shell {
 
     fn reader_body(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         if self.selection.len() > 1 {
-            return v_flex()
-                .size_full()
+            let root = v_flex().size_full().bg(p.bg);
+            return crate::theme::backdrop(root, ::settings::ThemeArea::Reader, p, cx)
                 .items_center()
                 .justify_center()
-                .bg(p.bg)
                 .text_color(p.muted)
                 .child(format!("{} messages selected", self.selection.len()))
                 .child(div().text_sm().child(
@@ -687,12 +692,11 @@ impl Shell {
         }
         let Some(m) = self.selected().cloned() else {
             // the empty pane: the logo of the app over the hint, a bit faded
-            return v_flex()
-                .size_full()
+            let root = v_flex().size_full().bg(p.bg);
+            return crate::theme::backdrop(root, ::settings::ThemeArea::Reader, p, cx)
                 .items_center()
                 .justify_center()
                 .gap_4()
-                .bg(p.bg)
                 .text_color(p.muted)
                 .child(crate::ui::glowing_logo("empty-logo", EMPTY_LOGO, p.accent))
                 .child("Select a message to read it");
@@ -735,8 +739,9 @@ impl Shell {
                 )
             });
         // like outlook: the subject on top, the sender and the mail in a card under it
+        // gap_2: the bars (external sender, pictures) sat with a lot of air between
         let mut content = v_flex()
-            .gap_4()
+            .gap_2()
             .p_5()
             .bg(p.surface)
             .border_1()
@@ -894,9 +899,8 @@ impl Shell {
 
         // the find bar stays above the mail: inside the scroll it went out of view as
         // soon as a hit further down was shown
-        v_flex()
-            .size_full()
-            .bg(p.bg)
+        let root = v_flex().size_full().bg(p.bg);
+        crate::theme::backdrop(root, ::settings::ThemeArea::Reader, p, cx)
             .children(self.find_bar(p, cx).map(|bar| {
                 div()
                     .flex_none()

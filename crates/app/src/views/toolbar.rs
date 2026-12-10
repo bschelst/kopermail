@@ -69,6 +69,7 @@ impl Shell {
 
     /// The ribbon of the main window, like the new outlook: Home, View, Help.
     pub(super) fn toolbar(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let p = &p.area(::settings::ThemeArea::Ribbon);
         let mut tabs = ribbon::tabs(p)
             .child(self.folder_pane_toggle(cx))
             .child(self.file_menu(true, cx))
@@ -103,10 +104,8 @@ impl Shell {
         };
         // the next meeting at the right of the tabs, like outlook
         let tabs = tabs.child(div().flex_1()).children(next);
-        v_flex()
-            .bg(p.surface)
-            .border_b_1()
-            .border_color(p.border)
+        let root = v_flex().bg(p.surface).border_b_1().border_color(p.border);
+        crate::theme::backdrop(root, ::settings::ThemeArea::Ribbon, p, cx)
             .child(tabs)
             .child(strip)
     }

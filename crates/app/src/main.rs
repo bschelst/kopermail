@@ -130,6 +130,8 @@ mod offline;
 mod storage;
 mod sync;
 mod theme;
+mod theme_files;
+mod colour_rules;
 mod tips;
 mod translate_api;
 mod translate_view;
@@ -239,7 +241,7 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
             s.open_message(id.into(), cx);
         }
         // through open_section below, it makes the search box of the settings too
-        "settings" | "storage" | "mailbox-storage" | "storage-kept" | "storage-cleanup" | "about" => {}
+        "settings" | "addons" | "colour-rules" | "storage" | "mailbox-storage" | "storage-kept" | "storage-cleanup" | "about" => {}
         "compose-rich" | "compose-preview" => {
             let body = "<h1>Sprint plan</h1><div>Hi team,</div><div><br></div>\
                 <div>Here is the <span style=\"color:#c50f1f\"><b>updated</b></span> plan, see the \
@@ -564,6 +566,8 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
         "settings" => settings::Section::Appearance,
         "storage" => settings::Section::Storage,
         "mailbox-storage" => settings::Section::MailboxStorage,
+        "addons" => settings::Section::Addons,
+        "colour-rules" => settings::Section::ColourRules,
         "storage-kept" => settings::Section::StorageOffline,
         "storage-cleanup" => settings::Section::StorageCleanup,
         "about" => settings::Section::About,

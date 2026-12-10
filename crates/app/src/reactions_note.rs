@@ -34,7 +34,13 @@ pub(crate) struct SeenMail {
     /// who reacted with what, as "address|kind", known after a summary was read
     #[serde(default)]
     pub k: Vec<String>,
+    /// when the mail was sent (unix seconds), 0 for a state of a older version
+    #[serde(default)]
+    pub s: i64,
 }
+
+/// remembered mails at most, the newest stay
+const MAX_SEEN: usize = 1000;
 
 pub(crate) type Seen = HashMap<String, SeenMail>;
 
@@ -51,15 +57,27 @@ pub(crate) fn grown(seen: &Seen, now: &[SentReactionCount], at: i64) -> Vec<Sent
     out
 }
 
-/// The new state: every mail of the list with its count, the known people kept. Mails
-/// not in the list anymore are dropped, so it never grows.
-pub(crate) fn next_seen(seen: &Seen, now: &[SentReactionCount]) -> Seen {
-    now.iter()
-        .map(|m| {
-            let k = seen.get(&m.id).map(|s| s.k.clone()).unwrap_or_default();
-            (m.id.clone(), SeenMail { c: m.count, k })
-        })
-        .collect()
+/// The new state: every mail of the list with its count, the known people kept.
+/// A mail that is not in this list stays remembered while it is young: the sync reads
+/// only the newest sent mails, and a mail that fell out and came back again was taken
+/// for new and gave the same note again and again. Old ones go, so it never grows.
+pub(crate) fn next_seen(seen: &Seen, now: &[SentReactionCount], at: i64) -> Seen {
+    let mut out: Seen = seen
+        .iter()
+        .filter(|(_, s)| s.s == 0 || at - s.s <= 2 * LOOK_BACK_SECS)
+        .map(|(id, s)| (id.clone(), s.clone()))
+        .collect();
+    for m in now {
+        let k = seen.get(&m.id).map(|s| s.k.clone()).unwrap_or_default();
+        out.insert(m.id.clone(), SeenMail { c: m.count, k, s: m.sent });
+    }
+    if out.len() > MAX_SEEN {
+        let mut all: Vec<(String, SeenMail)> = out.into_iter().collect();
+        all.sort_by_key(|(_, s)| std::cmp::Reverse(s.s));
+        all.truncate(MAX_SEEN);
+        out = all.into_iter().collect();
+    }
+    out
 }
 
 fn key_of(r: &Reactor) -> String {
@@ -144,15 +162,22 @@ impl Shell {
     pub(crate) fn check_sent_reactions(
         &mut self,
         counts: Vec<SentReactionCount>,
+        synced_id: &str,
         cx: &mut Context<Self>,
     ) {
+        // an other account got opened while the sync ran: these counts are not of the
+        // store and the session that are open now, they would mix the two up
+        if synced_id != self.active_id {
+            return;
+        }
+        let at = chrono::Utc::now().timestamp();
         let Some(seen) = self.load_seen() else {
             // first time: only remember, no notes for what was there already
-            self.save_seen(&next_seen(&Seen::new(), &counts));
+            self.save_seen(&next_seen(&Seen::new(), &counts, at));
             return;
         };
-        let up = grown(&seen, &counts, chrono::Utc::now().timestamp());
-        let next = next_seen(&seen, &counts);
+        let up = grown(&seen, &counts, at);
+        let next = next_seen(&seen, &counts, at);
         self.save_seen(&next);
         let n = &self.settings.notifications;
         if up.is_empty() || (!n.enabled && !n.in_app) || !self.mail_may_notify(&self.active_id) {
@@ -287,8 +312,8 @@ mod tests {
     fn only_grown_recent_ones() {
         let now = 100 * 24 * 3600;
         let mut seen = Seen::new();
-        seen.insert("a".into(), SeenMail { c: 1, k: vec![] });
-        seen.insert("b".into(), SeenMail { c: 2, k: vec![] });
+        seen.insert("a".into(), SeenMail { c: 1, ..Default::default() });
+        seen.insert("b".into(), SeenMail { c: 2, ..Default::default() });
         let list = [
             c("a", now - 10, 2),                   // up
             c("b", now - 10, 2),                   // same
@@ -304,25 +329,43 @@ mod tests {
     }
 
     #[test]
-    fn next_seen_keeps_people_and_drops_gone_mails() {
+    fn next_seen_keeps_people_and_young_mails_that_fell_out() {
+        let now = 100 * 24 * 3600;
         let mut seen = Seen::new();
         seen.insert(
             "a".into(),
             SeenMail {
                 c: 1,
                 k: vec!["x|Like".into()],
+                s: now - 10,
             },
         );
-        seen.insert("gone".into(), SeenMail { c: 1, k: vec![] });
-        let next = next_seen(&seen, &[c("a", 0, 3)]);
-        assert_eq!(next.len(), 1);
+        let young = SeenMail {
+            c: 1,
+            k: vec![],
+            s: now - 3 * 24 * 3600,
+        };
+        seen.insert("young".into(), young.clone());
+        let old = SeenMail {
+            s: now - 3 * LOOK_BACK_SECS,
+            ..young.clone()
+        };
+        seen.insert("old".into(), old);
+        let next = next_seen(&seen, &[c("a", now - 10, 3)], now);
+        assert_eq!(next.len(), 2);
         assert_eq!(
             next["a"],
             SeenMail {
                 c: 3,
-                k: vec!["x|Like".into()]
+                k: vec!["x|Like".into()],
+                s: now - 10,
             }
         );
+        assert_eq!(next["young"], young);
+        // the bug: it came back in the list and was taken for new, a note each time
+        let back = next_seen(&next, &[c("young", now - 3 * 24 * 3600, 1)], now);
+        assert!(grown(&next, &[c("young", now - 3 * 24 * 3600, 1)], now).is_empty());
+        assert_eq!(back["young"].c, 1);
     }
 
     #[test]

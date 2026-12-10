@@ -7,7 +7,38 @@
 
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
 use gpui_kit::{App, Hsla, WindowAppearance, hsla};
-use settings::{Appearance, Shade};
+use settings::{Appearance, Shade, ThemeArea, UserTheme};
+
+/// The theme file in use (Settings > Appearance), set by apply, read by palette and
+/// backdrop. The pictures are the checked png files the app made of them itself.
+#[derive(Default)]
+struct UserThemeNow {
+    /// the id this was loaded for: the next apply with the same id reads no disk
+    id: Option<String>,
+    theme: Option<UserTheme>,
+    images: [Option<std::sync::Arc<gpui::Image>>; 6],
+}
+
+/// a picture the app made of a theme picture is never bigger, else it is not ours
+const MAX_THEME_PNG: u64 = 12 * 1024 * 1024;
+/// the app makes theme pictures at most 1600 wide or high, a bigger one was put there by hand
+const MAX_THEME_SIDE: u32 = 1600;
+
+impl gpui::Global for UserThemeNow {}
+
+/// The own colours of one part of the window, from a theme file. None: as the rest.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AreaPal {
+    pub bg: Option<Hsla>,
+    pub card: Option<Hsla>,
+    pub text: Option<Hsla>,
+    pub muted: Option<Hsla>,
+    pub selected: Option<Hsla>,
+}
+
+fn hex(c: u32) -> Hsla {
+    gpui::rgb(c).into()
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
@@ -26,9 +57,33 @@ pub struct Palette {
     pub success: Hsla,
     /// busy or wait (orange in most themes)
     pub warning: Hsla,
+    /// per part of the window, in the order of ThemeArea::ALL
+    pub areas: [AreaPal; 6],
 }
 
 impl Palette {
+    /// The palette inside one part of the window (folder pane, list, reader...). A pane
+    /// takes this at its root, so all in it follows the theme without more work.
+    pub fn area(&self, a: ThemeArea) -> Palette {
+        let i = ThemeArea::ALL.iter().position(|x| *x == a).unwrap_or(0);
+        let c = self.areas[i];
+        if c == AreaPal::default() {
+            return *self;
+        }
+        let bg = c.bg.unwrap_or(self.bg);
+        let text = c.text.unwrap_or(self.text);
+        Palette {
+            bg,
+            surface: c.card.or(c.bg).unwrap_or(self.surface),
+            // hover: a little of the text over the own background, light and dark alike
+            raised: if c.bg.is_some() || c.text.is_some() { text.opacity(0.08) } else { self.raised },
+            selected: c.selected.unwrap_or(self.selected),
+            text,
+            muted: c.muted.unwrap_or(self.muted),
+            ..*self
+        }
+    }
+
     /// The warning color for text. On a light background the orange of the theme is
     /// to light to read, there it gets darker (same hue). Dark themes keep it.
     pub fn warning_text(&self) -> Hsla {
@@ -58,6 +113,7 @@ impl Palette {
             flag: c,
             success: c,
             warning: c,
+            areas: [AreaPal::default(); 6],
         }
     }
 }
@@ -191,9 +247,96 @@ fn parse_portal_answer(text: &str) -> bool {
     text.split_whitespace().last() == Some("1")
 }
 
+/// The theme file the settings point at, None when there is none or it is not good
+/// (then the normal look, and the log says why).
+fn chosen_theme(appearance: &Appearance) -> Option<(UserTheme, std::path::PathBuf)> {
+    let id = appearance.theme.as_deref()?;
+    let dir = settings::themes_dir().ok()?;
+    match settings::load_theme(&dir, id) {
+        Ok(t) => Some((t, dir)),
+        Err(e) => {
+            tracing::warn!("theme {id} not used: {e}");
+            None
+        }
+    }
+}
+
+/// A png the app made of a theme picture: a plain file, small, and png by its bytes.
+pub(crate) fn theme_png(path: &std::path::Path) -> Option<std::sync::Arc<gpui::Image>> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_THEME_PNG {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    if mail::attachments::image_type(&bytes) != Some("image/png") {
+        return None;
+    }
+    // a small file can say it is 60000 x 60000 and eat all memory when it is drawn: the
+    // size in the header (IHDR, right after the signature) is checked before
+    let (w, h) = png_size(&bytes)?;
+    if w == 0 || h == 0 || w > MAX_THEME_SIDE || h > MAX_THEME_SIDE {
+        tracing::warn!("theme picture {} is {w}x{h}, not used", path.display());
+        return None;
+    }
+    Some(std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)))
+}
+
+/// Width and height out of the png header, None when it is not a normal IHDR.
+fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.get(12..16)? != b"IHDR" {
+        return None;
+    }
+    let n = |r: std::ops::Range<usize>| bytes.get(r).and_then(|b| b.try_into().ok()).map(u32::from_be_bytes);
+    Some((n(16..20)?, n(20..24)?))
+}
+
+/// The next apply reads the theme file again (it is new, or a new version of it).
+pub(crate) fn forget_user_theme(cx: &mut App) {
+    cx.set_global(UserThemeNow::default());
+}
+
+/// The colours of a theme file over the kit theme.
+fn apply_user_colors(t: &UserTheme, cx: &mut App) {
+    let c = &t.colors;
+    let accent = hex(c.accent);
+    let on_accent = hex(c.on_accent);
+    Theme::update(cx, |k| {
+        k.background = hex(c.background);
+        k.sidebar = hex(c.surface);
+        k.popover = hex(c.surface);
+        k.foreground = hex(c.text);
+        k.popover_foreground = hex(c.text);
+        k.sidebar_foreground = hex(c.text);
+        k.sidebar_border = hex(c.border);
+        k.muted_foreground = hex(c.muted);
+        k.border = hex(c.border);
+        k.list_hover = hex(c.text).opacity(0.08);
+        k.primary = accent;
+        k.primary_hover = accent.opacity(0.9);
+        k.primary_active = accent.opacity(0.9);
+        k.primary_foreground = on_accent;
+        k.button_primary = accent;
+        k.button_primary_hover = accent.opacity(0.9);
+        k.button_primary_active = accent.opacity(0.9);
+        k.button_primary_foreground = on_accent;
+        k.ring = accent;
+    });
+}
+
 /// Push the settings into the kit theme, so kit widgets (inputs, menus, buttons) match.
 pub fn apply(appearance: &Appearance, system: WindowAppearance, cx: &mut App) {
-    let dark = is_dark(appearance.shade, system);
+    // apply comes often (every settings change): the same theme as last time is not read
+    // from disk again, the file and the pictures are kept in the global
+    let kept = cx
+        .try_global::<UserThemeNow>()
+        .filter(|n| n.id.is_some() && n.id == appearance.theme && n.theme.is_some())
+        .map(|n| (n.theme.clone(), n.images.clone()));
+    let user: Option<UserTheme> = match &kept {
+        Some((t, _)) => t.clone(),
+        None => chosen_theme(appearance).map(|(t, _)| t),
+    };
+    // a theme file says itself if it is light or dark, it goes over the shade
+    let dark = user.as_ref().map_or_else(|| is_dark(appearance.shade, system), |t| t.dark);
     Theme::change(
         if dark {
             ThemeMode::Dark
@@ -205,7 +348,7 @@ pub fn apply(appearance: &Appearance, system: WindowAppearance, cx: &mut App) {
     );
     let s = scheme(&appearance.scheme);
     let accent = hsla(s.hue / 360.0, s.sat, if dark { 0.62 } else { 0.45 }, 1.0);
-    let high_contrast = appearance.shade == Shade::HighContrast;
+    let high_contrast = user.is_none() && appearance.shade == Shade::HighContrast;
     Theme::update(cx, |t| {
         let on_accent = if dark {
             hsla(0.0, 0.0, 0.08, 1.0)
@@ -257,10 +400,75 @@ pub fn apply(appearance: &Appearance, system: WindowAppearance, cx: &mut App) {
             t.ring = strong;
         }
     });
+    let mut now = UserThemeNow::default();
+    if let Some(t) = user {
+        apply_user_colors(&t, cx);
+        match kept {
+            Some((_, images)) => now.images = images,
+            None => {
+                if let Ok(dir) = settings::themes_dir() {
+                    for (i, a) in ThemeArea::ALL.iter().enumerate() {
+                        if t.area(*a).image.is_some() {
+                            now.images[i] = theme_png(&dir.join(t.image_file(*a)));
+                        }
+                    }
+                }
+            }
+        }
+        now.id = Some(t.id.clone());
+        now.theme = Some(t);
+    }
+    cx.set_global(now);
+}
+
+fn areas_of(t: &UserTheme) -> [AreaPal; 6] {
+    let mut out = [AreaPal::default(); 6];
+    for (i, a) in ThemeArea::ALL.iter().enumerate() {
+        let c = t.area(*a);
+        out[i] = AreaPal {
+            bg: c.background.map(hex),
+            card: c.card.map(hex),
+            text: c.text.map(hex),
+            muted: c.muted.map(hex),
+            selected: c.selected.map(hex),
+        };
+    }
+    out
+}
+
+/// The picture of the theme behind a pane, with a layer of the pane colour over it so
+/// the text stays readable. Call it on the root of the pane before its children: what
+/// comes after is drawn over it. Without a picture the root stays as it is.
+pub fn backdrop<E: gpui::ParentElement + gpui::Styled>(root: E, area: ThemeArea, p: &Palette, cx: &App) -> E {
+    use gpui::{Styled as _, StyledImage as _};
+    // the text colour of the area, also without a picture (p is the area palette)
+    let root = root.text_color(p.text);
+    let Some(now) = cx.try_global::<UserThemeNow>() else {
+        return root;
+    };
+    let i = ThemeArea::ALL.iter().position(|x| *x == area).unwrap_or(0);
+    let (Some(img), Some(t)) = (now.images[i].clone(), now.theme.as_ref()) else {
+        return root;
+    };
+    let veil = t.area(area).veil;
+    root.relative()
+        .child(
+            gpui::img(img)
+                .absolute()
+                .inset_0()
+                .size_full()
+                .object_fit(gpui::ObjectFit::Cover),
+        )
+        .child(gpui::div().absolute().inset_0().bg(p.bg.opacity(veil)))
 }
 
 pub fn palette(cx: &App) -> Palette {
     let t = cx.theme();
+    let areas = cx
+        .try_global::<UserThemeNow>()
+        .and_then(|u| u.theme.as_ref())
+        .map(areas_of)
+        .unwrap_or_default();
     Palette {
         bg: t.background,
         surface: t.sidebar,
@@ -276,6 +484,7 @@ pub fn palette(cx: &App) -> Palette {
         flag: hsla(0.0, 0.75, 0.55, 1.0),
         success: t.success,
         warning: t.warning,
+        areas,
     }
 }
 

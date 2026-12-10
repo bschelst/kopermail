@@ -31,6 +31,9 @@ mod privacy_page;
 mod senders_page;
 mod storage_page;
 mod mailbox_page;
+mod addons_page;
+mod colour_rules_page;
+pub(crate) use colour_rules_page::ColourEdit;
 mod sync_rows;
 mod translate_rows;
 mod template_pages;
@@ -52,10 +55,12 @@ pub enum Section {
     General,
     Notifications,
     Appearance,
+    Addons,
     Mail,
     Signatures,
     AutoReplies,
     Rules,
+    ColourRules,
     Privacy,
     Pgp,
     Smime,
@@ -85,10 +90,12 @@ impl Section {
             Self::General => I::Settings,
             Self::Notifications => I::Bell,
             Self::Appearance => I::Paintbrush,
+            Self::Addons => I::Palette,
             Self::Mail => I::Mail,
             Self::Signatures => I::SquarePen,
             Self::AutoReplies => I::Reply,
             Self::Rules => I::List,
+            Self::ColourRules => I::Paintbrush,
             Self::Privacy => I::ShieldBan,
             Self::Pgp => I::ShieldAlert,
             Self::Smime => I::ShieldCheck,
@@ -124,9 +131,13 @@ impl Section {
             Self::Mail => {
                 "reading pane conversation focused preview read images remote undo send spelling spell favorites translate deepl libretranslate idle push"
             }
+            Self::Addons => "addons add-ons add on themes theme gallery github colours colors pictures background extension",
             Self::Signatures => "signature template snippet quotes cookie",
             Self::AutoReplies => "out of office away vacation holiday automatic reply",
             Self::Rules => "rule filter move inbox",
+            Self::ColourRules => {
+                "colour color rules conditional formatting highlight message list sender subject"
+            }
             Self::Privacy => {
                 "privacy security tracker trackers tracking pixel spy links utm clean block phishing look-alike lookalike external sender warning"
             }
@@ -177,10 +188,12 @@ impl Section {
             Self::General => "General",
             Self::Notifications => "Notifications",
             Self::Appearance => "Appearance",
+            Self::Addons => "Add-ons",
             Self::Mail => "Mail",
             Self::Signatures => "Signatures & templates",
             Self::AutoReplies => "Automatic replies",
             Self::Rules => "Rules",
+            Self::ColourRules => "Colour rules",
             Self::Privacy => "Privacy & security",
             Self::Pgp => "Encryption (PGP)",
             Self::Smime => "Encryption (S/MIME)",
@@ -218,6 +231,7 @@ const GROUPS: [(&str, &[Section]); 7] = [
         &[
             Section::General,
             Section::Appearance,
+            Section::Addons,
             Section::Notifications,
             Section::Regional,
             Section::Lock,
@@ -241,6 +255,7 @@ const GROUPS: [(&str, &[Section]); 7] = [
             Section::Signatures,
             Section::AutoReplies,
             Section::Rules,
+            Section::ColourRules,
             Section::Privacy,
             Section::Pgp,
             Section::Smime,
@@ -384,12 +399,14 @@ impl Shell {
             Section::General => self.page_general(p, cx),
             Section::Notifications => self.page_notifications(p, cx),
             Section::Appearance => self.page_appearance(p, cx),
+            Section::Addons => self.page_addons(p, cx),
             Section::Mail => self
                 .page_mail(p, cx)
                 .child(self.contact_groups_section(p, cx)),
             Section::Signatures => self.page_signatures(p, cx),
             Section::AutoReplies => self.page_auto_replies(p, cx),
             Section::Rules => self.page_rules(p, cx),
+            Section::ColourRules => self.page_colour_rules(p, cx),
             Section::Privacy => self.page_privacy(p, cx),
             Section::Pgp => self.page_pgp(p, cx),
             Section::Smime => self.page_smime(p, cx),
@@ -553,11 +570,13 @@ impl Shell {
                 self.refresh_account_sizes(cx);
             }
             Section::MailboxStorage => self.open_mailbox_storage(cx),
+            Section::Addons => self.open_addons(cx),
             Section::StorageOffline => self.count_offline_folders(cx),
             Section::StorageCleanup => self.refresh_storage_stats_async(cx),
             Section::AutoReplies => self.open_auto_replies(window, cx),
             Section::Agents => self.open_ai_settings(window, cx),
             Section::Rules => self.open_rules(cx),
+            Section::ColourRules => self.open_colour_rules(cx),
             Section::Pgp => self.open_pgp_settings(window, cx),
             Section::Signatures => self.open_quotes(window, cx),
             Section::Mail => self.open_contact_groups(window, cx),
