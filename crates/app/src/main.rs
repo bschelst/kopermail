@@ -805,6 +805,10 @@ fn main() -> Result<()> {
         if std::env::args().any(|a| a == "--demo-emoji-mono") {
             s.appearance.emoji.style = ::settings::EmojiStyle::Mono;
         }
+        // --demo-theme=<id>: a installed theme on, for the gallery pictures of a theme
+        if let Some(id) = std::env::args().find_map(|a| a.strip_prefix("--demo-theme=").map(str::to_owned)) {
+            s.appearance.theme = ::settings::theme_id(&id).filter(|t| *t == id);
+        }
         s
     } else {
         ::settings::load(&paths.settings)

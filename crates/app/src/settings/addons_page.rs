@@ -253,7 +253,8 @@ impl Shell {
                 .child(label)
                 .on_click(cx.listener(move |s, _, _, cx| s.show_addon_tab(which, cx)))
         };
-        let installed = format!("Installed  {}", self.themes.installed.len());
+        // the built in default is a card too, so it counts
+        let installed = format!("Installed  {}", self.themes.installed.len() + 1);
         let tabs = h_flex()
             .p(px(3.))
             .gap_1()

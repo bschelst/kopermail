@@ -1,0 +1,43 @@
+{
+  "name": "Alpine Morning",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#f3f6f9",
+    "surface": "#ffffff",
+    "border": "#d6e0e9",
+    "text": "#1a2632",
+    "muted": "#566575",
+    "accent": "#2c6cb0",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#e6eef6",
+      "image": "alpine-morning-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#e9eff5"
+    },
+    "ribbon": {
+      "background": "#f7f9fb"
+    },
+    "folders": {
+      "background": "#eaf0f6",
+      "selected": "#cfdeed",
+      "image": "alpine-morning-folders.jpg",
+      "veil": 0.6
+    },
+    "list": {
+      "background": "#fbfcfd",
+      "selected": "#d9e6f3"
+    },
+    "reader": {
+      "background": "#f8fafc",
+      "card": "#ffffff",
+      "image": "alpine-morning-reader.jpg",
+      "veil": 0.85
+    }
+  }
+}

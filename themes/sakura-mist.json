@@ -1,0 +1,43 @@
+{
+  "name": "Sakura Mist",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#fbf6f8",
+    "surface": "#ffffff",
+    "border": "#ead6dd",
+    "text": "#2b1f25",
+    "muted": "#6f5c66",
+    "accent": "#b83b67",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#fbeff3",
+      "image": "sakura-mist-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#f7ecf0"
+    },
+    "ribbon": {
+      "background": "#fdf7f9"
+    },
+    "folders": {
+      "background": "#f9eef2",
+      "selected": "#f1d3de",
+      "image": "sakura-mist-folders.jpg",
+      "veil": 0.6
+    },
+    "list": {
+      "background": "#fffbfc",
+      "selected": "#f6dde6"
+    },
+    "reader": {
+      "background": "#fffafb",
+      "card": "#ffffff",
+      "image": "sakura-mist-reader.jpg",
+      "veil": 0.85
+    }
+  }
+}

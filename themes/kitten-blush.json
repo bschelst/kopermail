@@ -1,0 +1,43 @@
+{
+  "name": "Kitten Blush",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#fff5f8",
+    "surface": "#ffffff",
+    "border": "#f0d0dd",
+    "text": "#2e1a24",
+    "muted": "#74596a",
+    "accent": "#c2386f",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#fbe3ec",
+      "image": "kitten-blush-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#fcebf1"
+    },
+    "ribbon": {
+      "background": "#fff8fa"
+    },
+    "folders": {
+      "background": "#fcebf1",
+      "selected": "#f6cfdf",
+      "image": "kitten-blush-folders.jpg",
+      "veil": 0.6
+    },
+    "list": {
+      "background": "#fffafc",
+      "selected": "#f9dbe6"
+    },
+    "reader": {
+      "background": "#fffafc",
+      "card": "#ffffff",
+      "image": "kitten-blush-reader.jpg",
+      "veil": 0.82
+    }
+  }
+}

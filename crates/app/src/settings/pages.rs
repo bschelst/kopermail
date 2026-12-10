@@ -297,19 +297,29 @@ impl Shell {
 
     pub(super) fn page_appearance(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let a = &self.settings.appearance;
-        let mut shades = div().flex().gap_1();
+        // a own theme sets all colours, so shade and scheme do nothing: shown grey, not clickable
+        let custom = a.theme.as_deref().map(|id| {
+            self.themes.installed.iter().find(|t| t.id == id).map_or(id.to_owned(), |t| t.name.clone())
+        });
+        let locked = custom.is_some();
+        let mut shades = div().flex().gap_1().when(locked, |d| d.opacity(0.45));
         for (i, shade) in Shade::ALL.iter().copied().enumerate() {
             shades = shades.child(
-                ui::segment(("shade", i), shade.label(), p, a.shade == shade).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.update_settings(|s| s.appearance.shade = shade, cx)
-                    }),
-                ),
+                ui::segment(("shade", i), shade.label(), p, a.shade == shade).map(|d| {
+                    if locked {
+                        let bg = if a.shade == shade { p.accent } else { p.surface };
+                        d.cursor_default().hover(move |s| s.bg(bg)).active(|s| s.opacity(1.))
+                    } else {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            this.update_settings(|s| s.appearance.shade = shade, cx)
+                        }))
+                    }
+                }),
             );
         }
         // a coloured square per scheme, the name as tooltip, like the outlook themes
         // all on one row, the same gap between them
-        let mut schemes = div().flex().gap_1p5();
+        let mut schemes = div().flex().gap_1p5().when(locked, |d| d.opacity(0.45));
         for (i, sch) in SCHEMES.iter().enumerate() {
             let id = sch.id;
             let on = a.scheme == id;
@@ -326,13 +336,14 @@ impl Shell {
                     } else {
                         gpui::transparent_black()
                     })
-                    .cursor_pointer()
                     .tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(name).build(window, cx)
                     })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.update_settings(|s| s.appearance.scheme = id.to_string(), cx)
-                    })),
+                    .when(!locked, |d| {
+                        d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                            this.update_settings(|s| s.appearance.scheme = id.to_string(), cx)
+                        }))
+                    }),
             );
         }
         let picture = a
@@ -362,6 +373,9 @@ impl Shell {
                         })),
                 )
             });
+        let locked_note = custom.map(|n| {
+            format!("Not used now: the theme {n} sets the colours. Pick Default in Add-ons to use this again.")
+        });
         let font = self.stepper(
             "font",
             format!("{}", a.font_size),
@@ -414,8 +428,8 @@ impl Shell {
                     }),
                 p,
             ))
-            .child(ui::row("Theme", None, shades, p))
-            .child(ui::row("Color scheme", None, schemes, p))
+            .child(ui::row("Theme", locked_note.as_deref(), shades, p))
+            .child(ui::row("Color scheme", locked_note.as_deref(), schemes, p))
             .child(ui::row(
                 "Background picture",
                 Some(&picture.unwrap_or_else(|| {

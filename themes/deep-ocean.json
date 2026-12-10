@@ -1,0 +1,43 @@
+{
+  "name": "Deep Ocean",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#06161f",
+    "surface": "#0b212d",
+    "border": "#1a3a4a",
+    "text": "#e1f3f7",
+    "muted": "#93b8c4",
+    "accent": "#3fd2e8",
+    "on_accent": "#03222b"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#052230",
+      "image": "deep-ocean-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#041219"
+    },
+    "ribbon": {
+      "background": "#0a1d28"
+    },
+    "folders": {
+      "background": "#05141c",
+      "selected": "#123647",
+      "image": "deep-ocean-folders.jpg",
+      "veil": 0.6
+    },
+    "list": {
+      "background": "#06161f",
+      "selected": "#123647"
+    },
+    "reader": {
+      "background": "#05131b",
+      "card": "#0b1f2a",
+      "image": "deep-ocean-reader.jpg",
+      "veil": 0.86
+    }
+  }
+}

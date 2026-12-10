@@ -6,7 +6,7 @@ holds no code. Kopermail checks every colour and redraws every picture before it
 shows anything.
 
 The themes in this folder are the gallery you see in Settings > Add-ons > From
-GitHub. To try your own theme, use Add theme file… on that page and pick your
+Kopermail. To try your own theme, use Add theme file… on that page and pick your
 `.json` file. Its pictures have to sit in the same folder.
 
 ## The file

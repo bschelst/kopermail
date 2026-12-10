@@ -1,0 +1,43 @@
+{
+  "name": "Midnight Forest",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#0c1512",
+    "surface": "#13201b",
+    "border": "#25392f",
+    "text": "#e5efe9",
+    "muted": "#9cb3a7",
+    "accent": "#e0c860",
+    "on_accent": "#231d02"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#08110f",
+      "image": "midnight-forest-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#08100e"
+    },
+    "ribbon": {
+      "background": "#101b17"
+    },
+    "folders": {
+      "background": "#0a1310",
+      "selected": "#20352c",
+      "image": "midnight-forest-folders.jpg",
+      "veil": 0.6
+    },
+    "list": {
+      "background": "#0c1512",
+      "selected": "#20352c"
+    },
+    "reader": {
+      "background": "#0b1411",
+      "card": "#121e19",
+      "image": "midnight-forest-reader.jpg",
+      "veil": 0.86
+    }
+  }
+}

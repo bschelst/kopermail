@@ -1,0 +1,43 @@
+{
+  "name": "Desert Dusk",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#1c1324",
+    "surface": "#261a30",
+    "border": "#43304d",
+    "text": "#f6ebe6",
+    "muted": "#c7adb6",
+    "accent": "#ff9e66",
+    "on_accent": "#2b1206"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#150e1d",
+      "image": "desert-dusk-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#140d1b"
+    },
+    "ribbon": {
+      "background": "#1f1529"
+    },
+    "folders": {
+      "background": "#170f1f",
+      "selected": "#3a2440",
+      "image": "desert-dusk-folders.jpg",
+      "veil": 0.6
+    },
+    "list": {
+      "background": "#1c1324",
+      "selected": "#3a2440"
+    },
+    "reader": {
+      "background": "#1a1121",
+      "card": "#241929",
+      "image": "desert-dusk-reader.jpg",
+      "veil": 0.86
+    }
+  }
+}

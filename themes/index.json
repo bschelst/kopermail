@@ -63,6 +63,174 @@
         "name": "linen-morning-preview.png",
         "sha256": "312ab5e61628f7a9246001b062e7cbe9286734c844ead29eca60c1efcc85100b"
       }
+    },
+    {
+      "id": "desert-dusk",
+      "name": "Desert Dusk",
+      "author": "Kopermail",
+      "description": "A violet sky and a low sun over soft dunes, behind the top bar, the folders and the reader.",
+      "files": [
+        {
+          "name": "desert-dusk.json",
+          "sha256": "df8f630f724a685c60cebeb015fe36e261b3c63e4e054e51ee18ede74993f6a0"
+        },
+        {
+          "name": "desert-dusk-top.jpg",
+          "sha256": "9e873f141c8c4187d067d03723f71ecde46126d3bebb0cd2f4e020cfa79a9b3b"
+        },
+        {
+          "name": "desert-dusk-folders.jpg",
+          "sha256": "978842aaf2cdf4e7b2d3c30368f4772db777d654b070f41557f8672b18751710"
+        },
+        {
+          "name": "desert-dusk-reader.jpg",
+          "sha256": "492e8df1c38bdb8e4ed724c1a1b4e492126eb397f5099c4cfa192a13f7e80741"
+        }
+      ],
+      "preview": {
+        "name": "desert-dusk-preview.png",
+        "sha256": "362fd74104c6b298adcc0a709036df606acb9fa7a66d2bad38cac29eb4db96e5"
+      }
+    },
+    {
+      "id": "sakura-mist",
+      "name": "Sakura Mist",
+      "author": "Kopermail",
+      "description": "Cherry blossom over misty hills. A soft light theme in pink and plum.",
+      "files": [
+        {
+          "name": "sakura-mist.json",
+          "sha256": "defb517c487108ec2e1bb2114eb767aa298f447aa751093d21ba9d608ea467a7"
+        },
+        {
+          "name": "sakura-mist-top.jpg",
+          "sha256": "940ec1f5d4ec8bc8ba1114c69c4cc0d6e6ee5ea840405aef4dbebc356a8b913a"
+        },
+        {
+          "name": "sakura-mist-folders.jpg",
+          "sha256": "50c447b12e77a730ede3b3d8471b1fc452cf7aa0f2728406c98761e4643f1848"
+        },
+        {
+          "name": "sakura-mist-reader.jpg",
+          "sha256": "94821444f3c7adeb8cfcfa595d97865a3572bb0d3a079926a25e52d8e9d0824c"
+        }
+      ],
+      "preview": {
+        "name": "sakura-mist-preview.png",
+        "sha256": "4cff7735a00c20f054f21fecc0f467a36f3113af6989fa41721a033423038a53"
+      }
+    },
+    {
+      "id": "deep-ocean",
+      "name": "Deep Ocean",
+      "author": "Kopermail",
+      "description": "Sun rays falling through deep blue water, with kelp, fish and two glowing jellyfish.",
+      "files": [
+        {
+          "name": "deep-ocean.json",
+          "sha256": "da5a2a01b2881744854b1306eaf1f140e2a491d6b1f887a8c7e634c4248bcbab"
+        },
+        {
+          "name": "deep-ocean-top.jpg",
+          "sha256": "ce4e7402ba3d2d0ee153f9725ba854d8fab31d8bc4e0939bd6973b82d9cc1b30"
+        },
+        {
+          "name": "deep-ocean-folders.jpg",
+          "sha256": "aac6b38711bf3d2e99be15ca8357fe7e8b8f03e3e067d452122a1649d776a8b4"
+        },
+        {
+          "name": "deep-ocean-reader.jpg",
+          "sha256": "487259a198a98eaff7eb9cfe9b4ef3751b46d88b2fb9ead644a4791cb04eaa98"
+        }
+      ],
+      "preview": {
+        "name": "deep-ocean-preview.png",
+        "sha256": "9f184f7bdba91aa7b6df10e82948fc7d5bf189e1d6e7e921902325b17dc79a62"
+      }
+    },
+    {
+      "id": "alpine-morning",
+      "name": "Alpine Morning",
+      "author": "Kopermail",
+      "description": "Snowy peaks, morning mist and pine woods. A fresh light theme in alpine blue.",
+      "files": [
+        {
+          "name": "alpine-morning.json",
+          "sha256": "56f1eb7dc1a16d3fc1dfcd148208a2444d564a148bd8a9c79c4213b9e13b7dee"
+        },
+        {
+          "name": "alpine-morning-top.jpg",
+          "sha256": "5780e0ef68a1083fcb98a4dad67937af6cee38af6c2683f1784d697dbc457fc4"
+        },
+        {
+          "name": "alpine-morning-folders.jpg",
+          "sha256": "7604ef6659be7264736ec90f0243eb85195ecf10e76853cc7146bb68946c75c4"
+        },
+        {
+          "name": "alpine-morning-reader.jpg",
+          "sha256": "ce6216716faaa09d3e23b1d21a4ba7a9cb3e85d4cd065a83a7c798bb9d34b316"
+        }
+      ],
+      "preview": {
+        "name": "alpine-morning-preview.png",
+        "sha256": "1f056c6021b23dd4b5df275b9b703e19dd8acfe8eeb8c43bea0bb26cbaf53c97"
+      }
+    },
+    {
+      "id": "midnight-forest",
+      "name": "Midnight Forest",
+      "author": "Kopermail",
+      "description": "A full moon over pine woods in the fog, with fireflies between the trees.",
+      "files": [
+        {
+          "name": "midnight-forest.json",
+          "sha256": "7c8b6b2ee46964749f698e07324f69d86ea1cc4ac6d92a3680995cd7d285576e"
+        },
+        {
+          "name": "midnight-forest-top.jpg",
+          "sha256": "a7774658f501aedc7b0c12d20c5c47876cad0830879d0eb6f7675a64cc3dcde4"
+        },
+        {
+          "name": "midnight-forest-folders.jpg",
+          "sha256": "1ead58cc7274cabff25f83c877e0fd242cec623dad5217c3700419f6213a71a3"
+        },
+        {
+          "name": "midnight-forest-reader.jpg",
+          "sha256": "0956c35e8b367cd81674036d1652516f7f4b7e772543bb45ed12cfe75cadbb60"
+        }
+      ],
+      "preview": {
+        "name": "midnight-forest-preview.png",
+        "sha256": "41d9ac6d7dcda610f73bed15d8f2d609650000b4bf6516c9c84ddea0ab97d2f5"
+      }
+    },
+    {
+      "id": "kitten-blush",
+      "name": "Kitten Blush",
+      "author": "Kopermail",
+      "description": "Soft pink with kittens, paw prints, hearts and a ball of yarn.",
+      "files": [
+        {
+          "name": "kitten-blush.json",
+          "sha256": "648aa9f5a44a0215c94de999bab0729f01fba4e5c4ef4e9810287c871baf71bf"
+        },
+        {
+          "name": "kitten-blush-top.jpg",
+          "sha256": "de63f08f0102fa8e643afa8ece8176fa2ed200e7f9f2960ecf309676aa53a404"
+        },
+        {
+          "name": "kitten-blush-folders.jpg",
+          "sha256": "506bfa8baa1044bc27f10f0f6911b215504f8961ea9c30bff5d4104c241d3d77"
+        },
+        {
+          "name": "kitten-blush-reader.jpg",
+          "sha256": "78a208c7f1d4c6ea74544166b6657c37c291d61c6df338413393ebcf6ef08848"
+        }
+      ],
+      "preview": {
+        "name": "kitten-blush-preview.png",
+        "sha256": "3ce2cc6a2d18c4f915771b45a3435cc239350fd8f356a301abc14444161f479a"
+      }
     }
   ]
 }
