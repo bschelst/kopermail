@@ -1,0 +1,43 @@
+{
+  "name": "Highland Plaid",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#faf5ea",
+    "surface": "#fffdf8",
+    "border": "#ddd0b8",
+    "text": "#26221a",
+    "muted": "#655a48",
+    "accent": "#9c2f27",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#f6ecda",
+      "image": "highland-plaid-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#efe5d1"
+    },
+    "ribbon": {
+      "background": "#faf5ea"
+    },
+    "folders": {
+      "background": "#f6eddc",
+      "selected": "#e6d2b4",
+      "image": "highland-plaid-folders.jpg",
+      "veil": 0.7
+    },
+    "list": {
+      "background": "#fffcf5",
+      "selected": "#eee0c6"
+    },
+    "reader": {
+      "background": "#f8f1e3",
+      "card": "#fffdf8",
+      "image": "highland-plaid-reader.jpg",
+      "veil": 0.68
+    }
+  }
+}

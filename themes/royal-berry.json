@@ -1,0 +1,43 @@
+{
+  "name": "Royal Berry",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#1c0f1c",
+    "surface": "#281728",
+    "border": "#452a43",
+    "text": "#f7ebf2",
+    "muted": "#c5a7bb",
+    "accent": "#ff6fa8",
+    "on_accent": "#2a0717"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#220f20",
+      "image": "royal-berry-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#150a15"
+    },
+    "ribbon": {
+      "background": "#211221"
+    },
+    "folders": {
+      "background": "#1b0d1a",
+      "selected": "#4d2040",
+      "image": "royal-berry-folders.jpg",
+      "veil": 0.72
+    },
+    "list": {
+      "background": "#1c0f1c",
+      "selected": "#45203b"
+    },
+    "reader": {
+      "background": "#180c18",
+      "card": "#261526",
+      "image": "royal-berry-reader.jpg",
+      "veil": 0.65
+    }
+  }
+}

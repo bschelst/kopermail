@@ -93,3 +93,19 @@ Put the JSON file and its pictures in this folder, and add an entry to
 `sha256sum harbour-night.json` gives the hash. `preview` is a screenshot for the
 card in Settings, at most 2 MB. Kopermail scales it down and checks it like any
 other picture. Without one, the card shows the Kopermail logo.
+
+After every change to `index.json`, sign it with `./sign.sh`. That writes
+`index.json.sig`. Kopermail 0.4.74 and later only use a list with a good
+signature, so a list someone else changed is refused. The signing key is not in
+the repository. Only the maintainer can add a theme to the gallery. Anyone else
+can still share a theme as a file, through "Add theme file…".
+
+## Photo credits
+
+All photos in the themes below are CC0, so free to use.
+
+- Cyber Grime: [Neon Tokyo](https://stocksnap.io/photo/neon-tokyo-VWWBOFQBGZ), [Street Neon](https://stocksnap.io/photo/street-neon-4AGMHST0M6)
+- Pixie Dust: [glitter](https://stocksnap.io/photo/shimmering-red-QM21MDOXMG), [blurred lights](https://stocksnap.io/photo/abstract-background-EUEOURVP4A), [bokeh](https://www.rawpixel.com/image/5959146/free-public-domain-cc0-photo)
+- Swan Lake: [White Swan](https://stocksnap.io/photo/white-swan-S7ERPWK1U6), [Swan Beak](https://stocksnap.io/photo/swan-beak-V64KCZPZEF)
+- Highland Plaid: [tartan](https://www.rawpixel.com/image/5943421/free-public-domain-cc0-photo), [Highland Cow](https://stocksnap.io/photo/highland-cow-BAXQWUHVKB)
+- Royal Berry: [berries](https://www.rawpixel.com/image/432315/free-photo-image-fruit-agriculture-berry), [blueberry close up](https://www.rawpixel.com/image/6040639/photo-image-public-domain-blue-food)

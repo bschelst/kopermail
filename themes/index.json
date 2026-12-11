@@ -287,6 +287,146 @@
         "name": "pixel-arcade-preview.png",
         "sha256": "c96b843ee81bbc17509ea7826446d162c8787559419c954f8a8d654ae045c1a8"
       }
+    },
+    {
+      "id": "cyber-grime",
+      "name": "Cyber Grime",
+      "author": "Kopermail",
+      "description": "Dark alleys, neon signs and acid green. The future, but it rained.",
+      "files": [
+        {
+          "name": "cyber-grime.json",
+          "sha256": "c51c168c491937b1819f6f9ffc85ae0be58f70560924eb56c79d1e8e117777e8"
+        },
+        {
+          "name": "cyber-grime-top.jpg",
+          "sha256": "77b39472f51996a73021f78568d5ee6c6fb9189bd03d3848499199c9d2db1ff8"
+        },
+        {
+          "name": "cyber-grime-folders.jpg",
+          "sha256": "afa969b1d68c7b1c63b4b4db667026fbc10d011dd001713c3073409ff2a6337f"
+        },
+        {
+          "name": "cyber-grime-reader.jpg",
+          "sha256": "4ea49d065281b6a123ae4512fdbc1a7fa28765ca8813e91d2a7b1f3fe186cbb2"
+        }
+      ],
+      "preview": {
+        "name": "cyber-grime-preview.png",
+        "sha256": "3c5b531e57d8633589ac2999d38d20aac16d4251e10da6a54d8e52afd97b0f41"
+      }
+    },
+    {
+      "id": "pixie-dust",
+      "name": "Pixie Dust",
+      "author": "Kopermail",
+      "description": "Soft lilac and pink with glitter and blurred lights.",
+      "files": [
+        {
+          "name": "pixie-dust.json",
+          "sha256": "9e3e01751cc6560f24f64538d8b305d424f36557fd51158ef3beb1bc29a41172"
+        },
+        {
+          "name": "pixie-dust-top.jpg",
+          "sha256": "54abe2bacce9f4e26e2ae3328489d11c79bdb8c8bb1207c94453dee88259ee0e"
+        },
+        {
+          "name": "pixie-dust-folders.jpg",
+          "sha256": "e271c7961248450edfe087d45fcdf4f3e67d6862eba064525e3bdb6848fe3f47"
+        },
+        {
+          "name": "pixie-dust-reader.jpg",
+          "sha256": "b4ef435194ef3dac3ec37e6f09554f1ede335a38ee657928a979a933ba3a4f76"
+        }
+      ],
+      "preview": {
+        "name": "pixie-dust-preview.png",
+        "sha256": "952570f34ddb98f51d135ce7ffc47880bb87d941d17cd921bc09750bccc06ab7"
+      }
+    },
+    {
+      "id": "swan-lake",
+      "name": "Swan Lake",
+      "author": "Kopermail",
+      "description": "Swans on dark blue water, with a warm cream accent.",
+      "files": [
+        {
+          "name": "swan-lake.json",
+          "sha256": "4288b9130d9fd0445ebd61ae864785d5e163d1cfd7a8924c6439cb36c9347351"
+        },
+        {
+          "name": "swan-lake-top.jpg",
+          "sha256": "286f7230271064fd96669e494e796b0afb2f157dc4674f76fb92c16c12353869"
+        },
+        {
+          "name": "swan-lake-folders.jpg",
+          "sha256": "1bd4237788e33d39eb523a2d43befed08b17e5805a4e3c29d5e686849de94c7c"
+        },
+        {
+          "name": "swan-lake-reader.jpg",
+          "sha256": "5798cb7a8ad0ab226627fa8ac996651797a28bc003c971693b1e36a4984960d4"
+        }
+      ],
+      "preview": {
+        "name": "swan-lake-preview.png",
+        "sha256": "70fda55cb34cf5ed105b4d5c36469a757dd872e511d51fd7b15ce5377d55860b"
+      }
+    },
+    {
+      "id": "highland-plaid",
+      "name": "Highland Plaid",
+      "author": "Kopermail",
+      "description": "Tartan behind the folders and a Highland cow that watches you read.",
+      "files": [
+        {
+          "name": "highland-plaid.json",
+          "sha256": "afe4b5df44520b32314179b6a514a6594eee3534e45b43de42b42c022d09e03b"
+        },
+        {
+          "name": "highland-plaid-top.jpg",
+          "sha256": "e3924ad9919db03c0a808836fbfcbf45c60a718dfdcb4edcce7c149ef3519809"
+        },
+        {
+          "name": "highland-plaid-folders.jpg",
+          "sha256": "af915056b993ed25dde9528b09e29d509daf90117e4f1f601932d9ee88993189"
+        },
+        {
+          "name": "highland-plaid-reader.jpg",
+          "sha256": "cb4c0e8236ed17e02b91e3aa9b0dfdca21d44f48ddea693464de23b9e2549ba5"
+        }
+      ],
+      "preview": {
+        "name": "highland-plaid-preview.png",
+        "sha256": "47b04962c57befcb728ae667c382fe140c071ca56f65b99c90c3aadd15702453"
+      }
+    },
+    {
+      "id": "royal-berry",
+      "name": "Royal Berry",
+      "author": "Kopermail",
+      "description": "Deep plum and berry pink, with wet blueberries up close.",
+      "files": [
+        {
+          "name": "royal-berry.json",
+          "sha256": "11083981057a1ce3bbe4240e62223225a1cf2ff427224f52d82fd093d1a003b7"
+        },
+        {
+          "name": "royal-berry-top.jpg",
+          "sha256": "c9cbf1d25c8498b35a974abd3c904fe6c1a315f1f1174724b4fcb22d279ee781"
+        },
+        {
+          "name": "royal-berry-folders.jpg",
+          "sha256": "de97e1ab984351d2a5eecece1b8f6ad828fc94f6a0a0fe2e3203f45ed13fabb9"
+        },
+        {
+          "name": "royal-berry-reader.jpg",
+          "sha256": "ed246f2c1d8e29b634d77493f603513e1cff8e47384034d34aefec1679177481"
+        }
+      ],
+      "preview": {
+        "name": "royal-berry-preview.png",
+        "sha256": "a9d7ffb4f6f330d26ff55a1f8410dd05eb3762c4c10e51204970996db702b204"
+      }
     }
   ]
 }

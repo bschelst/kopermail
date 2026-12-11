@@ -1,0 +1,43 @@
+{
+  "name": "Pixie Dust",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#fbf7fe",
+    "surface": "#ffffff",
+    "border": "#e4d6f0",
+    "text": "#2a2036",
+    "muted": "#685a7a",
+    "accent": "#8f3fc0",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#f9edfb",
+      "image": "pixie-dust-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#f3eafa"
+    },
+    "ribbon": {
+      "background": "#fcf8fe"
+    },
+    "folders": {
+      "background": "#f6ecfb",
+      "selected": "#e8d3f5",
+      "image": "pixie-dust-folders.jpg",
+      "veil": 0.62
+    },
+    "list": {
+      "background": "#fffcff",
+      "selected": "#efdff8"
+    },
+    "reader": {
+      "background": "#fbf5fe",
+      "card": "#ffffff",
+      "image": "pixie-dust-reader.jpg",
+      "veil": 0.65
+    }
+  }
+}

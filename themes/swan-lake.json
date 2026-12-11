@@ -1,0 +1,43 @@
+{
+  "name": "Swan Lake",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#111a26",
+    "surface": "#1a2534",
+    "border": "#2e3d52",
+    "text": "#eef3f8",
+    "muted": "#a9b8ca",
+    "accent": "#e9d8b4",
+    "on_accent": "#1a2230"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#111d2c",
+      "image": "swan-lake-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#0c141e"
+    },
+    "ribbon": {
+      "background": "#15202e"
+    },
+    "folders": {
+      "background": "#0f1a28",
+      "selected": "#2a3f58",
+      "image": "swan-lake-folders.jpg",
+      "veil": 0.76
+    },
+    "list": {
+      "background": "#111a26",
+      "selected": "#26384e"
+    },
+    "reader": {
+      "background": "#0e1722",
+      "card": "#182332",
+      "image": "swan-lake-reader.jpg",
+      "veil": 0.65
+    }
+  }
+}
