@@ -1,0 +1,43 @@
+{
+  "name": "Night Drive",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#141218",
+    "surface": "#1d1a22",
+    "border": "#352e3a",
+    "text": "#f2ecef",
+    "muted": "#b5a8b0",
+    "accent": "#ff8a3d",
+    "on_accent": "#1e0e04"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#1a1420",
+      "image": "night-drive-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#0f0d12"
+    },
+    "ribbon": {
+      "background": "#19161d"
+    },
+    "folders": {
+      "background": "#131117",
+      "selected": "#3a2a2a",
+      "image": "night-drive-folders.jpg",
+      "veil": 0.6
+    },
+    "list": {
+      "background": "#141218",
+      "selected": "#3a2a2a"
+    },
+    "reader": {
+      "background": "#131117",
+      "card": "#1b1820",
+      "image": "night-drive-reader.jpg",
+      "veil": 0.86
+    }
+  }
+}

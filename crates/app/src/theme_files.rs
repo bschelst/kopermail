@@ -51,6 +51,12 @@ pub struct ThemesState {
     pub note: Option<String>,
     pub busy: bool,
     pub loaded: bool,
+    /// installed themes where the gallery has a newer version
+    pub updates: std::collections::HashSet<String>,
+    /// the gallery was asked one time this run for the update check
+    pub checked: bool,
+    /// the previews of the gallery were fetched this run
+    pub previews_asked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,7 +135,12 @@ fn gallery_entry(e: RawEntry) -> Option<GalleryTheme> {
         .map(|f| GalleryFile { name: f.name, sha256: f.sha256.to_ascii_lowercase() })
         .filter(|f| settings::image_name_ok(&f.name) && sum_ok(&f.sha256));
     let one_json = files.iter().filter(|f| f.name == json).count() == 1;
-    let unique = files.iter().map(|f| &f.name).collect::<std::collections::HashSet<_>>().len() == files.len();
+    let unique = files
+        .iter()
+        .map(|f| f.name.to_ascii_lowercase())
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+        == files.len();
     if !(names_ok && sums_ok && one_json && unique && files.len() <= MAX_FILES) {
         return None;
     }
@@ -146,7 +157,15 @@ fn gallery_entry(e: RawEntry) -> Option<GalleryTheme> {
 /// The index of the gallery: the good entries, the rest is left out.
 pub(crate) fn parse_index(bytes: &[u8]) -> Result<Vec<GalleryTheme>, String> {
     let raw: RawIndex = serde_json::from_slice(bytes).map_err(|e| format!("the theme list is not valid: {e}"))?;
-    Ok(raw.themes.into_iter().take(MAX_GALLERY).filter_map(gallery_entry).collect())
+    let mut seen = std::collections::HashSet::new();
+    // the same id two times: only the first, two cards for one theme confuse
+    Ok(raw
+        .themes
+        .into_iter()
+        .take(MAX_GALLERY)
+        .filter_map(gallery_entry)
+        .filter(|t| seen.insert(t.id.clone()))
+        .collect())
 }
 
 async fn download(name: &str, max: usize) -> Result<Vec<u8>, String> {
@@ -194,9 +213,68 @@ async fn download_theme(t: GalleryTheme) -> Result<Vec<(String, Vec<u8>)>, Strin
     Ok(out)
 }
 
-/// The folder with the previews of themes: <themes>/previews/<id>.png
+/// The previews of the gallery are a cache: <themes>/.gallery/<id>.png
 fn preview_path(dir: &Path, id: &str) -> PathBuf {
-    dir.join("previews").join(format!("{id}.png"))
+    dir.join(settings::GALLERY_CACHE).join(format!("{id}.png"))
+}
+
+/// What a theme from the gallery was at the install: its files with there sums.
+#[derive(serde::Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Source {
+    files: Vec<SourceFile>,
+}
+
+#[derive(serde::Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(deny_unknown_fields)]
+struct SourceFile {
+    name: String,
+    sha256: String,
+}
+
+fn source_of(t: &GalleryTheme) -> Vec<SourceFile> {
+    let mut v: Vec<SourceFile> = t
+        .files
+        .iter()
+        .map(|f| SourceFile { name: f.name.clone(), sha256: f.sha256.clone() })
+        .collect();
+    v.sort();
+    v
+}
+
+/// Kept next to the theme after an install from the gallery.
+fn write_source(dir: &Path, t: &GalleryTheme) -> Result<(), String> {
+    let folder = settings::make_theme_folder(dir, &t.id)?;
+    let text = serde_json::to_string_pretty(&Source { files: source_of(t) }).map_err(|e| e.to_string())?;
+    let out = folder.join(settings::SOURCE_FILE);
+    let part = folder.join(".source.json.part");
+    let _ = std::fs::remove_file(&part);
+    std::fs::write(&part, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&part, out).map_err(|e| e.to_string())
+}
+
+/// The files the installed theme had in the gallery, None: not from the gallery.
+fn read_source(dir: &Path, id: &str) -> Option<Vec<SourceFile>> {
+    let path = settings::theme_folder(dir, id)?.join(settings::SOURCE_FILE);
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > 16 * 1024 {
+        return None;
+    }
+    let mut files = serde_json::from_slice::<Source>(&std::fs::read(&path).ok()?).ok()?.files;
+    files.sort();
+    Some(files)
+}
+
+/// The installed themes that came from the gallery and are different there now.
+fn themes_to_update(dir: &Path, installed: &[UserTheme], gallery: &[GalleryTheme]) -> std::collections::HashSet<String> {
+    installed
+        .iter()
+        .filter_map(|t| {
+            let g = gallery.iter().find(|g| g.id == t.id)?;
+            let had = read_source(dir, &t.id)?;
+            (had != source_of(g)).then(|| t.id.clone())
+        })
+        .collect()
 }
 
 /// A preview from github made safe like a theme picture: checked, small, a new png.
@@ -206,6 +284,10 @@ fn make_preview(bytes: &[u8], out: &Path) -> Result<(), String> {
     let img = crate::state::decode_theme_picture(tmp.path()).map_err(|e| format!("{e}"))?;
     let img = img.resize(PREVIEW_SIDE, PREVIEW_SIDE, image::imageops::FilterType::Lanczos3);
     if let Some(d) = out.parent() {
+        // the cache folder must be a real folder, a link could put the png anywhere
+        if std::fs::symlink_metadata(d).is_ok_and(|m| !m.is_dir()) {
+            return Err("the preview folder is no folder".into());
+        }
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
     let part = out.with_extension("part");
@@ -224,6 +306,10 @@ async fn fetch_previews(list: Vec<GalleryTheme>, dir: PathBuf) -> Vec<String> {
     let mut done = Vec::new();
     for t in list {
         let Some(p) = t.preview else { continue };
+        // the cache is there allready: no download again (an update takes it away)
+        if std::fs::symlink_metadata(preview_path(&dir, &t.id)).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
         let Ok(bytes) = download(&p.name, MAX_PREVIEW_DOWNLOAD).await else { continue };
         if hex(&Sha256::digest(&bytes)) != p.sha256 {
             tracing::warn!("theme preview {} skipped: checksum differs", p.name);
@@ -275,14 +361,21 @@ pub(crate) fn install_theme_file(src: &Path, dir: &Path) -> Result<UserTheme, St
     let text = read_theme_text(src)?;
     let theme = settings::parse_theme(&id, &text)?;
     let from = src.parent().ok_or("the theme file has no folder")?;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let fresh = settings::theme_folder(dir, &id).is_some_and(|f| std::fs::symlink_metadata(f).is_err());
+    let folder = settings::make_theme_folder(dir, &id)?;
+    // a new folder that ends up without a theme goes away again
+    let drop_fresh = || {
+        if fresh {
+            let _ = std::fs::remove_dir_all(&folder);
+        }
+    };
     let mut made: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut fail = None;
     for a in ThemeArea::ALL {
         let Some(name) = theme.area(a).image.clone() else { continue };
-        let part = dir.join(format!(".{}.part", theme.image_file(a)));
+        let part = folder.join(format!(".{}.part", theme.image_file(a)));
         match prepare_picture(&from.join(&name), &part) {
-            Ok(()) => made.push((part, dir.join(theme.image_file(a)))),
+            Ok(()) => made.push((part, folder.join(theme.image_file(a)))),
             Err(e) => {
                 fail = Some(format!("the picture {name} can not be used: {e}"));
                 break;
@@ -293,6 +386,7 @@ pub(crate) fn install_theme_file(src: &Path, dir: &Path) -> Result<UserTheme, St
         for (part, _) in &made {
             let _ = std::fs::remove_file(part);
         }
+        drop_fresh();
         return Err(e);
     }
     // the pictures first, then the json: a theme is never there without its pictures.
@@ -318,6 +412,7 @@ pub(crate) fn install_theme_file(src: &Path, dir: &Path) -> Result<UserTheme, St
     for (part, done) in &made {
         if let Err(e) = std::fs::rename(part, done) {
             undo(&made, &kept);
+            drop_fresh();
             return Err(e.to_string());
         }
     }
@@ -325,6 +420,7 @@ pub(crate) fn install_theme_file(src: &Path, dir: &Path) -> Result<UserTheme, St
         Ok(t) => t,
         Err(e) => {
             undo(&made, &kept);
+            drop_fresh();
             return Err(e);
         }
     };
@@ -334,22 +430,25 @@ pub(crate) fn install_theme_file(src: &Path, dir: &Path) -> Result<UserTheme, St
     // a picture of an older version of this theme that the new one no longer has
     for a in ThemeArea::ALL {
         if theme.area(a).image.is_none() {
-            let _ = std::fs::remove_file(dir.join(theme.image_file(a)));
+            let _ = std::fs::remove_file(folder.join(theme.image_file(a)));
         }
     }
+    // the note of the gallery goes: this is a other theme now (a file of the user).
+    // An install from the gallery writes it again after this
+    let _ = std::fs::remove_file(folder.join(settings::SOURCE_FILE));
     Ok(theme)
 }
 
-/// The theme and its pictures out of the folder.
+/// The own folder of the theme away, with all in it. Only a real folder: a link
+/// with that name is taken away itself, never what it points to.
 fn remove_theme_files(dir: &Path, id: &str) -> Result<(), String> {
-    if settings::theme_id(id).as_deref() != Some(id) {
-        return Err("not a theme name".into());
+    let folder = settings::theme_folder(dir, id).ok_or("not a theme name")?;
+    let meta = std::fs::symlink_metadata(&folder).map_err(|e| e.to_string())?;
+    if meta.is_dir() {
+        std::fs::remove_dir_all(&folder).map_err(|e| e.to_string())
+    } else {
+        std::fs::remove_file(&folder).map_err(|e| e.to_string())
     }
-    for a in ThemeArea::ALL {
-        let _ = std::fs::remove_file(dir.join(format!("{id}.{}.png", a.key())));
-    }
-    let _ = std::fs::remove_file(preview_path(dir, id));
-    std::fs::remove_file(dir.join(format!("{id}.json"))).map_err(|e| e.to_string())
 }
 
 impl Shell {
@@ -361,6 +460,38 @@ impl Shell {
         self.themes.bad = bad;
         self.themes.loaded = true;
         self.load_previews(&dir);
+        self.themes.updates = themes_to_update(&dir, &self.themes.installed, &self.themes.gallery);
+    }
+
+    /// The Add-ons page opens: one time per run the gallery list is fetched when a
+    /// theme came from there, so its card can say there is an update.
+    pub(crate) fn check_theme_updates(&mut self, cx: &mut Context<Self>) {
+        if self.themes.checked || self.themes.busy || !self.themes.gallery.is_empty() {
+            return;
+        }
+        let Ok(dir) = settings::themes_dir() else { return };
+        if !self.themes.installed.iter().any(|t| read_source(&dir, &t.id).is_some()) {
+            return;
+        }
+        self.themes.checked = true;
+        if self.demo {
+            self.load_theme_gallery(cx);
+            return;
+        }
+        // only the list (one small file), no pictures: the previews come when the
+        // gallery tab is opened
+        let job = self.rt.spawn(async { parse_index(&download("index.json", MAX_INDEX).await?) });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(list)) = job.await else { return };
+            let _ = this.update(cx, |s, cx| {
+                if s.themes.gallery.is_empty() {
+                    s.themes.gallery = list;
+                }
+                s.themes.updates = themes_to_update(&dir, &s.themes.installed, &s.themes.gallery);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// The kept previews of the installed and the gallery themes, checked as png.
@@ -453,9 +584,23 @@ impl Shell {
         self.themes.busy = false;
         match made {
             Ok(t) => {
-                self.themes.note = Some(format!("Theme {} installed", t.name));
+                let update = self.themes.updates.contains(&t.id);
+                let in_use = self.settings.appearance.theme.as_deref() == Some(t.id.as_str());
+                let before = self.themes.installed.iter().find(|i| i.id == t.id).map(|i| (i.name.clone(), i.author.clone()));
+                self.themes.note = Some(match before {
+                    // an update that changes who it is: the user should see that
+                    Some((name, author)) if update && (name != t.name || author != t.author) => format!(
+                        "Theme {name} updated. It is now called {} by {}.",
+                        t.name,
+                        t.author.as_deref().unwrap_or("no one")
+                    ),
+                    _ => format!("Theme {} {}", t.name, if update { "updated" } else { "installed" }),
+                });
                 self.reload_themes();
-                self.choose_theme(Some(t.id), cx);
+                // an update leaves the choice of theme alone, the one in use is drawn new
+                if !update || in_use {
+                    self.choose_theme(Some(t.id), cx);
+                }
             }
             Err(e) => self.themes.note = Some(format!("That theme can not be used: {e}")),
         }
@@ -473,6 +618,7 @@ impl Shell {
             self.themes.note = Some("Demo mode: the gallery of this build, not fetched from Kopermail.".into());
             if let Ok(dir) = settings::themes_dir() {
                 self.load_previews(&dir);
+                self.themes.updates = themes_to_update(&dir, &self.themes.installed, &self.themes.gallery);
             }
             return;
         }
@@ -487,6 +633,9 @@ impl Shell {
                     Ok(list) => {
                         s.themes.note = list.is_empty().then(|| "No themes from Kopermail yet".into());
                         s.themes.gallery = list.clone();
+                        if let Ok(dir) = settings::themes_dir() {
+                            s.themes.updates = themes_to_update(&dir, &s.themes.installed, &list);
+                        }
                         s.fetch_theme_previews(list, cx);
                     }
                     Err(e) => s.themes.note = Some(format!("The themes could not be fetched: {e}")),
@@ -499,8 +648,9 @@ impl Shell {
     }
 
     /// The screenshots of the gallery behind the list, the logo stays until they come.
-    fn fetch_theme_previews(&mut self, list: Vec<GalleryTheme>, cx: &mut Context<Self>) {
+    pub(crate) fn fetch_theme_previews(&mut self, list: Vec<GalleryTheme>, cx: &mut Context<Self>) {
         let Ok(dir) = settings::themes_dir() else { return };
+        self.themes.previews_asked = true;
         let job = self.rt.spawn(fetch_previews(list, dir.clone()));
         cx.spawn(async move |this, cx| {
             if job.await.is_ok_and(|done| !done.is_empty()) {
@@ -526,14 +676,20 @@ impl Shell {
         self.themes.note = Some(format!("Getting {}...", t.name));
         let id = t.id.clone();
         let job = self.rt.spawn(async move {
-            let files = download_theme(t).await?;
+            let files = download_theme(t.clone()).await?;
             // the disk and the pictures are blocking work
             tokio::task::spawn_blocking(move || -> Result<UserTheme, String> {
                 let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
                 for (name, bytes) in &files {
                     std::fs::write(tmp.path().join(name), bytes).map_err(|e| e.to_string())?;
                 }
-                install_theme_file(&tmp.path().join(format!("{id}.json")), &dir)
+                let theme = install_theme_file(&tmp.path().join(format!("{id}.json")), &dir)?;
+                // for the update check later, and a new preview with the next look
+                if let Err(e) = write_source(&dir, &t) {
+                    tracing::warn!("theme {id}: no source.json, no update check for it: {e}");
+                }
+                let _ = std::fs::remove_file(preview_path(&dir, &id));
+                Ok(theme)
             })
             .await
             .map_err(|e| e.to_string())?
@@ -603,10 +759,18 @@ mod tests {
             format!(r#"{{"name":"harbour.json","sha256":"{SUM}"}},{{"name":"harbour.json","sha256":"{SUM}"}}"#),
             // something that is no picture
             format!(r#"{{"name":"harbour.json","sha256":"{SUM}"}},{{"name":"run.exe","sha256":"{SUM}"}}"#),
+            // the same name in other case: one file on a windows or mac disk
+            format!(r#"{{"name":"harbour.json","sha256":"{SUM}"}},{{"name":"Sea.png","sha256":"{SUM}"}},{{"name":"sea.png","sha256":"{SUM}"}}"#),
         ] {
             assert!(parse_index(index(&files).as_bytes()).unwrap().is_empty(), "{files}");
         }
         assert!(parse_index(b"not json").is_err());
+        // one id two times: one card
+        let files = format!(r#"{{"name":"harbour.json","sha256":"{SUM}"}}"#);
+        let one = index(&files);
+        let entry = &one[r#"{"themes":["#.len()..one.len() - 2];
+        let two = format!(r#"{{"themes":[{entry},{entry}]}}"#);
+        assert_eq!(parse_index(two.as_bytes()).unwrap().len(), 1, "{two}");
     }
 
     const THEME: &str = r##"{"name":"Harbour","base":"dark","colors":{"background":"#1f2430","surface":"#262c3a","border":"#3a4256","text":"#e6e9ef","muted":"#a7adba","accent":"#5fb3b3"},"areas":{"folders":{"image":"sea.png","veil":0.7}}}"##;
@@ -618,12 +782,38 @@ mod tests {
         std::fs::write(from.path().join("harbour.json"), THEME).unwrap();
         image::RgbaImage::new(3000, 20).save(from.path().join("sea.png")).unwrap();
         let t = install_theme_file(&from.path().join("harbour.json"), to.path()).unwrap();
-        let png = to.path().join(t.image_file(ThemeArea::Folders));
+        let png = to.path().join("harbour").join(t.image_file(ThemeArea::Folders));
         let made = image::open(&png).unwrap();
         // made smaller, and a png the app wrote itself
         assert_eq!(made.width(), MAX_SIDE);
+        assert!(to.path().join("harbour").join(settings::THEME_FILE).is_file());
         remove_theme_files(to.path(), "harbour").unwrap();
-        assert!(!png.exists() && !to.path().join("harbour.json").exists());
+        assert!(!to.path().join("harbour").exists());
+    }
+
+    #[test]
+    fn a_theme_from_the_gallery_knows_when_there_is_a_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = tempfile::tempdir().unwrap();
+        std::fs::write(from.path().join("harbour.json"), THEME).unwrap();
+        image::RgbaImage::new(20, 20).save(from.path().join("sea.png")).unwrap();
+        let t = install_theme_file(&from.path().join("harbour.json"), dir.path()).unwrap();
+        let file = |name: &str, sha256: &str| GalleryFile { name: name.into(), sha256: sha256.into() };
+        let g = GalleryTheme {
+            id: "harbour".into(),
+            name: "Harbour".into(),
+            author: String::new(),
+            description: String::new(),
+            files: vec![file("harbour.json", SUM), file("sea.png", SUM)],
+            preview: None,
+        };
+        let installed = vec![t];
+        // a theme from a file has no source: never an update
+        assert!(themes_to_update(dir.path(), &installed, std::slice::from_ref(&g)).is_empty());
+        write_source(dir.path(), &g).unwrap();
+        assert!(themes_to_update(dir.path(), &installed, std::slice::from_ref(&g)).is_empty());
+        let newer = GalleryTheme { files: vec![file("harbour.json", &"b".repeat(64)), file("sea.png", SUM)], ..g };
+        assert!(themes_to_update(dir.path(), &installed, &[newer]).contains("harbour"));
     }
 
     #[test]

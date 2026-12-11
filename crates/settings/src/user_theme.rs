@@ -108,9 +108,9 @@ impl UserTheme {
         &self.areas[i]
     }
 
-    /// The file the app keeps of a checked picture: <id>.<area>.png in the themes folder.
+    /// The file the app keeps of a checked picture: <area>.png in the own folder of the theme.
     pub fn image_file(&self, a: ThemeArea) -> String {
-        format!("{}.{}.png", self.id, a.key())
+        format!("{}.png", a.key())
     }
 }
 
@@ -178,13 +178,21 @@ fn device_name(stem: &str) -> bool {
 }
 
 /// Characters you do not see but that change how text shows: the direction marks
-/// (a name can look like an other name with them), zero width and the soft hyphen.
+/// (a name can look like an other name with them), zero width, the soft hyphen, and
+/// the blank looking ones (hangul fillers, blank braille, tags, variation selectors).
 pub fn hidden_char(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{00ad}' | '\u{061c}' | '\u{180e}' | '\u{feff}')
+        || matches!(
+            c,
+            '\u{00ad}' | '\u{034f}' | '\u{061c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+                | '\u{180e}' | '\u{2028}' | '\u{2029}' | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
+        )
         || ('\u{200b}'..='\u{200f}').contains(&c)
         || ('\u{202a}'..='\u{202e}').contains(&c)
         || ('\u{2060}'..='\u{206f}').contains(&c)
+        || ('\u{fe00}'..='\u{fe0f}').contains(&c)
+        || ('\u{fff9}'..='\u{fffb}').contains(&c)
+        || ('\u{e0000}'..='\u{e01ef}').contains(&c)
 }
 
 /// A picture name as a theme may give it: a plain file name, png, jpg or gif.
@@ -350,8 +358,72 @@ pub fn parse_theme(id: &str, text: &str) -> Result<UserTheme, String> {
 pub fn themes_dir() -> Result<PathBuf, crate::SettingsError> {
     let config = crate::project_dirs()?.config_dir().to_path_buf();
     let dir = addons_themes(&config);
-    move_old_themes(&config.join("themes"), &dir);
+    // the moves one time per run, not on every read of the folder
+    static MOVED: std::sync::Once = std::sync::Once::new();
+    MOVED.call_once(|| {
+        move_old_themes(&config.join("themes"), &dir);
+        move_flat_themes(&dir);
+    });
     Ok(dir)
+}
+
+/// Each theme has its own folder: <themes>/<id>/ with this file, its pictures as
+/// <area>.png and maybe SOURCE_FILE.
+pub const THEME_FILE: &str = "theme.json";
+/// What the gallery gave at the install (the sums of its files), for the update check.
+pub const SOURCE_FILE: &str = "source.json";
+/// The previews of the gallery: a cache, a name no theme id can have.
+pub const GALLERY_CACHE: &str = ".gallery";
+
+/// The own folder of a theme, None for an id that is no clean name.
+pub fn theme_folder(dir: &Path, id: &str) -> Option<PathBuf> {
+    (theme_id(id).as_deref() == Some(id)).then(|| dir.join(id))
+}
+
+fn real_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).map(|m| m.is_dir()).unwrap_or(false)
+}
+
+/// The folder of a theme, made when it is not there. A link or a file with that
+/// name is refused, a theme never gets written somewhere else.
+pub fn make_theme_folder(dir: &Path, id: &str) -> Result<PathBuf, String> {
+    let folder = theme_folder(dir, id).ok_or("not a theme name")?;
+    match std::fs::symlink_metadata(&folder) {
+        Ok(m) if m.is_dir() => Ok(folder),
+        Ok(_) => Err(format!("{id} in the themes folder is no folder")),
+        Err(_) => {
+            std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+            Ok(folder)
+        }
+    }
+}
+
+/// Up to 0.4.71 all themes lay flat in the folder: <id>.json, <id>.<area>.png and
+/// previews/<id>.png. Each one moves to its own folder, never over something that is there.
+fn move_flat_themes(dir: &Path) {
+    let cache = dir.join(GALLERY_CACHE);
+    if real_dir(&dir.join("previews")) && std::fs::symlink_metadata(&cache).is_err() {
+        let _ = std::fs::rename(dir.join("previews"), &cache);
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for path in entries.filter_map(Result::ok).map(|e| e.path()) {
+        let plain = std::fs::symlink_metadata(&path).map(|m| m.is_file()).unwrap_or(false);
+        if !plain || path.extension().is_none_or(|x| x != "json") {
+            continue;
+        }
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let Some(folder) = theme_folder(dir, &stem) else { continue };
+        if std::fs::symlink_metadata(&folder).is_ok() || std::fs::create_dir(&folder).is_err() {
+            continue;
+        }
+        let _ = std::fs::rename(&path, folder.join(THEME_FILE));
+        for a in ThemeArea::ALL {
+            let old = dir.join(format!("{stem}.{}.png", a.key()));
+            if std::fs::symlink_metadata(&old).map(|m| m.is_file()).unwrap_or(false) {
+                let _ = std::fs::rename(&old, folder.join(format!("{}.png", a.key())));
+            }
+        }
+    }
 }
 
 /// <config>/addons/themes, other add-on kinds get there own folder next to it later
@@ -366,10 +438,10 @@ fn move_old_themes(old: &std::path::Path, new: &std::path::Path) {
     if !is_dir || std::fs::symlink_metadata(new).is_ok() {
         return;
     }
-    if let Some(parent) = new.parent() {
-        if std::fs::create_dir_all(parent).is_err() {
-            return;
-        }
+    if let Some(parent) = new.parent()
+        && std::fs::create_dir_all(parent).is_err()
+    {
+        return;
     }
     let _ = std::fs::rename(old, new);
 }
@@ -386,7 +458,8 @@ pub fn theme_id(stem: &str) -> Option<String> {
     }
     let id: String = id.trim_matches('-').chars().take(MAX_ID).collect();
     let id = id.trim_end_matches('-').to_owned();
-    (!id.is_empty() && !device_name(&id)).then_some(id)
+    // "previews" was the cache folder up to 0.4.71, the move at start would take it
+    (!id.is_empty() && !device_name(&id) && id != "previews").then_some(id)
 }
 
 fn read_small(path: &Path) -> Result<String, String> {
@@ -401,12 +474,13 @@ fn read_small(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
-/// The one theme the settings point at. The id is checked again: it is a file name.
+/// The one theme the settings point at. The id is checked again: it is a folder name.
 pub fn load_theme(dir: &Path, id: &str) -> Result<UserTheme, String> {
-    if theme_id(id).as_deref() != Some(id) {
-        return Err("not a theme name".into());
+    let folder = theme_folder(dir, id).ok_or("not a theme name")?;
+    if !real_dir(&folder) {
+        return Err("no folder for this theme".into());
     }
-    parse_theme(id, &read_small(&dir.join(format!("{id}.json")))?)
+    parse_theme(id, &read_small(&folder.join(THEME_FILE))?)
 }
 
 /// All themes in the folder, sorted on name, and the files that are not good with why.
@@ -416,35 +490,43 @@ pub fn load_themes(dir: &Path) -> (Vec<UserTheme>, Vec<(String, String)>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return (ok, bad);
     };
-    let mut files: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .collect();
-    files.sort();
-    if files.len() > MAX_THEMES {
-        for path in &files[MAX_THEMES..] {
+    // a folder per theme, the dot ones (the gallery cache) are ours and no theme
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for path in entries.filter_map(Result::ok).map(|e| e.path()) {
+        let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        if name.starts_with('.') {
+            continue;
+        }
+        if real_dir(&path) {
+            folders.push(path);
+        } else if path.extension().is_some_and(|x| x == "json") {
+            bad.push((file_label(&path), "a theme goes in its own folder: <name>/theme.json".into()));
+        }
+    }
+    folders.sort();
+    if folders.len() > MAX_THEMES {
+        for path in &folders[MAX_THEMES..] {
             let file = file_label(path);
             bad.push((file, format!("more than {MAX_THEMES} themes, this one is not read")));
         }
     }
-    for path in files.into_iter().take(MAX_THEMES) {
+    for path in folders.into_iter().take(MAX_THEMES) {
         let file = file_label(&path);
-        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        // only names theme_id keeps as they are, so the id is the file name
-        let id = match theme_id(&stem) {
-            Some(id) if id == stem => id,
+        let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        // only names theme_id keeps as they are, so the id is the folder name
+        let id = match theme_id(&name) {
+            Some(id) if id == name => id,
             _ => {
-                bad.push((file, format!("the file name may only have a-z, 0-9 and -, at most {MAX_ID} long")));
+                bad.push((file, format!("the folder name may only have a-z, 0-9 and -, at most {MAX_ID} long")));
                 continue;
             }
         };
-        match read_small(&path).and_then(|t| parse_theme(&id, &t)) {
+        match read_small(&path.join(THEME_FILE)).and_then(|t| parse_theme(&id, &t)) {
             Ok(t) => ok.push(t),
             Err(e) => bad.push((file, e)),
         }
     }
-    ok.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    ok.sort_by_key(|t| t.name.to_lowercase());
     (ok, bad)
 }
 
@@ -463,9 +545,9 @@ pub fn store_theme(id: &str, text: &str, dir: &Path) -> Result<UserTheme, String
         return Err("not a theme name".into());
     }
     let theme = parse_theme(id, text)?;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let dest = dir.join(format!("{id}.json"));
-    let tmp = dir.join(format!(".{id}.json.tmp"));
+    let folder = make_theme_folder(dir, id)?;
+    let dest = folder.join(THEME_FILE);
+    let tmp = folder.join(".theme.json.tmp");
     // a left over tmp (or a link planted there) goes first, create_new then refuses links
     let _ = std::fs::remove_file(&tmp);
     let written = std::fs::OpenOptions::new()
@@ -510,7 +592,7 @@ mod tests {
         assert_eq!(t.area(ThemeArea::Reader).card, Some(0xffffff));
         let list = t.area(ThemeArea::List);
         assert_eq!((list.background, list.image.as_deref(), list.veil), (None, None, 0.7));
-        assert_eq!(t.image_file(ThemeArea::Reader), "harbour.reader.png");
+        assert_eq!(t.image_file(ThemeArea::Reader), "reader.png");
     }
 
     #[test]
@@ -540,6 +622,10 @@ mod tests {
         assert_eq!(theme_id("con"), None);
         assert_eq!(theme_id("lpt3"), None);
         assert_eq!(theme_id("console").as_deref(), Some("console"));
+        assert_eq!(theme_id("previews"), None);
+        for blank in ["\u{3164}\u{3164}", "Kopermail\u{e0041}", "a\u{fe0f}b", "\u{2800}"] {
+            assert!(blank.chars().any(hidden_char), "{blank:?}");
+        }
     }
 
     #[test]
@@ -547,9 +633,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let t = store_theme("harbour", GOOD, dir.path()).unwrap();
         assert_eq!(t.id, "harbour");
-        assert_eq!(std::fs::read_to_string(dir.path().join("harbour.json")).unwrap(), GOOD);
+        assert_eq!(std::fs::read_to_string(dir.path().join("harbour").join(THEME_FILE)).unwrap(), GOOD);
         assert!(store_theme("../x", GOOD, dir.path()).is_err());
-        assert!(!dir.path().join(".harbour.json.tmp").exists());
+        assert!(!dir.path().join("harbour").join(".theme.json.tmp").exists());
+        // a file where the folder of a theme should be: refused, not written over
+        std::fs::write(dir.path().join("pier"), "x").unwrap();
+        assert!(store_theme("pier", GOOD, dir.path()).is_err());
     }
 
     #[test]
@@ -588,14 +677,22 @@ mod tests {
     #[test]
     fn the_folder_keeps_good_ones_and_says_why_for_the_rest() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("harbour.json"), GOOD).unwrap();
-        std::fs::write(dir.path().join("broken.json"), "{").unwrap();
-        std::fs::write(dir.path().join("Bad Name.json"), GOOD).unwrap();
-        std::fs::write(dir.path().join("big.json"), " ".repeat(MAX_THEME_BYTES as usize + 1)).unwrap();
+        let put = |folder: &str, text: &str| {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+            std::fs::write(dir.path().join(folder).join(THEME_FILE), text).unwrap();
+        };
+        put("harbour", GOOD);
+        put("broken", "{");
+        put("Bad Name", GOOD);
+        put("big", &" ".repeat(MAX_THEME_BYTES as usize + 1));
+        std::fs::create_dir_all(dir.path().join("empty")).unwrap();
+        std::fs::write(dir.path().join("loose.json"), GOOD).unwrap();
         std::fs::write(dir.path().join("notes.txt"), "x").unwrap();
+        std::fs::create_dir_all(dir.path().join(GALLERY_CACHE)).unwrap();
         let (ok, bad) = load_themes(dir.path());
         assert_eq!(ok.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["harbour"]);
-        assert_eq!(bad.len(), 3);
+        // broken, bad name, big, empty and the loose json
+        assert_eq!(bad.len(), 5);
     }
 
     #[test]
@@ -606,11 +703,32 @@ mod tests {
         std::fs::write(&src, GOOD).unwrap();
         let t = import_theme(&src, to.path()).unwrap();
         assert_eq!(t.id, "harbour-night");
-        assert!(to.path().join("harbour-night.json").is_file());
+        assert!(to.path().join("harbour-night").join(THEME_FILE).is_file());
         let bad = from.path().join("bad.json");
         std::fs::write(&bad, "{}").unwrap();
         assert!(import_theme(&bad, to.path()).is_err());
-        assert!(!to.path().join("bad.json").exists());
+        assert!(!to.path().join("bad").exists());
+    }
+
+    #[test]
+    fn flat_themes_move_each_to_their_own_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::write(d.join("harbour.json"), GOOD).unwrap();
+        std::fs::write(d.join("harbour.folders.png"), "p").unwrap();
+        std::fs::create_dir_all(d.join("previews")).unwrap();
+        std::fs::write(d.join("previews").join("harbour.png"), "v").unwrap();
+        // allready a folder with that name: the flat one stays where it is
+        std::fs::write(d.join("pier.json"), GOOD).unwrap();
+        std::fs::create_dir_all(d.join("pier")).unwrap();
+        move_flat_themes(d);
+        assert_eq!(std::fs::read_to_string(d.join("harbour").join(THEME_FILE)).unwrap(), GOOD);
+        assert!(d.join("harbour").join("folders.png").is_file());
+        assert!(!d.join("harbour.json").exists() && !d.join("harbour.folders.png").exists());
+        assert!(d.join(GALLERY_CACHE).join("harbour.png").is_file());
+        assert!(d.join("pier.json").is_file());
+        let (ok, _) = load_themes(d);
+        assert_eq!(ok.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["harbour"]);
     }
 
     #[test]

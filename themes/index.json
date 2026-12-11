@@ -231,6 +231,62 @@
         "name": "kitten-blush-preview.png",
         "sha256": "3ce2cc6a2d18c4f915771b45a3435cc239350fd8f356a301abc14444161f479a"
       }
+    },
+    {
+      "id": "night-drive",
+      "name": "Night Drive",
+      "author": "Kopermail",
+      "description": "Dark city night with a red sports car and the light trails of traffic on the road.",
+      "files": [
+        {
+          "name": "night-drive.json",
+          "sha256": "adad62875505673e54584051cd41ee6c89ffff8afccaf4ba7fac20d434f9cea0"
+        },
+        {
+          "name": "night-drive-top.jpg",
+          "sha256": "4307f03a37817c89aa568187725baa32794ee2f0f137effc9f2ec5d3516fdd37"
+        },
+        {
+          "name": "night-drive-folders.jpg",
+          "sha256": "e923a06f37bd3cdd47123aee80b13d47f89f73777cff5b55caea9696e69f7eca"
+        },
+        {
+          "name": "night-drive-reader.jpg",
+          "sha256": "7002618e902acffdb7f3e92179c691313e3014c02c37d8ea33b9d78af236f8b2"
+        }
+      ],
+      "preview": {
+        "name": "night-drive-preview.png",
+        "sha256": "01aeea1ed90300179187e905e300bfa78e60e4b993ae535a379cda8db9416933"
+      }
+    },
+    {
+      "id": "pixel-arcade",
+      "name": "Pixel Arcade",
+      "author": "Kopermail",
+      "description": "Deep purple with pixel critters, coins, a neon grid and a game controller.",
+      "files": [
+        {
+          "name": "pixel-arcade.json",
+          "sha256": "16d6836136690efa8b744ae06c9473584db6e6c0cb43576d34b8ca2711ff0614"
+        },
+        {
+          "name": "pixel-arcade-top.jpg",
+          "sha256": "45e1a485e87c271f96c306e5eabf210c80b5106d4a0fc09668653bfee2b76f99"
+        },
+        {
+          "name": "pixel-arcade-folders.jpg",
+          "sha256": "1a706488327ca7bc3a68ec3a1d70688f29d30ea46c2f0d1bd6baa9742b02b807"
+        },
+        {
+          "name": "pixel-arcade-reader.jpg",
+          "sha256": "337e4e8cfde3b32ccdeeafbe0cd0dfd97c3472b4b0d8c6c68e46e6e83e7a812e"
+        }
+      ],
+      "preview": {
+        "name": "pixel-arcade-preview.png",
+        "sha256": "c96b843ee81bbc17509ea7826446d162c8787559419c954f8a8d654ae045c1a8"
+      }
     }
   ]
 }

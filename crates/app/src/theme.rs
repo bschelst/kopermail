@@ -75,8 +75,14 @@ impl Palette {
         Palette {
             bg,
             surface: c.card.or(c.bg).unwrap_or(self.surface),
-            // hover: a little of the text over the own background, light and dark alike
-            raised: if c.bg.is_some() || c.text.is_some() { text.opacity(0.08) } else { self.raised },
+            // hover: a little of the text over the own background, light and dark alike.
+            // mixed to a solid colour, popups (adress suggestions) use it as there background
+            // and with a see thru one the text under the popup came true
+            raised: if c.bg.is_some() || c.text.is_some() {
+                bg.blend(text.opacity(0.08)).opacity(1.0)
+            } else {
+                self.raised
+            },
             selected: c.selected.unwrap_or(self.selected),
             text,
             muted: c.muted.unwrap_or(self.muted),
@@ -409,7 +415,7 @@ pub fn apply(appearance: &Appearance, system: WindowAppearance, cx: &mut App) {
                 if let Ok(dir) = settings::themes_dir() {
                     for (i, a) in ThemeArea::ALL.iter().enumerate() {
                         if t.area(*a).image.is_some() {
-                            now.images[i] = theme_png(&dir.join(t.image_file(*a)));
+                            now.images[i] = theme_png(&dir.join(&t.id).join(t.image_file(*a)));
                         }
                     }
                 }
@@ -507,6 +513,17 @@ mod tests {
         assert_eq!(light.warning_text().h, orange.h);
         let dark = Palette { bg: hsla(0.0, 0.0, 0.1, 1.0), ..light };
         assert_eq!(dark.warning_text(), orange);
+    }
+
+    #[test]
+    fn raised_of_a_themed_area_is_solid() {
+        // a popup in the reader (adress suggestions) has raised as background
+        let pink = AreaPal { bg: Some(hsla(0.94, 0.8, 0.98, 1.0)), ..AreaPal::default() };
+        let mut p = Palette { text: hsla(0.9, 0.3, 0.15, 1.0), ..Palette::for_tests() };
+        p.areas = [pink; 6];
+        let r = p.area(ThemeArea::ALL[0]).raised;
+        assert_eq!(r.a, 1.0);
+        assert!(r.l < 0.98, "a bit darker then the pink, else no hover to see");
     }
 
     #[test]

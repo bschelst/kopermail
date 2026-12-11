@@ -178,13 +178,36 @@ impl Shell {
         self.reload_themes();
         if self.themes.tab == AddonTab::Gallery && self.themes.gallery.is_empty() {
             self.load_theme_gallery(cx);
+        } else {
+            self.check_theme_updates(cx);
         }
+    }
+
+    /// The Update button of a theme where the gallery has a newer one.
+    fn update_button(&self, id: &str, cx: &mut Context<Self>) -> Option<Button> {
+        if !self.themes.updates.contains(id) {
+            return None;
+        }
+        let t = self.themes.gallery.iter().find(|g| g.id == id)?.clone();
+        Some(
+            Button::new(gpui::SharedString::from(format!("addons-update-{id}")))
+                .label("Update")
+                .icon(IconName::RefreshCw)
+                .small()
+                .primary()
+                .disabled(self.themes.busy)
+                .tooltip("A newer version is in the gallery")
+                .on_click(cx.listener(move |s, _, _, cx| s.install_gallery_theme(t.clone(), cx))),
+        )
     }
 
     fn show_addon_tab(&mut self, tab: AddonTab, cx: &mut Context<Self>) {
         self.themes.tab = tab;
         if tab == AddonTab::Gallery && self.themes.gallery.is_empty() && !self.themes.busy {
             self.load_theme_gallery(cx);
+        } else if tab == AddonTab::Gallery && !self.themes.previews_asked && !self.demo {
+            // the list came with the update check, without the pictures
+            self.fetch_theme_previews(self.themes.gallery.clone(), cx);
         }
         cx.notify();
     }
@@ -352,7 +375,15 @@ impl Shell {
                             .child(chip(if t.dark { "Dark" } else { "Light" }, p)),
                     )
                     .child(div().flex_1())
-                    .child(h_flex().items_center().child(remove).child(div().flex_1()).child(use_it)),
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(remove)
+                            .child(div().flex_1())
+                            .children(self.update_button(&t.id, cx))
+                            .child(use_it),
+                    ),
             )
     }
 
@@ -411,7 +442,13 @@ impl Shell {
                             .when(have, |d| d.child(chip("Installed", p))),
                     )
                     .child(div().flex_1())
-                    .child(h_flex().justify_end().child(action)),
+                    .child(
+                        h_flex()
+                            .justify_end()
+                            .gap_2()
+                            .children(self.update_button(&t.id, cx))
+                            .child(action),
+                    ),
             )
     }
 

@@ -1,0 +1,43 @@
+{
+  "name": "Pixel Arcade",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#130c26",
+    "surface": "#1c1336",
+    "border": "#3a2a66",
+    "text": "#efeaff",
+    "muted": "#ab9fd6",
+    "accent": "#46f0a0",
+    "on_accent": "#04200f"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#1a1036",
+      "image": "pixel-arcade-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#0e0820"
+    },
+    "ribbon": {
+      "background": "#180f30"
+    },
+    "folders": {
+      "background": "#120b24",
+      "selected": "#33235e",
+      "image": "pixel-arcade-folders.jpg",
+      "veil": 0.6
+    },
+    "list": {
+      "background": "#130c26",
+      "selected": "#33235e"
+    },
+    "reader": {
+      "background": "#120b24",
+      "card": "#1a1232",
+      "image": "pixel-arcade-reader.jpg",
+      "veil": 0.86
+    }
+  }
+}
