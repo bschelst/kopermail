@@ -14,6 +14,7 @@ mod checks;
 mod closing;
 mod local_keep;
 mod orig_files;
+mod from_outside;
 pub(crate) mod emoji_part;
 mod send_bar;
 mod smime_part;

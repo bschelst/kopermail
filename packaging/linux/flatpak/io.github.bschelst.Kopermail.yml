@@ -31,6 +31,8 @@ finish-args:
   # Desktop notifications and the StatusNotifierItem tray icon.
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.kde.StatusNotifierWatcher
+  # The unread count on the icon in the task bar or dock.
+  - --talk-name=com.canonical.Unity
   # Finding, starting and stopping the host's browser through flatpak-spawn --host.
   - --talk-name=org.freedesktop.Flatpak
   # The key of the encrypted mail cache and imap passwords in the desktop keyring.

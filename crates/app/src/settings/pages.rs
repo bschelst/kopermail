@@ -167,6 +167,15 @@ impl Shell {
                 cx,
             ))
             .child(self.toggle(
+                "notif-badge",
+                "Unread count on the app icon",
+                Some("In the task bar or dock, for the inboxes of all accounts. Only on desktops that can show it"),
+                n.badge,
+                |s| s.notifications.badge = !s.notifications.badge,
+                p,
+                cx,
+            ))
+            .child(self.toggle(
                 "notif-invites",
                 "Pop up new meeting invites",
                 Some("Answer a new invite right away: Accept, Tentative or Decline"),
@@ -667,6 +676,19 @@ impl Shell {
                 p,
                 cx,
             ))
+            .child(
+                ui::toggle_row(
+                    "fold-quotes",
+                    "Fold the old mail under a reply",
+                    Some("A button with three dots shows it again"),
+                    m.fold_quotes,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.update_settings(|s| s.mail.fold_quotes = !s.mail.fold_quotes, cx);
+                    this.redraw_mail(cx);
+                })),
+            )
             .child(self.toggle(
                 "new-drawing",
                 "New drawing engine (experimental)",

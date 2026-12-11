@@ -101,6 +101,31 @@ pub struct Drawing {
     pub page: Option<Arc<String>>,
 }
 
+/// The old mail under a reply.
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Quote {
+    /// there is none, or we are not sure where it starts
+    #[default]
+    None,
+    Folded,
+    Open,
+}
+
+/// The mail up to the old mail under it, None when there is nothing to fold.
+pub(crate) fn fold_body(body: &outlook_core::MessageBody) -> Option<outlook_core::MessageBody> {
+    let body = match &body.html {
+        Some(h) => outlook_core::MessageBody {
+            html: Some(mail::quotes::fold_html(h)?.to_owned()),
+            ..body.clone()
+        },
+        None => outlook_core::MessageBody {
+            text: mail::quotes::fold_text(&body.text)?.to_owned(),
+            ..body.clone()
+        },
+    };
+    Some(body)
+}
+
 #[derive(Default)]
 pub struct MailView {
     /// message id and remote pictures on/off of what is shown or being drawn
@@ -112,6 +137,10 @@ pub struct MailView {
     pub blocked: bool,
     /// the spy pixels taken out of the shown mail (tracker protection)
     pub trackers: mail::trackers::Blocked,
+    /// the old mail under the shown one: folded away, or open after a click
+    pub quote: Quote,
+    /// mails where the old mail was opened, they stay open
+    unfolded: std::collections::HashSet<String>,
     /// show the simple text view instead
     pub text_only: bool,
     cache: Vec<Arc<Drawn>>,
@@ -142,6 +171,7 @@ impl MailView {
         self.error = None;
         self.blocked = false;
         self.trackers = mail::trackers::Blocked::default();
+        self.quote = Quote::None;
     }
 
     /// The drawn mail is too wide or too narrow for the pane now.
@@ -505,6 +535,50 @@ impl Shell {
         self.mail_view.era += 1;
     }
 
+    /// Draw the open mail again after a setting changed.
+    pub(crate) fn redraw_mail(&mut self, cx: &mut Context<Self>) {
+        // a Show pictures click stays
+        let shown = self.mail_view.key.as_ref().is_some_and(|k| k.1);
+        self.forget_drawn();
+        self.render_mail(shown, cx);
+        cx.notify();
+    }
+
+    /// Is the old mail under this one folded away? Not in a forward: there it is the
+    /// mail itself.
+    fn may_fold(&self, id: &str) -> bool {
+        self.settings.mail.fold_quotes
+            && !self
+                .selected()
+                .filter(|m| m.id == id)
+                .cloned()
+                .or_else(|| self.store.lock().ok()?.message(id).ok().flatten())
+                .is_some_and(|m| mail::quotes::is_forward(&m.subject))
+    }
+
+    /// The button with the three dots: the old mail shows, or goes away again.
+    pub(crate) fn toggle_quote(&mut self, cx: &mut Context<Self>) {
+        let Some((id, shown)) = self.mail_view.key.clone() else {
+            return;
+        };
+        if !self.mail_view.unfolded.remove(&id) {
+            self.mail_view.unfolded.insert(id.clone());
+        }
+        // only this mail is drawn again. The drawing stays on screen until the new one is
+        // there; one that is under way is of the old state, the era drops it
+        self.mail_view.cache.retain(|d| d.key.0 != id);
+        self.mail_view.era += 1;
+        self.render_mail(shown, cx);
+        cx.notify();
+    }
+
+    /// Find looks in the whole mail.
+    pub(crate) fn unfold_quote(&mut self, cx: &mut Context<Self>) {
+        if self.mail_view.quote == Quote::Folded {
+            self.toggle_quote(cx);
+        }
+    }
+
     /// Draw the opened mail. `allow_remote` is the Show pictures click.
     pub(crate) fn render_mail(&mut self, allow_remote: bool, cx: &mut Context<Self>) {
         self.sync_drawing_engine();
@@ -513,6 +587,21 @@ impl Shell {
         };
         let (body, trackers) = tracker_free(body, self.settings.privacy.block_trackers);
         self.mail_view.trackers = trackers;
+        let folded = self.may_fold(&body.id).then(|| fold_body(&body)).flatten();
+        let body = match folded {
+            Some(short) if !self.mail_view.unfolded.contains(&body.id) => {
+                self.mail_view.quote = Quote::Folded;
+                short
+            }
+            Some(_) => {
+                self.mail_view.quote = Quote::Open;
+                body
+            }
+            None => {
+                self.mail_view.quote = Quote::None;
+                body
+            }
+        };
         // junk never loads by itself, also not with the setting on
         let auto = (self.settings.mail.load_remote_images && !self.in_junk(&body.id))
             || self.sender_trusted(&body.id);
@@ -814,6 +903,7 @@ impl Shell {
                         // remote pictures of spam, so its tracking pixels saw you
                         let allow = (s.settings.mail.load_remote_images && !s.in_junk(&id))
                             || s.sender_trusted(&id);
+                        let fold = s.may_fold(&id) && !s.mail_view.unfolded.contains(&id);
                         if s.is_drawn(&id, allow, width)
                             || s.selected_message.as_deref() == Some(id.as_str())
                         {
@@ -835,12 +925,12 @@ impl Shell {
                             s.settings.general.browser.clone(),
                             s.scale,
                             s.rt.clone(),
-                            (s.settings.privacy.block_trackers, s.mail_view.era),
+                            (s.settings.privacy.block_trackers, s.mail_view.era, fold),
                         ));
                     }
                     None
                 });
-                let Ok(Some((id, allow, width, store, handle, cell, browser, scale, rt, (no_trackers, era)))) = next
+                let Ok(Some((id, allow, width, store, handle, cell, browser, scale, rt, (no_trackers, era, fold)))) = next
                 else {
                     break;
                 };
@@ -858,6 +948,7 @@ impl Shell {
                         }
                     };
                     let (shown, _) = tracker_free(body.clone(), no_trackers);
+                    let shown = fold.then(|| fold_body(&shown)).flatten().unwrap_or(shown);
                     let page = page_of(&shown, handle.as_ref(), Some(&*store)).await;
                     let opts = RenderOptions {
                         width,

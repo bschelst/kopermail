@@ -121,7 +121,9 @@ pub fn new_invite_mails(new: &[MessageSummary], seen: &mut SeenIds) -> Vec<Strin
 
 /// Only an invite I still have to answer: not mine, not cancelled, not over.
 pub fn wants_popup(e: &Event, now: i64) -> bool {
-    !e.is_organizer
+    // without id there is nothing to answer on
+    !e.id.is_empty()
+        && !e.is_organizer
         && !e.is_cancelled
         && matches!(e.response, Response::NotResponded | Response::None)
         && e.end > now

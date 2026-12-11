@@ -303,6 +303,11 @@ impl Shell {
                         s.mail_view.text_only = !s.mail_view.text_only
                     }))
                     .separator()
+                    .item(item("Forward as attachment", IconName::Paperclip, |s, _, cx| {
+                        if let Some(id) = s.selected_message.clone() {
+                            s.forward_as_attachment(id, cx);
+                        }
+                    }))
                     .item(item("Create rule...", IconName::ListFilter, |s, w, cx| {
                         s.create_rule_from_selected(w, cx)
                     }))

@@ -79,7 +79,7 @@ impl Palette {
             // mixed to a solid colour, popups (adress suggestions) use it as there background
             // and with a see thru one the text under the popup came true
             raised: if c.bg.is_some() || c.text.is_some() {
-                bg.blend(text.opacity(0.08)).opacity(1.0)
+                solid_over(bg, text.opacity(0.08))
             } else {
                 self.raised
             },
@@ -468,6 +468,11 @@ pub fn backdrop<E: gpui::ParentElement + gpui::Styled>(root: E, area: ThemeArea,
         .child(gpui::div().absolute().inset_0().bg(p.bg.opacity(veil)))
 }
 
+/// `top` over `under` as one colour that nothing shines through.
+fn solid_over(under: Hsla, top: Hsla) -> Hsla {
+    Hsla { a: 1.0, ..Hsla { a: 1.0, ..under }.blend(top) }
+}
+
 pub fn palette(cx: &App) -> Palette {
     let t = cx.theme();
     let areas = cx
@@ -478,7 +483,8 @@ pub fn palette(cx: &App) -> Palette {
     Palette {
         bg: t.background,
         surface: t.sidebar,
-        raised: t.list_hover,
+        // a theme gives a see thru one, popups have it as background
+        raised: solid_over(t.background, t.list_hover),
         // a tint of the accent, so selection and accent read as one color
         selected: t.primary.opacity(0.16),
         border: t.border,
@@ -513,6 +519,15 @@ mod tests {
         assert_eq!(light.warning_text().h, orange.h);
         let dark = Palette { bg: hsla(0.0, 0.0, 0.1, 1.0), ..light };
         assert_eq!(dark.warning_text(), orange);
+    }
+
+    #[test]
+    fn a_popup_colour_is_never_see_through() {
+        let pink = gpui::hsla(0.9, 0.5, 0.95, 0.4);
+        let ink = gpui::hsla(0.9, 0.5, 0.2, 0.08);
+        let c = super::solid_over(pink, ink);
+        assert_eq!(c.a, 1.0);
+        assert!(c.l > 0.8, "{c:?}");
     }
 
     #[test]

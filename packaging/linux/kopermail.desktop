@@ -10,6 +10,8 @@ Icon=kopermail
 StartupWMClass=kopermail
 Terminal=false
 Categories=Network;Email;
+# a click on an email link opens a new mail, and desktops offer Kopermail as mail app
+MimeType=x-scheme-handler/mailto;
 Keywords=Mail;Outlook;Microsoft;Calendar;
 # AppRun registers the desktop entry and icons itself; tell external AppImage
 # integrators (AppImageLauncher, appimaged) not to add a duplicate.

@@ -33,6 +33,8 @@ const TICK: Duration = Duration::from_millis(100);
 /// the made up line speed of demo mode, bytes per tick (about 6 MB/s)
 const DEMO_PER_TICK: u64 = 640 * 1024;
 const MB: u64 = 1024 * 1024;
+/// files at once, a whole photo folder would make the app hang
+const MAX_AT_ONCE: usize = 25;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Phase {
@@ -102,6 +104,27 @@ pub(crate) fn too_big(size: u64, already: u64, limit: u64) -> Option<String> {
     }
 }
 
+/// What to say about the files that did not come along; None when all did.
+fn skipped_note(total: usize, folders: usize, not_opened: &[String]) -> Option<String> {
+    let mut say = Vec::new();
+    if total > MAX_AT_ONCE {
+        say.push(format!(
+            "You can add {MAX_AT_ONCE} files at once, so the first {MAX_AT_ONCE} of the {total} were taken."
+        ));
+    }
+    match folders {
+        0 => {}
+        1 => say.push("A folder can't be attached. Zip it first.".into()),
+        n => say.push(format!("{n} folders can't be attached. Zip them first.")),
+    }
+    match not_opened {
+        [] => {}
+        [one] => say.push(format!("{one} could not be opened.")),
+        more => say.push(format!("{} files could not be opened.", more.len())),
+    }
+    (!say.is_empty()).then(|| say.join(" "))
+}
+
 /// "Uploading 2 files…"
 pub(crate) fn waiting_label(n: usize) -> String {
     match n {
@@ -156,14 +179,24 @@ impl ComposeView {
 
     /// Files from the picker or dropped on the window: a chip each, read off the ui thread.
     pub(super) fn start_uploads(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let total = paths.len();
+        let (mut files, mut folders) = (0, 0);
+        let mut not_opened = Vec::new();
+        let mut taken = 0;
         for path in paths {
             let Ok(meta) = std::fs::metadata(&path) else {
-                self.error = Some(format!("{} could not be opened", path.display()));
+                not_opened.push(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned());
                 continue;
             };
             if !meta.is_file() {
+                folders += 1;
                 continue;
             }
+            files += 1;
+            if taken == MAX_AT_ONCE {
+                continue;
+            }
+            taken += 1;
             let name = path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -186,6 +219,10 @@ impl ComposeView {
             if reading {
                 self.read_one(id, cx);
             }
+        }
+        tracing::info!("files to attach: {total}, folders {folders}, not opened {}", not_opened.len());
+        if let Some(note) = skipped_note(files, folders, &not_opened) {
+            self.error = Some(note);
         }
         self.tick(cx);
         cx.notify();
@@ -437,6 +474,15 @@ pub(crate) fn server_bar(name: &str, size: u64, p: &Palette) -> Option<AnyElemen
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_what_was_left_out() {
+        assert_eq!(skipped_note(MAX_AT_ONCE, 0, &[]), None);
+        let many = skipped_note(40, 0, &[]).unwrap();
+        assert!(many.contains("25") && many.contains("40"), "{many}");
+        let both = skipped_note(3, 2, &["a.txt".into()]).unwrap();
+        assert!(both.contains("2 folders") && both.contains("a.txt"), "{both}");
+    }
 
     #[test]
     fn sizes_read_well() {

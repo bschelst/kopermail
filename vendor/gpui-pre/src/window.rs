@@ -5521,7 +5521,12 @@ impl Window {
                 FileDropEvent::Entered { position, paths } => {
                     self.mouse_position = position;
                     let source_window = self.handle.window_id();
-                    if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
+                    // kopermail: files of an earlier drag that never ended don't win over these
+                    let free = cx
+                        .active_drag
+                        .as_ref()
+                        .is_none_or(|d| d.value.is::<crate::ExternalPaths>());
+                    if !cx.restore_platform_drag(source_window) && free {
                         cx.active_drag = Some(AnyDrag {
                             value: Arc::new(paths.clone()),
                             view: cx.new(|_| paths).into(),

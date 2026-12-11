@@ -33,7 +33,7 @@ valid_baseline() {
       if (group == "[Desktop Entry]") {
         if ($0 == "Type=Application") type = 1
         if ($0 ~ /^Name=.+$/) title = 1
-        if ($0 ~ /^Exec=".+"$/) executable = 1
+        if ($0 ~ /^Exec=".+"( %u)?$/) executable = 1
       }
       next
     }
@@ -112,7 +112,7 @@ integrate() {
     # TryExec, which would hide the entry; everything else is shipped as packaged.
     tmp="$apps/.$DESK_ID.tmp.$$"
     esc="$(printf '%s' "$appimage" | sed 's/[\\&|]/\\&/g')"
-    if sed -e "s|^Exec=.*|Exec=\"$esc\"|" -e '/^TryExec=/d' "$src_desktop" 2>/dev/null >"$tmp"; then
+    if sed -e "s|^Exec=.*|Exec=\"$esc\" %u|" -e '/^TryExec=/d' "$src_desktop" 2>/dev/null >"$tmp"; then
       generated="$tmp.generated"
       cp "$tmp" "$generated" 2>/dev/null || { rm -f "$tmp"; return 0; }
       if [ -f "$desktop" ]; then
@@ -139,14 +139,16 @@ integrate() {
           FNR == 1 { group = "" }
           FILENAME == ARGV[1] {
             k = key($0); if (k != "") old[k] = $0
-            if (group == "[Desktop Entry]" && $0 ~ /^Exec=".*"$/)
-              old_exec = substr($0, 6)
+            if (group == "[Desktop Entry]" && $0 ~ /^Exec=".*"( %u)?$/) {
+              old_exec = substr($0, 6); sub(/ %u$/, "", old_exec)
+            }
             next
           }
           FILENAME == ARGV[2] {
             k = key($0); if (k != "") { fresh[k] = $0; order[++n] = k }
-            if (group == "[Desktop Entry]" && $0 ~ /^Exec=/)
-              new_exec = substr($0, 6)
+            if (group == "[Desktop Entry]" && $0 ~ /^Exec=/) {
+              new_exec = substr($0, 6); sub(/ %u$/, "", new_exec)
+            }
             next
           }
           function additions( i, k) {

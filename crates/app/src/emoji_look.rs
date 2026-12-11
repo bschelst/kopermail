@@ -17,6 +17,9 @@ use crate::ui;
 /// the tone of the settings, read by the picker (0 is the default yellow)
 static TONE: AtomicU8 = AtomicU8::new(0);
 
+/// the style the app started with: the font is only chosen then
+static STARTED: std::sync::OnceLock<EmojiStyle> = std::sync::OnceLock::new();
+
 pub(crate) fn set_tone(t: u8) {
     TONE.store(t.min(MAX_TONE), Ordering::Relaxed);
 }
@@ -66,6 +69,7 @@ pub(crate) fn font_names(cx: &gpui::App) -> &'static [String] {
 
 /// At start: the font for emoji everywhere, before any text is laid out.
 pub(crate) fn apply_at_start(look: EmojiLook, cx: &gpui::App) {
+    let _ = STARTED.set(look.style);
     let names = font_names(cx);
     let (font, fell_back) = pick_font(look.style, names);
     // black and white without its font: no colour font forced on every emoji, the
@@ -129,6 +133,15 @@ impl Shell {
             .flex()
             .flex_col()
             .child(ui::row("Emoji", Some(&note), styles, p));
+        // said loud: the grey line above was missed, and the hands looked broken
+        if STARTED.get().is_some_and(|s| *s != look.style) {
+            out = out.child(
+                div().pt_2().text_sm().text_color(p.warning).child(match look.style {
+                    EmojiStyle::Colour => "Restart Kopermail to see the emoji in color.",
+                    EmojiStyle::Mono => "Restart Kopermail to see the emoji in black & white.",
+                }),
+            );
+        }
         // skin tone only applies to colour emoji; in black & white it does nothing
         if look.style == EmojiStyle::Colour {
             let mut tones = div().flex().flex_wrap().gap_1();

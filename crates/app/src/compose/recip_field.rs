@@ -431,6 +431,8 @@ impl ComposeView {
                 .flex()
                 .items_center()
                 .text_size(px(TOKEN_TEXT))
+                // the padding of the input is no extra gap after a name
+                .when(!self.recips.list(f).is_empty(), |d| d.ml(px(-TOKEN_INSET)))
                 .child(Input::new(&st).appearance(false).small()),
         )
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {

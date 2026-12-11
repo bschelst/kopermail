@@ -32,7 +32,7 @@ const MAX_RANGE_SECS: i64 = 400 * 86_400;
 const DAY: i64 = 86_400;
 
 /// with Prefer utc the server sends all times in utc, without zone in the string
-const PREFER_UTC: &str = "outlook.timezone=\"UTC\"";
+pub(crate) const PREFER_UTC: &str = "outlook.timezone=\"UTC\"";
 
 /// OnlineMeeting is a beta field, when the server does not know it the whole
 /// $select gives 400. Then we ask again without it.
@@ -329,6 +329,39 @@ fn attendees(e: &Value) -> Vec<Attendee> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The meeting as the invite mail itself tells it, for when the server gives no calendar
+/// item with it. It has no id, so there is nothing to answer on. Times only when they are
+/// utc, a wrong hour is worse than no hour.
+pub(crate) fn event_of_mail(m: &Value) -> Option<Event> {
+    let utc = |key: &str| {
+        let t = field(m, key)?;
+        let zone = clean_field(t, "TimeZone", 64);
+        let known = ["", "utc", "etc/utc", "tzone://microsoft/utc"];
+        if !known.contains(&zone.to_ascii_lowercase().as_str()) {
+            tracing::info!("invite time in an other zone than asked, not shown");
+            return None;
+        }
+        parse_time(field(t, "DateTime")?.as_str()?)
+    };
+    let start = utc("StartDateTime")?;
+    let (organizer, organizer_address) = field(m, "From").map(email_of).unwrap_or_default();
+    let kind = clean_field(m, "MeetingMessageType", 64).to_ascii_lowercase();
+    Some(Event {
+        subject: clean_field(m, "Subject", MAX_TEXT),
+        start,
+        end: utc("EndDateTime").unwrap_or(start).max(start),
+        all_day: flag(m, "IsAllDay"),
+        location: field(m, "Location")
+            .map(|l| clean_field(l, "DisplayName", MAX_TEXT))
+            .unwrap_or_default(),
+        organizer,
+        organizer_address,
+        // canceled and cancelled, both are seen
+        is_cancelled: kind.contains("cancel"),
+        ..Event::default()
+    })
 }
 
 /// One event, None without id or without readable times.

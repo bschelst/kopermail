@@ -15,15 +15,61 @@ fn chars(t: &TextBox) -> usize {
     t.text.chars().count()
 }
 
-/// The character under x in a piece, by its share of the width (the font is not known
-/// here, close enough for a selection).
+/// How wide a letter is against the others, in the shape of Arial (most mail fonts are
+/// close to it). With all letters equally wide the light came next to the word.
+fn letter_width(c: char) -> f32 {
+    let units: u16 = match c {
+        'i' | 'j' | 'l' => 222,
+        '\'' => 191,
+        '|' => 260,
+        ' ' | '\u{a0}' | '!' | ',' | '.' | '/' | ':' | ';' | 'I' | '[' | '\\' | ']' | 'f' | 't' => 278,
+        '(' | ')' | '-' | '`' | 'r' | '{' | '}' => 333,
+        '"' => 355,
+        '*' => 389,
+        '^' => 469,
+        'c' | 'k' | 's' | 'v' | 'x' | 'y' | 'z' | 'J' => 500,
+        '+' | '<' | '=' | '>' | '~' => 584,
+        'F' | 'T' | 'Z' => 611,
+        '&' | 'A' | 'B' | 'E' | 'K' | 'P' | 'S' | 'V' | 'X' | 'Y' => 667,
+        'C' | 'D' | 'H' | 'N' | 'R' | 'U' | 'w' => 722,
+        'G' | 'O' | 'Q' => 778,
+        'm' | 'M' => 833,
+        '%' => 889,
+        'W' => 944,
+        '@' => 1015,
+        // zero width and combining
+        '\u{ad}' | '\u{300}'..='\u{36f}' | '\u{200b}'..='\u{200f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' => 0,
+        // cjk and emoji
+        '\u{1100}'..='\u{115f}' | '\u{2e80}'..='\u{d7ff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ff60}'
+        | '\u{1f000}'..='\u{3ffff}' => 1000,
+        c if c.is_uppercase() => 690,
+        _ => 556,
+    };
+    f32::from(units)
+}
+
+/// Where every character of a piece starts on the picture, and the end of the last one:
+/// always one more than there are characters, and always going up.
+pub(crate) fn cuts(t: &TextBox) -> Vec<f32> {
+    let width = |c: char| if t.mono { 1. } else { letter_width(c) };
+    let total: f32 = t.text.chars().map(width).sum();
+    let scale = if total > 0. { t.w.max(0.) / total } else { 0. };
+    let mut at = 0.;
+    std::iter::once(t.x)
+        .chain(t.text.chars().map(|c| {
+            at += width(c);
+            t.x + at * scale
+        }))
+        .collect()
+}
+
+/// The gap between two characters nearest to x.
 fn char_at(t: &TextBox, x: f32) -> usize {
-    let n = chars(t);
-    if t.w <= 0. || n == 0 {
-        return 0;
-    }
-    let share = ((x - t.x) / t.w).clamp(0., 1.);
-    ((share * n as f32).round() as usize).min(n)
+    cuts(t)
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| (*a - x).abs().total_cmp(&(*b - x).abs()))
+        .map_or(0, |(i, _)| i)
 }
 
 fn is_word(c: char) -> bool {
@@ -41,11 +87,12 @@ pub fn expand(texts: &[TextBox], x: f32, y: f32, clicks: usize) -> Option<(Spot,
         return Some(((i, 0), (i, cs.len())));
     }
     // the character under the mouse, not the gap nearest to it
-    let at = if t.w > 0. {
-        ((((x - t.x) / t.w).clamp(0., 1.) * cs.len() as f32) as usize).min(last)
-    } else {
-        0
-    };
+    let at = cuts(t)
+        .iter()
+        .skip(1)
+        .position(|end| x < *end)
+        .unwrap_or(last)
+        .min(last);
     if !cs.get(at).copied().is_some_and(is_word) {
         return Some(((i, at), (i, at + 1)));
     }
@@ -128,9 +175,9 @@ pub fn text_of(texts: &[TextBox], sel: &[(usize, usize, usize)]) -> String {
 
 /// The box to light up for a selected part of a piece.
 pub fn highlight(t: &TextBox, s: usize, e: usize) -> (f32, f32, f32, f32) {
-    let n = chars(t).max(1) as f32;
-    let x0 = t.x + t.w * s as f32 / n;
-    let x1 = t.x + t.w * e as f32 / n;
+    let c = cuts(t);
+    let end = c.len() - 1;
+    let (x0, x1) = (c[s.min(end)], c[e.min(end)]);
     (x0, t.y, (x1 - x0).max(1.), t.h)
 }
 
@@ -271,6 +318,7 @@ mod tests {
             w,
             h: 10.,
             text: text.into(),
+            mono: false,
         }
     }
 
@@ -290,6 +338,23 @@ mod tests {
     }
 
     #[test]
+    fn the_light_falls_on_the_word() {
+        // the line of a real mail, as Arial draws it at 15 px: the word is at 74.5-202
+        let line = "Message: \"nndw08789app229\" has been up for \"476.0\" seconds, so it rebooted in the last";
+        let t = tb(0., 0., 596., line);
+        let ((i, s), (_, e)) = expand(&[t.clone()], 100., 5., 2).unwrap();
+        let word: String = line.chars().skip(s).take(e - s).collect();
+        assert_eq!((i, word.as_str()), (0, "nndw08789app229"));
+        let (x, _, w, _) = highlight(&t, s, e);
+        assert!((x - 74.5).abs() < 2. && (x + w - 202.).abs() < 2., "{x} {w}");
+        // a code font stays evenly cut
+        let code = TextBox { mono: true, ..tb(0., 0., 60., "il mWw") };
+        assert_eq!(cuts(&code), vec![0., 10., 20., 30., 40., 50., 60.]);
+        // odd sizes: no panic
+        assert_eq!(highlight(&tb(5., 0., 0., "\u{200b}"), 0, 9), (5., 0., 1., 10.));
+    }
+
+    #[test]
     fn a_kept_selection_on_text_that_is_gone_gives_nothing() {
         // the crash of 2 dec: a selection still there while the mail had no text yet
         assert!(ranges(&[], (0, 0), (0, 5)).is_empty());
@@ -303,7 +368,7 @@ mod tests {
     #[test]
     fn a_drag_over_two_lines_copies_both() {
         let t = vec![tb(0., 0., 100., "Hello there"), tb(0., 20., 50., "world")];
-        let a = hit(&t, 50., 5.).unwrap();
+        let a = hit(&t, 52., 5.).unwrap();
         let b = hit(&t, 50., 25.).unwrap();
         let sel = ranges(&t, a, b);
         assert_eq!(text_of(&t, &sel), "there\nworld");

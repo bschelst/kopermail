@@ -19,6 +19,9 @@ use crate::theme::Palette;
 /// mails remembered, the cache starts over when it is bigger
 const MAX_CACHED: usize = 300;
 
+/// seconds to wait before a lookup that failed is tried again
+const TRY_AGAIN: [u64; 2] = [3, 12];
+
 fn when_text(e: &Event) -> String {
     let at = |t: i64| chrono::DateTime::from_timestamp(t, 0).map(|t| t.with_timezone(&Local));
     let (Some(s), Some(end)) = (at(e.start), at(e.end)) else {
@@ -55,7 +58,7 @@ fn answer_text(r: Response) -> Option<&'static str> {
 impl Shell {
     /// Look up the meeting of the open mail, quietly: an ordinary mail is no error.
     pub(crate) fn load_invite(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.demo || self.invites.contains_key(id) {
+        if self.demo || self.invites.get(id).is_some_and(|x| !x.ask_again) {
             return;
         }
         let Some(h) = self.handle.clone() else {
@@ -66,18 +69,31 @@ impl Shell {
         }
         let mid = id.to_owned();
         let reactions = self.reactions_possible();
-        let job = self
-            .rt
-            .spawn(async move { mail::extras::mail_extras(&h, &mid, reactions).await });
+        let job = self.rt.spawn(async move {
+            mail::extras::mail_extras(&h, &mid, reactions).await
+        });
+        self.invite_arrives(id, job, TRY_AGAIN.to_vec(), cx);
+    }
+
+    /// The answer of a lookup. One that failed is tried again as long as the mail is open,
+    /// the session can just be waking up.
+    fn invite_arrives(
+        &mut self,
+        id: &str,
+        job: tokio::task::JoinHandle<anyhow::Result<mail::extras::MailExtras>>,
+        waits: Vec<u64>,
+        cx: &mut Context<Self>,
+    ) {
         let mid = id.to_owned();
         cx.spawn(async move |this, cx| {
-            let found = match job.await {
-                Ok(Ok(x)) => x,
+            let unknown = || mail::extras::MailExtras { ask_again: true, ..Default::default() };
+            let (found, failed) = match job.await {
+                Ok(Ok(x)) => (x, false),
                 Ok(Err(e)) => {
-                    tracing::debug!("invite lookup: {e:#}");
-                    mail::extras::MailExtras::default()
+                    tracing::warn!("invite lookup failed, {} tries left: {e:#}", waits.len());
+                    (unknown(), true)
                 }
-                Err(_) => mail::extras::MailExtras::default(),
+                Err(_) => (unknown(), true),
             };
             let _ = this.update(cx, |s, cx| {
                 s.invites.insert(mid.clone(), found);
@@ -88,6 +104,24 @@ impl Shell {
                     s.render_mail(false, cx);
                 }
                 cx.notify();
+            });
+            let Some((wait, later)) = waits.split_first().filter(|_| failed) else {
+                return;
+            };
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(*wait))
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                let open = s.body.as_ref().is_some_and(|b| b.id == mid);
+                // the open mail belongs to the account that is on now
+                let Some(h) = s.handle.clone().filter(|_| open) else {
+                    return;
+                };
+                let (ask, reactions) = (mid.clone(), s.reactions_possible());
+                let job = s.rt.spawn(async move {
+                    mail::extras::mail_extras(&h, &ask, reactions).await
+                });
+                s.invite_arrives(&mid, job, later.to_vec(), cx);
             });
         })
         .detach();
@@ -112,7 +146,7 @@ impl Shell {
         self.cal.anchor = chrono::DateTime::from_timestamp(start, 0)
             .map(|t| t.with_timezone(&Local).date_naive());
         self.open_calendar(cx);
-        self.cal.open = Some(id);
+        self.cal.open = (!id.is_empty()).then_some(id);
         cx.notify();
     }
 
@@ -148,6 +182,14 @@ impl Shell {
         let mut buttons = h_flex().gap_2().flex_wrap();
         if e.is_cancelled {
             buttons = buttons.child(div().text_color(p.danger).child("This meeting is canceled"));
+        } else if e.id.is_empty() {
+            // times out of the mail itself, there is no calendar item to answer on
+            buttons = buttons.child(
+                div()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .child("This meeting is not in your calendar yet"),
+            );
         } else if !e.is_organizer {
             if let Some(t) = answer_text(e.response) {
                 buttons = buttons.child(div().text_sm().text_color(p.muted).child(t));
@@ -190,6 +232,7 @@ impl Shell {
         }
         let m = mail.to_owned();
         buttons = buttons.child(
+            // without a calendar item it opens on the day, to see if you are free
             Button::new("inv-cal")
                 .outline()
                 .icon(IconName::Calendar)

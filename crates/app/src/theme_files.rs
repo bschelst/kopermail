@@ -20,6 +20,15 @@ use crate::state::Shell;
 /// the gallery: the themes folder of the kopermail repository
 const GALLERY: &str = "https://raw.githubusercontent.com/bschelst/kopermail/main/themes/";
 const MAX_INDEX: usize = 256 * 1024;
+/// base64 of a ed25519 signature is 88, a bit room for a newline
+const MAX_SIG: usize = 1024;
+/// The public key the gallery list is signed with (themes/sign.sh). Only a list with
+/// a good signature of it is used: the sums in the list then say the files are ours
+/// too. A changed list on github (stolen token, bad merge) is refused.
+const GALLERY_KEY: [u8; 32] = [
+    0xa4, 0xd5, 0x2b, 0x5b, 0x53, 0xcc, 0x81, 0xa6, 0xe8, 0x1f, 0xde, 0x98, 0xfe, 0x57, 0x1f, 0x01,
+    0xcc, 0x32, 0xe3, 0xc7, 0x59, 0x7f, 0xcb, 0xf4, 0x04, 0x7a, 0x44, 0xe6, 0xc3, 0xef, 0x15, 0xf6,
+];
 const MAX_GALLERY: usize = 100;
 const MAX_FILES: usize = 8;
 const MAX_PICTURE_DOWNLOAD: usize = 10 * 1024 * 1024;
@@ -57,6 +66,10 @@ pub struct ThemesState {
     pub checked: bool,
     /// the previews of the gallery were fetched this run
     pub previews_asked: bool,
+    /// the page of the cards, and the search text it belongs to: an other search
+    /// starts on the first page again
+    pub page: usize,
+    pub page_search: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,6 +165,26 @@ fn gallery_entry(e: RawEntry) -> Option<GalleryTheme> {
         files,
         preview,
     })
+}
+
+/// The list is from us: the signature (base64 in index.json.sig) over the exact bytes.
+fn signed_by_us(index: &[u8], sig_text: &[u8]) -> Result<(), String> {
+    use base64::Engine as _;
+    use ed25519_dalek::{Signature, VerifyingKey};
+    let bad = || "the theme list is not signed by Kopermail, it is not used".to_owned();
+    let text = std::str::from_utf8(sig_text).map_err(|_| bad())?.trim();
+    let raw = base64::engine::general_purpose::STANDARD.decode(text).map_err(|_| bad())?;
+    let sig = Signature::try_from(raw.as_slice()).map_err(|_| bad())?;
+    let key = VerifyingKey::from_bytes(&GALLERY_KEY).map_err(|_| bad())?;
+    key.verify_strict(index, &sig).map_err(|_| bad())
+}
+
+/// The list from github, only when the signature is good.
+async fn fetch_index() -> Result<Vec<GalleryTheme>, String> {
+    let index = download("index.json", MAX_INDEX).await?;
+    let sig = download("index.json.sig", MAX_SIG).await?;
+    signed_by_us(&index, &sig)?;
+    parse_index(&index)
 }
 
 /// The index of the gallery: the good entries, the rest is left out.
@@ -480,7 +513,7 @@ impl Shell {
         }
         // only the list (one small file), no pictures: the previews come when the
         // gallery tab is opened
-        let job = self.rt.spawn(async { parse_index(&download("index.json", MAX_INDEX).await?) });
+        let job = self.rt.spawn(fetch_index());
         cx.spawn(async move |this, cx| {
             let Ok(Ok(list)) = job.await else { return };
             let _ = this.update(cx, |s, cx| {
@@ -624,7 +657,7 @@ impl Shell {
         }
         self.themes.busy = true;
         self.themes.note = Some("Getting the themes from Kopermail...".into());
-        let job = self.rt.spawn(async { parse_index(&download("index.json", MAX_INDEX).await?) });
+        let job = self.rt.spawn(fetch_index());
         cx.spawn(async move |this, cx| {
             let out = job.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |s, cx| {
@@ -715,6 +748,13 @@ mod tests {
     fn the_gallery_in_the_repo_is_good() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes");
         let bytes = std::fs::read(dir.join("index.json")).unwrap();
+        // signed after the last change (themes/sign.sh), else the app refuses the list
+        let sig = std::fs::read(dir.join("index.json.sig")).unwrap();
+        signed_by_us(&bytes, &sig).expect("run themes/sign.sh after changing index.json");
+        let mut changed = bytes.clone();
+        changed.extend_from_slice(b" ");
+        assert!(signed_by_us(&changed, &sig).is_err(), "one byte more must break it");
+        assert!(signed_by_us(&bytes, b"not base64!").is_err());
         let raw: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         let list = parse_index(&bytes).unwrap();
         assert_eq!(list.len(), raw["themes"].as_array().unwrap().len(), "an entry was dropped");

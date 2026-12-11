@@ -201,6 +201,9 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
   and the bottom has Try all again now and Drop all
 - Search the local cache and the server, with operators (see below)
 - Find in the open mail (F4): the hits light up, the arrows jump from one to the next
+- The old mail under a reply is folded away. The button with the three dots shows it, and find
+  opens it too. A mail with answers between the quoted lines, or a forward, stays whole. A switch
+  in Settings > Mail turns it off
 - Select text in a mail with the mouse or Ctrl+A and copy it. A double click selects a word,
   a triple click the line
 - The newest mails, and the ones after the mail you have open, are drawn ahead, so they open at once
@@ -350,6 +353,10 @@ search box opens it too. Exit search, or Esc, clears the search and takes you ba
   Outlook does, and the pictures in the quote of a reply or forward come along too
 - The x on a mail you write always closes it. When the draft cannot be saved, you are asked
   what to do with it first
+- Forward as attachment in the right click menu of a mail: the whole mail goes along as an `.eml`
+  file, as it came in
+- Kopermail can be the mail app for email links (Linux): pick it under Default applications in
+  your desktop settings. A link opens a new mail in the Kopermail that runs already
 - A reply keeps the pictures of the mail you answer. Pictures from the web come along too, but
   only when the reading pane would show them for that sender
 - Click a picture in the text and a bar shows over it: a border in any colour (a row of
@@ -709,6 +716,11 @@ and a button to clean up now.
 - Desktop notifications with sound, and a notifications panel with a filter
 - New mail that comes in shortly after the last notification updates that one, so they do not
   pile up. Popups go away after a time you choose
+- On Linux the notification of one new mail has Archive, Mark as read and Delete, and a click opens
+  the mail. For more mails at once there is only Mark as read. While Kopermail is locked there are
+  no buttons
+- The unread count on the icon in the task bar or dock (Linux: KDE Plasma, the Ubuntu dock and
+  others that know this signal). Settings > Notifications turns it off
 - A meeting reminder shows as a card under the tab row, with Snooze, and Join when the
   meeting has a link. The bell at the top right keeps the new mail and reminders of this session
 - When someone reacts to a mail you sent (work account, mail of the last two weeks) you get a

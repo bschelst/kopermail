@@ -73,6 +73,9 @@ mod ignore_conversation;
 mod imap_push;
 mod sender_safety;
 mod local_rules;
+mod mailto;
+mod note_buttons;
+mod badge;
 mod rules_run;
 mod link;
 mod lock;
@@ -129,6 +132,7 @@ mod stats;
 mod offline;
 mod storage;
 mod sync;
+mod row_icons;
 mod theme;
 mod theme_files;
 mod colour_rules;
@@ -210,6 +214,13 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
             }
             if open.starts_with("compose") {
                 s.open_compose(mail::ComposeKind::New, cx);
+            }
+        }
+        // the mail with an old mail under it; "forward-file" forwards it as a file
+        "quote" | "forward-file" => {
+            s.open_message("demo-3".into(), cx);
+            if open == "forward-file" {
+                s.forward_as_attachment("demo-3".into(), cx);
             }
         }
         // the mail with outlook reactions; "reaction-note" also the card of a new one,
@@ -723,6 +734,23 @@ fn show_main_window(shell: &gpui::Entity<Shell>, cx: &mut App) {
     }
 }
 
+/// Email links of other programs while we run: the window comes up with a new mail.
+fn listen_mailto(shell: &gpui::Entity<Shell>, cx: &mut App) {
+    let Some(mut links) = mailto::listen() else {
+        return;
+    };
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        while let Some(link) = links.recv().await {
+            cx.update(|cx| {
+                show_main_window(&shell, cx);
+                shell.update(cx, |s, cx| s.open_mailto(&link, cx));
+            });
+        }
+    })
+    .detach();
+}
+
 fn tray_command(shell: &gpui::Entity<Shell>, command: tray::TrayCommand, cx: &mut App) {
     match command {
         tray::TrayCommand::Open => show_main_window(shell, cx),
@@ -779,6 +807,13 @@ fn main() -> Result<()> {
     }
     skip_frame_generation_layer();
     let demo = std::env::args().any(|a| a == "--demo");
+    // a email link of another program: to the copy that runs already, when there is one
+    let mailto = mailto::from_args(std::env::args());
+    if let Some(link) = mailto.as_deref().filter(|_| !demo)
+        && mailto::hand_over(link)
+    {
+        return Ok(());
+    }
     ::settings::migrate_old_dirs();
     let paths = paths()?;
     // the demo never reads or writes the real settings: no real pin, name or accounts
@@ -922,6 +957,13 @@ fn main() -> Result<()> {
             // locked at start when set, and the idle check for the auto lock
             shell.update(cx, |s, cx| s.start_lock(cx));
             start_tray(&shell, cx);
+            if !demo {
+                badge::start(&shell, cx);
+                listen_mailto(&shell, cx);
+            }
+            if let Some(link) = mailto.clone() {
+                shell.update(cx, |s, cx| s.open_mailto(&link, cx));
+            }
             cx.on_window_closed(|cx, _| {
                 // closed to the tray: the app goes on, Quit is in the tray menu
                 let in_tray = IN_TRAY.load(std::sync::atomic::Ordering::Relaxed);

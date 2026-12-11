@@ -32,6 +32,15 @@ const SWATCH: f32 = 14.;
 const DETAILS_H: f32 = 92.;
 const LINE_H: f32 = 20.;
 
+/// cards on one page: two full rows on the widest page
+const PER_PAGE: usize = 6;
+
+/// The page that can be shown (never past the end) and how many there are.
+fn page_of(total: usize, wanted: usize) -> (usize, usize) {
+    let pages = total.div_ceil(PER_PAGE).max(1);
+    (wanted.min(pages - 1), pages)
+}
+
 /// Does the search text fit this theme? Empty search: all fit.
 fn fits(q: &str, parts: &[&str]) -> bool {
     q.is_empty() || parts.iter().any(|x| x.to_lowercase().contains(q))
@@ -202,6 +211,9 @@ impl Shell {
     }
 
     fn show_addon_tab(&mut self, tab: AddonTab, cx: &mut Context<Self>) {
+        if self.themes.tab != tab {
+            self.themes.page = 0;
+        }
         self.themes.tab = tab;
         if tab == AddonTab::Gallery && self.themes.gallery.is_empty() && !self.themes.busy {
             self.load_theme_gallery(cx);
@@ -239,14 +251,23 @@ impl Shell {
              shown.",
         );
         let q = self.addon_filter.read(cx).value().trim().to_lowercase();
+        let total = match self.themes.tab {
+            AddonTab::Installed => self.installed_shown(&q).len(),
+            AddonTab::Gallery => self.gallery_shown(&q).len(),
+        };
+        let wanted = if self.themes.page_search == q { self.themes.page } else { 0 };
+        let (page, pages) = page_of(total, wanted);
         let grid = match self.themes.tab {
-            AddonTab::Installed => self.installed_cards(&q, p, cx),
-            AddonTab::Gallery => self.gallery_cards(&q, p, cx),
+            AddonTab::Installed => self.installed_cards(&q, page, p, cx),
+            AddonTab::Gallery => self.gallery_cards(&q, page, p, cx),
         };
         v_flex()
             .child(head)
             .child(intro)
             .child(self.addons_bar(p, cx))
+            .when(pages > 1, |d| {
+                d.child(self.pager("top", &q, (page, pages, total), p, cx).pb_4())
+            })
             .when_some(self.themes.note.clone(), |d, n| {
                 d.child(if self.themes.busy {
                     div().pb_4().child(ui::busy(n, p))
@@ -255,6 +276,9 @@ impl Shell {
                 })
             })
             .child(grid)
+            .when(pages > 1, |d| {
+                d.child(self.pager("bottom", &q, (page, pages, total), p, cx).pt_6())
+            })
             .when(self.themes.tab == AddonTab::Installed && !self.themes.bad.is_empty(), |d| {
                 d.child(self.bad_theme_files(p))
             })
@@ -299,21 +323,76 @@ impl Shell {
             )))
     }
 
-    fn installed_cards(&self, q: &str, p: &Palette, cx: &mut Context<Self>) -> Div {
+    /// "7-12 of 16" with the buttons to the other pages.
+    fn pager(
+        &self,
+        place: &str,
+        q: &str,
+        (page, pages, total): (usize, usize, usize),
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let go = |name: &str, to: usize, off: bool, icon: IconName, tip: &'static str, cx: &mut Context<Self>| {
+            let q = q.to_owned();
+            Button::new(gpui::SharedString::from(format!("addons-{name}-{place}")))
+                .icon(icon)
+                .small()
+                .outline()
+                .disabled(off)
+                .tooltip(tip)
+                .on_click(cx.listener(move |s, _, _, cx| {
+                    s.themes.page = to;
+                    s.themes.page_search = q.clone();
+                    cx.notify();
+                }))
+        };
+        let back = go("prev", page.saturating_sub(1), page == 0, IconName::ChevronLeft, "Previous page", cx);
+        let next = go("next", page + 1, page + 1 >= pages, IconName::ChevronRight, "Next page", cx);
+        let first = page * PER_PAGE + 1;
+        let last = (first + PER_PAGE - 1).min(total);
+        h_flex()
+            .items_center()
+            .gap_2()
+            .text_sm()
+            .text_color(p.muted)
+            .child(div().flex_1().child(format!("{first}-{last} of {total}")))
+            .child(back)
+            .child(format!("Page {} of {pages}", page + 1))
+            .child(next)
+    }
+
+    /// The installed themes that fit the search, None is the built in look.
+    fn installed_shown(&self, q: &str) -> Vec<Option<&UserTheme>> {
+        let default = fits(q, &["kopermail default normal standard"]).then_some(None);
+        let themes = self
+            .themes
+            .installed
+            .iter()
+            .filter(|t| fits(q, &[&t.name, t.author.as_deref().unwrap_or(""), &t.id]))
+            .map(Some);
+        default.into_iter().chain(themes).collect()
+    }
+
+    fn gallery_shown(&self, q: &str) -> Vec<&GalleryTheme> {
+        self.themes
+            .gallery
+            .iter()
+            .filter(|t| fits(q, &[&t.name, &t.author, &t.description, &t.id]))
+            .collect()
+    }
+
+    fn installed_cards(&self, q: &str, page: usize, p: &Palette, cx: &mut Context<Self>) -> Div {
         let now = self.settings.appearance.theme.clone();
+        let list = self.installed_shown(q);
+        let none_found = !list.iter().any(Option::is_some);
         let mut grid = div().flex().flex_wrap().gap_4();
-        if fits(q, &["kopermail default normal standard"]) {
-            grid = grid.child(self.default_card(now.is_none(), p, cx));
+        for t in list.into_iter().skip(page * PER_PAGE).take(PER_PAGE) {
+            grid = grid.child(match t {
+                None => self.default_card(now.is_none(), p, cx),
+                Some(t) => self.installed_card(t, now.as_deref() == Some(t.id.as_str()), p, cx),
+            });
         }
-        let mut shown = 0;
-        for t in &self.themes.installed {
-            if !fits(q, &[&t.name, t.author.as_deref().unwrap_or(""), &t.id]) {
-                continue;
-            }
-            shown += 1;
-            grid = grid.child(self.installed_card(t, now.as_deref() == Some(t.id.as_str()), p, cx));
-        }
-        if shown == 0 && !q.is_empty() {
+        if none_found && !q.is_empty() {
             return v_flex().gap_4().child(grid).child(nothing_found(q, p));
         }
         grid
@@ -387,13 +466,8 @@ impl Shell {
             )
     }
 
-    fn gallery_cards(&self, q: &str, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let list: Vec<&GalleryTheme> = self
-            .themes
-            .gallery
-            .iter()
-            .filter(|t| fits(q, &[&t.name, &t.author, &t.description, &t.id]))
-            .collect();
+    fn gallery_cards(&self, q: &str, page: usize, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let list = self.gallery_shown(q);
         if list.is_empty() && !q.is_empty() {
             return nothing_found(q, p);
         }
@@ -401,7 +475,7 @@ impl Shell {
             return if self.themes.busy { div() } else { self.empty_gallery(p, cx) };
         }
         let mut grid = div().flex().flex_wrap().gap_4();
-        for t in list {
+        for t in list.into_iter().skip(page * PER_PAGE).take(PER_PAGE) {
             grid = grid.child(self.gallery_card(t, p, cx));
         }
         grid
@@ -521,4 +595,19 @@ fn nothing_found(q: &str, p: &Palette) -> Div {
         .text_sm()
         .text_color(p.muted)
         .child(format!("No add-ons match \u{201c}{q}\u{201d}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_is_never_past_the_end() {
+        assert_eq!(page_of(0, 0), (0, 1));
+        assert_eq!(page_of(6, 3), (0, 1));
+        assert_eq!(page_of(7, 1), (1, 2));
+        // a theme was removed while the last page was open
+        assert_eq!(page_of(12, 2), (1, 2));
+        assert_eq!(page_of(16, 2), (2, 3));
+    }
 }

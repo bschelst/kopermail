@@ -245,7 +245,15 @@ fn boxes(doc: &BaseDocument, max_y: f32) -> (Vec<LinkBox>, Vec<TextBox>) {
                 .collect();
             let words = words.trim_end();
             if !words.trim().is_empty() {
+                // same width for every letter: a code font. A few letters say nothing
+                let wide: Vec<f32> = line
+                    .runs()
+                    .flat_map(|r| r.clusters().map(|c| c.advance()).collect::<Vec<_>>())
+                    .filter(|a| *a > 0.)
+                    .collect();
+                let mono = wide.len() > 5 && wide.iter().all(|a| (a - wide[0]).abs() < 0.1);
                 text.push(TextBox {
+                    mono,
                     // the text itself (offset + advance), not the room of the line:
                     // a box wider than its text made a copy cut off the end
                     x: ox + m.offset,

@@ -277,6 +277,24 @@ pub fn body_for(m: &MessageSummary) -> MessageBody {
             ..MessageBody::default()
         };
     }
+    // a reply with the old mail under it, for the button that folds it
+    if m.id == "demo-3" {
+        let html = format!(
+            "<div style='font-family:Segoe UI,Arial,sans-serif'><p>Hi,</p><p>{}</p><p>Regards</p></div>\
+             <hr><div id='divRplyFwdMsg'><b>From:</b> You<br><b>Sent:</b> yesterday<br>\
+             <b>Subject:</b> {}</div><div><p>This is the old mail, it is folded away.</p>\
+             <p>With a second line.</p></div>",
+            m.preview, m.subject
+        );
+        return MessageBody {
+            id: m.id.clone(),
+            to: vec!["you@example.com".into()],
+            from: format!("{} <{}>", m.from, m.from_address),
+            text: mail::format::html_to_text(&html),
+            html: Some(html),
+            ..MessageBody::default()
+        };
+    }
     let html = (m.id == "demo-0").then(|| {
         format!(
             "<div style='font-family:Segoe UI,Arial,sans-serif'>\

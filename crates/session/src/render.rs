@@ -142,6 +142,8 @@ pub struct TextBox {
     pub w: f32,
     pub h: f32,
     pub text: String,
+    /// every letter has the same width (code, a log)
+    pub mono: bool,
 }
 
 /// pieces of text kept per mail, a huge newsletter stays bounded
@@ -485,7 +487,7 @@ impl Renderer {
         match self
             .call(
                 "DOMSnapshot.captureSnapshot",
-                json!({ "computedStyles": [] }),
+                json!({ "computedStyles": ["font-family"] }),
             )
             .await
         {
@@ -669,6 +671,14 @@ fn pictures_from_snapshot(snap: &Value, height: u32) -> Vec<PictureBox> {
     out
 }
 
+/// Is the first font of a font-family one where every letter is equally wide?
+fn is_mono(family: &str) -> bool {
+    let first = family.split(',').next().unwrap_or_default().to_ascii_lowercase();
+    ["mono", "courier", "consolas", "menlo", "lucida console", "cascadia", "fixed"]
+        .iter()
+        .any(|m| first.contains(m))
+}
+
 /// The text pieces of a DOMSnapshot: textBoxes point to a layout node (its text) with a
 /// start and a length, and have their own box. In document order already.
 fn text_from_snapshot(snap: &Value, height: u32) -> Vec<TextBox> {
@@ -683,6 +693,16 @@ fn text_from_snapshot(snap: &Value, height: u32) -> Vec<TextBox> {
         .as_array()
         .cloned()
         .unwrap_or_default();
+    let styles = doc["layout"]["styles"].as_array().cloned().unwrap_or_default();
+    // the one style we ask is the font
+    let mono_at = |layout: usize| {
+        styles
+            .get(layout)
+            .and_then(|s| s.get(0))
+            .and_then(Value::as_u64)
+            .and_then(|i| strings.get(i as usize))
+            .is_some_and(|f| is_mono(f))
+    };
     let tb = &doc["textBoxes"];
     let idx = tb["layoutIndex"].as_array().cloned().unwrap_or_default();
     let bounds = tb["bounds"].as_array().cloned().unwrap_or_default();
@@ -720,7 +740,8 @@ fn text_from_snapshot(snap: &Value, height: u32) -> Vec<TextBox> {
         let f = |k: usize| b.get(k).and_then(Value::as_f64).unwrap_or(0.) as f32;
         let (x, y, w, h) = (f(0), f(1), f(2), f(3));
         if w > 0. && h > 0. && y < height as f32 {
-            out.push(TextBox { x, y, w, h, text });
+            let mono = li.as_u64().is_some_and(|l| mono_at(l as usize));
+            out.push(TextBox { x, y, w, h, text, mono });
             if out.len() >= MAX_TEXT_BOXES {
                 break;
             }
@@ -971,10 +992,10 @@ mod tests {
     #[test]
     fn text_comes_from_the_snapshot() {
         let snap = json!({
-            "strings": ["Hello world", "x"],
+            "strings": ["Hello world", "x", "\"Courier New\", Arial"],
             "documents": [{
                 "nodes": {"nodeName": [], "attributes": []},
-                "layout": {"nodeIndex": [], "bounds": [], "text": [0, -1]},
+                "layout": {"nodeIndex": [], "bounds": [], "text": [0, -1], "styles": [[2], []]},
                 "textBoxes": {
                     "layoutIndex": [0, 0, 1],
                     "bounds": [[10, 20, 40, 16], [10, 40, 40, 16], [0, 0, 5, 5]],
@@ -988,6 +1009,8 @@ mod tests {
         assert_eq!(t[0].text, "Hello ");
         assert_eq!(t[1].text, "world");
         assert_eq!(t[1].y, 40.);
+        assert!(t[0].mono);
+        assert!(!is_mono("Arial, monospace") && !is_mono(""));
     }
 
     #[test]

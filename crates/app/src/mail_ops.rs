@@ -23,6 +23,46 @@ pub const SNOOZE_HOUR: i64 = 3600;
 /// html bigger than this gets its styled lines made in the background
 const RICH_IN_BACKGROUND: usize = 100_000;
 
+/// Characters that turn the reading direction, with them a name can look like an other one.
+pub(crate) fn turns_text(c: char) -> bool {
+    matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// letters of a name or subject in a notification
+const MAX_NOTE_TEXT: usize = 200;
+
+/// A name or subject for a notification: one line, the sender can't fake a second one.
+fn note_text(s: &str) -> String {
+    s.chars()
+        .filter(|&c| !turns_text(c))
+        .map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c })
+        .take(MAX_NOTE_TEXT)
+        .collect()
+}
+
+/// Linux desktops read tags in the body, a subject must not make a link there.
+fn note_body(s: &str) -> String {
+    if cfg!(all(unix, not(target_os = "macos"))) {
+        s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    } else {
+        s.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod note_tests {
+    use super::{note_body, note_text};
+
+    #[test]
+    fn a_sender_can_not_fake_a_notification() {
+        assert_eq!(note_text("Ann\nYour bank\u{202e}x"), "Ann Your bankx");
+        assert_eq!(note_text(&"é".repeat(500)).chars().count(), 200);
+        #[cfg(target_os = "linux")]
+        assert_eq!(note_body("<a href='x'>R&D</a>"), "&lt;a href='x'&gt;R&amp;D&lt;/a&gt;");
+        let _ = note_body("");
+    }
+}
+
 impl Shell {
     pub fn download_dir(&self) -> PathBuf {
         self.settings
@@ -889,13 +929,21 @@ impl Shell {
         // few syncs (or accounts) after another give one popup, not a pile of them
         let lines: Vec<String> = new
             .iter()
-            .map(|m| format!("{}: {}", m.from, m.subject))
+            .map(|m| format!("{}: {}", note_text(&m.from), note_text(&m.subject)))
             .collect();
         let merge = self
             .mail_note
             .as_ref()
             .filter(|m| m.at.elapsed() < NOTE_MERGE)
             .map(|m| (m.id, m.count, m.lines.clone()));
+        // the mails of the one it replaces stay behind its buttons
+        let mut mails: Vec<(String, String)> = new
+            .iter()
+            .map(|m| (self.owner_of(&m.id).unwrap_or_else(|| self.active_id.clone()), m.id.clone()))
+            .collect();
+        if let Some(old) = merge.as_ref().and_then(|(id, ..)| self.note_mails.get(id)) {
+            mails.extend(old.mails.iter().cloned());
+        }
         let (replace, count, lines) = match merge {
             Some((id, count, old)) => (
                 Some(id),
@@ -907,7 +955,7 @@ impl Shell {
         let (summary, body) = if !n.show_preview {
             (format!("{count} new mail"), String::new())
         } else if count == 1 {
-            (new[0].from.clone(), new[0].subject.clone())
+            (note_text(&new[0].from), note_text(&new[0].subject))
         } else {
             (format!("{count} new mails"), lines.join("\n"))
         };
@@ -925,13 +973,26 @@ impl Shell {
         let mut note = notify_rust::Notification::new();
         note.appname(settings::DISPLAY_NAME)
             .summary(&summary)
-            .body(&body);
+            .body(&note_body(&body));
         if let Some(id) = replace {
             note.id(id);
         }
         if n.sound {
             note.sound_name(&n.sound_name);
         }
+        // only freedesktop tells us which button was clicked
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let with_buttons = {
+            let list = crate::note_buttons::buttons(count, self.lock.locked);
+            // only when we know all the mails it is about
+            let on = !list.is_empty() && mails.len() == count && crate::note_buttons::room_for_buttons();
+            if on {
+                for (key, label) in list {
+                    note.action(key, label);
+                }
+            }
+            on
+        };
         // a missing notification daemon is no reason to bother the user
         match note.show() {
             Ok(_handle) => {
@@ -944,9 +1005,21 @@ impl Shell {
                         count,
                         lines,
                     });
+                    if with_buttons {
+                        self.watch_note(_handle, mails, cx);
+                    } else {
+                        self.note_mails.remove(&_handle.id());
+                    }
                 }
             }
             Err(e) => tracing::debug!("notification: {e}"),
+        }
+    }
+
+    /// This notification is closed or answered, a next one must not replace it.
+    pub(crate) fn note_gone(&mut self, id: u32) {
+        if self.mail_note.as_ref().is_some_and(|n| n.id == id) {
+            self.mail_note = None;
         }
     }
 

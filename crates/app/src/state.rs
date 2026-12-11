@@ -207,6 +207,11 @@ pub struct Shell {
     )>,
     /// the last new-mail notification on the desktop, a next one soon after replaces it
     pub(crate) mail_note: Option<crate::mail_ops::MailNote>,
+    /// the mails behind each notification with buttons, by its id
+    pub(crate) note_mails: std::collections::HashMap<u32, crate::note_buttons::NoteMails>,
+    pub(crate) note_turn: u64,
+    /// an email link that came while the app was locked
+    pub(crate) mailto_waits: Option<String>,
     /// the last click was in the mail list (not in the mail): ctrl+a picks all mails
     pub(crate) keys_on_list: bool,
     /// mails sent while the account was offline, they go out when it is online again
@@ -657,6 +662,9 @@ impl Shell {
             dict_busy: None,
             dict_search: None,
             mail_note: None,
+            note_mails: Default::default(),
+            note_turn: 0,
+            mailto_waits: None,
             keys_on_list: false,
             outbox: Vec::new(),
             sending_rows: Default::default(),

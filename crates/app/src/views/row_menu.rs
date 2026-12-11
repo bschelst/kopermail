@@ -107,6 +107,16 @@ pub(super) fn row_menu(
                 Some(IconName::Forward),
                 reply_kind(ComposeKind::Forward),
             ))
+            .item(item(
+                this,
+                "Forward as attachment",
+                Some(IconName::Paperclip),
+                |s, cx| {
+                    if let Some(id) = s.selected_message.clone() {
+                        s.forward_as_attachment(id, cx);
+                    }
+                },
+            ))
             .separator();
     }
     let move_this = this.clone();

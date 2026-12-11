@@ -179,6 +179,9 @@ pub fn switch(on: bool, p: &Palette) -> Div {
 
 /// the label column of a settings row keeps at least this, a wider control goes under it
 const ROW_LABEL_MIN: f32 = 220.;
+/// the tile with the icon in front of a settings row, and the icon in it
+const ROW_TILE: f32 = 32.;
+const ROW_ICON: f32 = 16.;
 
 /// label + description on the left, control on the right. In a narrow window the
 /// control wraps under the label (right aligned) instead of running off the edge.
@@ -188,18 +191,20 @@ pub fn row(
     control: impl IntoElement,
     p: &Palette,
 ) -> Div {
+    let label: SharedString = label.into();
+    let icon = crate::row_icons::icon_of(&label);
     let mut left = div()
         .flex()
         .flex_col()
         .flex_1()
-        .min_w(px(ROW_LABEL_MIN))
+        .min_w_0()
         .gap_0p5()
-        .child(div().text_color(p.text).child(label.into()));
+        .child(div().text_color(p.text).child(label));
     if let Some(d) = desc {
         left = left.child(
             div()
-                // the explanation a step in under its name
-                .pl_3()
+                // the explanation a step in under its name, the icon does that already
+                .when(icon.is_none(), |d| d.pl_3())
                 .text_sm()
                 .text_color(p.muted)
                 .child(SharedString::from(d.to_owned())),
@@ -215,7 +220,27 @@ pub fn row(
         .py_3()
         .border_b_1()
         .border_color(p.border)
-        .child(left)
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(ROW_LABEL_MIN))
+                .items_center()
+                .gap_4()
+                .children(icon.map(|i| {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .size(px(ROW_TILE))
+                        .items_center()
+                        .justify_center()
+                        .rounded_md()
+                        .bg(p.accent.opacity(0.12))
+                        .text_color(p.accent)
+                        .child(gpui_kit::component::Icon::new(i).size(px(ROW_ICON)))
+                }))
+                .child(left),
+        )
         // flex_none pushed the row wider then the dialog at 1024 px, the toggles behind
         // a long browser path were not reachable anymore
         .child(

@@ -11,7 +11,7 @@ use session::Method;
 
 use crate::actions::{message_path, req};
 use crate::api::MailApi;
-use crate::calendar::{Event, parse_event};
+use crate::calendar::{Event, PREFER_UTC, event_of_mail, parse_event};
 use crate::parse::field;
 use outlook_core::sender_auth::Verdict;
 
@@ -41,6 +41,9 @@ pub struct MailExtras {
     pub message_id: Option<String>,
     /// outlook reactions on the mail (work accounts only), None when there are none
     pub reactions: Option<crate::reactions::Reactions>,
+    /// not everything is known (lookup failed, or an invite not in the calendar yet):
+    /// look again when the mail is opened again
+    pub ask_again: bool,
 }
 
 /// a server that refused the reactions in the extras gets them no more (this run)
@@ -120,7 +123,39 @@ pub async fn mail_extras(
     let Some(v) = v else {
         return Ok(MailExtras::default());
     };
-    Ok(extras_of(&v))
+    let mut x = extras_of(&v);
+    if x.event.is_none() && is_invite(&v) {
+        x.event = meeting_in_mail(api, message_id).await;
+        x.ask_again = true;
+    }
+    Ok(x)
+}
+
+fn is_invite(v: &Value) -> bool {
+    field(v, "@odata.type")
+        .and_then(Value::as_str)
+        .is_some_and(|t| t.contains("EventMessage"))
+}
+
+/// The times out of the invite mail itself. The whole mail is asked: these fields are only
+/// on an invite, naming them in a select is refused.
+async fn meeting_in_mail(api: &impl MailApi, message_id: &str) -> Option<Event> {
+    let ask = session::FetchRequest {
+        prefer: Some(PREFER_UTC.into()),
+        ..req(Method::Get, message_path(message_id), None)
+    };
+    match api.request(ask).await {
+        Ok(Some(v)) => {
+            let found = event_of_mail(&v);
+            tracing::info!("invite without calendar item, time in the mail: {}", found.is_some());
+            found
+        }
+        Ok(None) => None,
+        Err(e) => {
+            tracing::warn!("invite without calendar item, mail not read: {e:#}");
+            None
+        }
+    }
 }
 
 /// The extras out of the answer for one mail.
@@ -152,6 +187,7 @@ fn extras_of(v: &Value) -> MailExtras {
         reactions: (!crate::reactions::disallowed(&headers))
             .then(|| crate::reactions::reactions_of(v))
             .flatten(),
+        ask_again: false,
     }
 }
 
@@ -258,6 +294,36 @@ mod tests {
             MailExtras::default()
         );
         assert!(block_on(mail_extras(&api, "", false)).is_err());
+    }
+
+    #[test]
+    fn invite_without_calendar_item_still_has_a_time() {
+        let mail = |zone: &str| {
+            json!({"@odata.type": "#Microsoft.OutlookServices.EventMessage", "Id": "m1",
+            "Subject": "Overleg", "MeetingMessageType": "MeetingRequest",
+            "From": {"EmailAddress": {"Name": "Eva", "Address": "eva@x.example"}},
+            "Location": {"DisplayName": "Room 4"},
+            "StartDateTime": {"DateTime": "2026-12-01T09:00:00.0000000", "TimeZone": zone},
+            "EndDateTime": {"DateTime": "2026-12-01T10:00:00.0000000", "TimeZone": zone}})
+        };
+        let ask = |v: Value| {
+            let api = Routes::new(vec![("/api/beta/me/messages/m1", Ok(v))]);
+            let x = block_on(mail_extras(&api, "m1", false)).unwrap();
+            (x, api.paths().len())
+        };
+        let (x, calls) = ask(mail("UTC"));
+        let e = x.event.unwrap();
+        assert!(x.ask_again && e.id.is_empty() && !e.is_cancelled);
+        assert_eq!((e.end - e.start, calls), (3600, 2));
+        assert_eq!((e.organizer.as_str(), e.location.as_str()), ("Eva", "Room 4"));
+        // a wrong hour is worse than none
+        assert!(ask(mail("W. Europe Standard Time")).0.event.is_none());
+        let mut off = mail("UTC");
+        off["MeetingMessageType"] = json!("MeetingCancelled");
+        assert!(ask(off).0.event.unwrap().is_cancelled);
+        // an ordinary mail costs one request
+        let (x, calls) = ask(json!({"Id": "m1"}));
+        assert!(x.event.is_none() && !x.ask_again && calls == 1);
     }
 
     #[test]

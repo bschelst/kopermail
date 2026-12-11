@@ -443,6 +443,19 @@ impl Shell {
                         )
                     }),
             );
+            if view.quote != crate::mail_view::Quote::None {
+                let folded = view.quote == crate::mail_view::Quote::Folded;
+                col = col.child(
+                    h_flex().pt_1().child(
+                        Button::new("quote-fold")
+                            .icon(IconName::Ellipsis)
+                            .outline()
+                            .xsmall()
+                            .tooltip(if folded { "Show the old mail" } else { "Hide the old mail" })
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_quote(cx))),
+                    ),
+                );
+            }
             if d.mail.cut {
                 col = col.child(
                     h_flex()

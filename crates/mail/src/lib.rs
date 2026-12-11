@@ -32,6 +32,7 @@ pub mod people;
 pub mod presence;
 pub mod reactions;
 mod reactions_blob;
+pub mod quotes;
 pub mod receipt;
 pub mod recurrence;
 pub mod sanitize;

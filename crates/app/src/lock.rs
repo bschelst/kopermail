@@ -400,6 +400,7 @@ impl Shell {
             ..LockState::default()
         };
         tracing::info!("unlocked");
+        self.open_waiting_mailto(cx);
         cx.refresh_windows();
         cx.notify();
     }

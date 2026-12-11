@@ -628,6 +628,8 @@ pub struct Notifications {
     /// seconds a popup of new mail or a new invite stays, 0: until it is closed. One of
     /// POPUP_SECS_CHOICES. Meeting reminders stay until answered, they have their own.
     pub popup_secs: u32,
+    /// the unread count on the icon in the task bar or dock
+    pub badge: bool,
 }
 
 /// the lead times you can pick for a meeting reminder, in minutes
@@ -697,6 +699,7 @@ impl Default for Notifications {
             remind_repeat: 0,
             remind_every_mins: 2,
             popup_secs: 10,
+            badge: true,
         }
     }
 }
@@ -809,6 +812,8 @@ pub struct Mail {
     /// 0 = mark as read when opened
     pub mark_read_after_secs: u32,
     pub conversation_view: bool,
+    /// the old mail under a reply is folded away in the reader
+    pub fold_quotes: bool,
     /// the line of text under the subject in the list
     pub list_preview: bool,
     /// a small picture under a row when the mail has one attached (costs requests)
@@ -1004,6 +1009,7 @@ impl Default for Mail {
             list_thumbs: true,
             sync_days: 30,
             load_remote_images: false,
+            fold_quotes: true,
             new_drawing: false,
             focused_inbox: true,
             undo_send_secs: 5,

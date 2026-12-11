@@ -103,11 +103,12 @@ pub(crate) fn with_marks(
 pub(crate) fn box_hits(boxes: &[TextBox], q: &str) -> Vec<(f32, f32, f32, f32)> {
     let mut out = Vec::new();
     for b in boxes {
-        let chars = b.text.chars().count().max(1) as f32;
+        let cuts = super::selection::cuts(b);
         for r in text_hits(&b.text, q) {
-            let before = b.text[..r.start].chars().count() as f32;
-            let len = b.text[r.clone()].chars().count() as f32;
-            out.push((b.x + b.w * before / chars, b.y, b.w * len / chars, b.h));
+            let before = b.text[..r.start].chars().count();
+            let len = b.text[r.clone()].chars().count();
+            let (x0, x1) = (cuts[before], cuts[before + len]);
+            out.push((x0, b.y, x1 - x0, b.h));
             if out.len() >= MAX_HITS {
                 return out;
             }
@@ -143,6 +144,7 @@ impl Shell {
             self.find._sub = Some(sub);
         }
         self.find.open = true;
+        self.unfold_quote(cx);
         if let Some(i) = &self.find.input {
             i.update(cx, |s, cx| s.focus(window, cx));
         }
@@ -358,6 +360,7 @@ mod tests {
             w: 100.,
             h: 12.,
             text: "abcdefghij".into(),
+            mono: true,
         };
         let hits = box_hits(&[b], "cde");
         assert_eq!(hits, vec![(30., 5., 30., 12.)]);
