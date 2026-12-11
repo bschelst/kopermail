@@ -5,3 +5,6 @@
 # shell scripts run under bash on every runner, CRLF breaks them
 *.sh text eol=lf
 packaging/linux/AppRun text eol=lf
+# the theme list is signed and has sums: not one byte may change, also not on Windows
+themes/*.json -text
+themes/*.sig -text
