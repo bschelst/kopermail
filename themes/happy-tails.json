@@ -1,0 +1,43 @@
+{
+  "name": "Happy Tails",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#fdf8f0",
+    "surface": "#ffffff",
+    "border": "#e8d8c2",
+    "text": "#2c2118",
+    "muted": "#6b5847",
+    "accent": "#a64b14",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#fbf0e0",
+      "image": "happy-tails-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#f7ead7"
+    },
+    "ribbon": {
+      "background": "#fdf7ee"
+    },
+    "folders": {
+      "background": "#fbf1e3",
+      "selected": "#f3d9b8",
+      "image": "happy-tails-folders.jpg",
+      "veil": 0.62
+    },
+    "list": {
+      "background": "#fffdf9",
+      "selected": "#f8e6cf"
+    },
+    "reader": {
+      "background": "#fdf7ee",
+      "card": "#ffffff",
+      "image": "happy-tails-reader.jpg",
+      "veil": 0.65
+    }
+  }
+}

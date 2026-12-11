@@ -109,3 +109,4 @@ All photos in the themes below are CC0, so free to use.
 - Swan Lake: [White Swan](https://stocksnap.io/photo/white-swan-S7ERPWK1U6), [Swan Beak](https://stocksnap.io/photo/swan-beak-V64KCZPZEF)
 - Highland Plaid: [tartan](https://www.rawpixel.com/image/5943421/free-public-domain-cc0-photo), [Highland Cow](https://stocksnap.io/photo/highland-cow-BAXQWUHVKB)
 - Royal Berry: [berries](https://www.rawpixel.com/image/432315/free-photo-image-fruit-agriculture-berry), [blueberry close up](https://www.rawpixel.com/image/6040639/photo-image-public-domain-blue-food)
+- Happy Tails: [golden retriever](https://www.rawpixel.com/image/5905273/photo-image-public-domain-golden-dog), [dog in the leaves](https://www.rawpixel.com/image/5921251/photo-image-background-public-domain-dog), [autumn path](https://stocksnap.io/photo/autumn-path-SBPB82MIOJ)

@@ -427,6 +427,34 @@
         "name": "royal-berry-preview.png",
         "sha256": "a9d7ffb4f6f330d26ff55a1f8410dd05eb3762c4c10e51204970996db702b204"
       }
+    },
+    {
+      "id": "happy-tails",
+      "name": "Happy Tails",
+      "author": "Kopermail",
+      "description": "A curious dog in the autumn leaves, and a happy golden retriever under your folders.",
+      "files": [
+        {
+          "name": "happy-tails.json",
+          "sha256": "7ac46b15257b42f48dbb8028ee3f825f007b6229e650f5784dacdd557300fb79"
+        },
+        {
+          "name": "happy-tails-top.jpg",
+          "sha256": "3b344cf82050b59ff33f4b3ddf50ea593034bd79b22f85103dec82fba2e73856"
+        },
+        {
+          "name": "happy-tails-folders.jpg",
+          "sha256": "5cc397f15af5666bea158ebf3a75615532439f95979185f509865a8f9dc1ffd2"
+        },
+        {
+          "name": "happy-tails-reader.jpg",
+          "sha256": "02d74cbc23c57042eeb0b4286d2ed923624a36ae71dabfd33bdfc832358b6787"
+        }
+      ],
+      "preview": {
+        "name": "happy-tails-preview.png",
+        "sha256": "fb1412f9f8fa083d02b6b8cc3fde21cc879eb483db9070cc037269e83c3f5032"
+      }
     }
   ]
 }
