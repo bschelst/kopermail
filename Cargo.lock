@@ -160,7 +160,7 @@ dependencies = [
 
 [[package]]
 name = "agents"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "netproxy",
  "reqwest",
@@ -332,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "app"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "aes-gcm",
  "agents",
@@ -1673,7 +1673,7 @@ dependencies = [
 
 [[package]]
 name = "cli"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "anyhow",
  "mail",
@@ -2421,7 +2421,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "dav"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "bytes",
  "calcard",
@@ -2711,7 +2711,7 @@ dependencies = [
 
 [[package]]
 name = "docpreview"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "hayro",
  "libc",
@@ -3583,7 +3583,7 @@ dependencies = [
 
 [[package]]
 name = "gateway"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "anyhow",
  "argon2",
@@ -3615,7 +3615,7 @@ dependencies = [
 
 [[package]]
 name = "gateway-jni"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "anyhow",
  "gateway",
@@ -5068,7 +5068,7 @@ dependencies = [
 
 [[package]]
 name = "htmldraw"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "anyhow",
  "anyrender",
@@ -5515,7 +5515,7 @@ dependencies = [
 
 [[package]]
 name = "imapmail"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "anyhow",
  "async-imap",
@@ -6356,7 +6356,7 @@ dependencies = [
 
 [[package]]
 name = "mail"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -6515,7 +6515,7 @@ dependencies = [
 
 [[package]]
 name = "mcp"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "anyhow",
  "axum",
@@ -6736,7 +6736,7 @@ dependencies = [
 
 [[package]]
 name = "netproxy"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "reqwest",
  "rustls-platform-verifier",
@@ -7592,7 +7592,7 @@ dependencies = [
 
 [[package]]
 name = "outlook-core"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "serde",
 ]
@@ -8033,7 +8033,7 @@ dependencies = [
 
 [[package]]
 name = "pgpmail"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "anyhow",
  "pgp",
@@ -8586,14 +8586,14 @@ dependencies = [
 
 [[package]]
 name = "pst"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "tracing",
 ]
 
 [[package]]
 name = "pstmail"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -9316,7 +9316,7 @@ dependencies = [
 
 [[package]]
 name = "richtext"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "html5ever 0.27.0",
  "markup5ever_rcdom",
@@ -10135,7 +10135,7 @@ dependencies = [
 
 [[package]]
 name = "session"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -10157,7 +10157,7 @@ dependencies = [
 
 [[package]]
 name = "settings"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "agents",
  "directories",
@@ -10416,7 +10416,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "smimemail"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "aes",
  "anyhow",
@@ -10617,7 +10617,7 @@ dependencies = [
 
 [[package]]
 name = "store"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "outlook-core",
  "rusqlite",
@@ -11882,7 +11882,7 @@ dependencies = [
 
 [[package]]
 name = "tui"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "agents",
  "anyhow",
@@ -12303,7 +12303,7 @@ dependencies = [
 
 [[package]]
 name = "vault"
-version = "0.4.78"
+version = "0.4.79"
 dependencies = [
  "argon2",
  "keyring",

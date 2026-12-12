@@ -981,18 +981,36 @@ impl Shell {
             note.sound_name(&n.sound_name);
         }
         // only freedesktop tells us which button was clicked
-        #[cfg(all(unix, not(target_os = "macos")))]
-        let with_buttons = {
+        #[cfg(target_os = "linux")]
+        {
             let list = crate::note_buttons::buttons(count, self.lock.locked);
             // only when we know all the mails it is about
-            let on = !list.is_empty() && mails.len() == count && crate::note_buttons::room_for_buttons();
-            if on {
-                for (key, label) in list {
-                    note.action(key, label);
+            if !list.is_empty() && mails.len() == count && crate::note_buttons::room_for_buttons() {
+                let body = note_body(&body);
+                let text = crate::note_bus::NoteText {
+                    app: settings::DISPLAY_NAME,
+                    summary: &summary,
+                    body: &body,
+                    replace,
+                    sound: n.sound.then_some(n.sound_name.as_str()),
+                };
+                // over our own bus code, there the click is checked on who sends it
+                match crate::note_bus::show(&text, list) {
+                    Ok(shown) => {
+                        self.mail_note = Some(MailNote {
+                            id: shown.id,
+                            at: std::time::Instant::now(),
+                            count,
+                            lines,
+                        });
+                        self.watch_note(shown, mails, cx);
+                        return;
+                    }
+                    // then it comes without buttons
+                    Err(e) => tracing::debug!("notification with buttons: {e}"),
                 }
             }
-            on
-        };
+        }
         // a missing notification daemon is no reason to bother the user
         match note.show() {
             Ok(_handle) => {
@@ -1005,11 +1023,7 @@ impl Shell {
                         count,
                         lines,
                     });
-                    if with_buttons {
-                        self.watch_note(_handle, mails, cx);
-                    } else {
-                        self.note_mails.remove(&_handle.id());
-                    }
+                    self.note_mails.remove(&_handle.id());
                 }
             }
             Err(e) => tracing::debug!("notification: {e}"),

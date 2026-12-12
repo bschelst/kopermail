@@ -75,6 +75,8 @@ mod sender_safety;
 mod local_rules;
 mod mailto;
 mod note_buttons;
+#[cfg(target_os = "linux")]
+mod note_bus;
 mod badge;
 mod rules_run;
 mod link;

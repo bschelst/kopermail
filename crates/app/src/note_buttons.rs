@@ -72,23 +72,24 @@ pub(crate) fn room_for_buttons() -> bool {
 
 impl Shell {
     /// Wait for a click on this notification.
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(target_os = "linux")]
     pub(crate) fn watch_note(
         &mut self,
-        handle: notify_rust::NotificationHandle,
+        note: crate::note_bus::ButtonNote,
         mails: Vec<(String, String)>,
         cx: &mut Context<Self>,
     ) {
-        let id = handle.id();
+        let id = note.id;
         self.note_turn += 1;
         let turn = self.note_turn;
         self.note_mails.insert(id, NoteMails { turn, mails });
         let (tx, rx) = tokio::sync::oneshot::channel();
         WAITING.fetch_add(1, Ordering::Relaxed);
         let started = std::thread::Builder::new().name("notification".into()).spawn(move || {
-            handle.wait_for_action(|key| {
-                let _ = tx.send(key.to_owned());
-            });
+            // closed or gone daemon: no key, the receiver sees that as closed
+            if let Some(key) = note.wait() {
+                let _ = tx.send(key);
+            }
             WAITING.fetch_sub(1, Ordering::Relaxed);
         });
         if let Err(e) = started {
