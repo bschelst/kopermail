@@ -1310,14 +1310,10 @@ pub enum TeamsOpen {
     Browser,
 }
 
-/// Rusty Teams is only for linux, on windows and mac the Teams app is the first choice.
+/// browser by default, not everyone has rusty teams or the teams app installed
 impl Default for TeamsOpen {
     fn default() -> Self {
-        if cfg!(target_os = "linux") {
-            Self::RustyTeams
-        } else {
-            Self::TeamsApp
-        }
+        Self::Browser
     }
 }
 
@@ -1956,6 +1952,14 @@ mod mail_tests {
         let s: Settings = serde_json::from_str(r#"{"todo": {"confirm_delete": false}}"#).unwrap();
         assert!(!s.todo.confirm_delete);
         assert!(s.todo.starred_on_top, "the rest keeps its default");
+    }
+
+    #[test]
+    fn teams_meetings_open_in_the_browser_by_default() {
+        assert_eq!(TeamsOpen::default(), TeamsOpen::Browser);
+        // a saved choice stays as it was
+        let g: TeamsOpen = serde_json::from_str("\"rusty-teams\"").unwrap();
+        assert_eq!(g, TeamsOpen::RustyTeams);
     }
 
     #[test]
