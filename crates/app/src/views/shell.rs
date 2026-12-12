@@ -238,9 +238,10 @@ impl Shell {
                 p.muted,
             ),
             SessionState::Starting => ("Starting session".to_string(), p.muted),
-            SessionState::NeedsSignIn => {
-                ("Waiting for sign-in in the browser".to_string(), p.accent)
-            }
+            SessionState::NeedsSignIn => match self.gateway_name(&self.active_id) {
+                Some(gw) => (super::status_accounts::waiting_on_gateway(&gw), p.accent),
+                None => ("Waiting for sign-in in the browser".to_string(), p.accent),
+            },
             SessionState::Ready { .. } => (
                 match &self.account {
                     Some((name, addr)) if !addr.is_empty() => {

@@ -54,6 +54,15 @@ const CANDIDATES: &[&str] = &[
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+];
+
+/// macOS apps that a user put in ~/Applications in stead of /Applications.
+const MAC_USER_APPS: &[&str] = &[
+    "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "Applications/Chromium.app/Contents/MacOS/Chromium",
+    "Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
 ];
 
 /// Chromium browsers installed as a flatpak. They come after the native ones and
@@ -105,6 +114,10 @@ const WINDOWS_BROWSERS: &[(&str, &str)] = &[
     ("LOCALAPPDATA", "Google\\Chrome\\Application\\chrome.exe"),
     (
         "ProgramFiles",
+        "BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+    ),
+    (
+        "LOCALAPPDATA",
         "BraveSoftware\\Brave-Browser\\Application\\brave.exe",
     ),
     ("LOCALAPPDATA", "Chromium\\Application\\chrome.exe"),
@@ -172,6 +185,11 @@ fn candidates() -> Vec<PathBuf> {
         list.extend(WINDOWS_BROWSERS.iter().filter_map(|(var, rel)| {
             std::env::var_os(var).map(|base| PathBuf::from(base).join(rel))
         }));
+    }
+    if cfg!(target_os = "macos")
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        list.extend(MAC_USER_APPS.iter().map(|rel| PathBuf::from(&home).join(rel)));
     }
     if cfg!(target_os = "linux") {
         for dir in flatpak_dirs() {

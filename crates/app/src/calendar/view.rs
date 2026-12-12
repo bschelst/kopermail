@@ -1565,7 +1565,7 @@ impl Shell {
             .children(
                 e.online_meeting_url
                     .as_deref()
-                    .map(|url| self.cal_teams_block(url, p, cx)),
+                    .map(|url| self.cal_teams_block(url, &e.calendar_id, p, cx)),
             )
             // the facts in rows with an icon in front, like outlook
             .child(info_row(
@@ -1579,6 +1579,7 @@ impl Shell {
             ))
             .when(!e.location.is_empty(), |d| {
                 let loc = e.location.clone();
+                let loc_account = self.account_of_calendar(&e.calendar_id);
                 let link = mail::format::safe_link(loc.trim());
                 d.child(info_row(
                     IconName::MapPin,
@@ -1593,7 +1594,9 @@ impl Shell {
                                     .small()
                                     .tooltip(url.clone())
                                     .on_click(
-                                        cx.listener(move |this, _, _, cx| this.open_link(&url, cx)),
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.open_link_of(&url, &loc_account, cx)
+                                        }),
                                     ),
                             )
                         }
@@ -1821,6 +1824,12 @@ impl Shell {
 
 /// One fact of an event: an icon in front, the content next to it.
 impl Shell {
+    /// The mail account a calendar is of: the other account in a combined calendar,
+    /// else the open one. Its meetings join with the Teams account of that one.
+    pub(super) fn account_of_calendar(&self, calendar_id: &str) -> String {
+        super::foreign_account(calendar_id).unwrap_or(&self.active_id).to_owned()
+    }
+
     /// "David Lloyd" for an event of an other account, "BT · Calendar" for one of the
     /// open account (with the name of its calendar).
     fn event_owner_line(&self, e: &Event) -> String {

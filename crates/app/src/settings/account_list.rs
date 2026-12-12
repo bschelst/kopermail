@@ -185,20 +185,21 @@ impl Shell {
                 continue;
             }
             let state = match &o.session {
-                outlook_core::SessionState::Ready { .. } => "Signed in",
-                outlook_core::SessionState::NeedsSignIn => {
-                    "Waiting for sign-in in the browser window"
-                }
-                outlook_core::SessionState::Starting => "Starting",
-                outlook_core::SessionState::Failed(_) => "Stopped, see the log",
-                _ => "Not started",
+                outlook_core::SessionState::Ready { .. } => "Signed in".to_string(),
+                outlook_core::SessionState::NeedsSignIn => match self.gateway_name(&o.id) {
+                    Some(gw) => crate::views::status_accounts::waiting_on_gateway(&gw),
+                    None => "Waiting for sign-in in the browser window".to_string(),
+                },
+                outlook_core::SessionState::Starting => "Starting".to_string(),
+                outlook_core::SessionState::Failed(_) => "Stopped, see the log".to_string(),
+                _ => "Not started".to_string(),
             };
             // a shared mailbox opens with the session of an other account: say which
             let state = match &o.kind {
                 settings::AccountKind::Shared { owner, .. } => {
                     format!("{state} · via {}", self.account_name(owner))
                 }
-                _ => state.to_owned(),
+                _ => state,
             };
             let rm = o.id.clone();
             // the own name from Edit, else what the account says

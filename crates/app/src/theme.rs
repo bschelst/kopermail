@@ -219,6 +219,12 @@ fn is_dark(shade: Shade, system: WindowAppearance) -> bool {
     }
 }
 
+/// Start the portal question on a thread, at the first paint it is answered then
+/// and the ui thread does not wait on busctl.
+pub(crate) fn warm_up_desktop_dark() {
+    let _ = std::thread::Builder::new().name("desktop-dark".into()).spawn(desktop_prefers_dark);
+}
+
 /// The ui toolkit reports Light on KDE Wayland even with a dark desktop, so also ask the
 /// freedesktop settings portal (color-scheme 1 = prefer dark). Asked once, cached.
 fn desktop_prefers_dark() -> bool {

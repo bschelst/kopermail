@@ -551,11 +551,11 @@ impl Imap {
         Ok(())
     }
 
-    /// The draft into Drafts, the older copy of it out. No Drafts folder: nothing.
+    /// The draft into Drafts, the older copy of it out. No Drafts folder is an error:
+    /// the caller keeps the draft on the device then.
     pub async fn save_draft(&mut self, token: &str, bytes: &[u8]) -> Result<()> {
         let Some((name, old)) = self.draft_copies(token).await? else {
-            tracing::debug!("imap: no drafts folder, the draft stays here only");
-            return Ok(());
+            anyhow::bail!("this account has no Drafts folder on the server");
         };
         let s = self.session().await?;
         // first the new one in, then the old out: a failure never loses the draft

@@ -111,6 +111,13 @@ fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
+/// Would the save to the server drop a recipient that is no address (yet)?
+fn loses_recipients(draft: &Draft) -> bool {
+    let kept = draft.clone().for_saving();
+    let n = |d: &Draft| d.to.len() + d.cc.len() + d.bcc.len() + d.reply_to.len();
+    n(&kept) != n(draft)
+}
+
 /// The upload of one draft: look for the mark after a broken try, then save.
 async fn upload_one(
     h: &session::SessionHandle,
@@ -146,8 +153,22 @@ impl Shell {
         &mut self,
         account: &str,
         row: Option<i64>,
-        (kind, mut draft, dref): (ComposeKind, Draft, Option<DraftRef>),
+        parts: (ComposeKind, Draft, Option<DraftRef>),
         view: WeakEntity<ComposeView>,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<i64> {
+        let new_row = self.store_local_draft(account, row, parts, cx)?;
+        self.local.open.retain(|(a, r, v)| !(a == account && *r == new_row) && v.upgrade().is_some());
+        self.local.open.push((account.to_owned(), new_row, view));
+        Ok(new_row)
+    }
+
+    /// Into the encrypted cache as a local draft, no compose tied to it yet.
+    fn store_local_draft(
+        &mut self,
+        account: &str,
+        row: Option<i64>,
+        (kind, mut draft, dref): (ComposeKind, Draft, Option<DraftRef>),
         cx: &mut Context<Self>,
     ) -> anyhow::Result<i64> {
         anyhow::ensure!(!self.demo, "the demo saves nothing");
@@ -180,11 +201,31 @@ impl Shell {
         let new_row = d.row;
         self.local.list.retain(|x| !(x.account == account && x.row == new_row));
         self.local.list.push(d);
-        self.local.open.retain(|(a, r, v)| !(a == account && *r == new_row) && v.upgrade().is_some());
-        self.local.open.push((account.to_owned(), new_row, view));
         self.ensure_local_timer(cx);
         cx.notify();
         Ok(new_row)
+    }
+
+    /// A mail out of the outbox (or the undo of a send) back in a compose. First it is
+    /// a local draft here, only then its outbox row goes: a crash in between keeps one
+    /// of the two, the compose saves it later only after 30 s.
+    pub(crate) fn reopen_from_outbox(
+        &mut self,
+        account: String,
+        outbox_row: Option<i64>,
+        (kind, draft, dref): (ComposeKind, Draft, Option<DraftRef>),
+        cx: &mut Context<Self>,
+    ) {
+        let kept = self.store_local_draft(&account, None, (kind.clone(), draft.clone(), dref.clone()), cx);
+        self.forget_row(&account, outbox_row);
+        match kept {
+            Ok(local) => self.local.opening = Some(local),
+            Err(e) => tracing::warn!("outbox: mail not kept as local draft, open it as it is: {e:#}"),
+        }
+        self.open_compose_from(account, kind, Some((draft, dref)), cx);
+        // a compose that did not open (one is open already) leaves the local draft in
+        // the list, the upload brings it to Drafts
+        self.local.opening = None;
     }
 
     /// The compose opened from the panel says it has the row now.
@@ -309,6 +350,9 @@ impl Shell {
             .list
             .iter()
             .filter(|d| d.account == account && !self.local_draft_is_open(account, d.row, cx))
+            // a half typed recipient does not fit in a server draft, the upload drops
+            // it and then the row. It stays here, the user opens it from the panel
+            .filter(|d| !loses_recipients(&d.draft))
             .cloned()
             .collect();
         if todo.is_empty() {
@@ -411,6 +455,14 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_half_typed_recipient_keeps_the_draft_here() {
+        let mut d = super::Draft { to: vec!["ann@x.com".into()], ..Default::default() };
+        assert!(!super::loses_recipients(&d));
+        d.cc.push("bob at".into());
+        assert!(super::loses_recipients(&d));
+    }
+
     use super::*;
 
     fn local(subject: &str) -> LocalDraft {

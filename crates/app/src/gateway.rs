@@ -11,13 +11,16 @@ use settings::{GATEWAY_SECRET, LEGACY_GATEWAY_ID, gateway_secret};
 
 /// The gateway for this account, None when it runs its browser here. The password comes
 /// from the keyring; missing, the session stops with a clear message to set it.
-pub fn target_for(general: &settings::General, account: &str) -> Option<GatewayTarget> {
+/// `name` is the account as kopermail shows it, the gateway shows it with the computer.
+pub fn target_for(general: &settings::General, account: &str, name: &str) -> Option<GatewayTarget> {
     let gw = general.gateway_of(account)?;
     Some(GatewayTarget {
         address: gw.address.trim().to_owned(),
         fingerprint: gw.fingerprint.trim().to_owned(),
         user: gw.user.trim().to_owned(),
         password: Secret::new(password_of(&gw.id).unwrap_or_default()),
+        client: session::remote::proto::clean_name(&general.computer_name()),
+        account: session::remote::proto::clean_name(name),
     })
 }
 

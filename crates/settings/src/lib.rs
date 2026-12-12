@@ -25,6 +25,7 @@ mod senders;
 mod shortcuts;
 mod smime;
 mod sync_plan;
+mod teams_account;
 mod templates;
 mod translate;
 mod user_theme;
@@ -54,6 +55,7 @@ pub use senders::*;
 pub use shortcuts::*;
 pub use smime::*;
 pub use sync_plan::*;
+pub use teams_account::*;
 pub use templates::*;
 pub use translate::*;
 pub use user_theme::*;
@@ -117,6 +119,8 @@ pub fn default_path() -> Result<PathBuf, SettingsError> {
 }
 
 /// Missing file gives defaults. A broken file also gives defaults but is logged, the app must still start.
+/// The broken file is copied first: the next save writes the defaults over it, the
+/// accounts and rules in it would be gone then.
 pub fn load(path: &Path) -> Settings {
     match fs::read_to_string(path) {
         Ok(text) => match serde_json::from_str::<Settings>(&text) {
@@ -126,15 +130,35 @@ pub fn load(path: &Path) -> Settings {
                     "settings file {} is invalid, using defaults: {e}",
                     path.display()
                 );
+                keep_broken(path);
                 Settings::default()
             }
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
         Err(e) => {
             tracing::warn!("cannot read {}: {e}", path.display());
+            keep_broken(path);
             Settings::default()
         }
     }
+}
+
+fn keep_broken(path: &Path) {
+    match keep_copy(path, "broken") {
+        Ok(copy) => tracing::warn!("the broken settings are kept in {}", copy.display()),
+        Err(e) => tracing::warn!("the broken settings could not be copied: {e}"),
+    }
+}
+
+/// A copy next to the settings file with `tag` and the time in the name (before a
+/// restore, or of a broken file). An older copy is never overwritten.
+pub fn keep_copy(path: &Path, tag: &str) -> std::io::Result<PathBuf> {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let copy = path.with_extension(format!("json.{tag}-{secs}"));
+    fs::copy(path, &copy)?;
+    Ok(copy)
 }
 
 /// Write to a temp file first and rename, so a crash never leaves half a file.
@@ -144,21 +168,63 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().ok_or(SettingsError::NoConfigDir)?;
     fs::create_dir_all(dir)?;
-    let tmp = path.with_extension("tmp");
+    // own tmp name per write: two saves at the same moment do not write in one file
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let name = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = dir.join(format!(".{name}.{}.{n}.tmp", std::process::id()));
     {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
     }
-    fs::rename(&tmp, path)?;
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    // the rename itself on disk too, else a power cut can bring back the old file
+    #[cfg(unix)]
+    if let Ok(d) = fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broken_file_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        fs::write(&path, b"{ not json").unwrap();
+        assert_eq!(load(&path), Settings::default());
+        let copies: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".broken-"))
+            .collect();
+        assert_eq!(copies.len(), 1);
+        assert_eq!(fs::read(copies[0].path()).unwrap(), b"{ not json");
+    }
+
+    #[test]
+    fn no_tmp_files_stay_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        save(&path, &Settings::default()).unwrap();
+        save(&path, &Settings::default()).unwrap();
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec![FILE_NAME.to_owned()]);
+    }
 
     #[test]
     fn missing_file_gives_defaults() {

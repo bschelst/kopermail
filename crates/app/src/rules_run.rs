@@ -2,8 +2,9 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! "Run rules now" by hand: the local rules, or one of them, on the mails of a folder
-//! that are in the cache. Same actions as for new mail, the newest mails only.
+//! "Run rules now" by hand: the rules, or one of them, on the mails of a folder that
+//! are in the cache. Same actions as for new mail, the newest mails only. Rules of the
+//! server run here too then (like "Run rules now" of outlook), the simple ones only.
 
 use gpui::Context;
 use gpui_kit::component::Sizable as _;
@@ -24,6 +25,14 @@ fn pick_rules(rules: Vec<Rule>, only: Option<&str>) -> Vec<Rule> {
         Some(id) => rules.into_iter().filter(|r| r.id == id).collect(),
         None => rules,
     }
+}
+
+/// The server rules that can run here: on, and without parts this app does not know
+/// (a complex one could hit other mail then on the server). By the order of the server.
+fn server_rules_to_run(list: &[Rule]) -> Vec<Rule> {
+    let mut out: Vec<Rule> = list.iter().filter(|r| r.enabled && !r.complex).cloned().collect();
+    out.sort_by_key(|r| r.sequence);
+    out
 }
 
 /// A rule that takes mail out of the folder.
@@ -61,12 +70,32 @@ fn run_question(
             .unwrap_or_default(),
         (false, true) => " Some of them delete or move mails.".to_owned(),
     };
+    // a run by hand never forwards, that stays for the server and new mail
+    let forward = if rules.iter().any(|r| !r.forward_to.is_empty()) {
+        " Mails are not forwarded."
+    } else {
+        ""
+    };
     format!(
-        "{who} on the newest {RUN_CAP} mails of {folder} that are on this computer, also on mail they ran on before.{away}"
+        "{who} on the newest {RUN_CAP} mails of {folder} that are on this computer, also on mail they ran on before.{away}{forward}"
     )
 }
 
 impl Shell {
+    /// The rules of this account that a run by hand uses: the local ones, or the ones
+    /// of the server as the rules page loaded them (empty when not loaded yet)
+    fn rules_to_run(&self, account: &str) -> Vec<Rule> {
+        if self.is_local_account(account) {
+            return self.local_rules_of(account);
+        }
+        self.forms
+            .rules
+            .as_ref()
+            .filter(|f| f.account == account && f.loaded)
+            .map(|f| server_rules_to_run(&f.list))
+            .unwrap_or_default()
+    }
+
     /// The rules page: "Run on folder" with the folders of the open account.
     pub(crate) fn run_on_folder_menu(
         &self,
@@ -114,7 +143,7 @@ impl Shell {
             self.notice = Some("This account has no Inbox in the cache".into());
             return;
         };
-        let rules = pick_rules(self.local_rules_of(&account), only.as_deref());
+        let rules = pick_rules(self.rules_to_run(&account), only.as_deref());
         if rules.is_empty() {
             self.notice = Some(if only.is_some() {
                 "That rule is off, turn it on first".into()
@@ -123,8 +152,11 @@ impl Shell {
             });
             return;
         }
-        // only all rules on the Inbox count as done for the auto pass
-        let mark = only.is_none() && inbox.as_deref() == Some(folder.as_str());
+        // only all rules on the Inbox count as done for the auto pass, and that pass
+        // is for imap and pop only
+        let mark = only.is_none()
+            && inbox.as_deref() == Some(folder.as_str())
+            && self.is_local_account(&account);
         let name = self
             .folders
             .iter()
@@ -171,15 +203,11 @@ impl Shell {
             self.notice = Some("An other account is open now, the rules did not run".into());
             return;
         }
-        if !self.is_local_account(&account) {
-            self.notice = Some("Only rules of imap, pop and gmail accounts run here".into());
-            return;
-        }
         if self.rules_busy.contains(&account) {
             self.notice = Some("The rules run already, try again in a moment".into());
             return;
         }
-        let rules = pick_rules(self.local_rules_of(&account), only.as_deref());
+        let rules = pick_rules(self.rules_to_run(&account), only.as_deref());
         if rules.is_empty() {
             self.notice = Some(if only.is_some() {
                 "That rule is off, turn it on first".into()
@@ -231,6 +259,20 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_simple_server_rules_that_are_on_run_here() {
+        let r = |id: &str, seq: u32, enabled: bool, complex: bool| Rule {
+            id: id.into(),
+            sequence: seq,
+            enabled,
+            complex,
+            ..Rule::default()
+        };
+        let list = vec![r("b", 2, true, false), r("off", 1, false, false), r("c", 3, true, true), r("a", 1, true, false)];
+        let ids: Vec<String> = server_rules_to_run(&list).into_iter().map(|r| r.id).collect();
+        assert_eq!(ids, ["a", "b"]);
+    }
 
     #[test]
     fn one_rule_or_all() {

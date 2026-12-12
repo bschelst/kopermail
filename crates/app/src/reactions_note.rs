@@ -278,7 +278,7 @@ impl Shell {
         let mut note = notify_rust::Notification::new();
         note.appname(settings::DISPLAY_NAME).summary(&body);
         if n.sound {
-            note.sound_name(&n.sound_name);
+            note.sound_name(::settings::sound_for_os(&n.sound_name));
         }
         if let Err(e) = note.show() {
             tracing::debug!("no desktop notification: {e}");

@@ -180,7 +180,7 @@ impl Shell {
                 .collect()
         } else {
             match local_filter(&def, &self.my_address(), now()) {
-                Some(f) => store.filtered(&f, self.list_limit).unwrap_or_else(|e| {
+                Some(f) => store.filtered(&f, self.shown_limit()).unwrap_or_else(|e| {
                     tracing::warn!("search folder on the cache failed: {e}");
                     Vec::new()
                 }),

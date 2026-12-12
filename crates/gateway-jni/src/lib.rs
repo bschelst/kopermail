@@ -64,14 +64,22 @@ impl JavaHost {
 }
 
 impl WebViewHost for JavaHost {
-    fn open(&self, user: &str, label: &str, window: bool, start: &str) -> Result<u32> {
+    fn open(&self, user: &str, label: &str, window: bool, start: &str, name: &str) -> Result<u32> {
         let pid = self.call(|env| {
             let (u, l, s) = (env.new_string(user)?, env.new_string(label)?, env.new_string(start)?);
+            // only to show on the phone, the slots stay on user/label
+            let n = env.new_string(name)?;
             env.call_method(
                 self.host.as_obj(),
                 "open",
-                "(Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;)I",
-                &[JValue::Object(&u), JValue::Object(&l), JValue::Bool(u8::from(window)), JValue::Object(&s)],
+                "(Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;)I",
+                &[
+                    JValue::Object(&u),
+                    JValue::Object(&l),
+                    JValue::Bool(u8::from(window)),
+                    JValue::Object(&s),
+                    JValue::Object(&n),
+                ],
             )?
             .i()
         })?;

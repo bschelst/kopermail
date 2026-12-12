@@ -142,12 +142,32 @@ fn socket_path() -> Option<std::path::PathBuf> {
         Ok(id) if !id.contains('/') => dir.join("app").join(id),
         _ => dir,
     };
-    dir.is_dir().then(|| dir.join("kopermail.sock"))
+    private_dir(&dir).then(|| dir.join("kopermail.sock"))
 }
+
+/// Only a folder of us that nobody else can open, else no socket at all.
+#[cfg(unix)]
+fn private_dir(dir: &std::path::Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let Ok(meta) = std::fs::symlink_metadata(dir) else {
+        return false;
+    };
+    // SAFETY: getuid has no arguments and can not fail
+    let me = unsafe { libc::getuid() };
+    let ok = meta.is_dir() && meta.uid() == me && meta.mode() & 0o077 == 0;
+    if !ok {
+        tracing::warn!("{} is not private, no socket for email links", dir.display());
+    }
+    ok
+}
+
+/// Links that wait for the window, more than this from other starts are dropped.
+#[cfg(unix)]
+const MAX_WAITING_LINKS: usize = 16;
 
 /// Links from other starts of the program, None when that can not be.
 #[cfg(unix)]
-pub(crate) fn listen() -> Option<tokio::sync::mpsc::UnboundedReceiver<String>> {
+pub(crate) fn listen() -> Option<tokio::sync::mpsc::Receiver<String>> {
     use std::os::unix::fs::PermissionsExt as _;
     use std::os::unix::net::{UnixListener, UnixStream};
     let path = socket_path()?;
@@ -160,16 +180,24 @@ pub(crate) fn listen() -> Option<tokio::sync::mpsc::UnboundedReceiver<String>> {
     let listener = UnixListener::bind(&path)
         .inspect_err(|e| tracing::warn!("no socket for email links: {e}"))
         .ok()?;
-    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    if let Err(e) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)) {
+        tracing::warn!("socket for email links not made private, closed again: {e}");
+        let _ = std::fs::remove_file(&path);
+        return None;
+    }
+    let (tx, rx) = tokio::sync::mpsc::channel(MAX_WAITING_LINKS);
     std::thread::Builder::new()
         .name("mailto".into())
         .spawn(move || {
             for mut s in listener.incoming().flatten() {
-                if let Some(link) = read_link(&mut s)
-                    && tx.send(link).is_err()
-                {
-                    return;
+                let Some(link) = read_link(&mut s) else { continue };
+                match tx.try_send(link) {
+                    Ok(()) => {}
+                    // a flood of links, the rest is dropped
+                    Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                        tracing::warn!("too many email links at once, one dropped");
+                    }
+                    Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => return,
                 }
             }
         })
@@ -196,7 +224,7 @@ pub(crate) fn hand_over(_: &str) -> bool {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn listen() -> Option<tokio::sync::mpsc::UnboundedReceiver<String>> {
+pub(crate) fn listen() -> Option<tokio::sync::mpsc::Receiver<String>> {
     None
 }
 

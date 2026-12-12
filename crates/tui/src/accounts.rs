@@ -75,18 +75,19 @@ fn safe_id(id: &str) -> bool {
 /// All accounts: the first one, then the extra ones in the order of the settings.
 pub fn list(s: &Settings, data: &Path) -> Vec<Account> {
     let first_address = s.general.account.clone().unwrap_or_default();
+    let label_first = if first_address.is_empty() {
+        "first account".to_owned()
+    } else {
+        first_address.clone()
+    };
     let mut out = vec![Account {
         id: PRIMARY.to_owned(),
-        label: if first_address.is_empty() {
-            "first account".to_owned()
-        } else {
-            first_address.clone()
-        },
+        gateway: gateway_for(s, PRIMARY, &label_first),
+        label: label_first,
         address: first_address,
         kind: AccountKind::Microsoft,
         database: data.join("mail.db"),
         profile: data.join("browser-profile"),
-        gateway: gateway_for(s, PRIMARY),
     }];
     for e in &s.accounts {
         if !safe_id(&e.id) {
@@ -101,12 +102,12 @@ pub fn list(s: &Settings, data: &Path) -> Vec<Account> {
             .unwrap_or_else(|| e.id.clone());
         out.push(Account {
             id: e.id.clone(),
+            gateway: gateway_for(s, &e.id, &label),
             label,
             address: e.address.clone(),
             kind: e.kind.clone(),
             database: dir.join("mail.db"),
             profile: dir.join("browser-profile"),
-            gateway: gateway_for(s, &e.id),
         });
     }
     out
@@ -127,7 +128,7 @@ pub fn demo() -> Account {
 
 /// Same as the window app: address and fingerprint from the settings, the password
 /// from the keyring.
-fn gateway_for(s: &Settings, account: &str) -> Option<GatewayTarget> {
+fn gateway_for(s: &Settings, account: &str, name: &str) -> Option<GatewayTarget> {
     let gw = s.general.gateway_of(account)?;
     Some(GatewayTarget {
         address: gw.address.trim().to_owned(),
@@ -135,6 +136,8 @@ fn gateway_for(s: &Settings, account: &str) -> Option<GatewayTarget> {
         user: gw.user.trim().to_owned(),
         // only reads, moving a old secret is left to the window app
         password: Secret::new(crate::gateways::password_of(&gw.id).unwrap_or_default()),
+        client: session::remote::proto::clean_name(&s.general.computer_name()),
+        account: session::remote::proto::clean_name(name),
     })
 }
 

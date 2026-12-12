@@ -71,6 +71,8 @@ impl Meter {
 struct Live {
     user: String,
     label: String,
+    /// the name kopermail sent, only for the statistics, never in a log
+    name: String,
     peer: IpAddr,
     since: u64,
     meter: Arc<Meter>,
@@ -119,6 +121,7 @@ fn conn_stat(l: &Live) -> ConnStat {
         since: l.since,
         bytes: l.meter.read(),
         rate: l.rate(),
+        name: l.name.clone(),
     }
 }
 
@@ -198,6 +201,7 @@ impl Traffic {
             Live {
                 user: user.to_owned(),
                 label: label.to_owned(),
+                name: String::new(),
                 peer,
                 since: unix_of(since),
                 meter: meter.clone(),
@@ -207,6 +211,13 @@ impl Traffic {
             },
         );
         meter
+    }
+
+    /// The name kopermail sent for this connection ("RackSpace on Bart-laptop").
+    pub fn set_name(&self, id: u64, name: &str) {
+        if let Some(l) = self.lock().live.get_mut(&id) {
+            l.name = name.to_owned();
+        }
     }
 
     /// The connection is gone; what it counted after the last tick still counts.
@@ -352,6 +363,15 @@ mod tests {
 
     fn ip() -> IpAddr {
         "fe80::1234:5678:9abc:def0".parse().unwrap()
+    }
+
+    #[test]
+    fn the_sent_name_is_in_the_numbers() {
+        let t = Traffic::load(None);
+        t.open(1, "bart", "a17", ip(), SystemTime::now());
+        assert_eq!(t.snapshot(T0).conns[0].name, "");
+        t.set_name(1, "RackSpace on pc");
+        assert_eq!(t.snapshot(T0).conns[0].name, "RackSpace on pc");
     }
 
     #[test]

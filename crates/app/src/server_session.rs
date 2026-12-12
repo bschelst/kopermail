@@ -29,7 +29,7 @@ pub(crate) const POP_MAILBOX: &str = "pop.db";
 impl Shell {
     /// What "Remove account" asks. A pop account has its only copy of the mails here.
     pub(crate) fn remove_account_question(&self, id: &str) -> String {
-        let text = crate::outbox::remove_account_text(self.outbox_waiting(id));
+        let text = crate::outbox::remove_account_text(self.outbox_waiting(id), self.local_drafts_of(id));
         if matches!(self.kind_of(id), AccountKind::Pop { .. }) {
             format!(
                 "This is a POP3 account: its mails exist only on this computer and are \
@@ -38,6 +38,16 @@ impl Shell {
         } else {
             text
         }
+    }
+
+    /// Local drafts of `id`, in memory or only in its cache: the bigger one.
+    fn local_drafts_of(&self, id: &str) -> usize {
+        let in_memory = self.local.list.iter().filter(|d| d.account == id).count();
+        let in_cache = self
+            .store_for(id)
+            .and_then(|s| s.lock().ok().and_then(|s| s.local_draft_count(id).ok()))
+            .unwrap_or(0);
+        in_memory.max(in_cache)
     }
 
     /// Is a google client id there (settings or env)? Without the keyring: this is

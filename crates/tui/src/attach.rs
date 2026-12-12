@@ -190,7 +190,12 @@ pub(crate) fn launch(what: &Path) {
 }
 
 fn downloads() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    // windows has no HOME but USERPROFILE, else it ended in the temp folder
+    let home = ["HOME", "USERPROFILE"]
+        .iter()
+        .find_map(|v| std::env::var_os(v).filter(|h| !h.is_empty()))
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
     home.join("Downloads")
 }
 

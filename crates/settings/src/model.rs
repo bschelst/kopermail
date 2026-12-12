@@ -436,6 +436,8 @@ pub struct General {
     pub combined_inbox: bool,
     /// with more accounts: the meetings of all of them in one calendar
     pub combined_calendar: bool,
+    /// where a teams meeting link goes when you join
+    pub teams_meetings: TeamsOpen,
     /// the view the calendar opens in: "day", "workweek", "week" or "month"
     pub calendar_view: String,
     /// a second time zone next to the hours in the calendar (IANA name, like
@@ -454,6 +456,8 @@ pub struct General {
     pub account_order: Vec<String>,
     /// a name of your own for an account, over its address
     pub account_labels: Vec<AccountLabel>,
+    /// the Rusty Teams account (--account) per mail account, for its meetings
+    pub teams_accounts: Vec<crate::TeamsAccount>,
     /// a name of your own for a folder, only shown here (never sent to the server)
     pub folder_labels: Vec<crate::FolderLabel>,
     /// folders not shown in the pane and the Move to lists, per account by id
@@ -483,6 +487,9 @@ pub struct General {
     pub gateways: Vec<Gateway>,
     /// id of the gateway new accounts go through when that is picked
     pub default_gateway: Option<String>,
+    /// name of this computer, the gateway shows it with the account. Empty: the host name
+    #[serde(default)]
+    pub client_name: String,
 }
 
 /// minutes in a day, the end of the working hours can be this at most
@@ -531,6 +538,39 @@ pub fn clean_account_label(label: &str) -> String {
         .collect()
 }
 
+/// the longest name for this computer, the gateway takes no more
+pub const MAX_CLIENT_NAME: usize = 64;
+
+/// The computer name of the settings: one line, no control signs, at most MAX_CLIENT_NAME.
+pub fn clean_client_name(name: &str) -> String {
+    let kept: String = name.chars().filter(|c| !c.is_control()).collect();
+    kept.trim()
+        .chars()
+        .take(MAX_CLIENT_NAME)
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
+}
+
+/// The host name without a extra crate: the env first (windows has COMPUTERNAME),
+/// then the files of linux. Empty when nothing is found.
+pub fn host_name() -> String {
+    let from_env = ["COMPUTERNAME", "HOSTNAME"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .map(|v| v.trim().to_owned())
+        .find(|v| !v.is_empty());
+    if let Some(name) = from_env {
+        return name;
+    }
+    ["/proc/sys/kernel/hostname", "/etc/hostname"]
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .map(|v| v.trim().to_owned())
+        .find(|v| !v.is_empty())
+        .unwrap_or_default()
+}
+
 /// An account that is quiet.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -544,6 +584,16 @@ impl General {
     /// Is it a work day? 0 is monday.
     pub fn is_work_day(&self, day_from_monday: u8) -> bool {
         self.work_days.contains(&day_from_monday)
+    }
+
+    /// The name of this computer for the gateway: the own one, else the host name.
+    pub fn computer_name(&self) -> String {
+        let own = clean_client_name(&self.client_name);
+        if own.is_empty() {
+            clean_client_name(&host_name())
+        } else {
+            own
+        }
     }
 
     /// Is this account quiet now?
@@ -578,6 +628,7 @@ impl Default for General {
             close_to_tray: true,
             combined_inbox: true,
             combined_calendar: true,
+            teams_meetings: TeamsOpen::default(),
             calendar_view: "week".into(),
             second_time_zone: None,
             account_colors: Vec::new(),
@@ -586,6 +637,7 @@ impl Default for General {
             muted: Vec::new(),
             account_order: Vec::new(),
             account_labels: Vec::new(),
+            teams_accounts: Vec::new(),
             folder_labels: Vec::new(),
             hidden_folders: Vec::new(),
             folder_looks: Vec::new(),
@@ -600,6 +652,7 @@ impl Default for General {
             legacy_gateway: Gateway::default(),
             gateways: Vec::new(),
             default_gateway: None,
+            client_name: String::new(),
         }
     }
 }
@@ -650,6 +703,31 @@ pub const SOUND_CHOICES: [(&str, &str); 5] = [
     ("dialog-information", "Chime"),
     ("complete", "Done"),
 ];
+
+/// The sound name for the notification of this OS. The choices are freedesktop names,
+/// windows knows only its own few (else the toast is silent) and macOS takes the
+/// names of /System/Library/Sounds.
+pub fn sound_for_os(name: &str) -> &str {
+    if cfg!(windows) {
+        match name {
+            "message-new-email" => "Mail",
+            "message" => "IM",
+            "bell" => "Reminder",
+            "complete" => "SMS",
+            _ => "Default",
+        }
+    } else if cfg!(target_os = "macos") {
+        match name {
+            "message-new-email" => "Glass",
+            "message" => "Ping",
+            "bell" => "Hero",
+            "complete" => "Tink",
+            _ => "Pop",
+        }
+    } else {
+        name
+    }
+}
 
 /// The choice closest to v, the lower one on a tie. Hand edited files land on a real option.
 pub fn nearest_choice(v: u32, choices: &[u32]) -> u32 {
@@ -1221,6 +1299,28 @@ impl Mail {
     }
 }
 
+/// Where a Teams meeting opens. A program that is not there gives the browser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TeamsOpen {
+    /// rusty teams, with --join
+    RustyTeams,
+    /// the microsoft teams app, over its msteams: link
+    TeamsApp,
+    Browser,
+}
+
+/// Rusty Teams is only for linux, on windows and mac the Teams app is the first choice.
+impl Default for TeamsOpen {
+    fn default() -> Self {
+        if cfg!(target_os = "linux") {
+            Self::RustyTeams
+        } else {
+            Self::TeamsApp
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TimeFormat {
@@ -1423,6 +1523,7 @@ impl Settings {
             general: General {
                 account_order: self.general.account_order.clone(),
                 account_labels: self.general.account_labels.clone(),
+                teams_accounts: self.general.teams_accounts.clone(),
                 folder_labels: self.general.folder_labels.clone(),
                 hidden_folders: self.general.hidden_folders.clone(),
                 folder_looks: self.general.folder_looks.clone(),
@@ -1576,6 +1677,7 @@ impl Settings {
                 gateways,
                 default_gateway,
                 legacy_gateway: Gateway::default(),
+                client_name: clean_client_name(&self.general.client_name),
                 ..self.general
             },
             appearance: Appearance {
@@ -1933,6 +2035,17 @@ mod mail_tests {
             MAX_ACCOUNT_LABEL
         );
         assert_eq!(clean_account_label("   "), "");
+    }
+
+    #[test]
+    fn client_name_is_one_short_line() {
+        assert_eq!(clean_client_name("  Bart\n laptop "), "Bart laptop");
+        assert_eq!(clean_client_name(&"x".repeat(100)).chars().count(), MAX_CLIENT_NAME);
+        let g = General {
+            client_name: " Home pc ".into(),
+            ..General::default()
+        };
+        assert_eq!(g.computer_name(), "Home pc");
     }
 
     #[test]

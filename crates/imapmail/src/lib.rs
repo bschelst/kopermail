@@ -63,27 +63,23 @@ fn failed(status: u16, text: &str) -> FetchResponse {
 }
 
 /// The draft also in Drafts on the server (other programs see it, a restart keeps it).
-/// A failure here does not stop the save: the draft is still here.
-async fn save_on_server<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, id: &str) {
-    let Some(d) = drafts.draft(id) else {
-        return;
-    };
-    let bytes = match draft::build_draft(imap.account(), d) {
-        Ok(m) => [
-            format!("{}: {id}\r\n", ops::DRAFT_HEADER).into_bytes(),
-            m.formatted(),
-        ]
-        .concat(),
-        Err(e) => {
-            tracing::debug!("imap: draft not built for the server yet: {e:#}");
-            return;
-        }
-    };
-    match imap.save_draft(id, &bytes).await {
-        // the copy it was opened from is replaced by this one now
-        Ok(()) => drop_old_copy(imap, drafts, id).await,
-        Err(e) => tracing::warn!("imap: the draft is not saved on the server: {e:#}"),
-    }
+/// The draft here is only in memory, so a failure goes back to the compose: it keeps
+/// the draft on the device then, else a crash or restart loses it.
+async fn save_on_server<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, id: &str) -> Result<()> {
+    let d = drafts.draft(id).context("this draft is gone")?;
+    let mail = draft::build_draft(imap.account(), d)
+        .context("the draft could not be made for the server")?;
+    let bytes = [
+        format!("{}: {id}\r\n", ops::DRAFT_HEADER).into_bytes(),
+        mail.formatted(),
+    ]
+    .concat();
+    imap.save_draft(id, &bytes)
+        .await
+        .context("the draft is not saved on the server")?;
+    // the copy it was opened from is replaced by this one now
+    drop_old_copy(imap, drafts, id).await;
+    Ok(())
 }
 
 /// The server copy a draft was opened from, away (once).
@@ -142,7 +138,8 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
         }
         Op::Patch(id, body) if draft::is_draft_id(id) => {
             drafts.patch(id, body)?;
-            save_on_server(imap, drafts, id).await;
+            // the patch stays here, only the answer tells it is not on the server
+            save_on_server(imap, drafts, id).await?;
             return Ok(None);
         }
         Op::Delete(id) if draft::is_draft_id(id) => {

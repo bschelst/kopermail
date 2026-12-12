@@ -2,6 +2,10 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
+// windows: a window app, no console window next to it (closing that one killed the
+// app). Debug builds keep the console for the log
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 extern crate gpui_kit as gpui;
 
 mod account_edit;
@@ -10,6 +14,7 @@ mod att_actions;
 mod att_cards;
 mod autostart;
 mod hidden_folders;
+mod single_instance;
 mod hover_card;
 mod hover_dir;
 mod hover_parts;
@@ -75,6 +80,7 @@ mod sender_safety;
 mod local_rules;
 mod mailto;
 mod note_buttons;
+mod teams_app;
 #[cfg(target_os = "linux")]
 mod note_bus;
 mod badge;
@@ -783,6 +789,17 @@ fn skip_frame_generation_layer() {
     }
 }
 
+/// Windows: a window app has no console, `--version` from cmd prints in the console
+/// it was started from.
+fn attach_parent_console() {
+    #[cfg(windows)]
+    // SAFETY: plain win32 call, it only ties this process to the console of its parent
+    unsafe {
+        use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
 fn main() -> Result<()> {
     // the PDF preview runs in this binary started again as a worker: before any
     // window, log or setting, it only talks over stdin and stdout
@@ -804,6 +821,7 @@ fn main() -> Result<()> {
     perf::start();
     // only print, no window and no second browser on the profile of the running one
     if std::env::args().any(|a| a == "--version" || a == "-V") {
+        attach_parent_console();
         println!("kopermail {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
@@ -816,8 +834,33 @@ fn main() -> Result<()> {
     {
         return Ok(());
     }
+    // the dark question of the desktop is a process (busctl), ask it now in the back
+    theme::warm_up_desktop_dark();
+    // macOS: the notifications come from Kopermail, not from Finder
+    #[cfg(target_os = "macos")]
+    if let Err(e) = notify_rust::set_application("io.github.bschelst.Kopermail") {
+        eprintln!("notifications keep the default app: {e:?}");
+    }
     ::settings::migrate_old_dirs();
     let paths = paths()?;
+    // one window app per user, the lock lives till the end of main
+    let _instance = if demo {
+        None
+    } else {
+        let dir = paths.database.parent().unwrap_or(std::path::Path::new("."));
+        match single_instance::claim(dir) {
+            Ok(single_instance::Claim::Mine(lock)) => Some(lock),
+            Ok(single_instance::Claim::Taken) => {
+                single_instance::tell_it_runs();
+                return Ok(());
+            }
+            // a lock that does not work (odd file system) does not stop the start
+            Err(e) => {
+                eprintln!("no single instance lock: {e}");
+                None
+            }
+        }
+    };
     // the demo never reads or writes the real settings: no real pin, name or accounts
     let mut settings = if demo {
         let mut s = ::settings::Settings::default();
@@ -961,6 +1004,7 @@ fn main() -> Result<()> {
             start_tray(&shell, cx);
             if !demo {
                 badge::start(&shell, cx);
+                teams_app::warm_up();
                 listen_mailto(&shell, cx);
             }
             if let Some(link) = mailto.clone() {

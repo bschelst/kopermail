@@ -162,6 +162,8 @@ impl Doc {
     }
 
     /// Start and end of the cell that `p` is in.
+    // only the tests use it, not in the app
+    #[cfg(test)]
     pub fn cell_range(&self, p: Pos) -> Option<(Pos, Pos)> {
         let c = self.blocks.get(p.block)?.cell?;
         let (s, e) = self.table_span(p.block)?;

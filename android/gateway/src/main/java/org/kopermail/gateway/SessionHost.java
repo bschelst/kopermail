@@ -79,13 +79,16 @@ final class SessionHost {
     }
 
     /** Called by rust. Gives the pid of the session process, -1 when all are in use, or
-     *  BLOCKED when the user disconnected this account on the phone. */
-    public int open(String user, String label, boolean window, String start) {
+     *  BLOCKED when the user disconnected this account on the phone. {@code name} is
+     *  only to show ("RackSpace on Bart-laptop"), the place stays on user/label. */
+    public int open(String user, String label, boolean window, String start, String name) {
         String key = user + "/" + label;
         if (isBlocked(key)) return BLOCKED;
         Claim c = claim(key);
         if (c == null) return -1;
         int slot = c.slot;
+        String shown = name == null || name.isEmpty() ? key : name;
+        setName(slot, name);
         // binding waits on the main thread: never with the lock of this object held
         IBinder b = bind(slot);
         if (b == null) {
@@ -109,7 +112,7 @@ final class SessionHost {
             return -1;
         }
         if (window) {
-            askSignIn(slot, key);
+            askSignIn(slot, shown);
         } else {
             // without window means signed in: the page of the sign-in goes. The
             // notification not, it is one for all accounts and a other may still wait
@@ -307,6 +310,20 @@ final class SessionHost {
         return out;
     }
 
+    /** The name kopermail sent for this place, kept till a other account takes it. */
+    private synchronized void setName(int slot, String name) {
+        SharedPreferences.Editor e = prefs().edit();
+        if (name == null || name.isEmpty()) e.remove("name" + slot);
+        else e.putString("name" + slot, name);
+        e.apply();
+    }
+
+    /** For the screen: the name kopermail sent, else {@code owner} (user/account id). */
+    synchronized String shownName(int slot, String owner) {
+        String name = prefs().getString("name" + slot, null);
+        return name == null || name.isEmpty() ? owner : name;
+    }
+
     synchronized boolean connected(int slot) {
         return busy[slot] != null && !WIPING.equals(busy[slot]);
     }
@@ -370,7 +387,7 @@ final class SessionHost {
                 return false;
             }
             busy[slot] = WIPING;
-            prefs().edit().remove("slot" + slot).remove("block" + slot)
+            prefs().edit().remove("slot" + slot).remove("block" + slot).remove("name" + slot)
                     .putBoolean("dirty" + slot, true).commit();
         }
         app.getSystemService(NotificationManager.class).cancel(SIGN_IN_NOTIFICATION);

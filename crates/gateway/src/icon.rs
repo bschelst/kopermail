@@ -82,6 +82,7 @@ mod tests {
             id: 1,
             user: "a".into(),
             label: "b".into(),
+            name: String::new(),
             peer: "127.0.0.1:1".parse().unwrap(),
             since: std::time::SystemTime::now(),
         });

@@ -226,8 +226,8 @@ impl Shell {
                     .icon(IconName::ExternalLink)
                     .label("Join")
                     .small()
-                    .tooltip("Open the online meeting in the browser")
-                    .on_click(move |_, _, cx| cx.open_url(&url)),
+                    .tooltip("Join the online meeting, Settings > Calendar says where")
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_link(&url, cx))),
             );
         }
         let m = mail.to_owned();

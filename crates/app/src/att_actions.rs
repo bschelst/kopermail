@@ -206,19 +206,35 @@ impl Shell {
                     .and_then(|d| mail::attachments::save_to(&d, &name, &b))
                     .map_err(|e| format!("{e:#}"))
             });
-            let _ = me.update(cx, |s, cx| {
-                s.notice = Some(match path {
-                    Ok(p) => match print_file(&p) {
+            let path = match path {
+                Ok(p) => p,
+                Err(e) => {
+                    let _ = me.update(cx, |s, cx| {
+                        s.notice = Some(format!("Could not print {name}: {e}"));
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            // lp waits on cups, a stuck one may not freeze the window
+            let job = cx.background_executor().spawn({
+                let p = path.clone();
+                async move { print_file(&p) }
+            });
+            cx.spawn(async move |cx| {
+                let printed = job.await;
+                let _ = me.update(cx, |s, cx| {
+                    s.notice = Some(match printed {
                         Ok(()) => format!("{name} sent to the printer"),
                         Err(e) => {
-                            cx.open_with_system(&p);
+                            cx.open_with_system(&path);
                             format!("No quick print ({e}), {name} opened instead")
                         }
-                    },
-                    Err(e) => format!("Could not print {name}: {e}"),
+                    });
+                    cx.notify();
                 });
-                cx.notify();
-            });
+            })
+            .detach();
         });
     }
 
@@ -258,7 +274,34 @@ fn cache_dir() -> anyhow::Result<PathBuf> {
     Ok(settings::project_dirs()?.cache_dir().join("attachments"))
 }
 
+/// Windows has no lp: the "print" verb of the program that opens this kind of file.
+#[cfg(windows)]
+fn print_file(p: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let verb = wide(std::ffi::OsStr::new("print"));
+    let file = wide(p.as_os_str());
+    // SAFETY: both strings are nul ended utf-16 that live over the call, the other
+    // pointers may be null for ShellExecuteW
+    let r = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_HIDE,
+        )
+    };
+    // more than 32 is ok, else it is a error code (no program that prints this kind)
+    let code = r as isize;
+    if code > 32 { Ok(()) } else { Err(format!("no program prints this kind of file (code {code})")) }
+}
+
 /// the file to the default printer. The path goes as one argument, no shell
+#[cfg(not(windows))]
 fn print_file(p: &std::path::Path) -> Result<(), String> {
     let status = std::process::Command::new("lp")
         .arg("--")

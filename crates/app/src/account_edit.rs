@@ -58,6 +58,8 @@ pub struct AccountEdit {
     pub(crate) server: Option<ServerFields>,
     /// shared mailbox: its address and the account whose session opens it
     shared: Option<(Entity<InputState>, String)>,
+    /// microsoft 365 with Rusty Teams for meetings: its --account there
+    teams: Option<Entity<InputState>>,
     error: Option<String>,
 }
 
@@ -137,6 +139,13 @@ impl Shell {
         self.settings.accounts.iter().find(|a| a.id == id).cloned()
     }
 
+    /// The Teams account field: only microsoft 365, and only when meetings go to Rusty
+    /// Teams (for the app or the browser it means nothing).
+    fn teams_field_shown(&self, kind: &AccountKind) -> bool {
+        matches!(kind, AccountKind::Microsoft)
+            && self.settings.general.teams_meetings == settings::TeamsOpen::RustyTeams
+    }
+
     pub(crate) fn open_account_edit(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let entry = self.extra_entry(&id);
         if entry.is_none() && id != PRIMARY {
@@ -206,12 +215,19 @@ impl Shell {
             }
             _ => None,
         };
+        let teams = self.teams_field_shown(&kind).then(|| {
+            let now = settings::teams_account_of(&self.settings.general.teams_accounts, &id)
+                .unwrap_or_default()
+                .to_owned();
+            field("Empty: Rusty Teams without --account", &now, window, cx)
+        });
         self.account_edit = Some(AccountEdit {
             color: self.account_color_index(&id),
             id,
             label,
             server,
             shared,
+            teams,
             error: None,
         });
         cx.notify();
@@ -317,8 +333,30 @@ impl Shell {
             self.edit_error(format!("The password could not go into the keyring: {e}"), cx);
             return;
         }
+        // checked before anything is saved, a wrong name keeps the form open
+        let teams = match &f.teams {
+            Some(e) => match settings::parse_teams_account(&e.read(cx).value()) {
+                Ok(name) => Some(name),
+                Err(e) => {
+                    self.account_edit = Some(f);
+                    self.edit_error(e, cx);
+                    return;
+                }
+            },
+            None => None,
+        };
         let label = f.label.read(cx).value().to_string();
         self.set_account_label(f.id.clone(), Some(label), cx);
+        if let Some(name) = teams {
+            let id = f.id.clone();
+            self.update_settings(
+                move |st| {
+                    let list = &st.general.teams_accounts;
+                    st.general.teams_accounts = settings::with_teams_account(list, &id, name);
+                },
+                cx,
+            );
+        }
         self.set_account_color(f.id.clone(), f.color, cx);
         let restart = changed.is_some() || new_password.is_some();
         if let Some((kind, name, address)) = changed {
@@ -542,9 +580,23 @@ impl Shell {
                 .child(row("Mailbox address", input(addr)))
                 .child(row("Opened through", self.owner_pick(owner, cx)));
         }
+        if let Some(t) = &f.teams {
+            col = col.child(row("Teams account", input(t))).child(row(
+                "",
+                div()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child(
+                        "Meetings of this account join in the Rusty Teams that runs with \
+                         --account and this name (like rxt). Empty: the Rusty Teams that \
+                         runs without --account. Only a-z, 0-9, - and _, starting with a letter or digit.",
+                    )
+                    .into_any_element(),
+            ));
+        }
         if f.server.is_none() && f.shared.is_none() {
             col = col.child(div().text_xs().text_color(p.muted).child(
-                "This account signs in in the browser, only its name and colour change here.",
+                "This account signs in in the browser, there are no servers to set here.",
             ));
         }
         // right away, not on Save: turning it on asks first with the disk estimate

@@ -96,6 +96,8 @@ impl Store {
     }
 
     /// Has this cache any mark? None at all: the local rules never ran for it.
+    // only the tests use it, not in the app
+    #[cfg(test)]
     pub fn has_local_marks(&self) -> Result<bool> {
         Ok(self
             .conn

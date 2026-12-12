@@ -479,7 +479,7 @@ impl Shell {
             .child(self.toggle(
                 "check-updates",
                 "Check for updates automatically",
-                Some("Once a day Kopermail asks GitHub for the newest release. No account data or id goes along, GitHub only sees your IP address and the Kopermail version. Installed with the Windows installer, the new version downloads and goes in when you close Kopermail; else you get a link"),
+                Some("Once a day Kopermail asks GitHub for the newest release. No account data or id goes along, GitHub only sees your IP address and the Kopermail version. Installed with the Windows installer, the new version downloads and goes in when you close Kopermail; else you get a link. A new version also shows as a desktop notification, when those are on"),
                 self.settings.general.check_updates,
                 |s| s.general.check_updates = !s.general.check_updates,
                 p,

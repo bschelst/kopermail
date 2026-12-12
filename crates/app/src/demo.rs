@@ -361,6 +361,10 @@ pub fn calendar_events(now: i64) -> Vec<mail::calendar::Event> {
             start: hour + 2 * HOUR,
             end: hour + 3 * HOUR,
             location: "Room 2".into(),
+            // a teams meeting, the join button and rusty teams can be tried in the demo
+            online_meeting_url: Some(
+                "https://teams.microsoft.com/l/meetup-join/19%3ameeting_demo%40thread.v2/0".into(),
+            ),
             organizer: "Team Lead".into(),
             organizer_address: "team.lead@example.com".into(),
             response: Response::Accepted,

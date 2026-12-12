@@ -68,6 +68,60 @@ impl ListFilter {
     }
 }
 
+/// the filter button shows this much of the address or subject
+const LABEL_MAX: usize = 18;
+
+/// Only the mails of one sender or one subject, from the right click or the Filter
+/// menu. On top of the filter above.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TextFilter {
+    /// the address of the sender, in lower case
+    From(String),
+    /// the subject without Re: and Fw:, in lower case
+    Subject(String),
+}
+
+impl TextFilter {
+    /// From the address of a mail; None when it has none.
+    pub fn from_sender(m: &MessageSummary) -> Option<Self> {
+        let a = m.from_address.trim().to_lowercase();
+        (!a.is_empty()).then_some(Self::From(a))
+    }
+
+    /// From the subject of a mail, a reply has the same one; None when it is empty.
+    pub fn from_subject(m: &MessageSummary) -> Option<Self> {
+        let s = bare_subject(&m.subject);
+        (!s.trim().is_empty()).then_some(Self::Subject(s))
+    }
+
+    pub fn keeps(&self, m: &MessageSummary) -> bool {
+        match self {
+            Self::From(a) => m.from_address.trim().eq_ignore_ascii_case(a),
+            Self::Subject(s) => bare_subject(&m.subject) == *s,
+        }
+    }
+
+    /// The address or the subject it looks for.
+    pub fn value(&self) -> &str {
+        match self {
+            Self::From(v) | Self::Subject(v) => v,
+        }
+    }
+
+    /// For the Filter button, short.
+    pub fn label(&self) -> String {
+        let what = match self {
+            Self::From(_) => "From",
+            Self::Subject(_) => "Subject",
+        };
+        let v = self.value();
+        // short: a long address pushed the folder name out of the title row
+        let cut: String = v.chars().take(LABEL_MAX).collect();
+        let more = if v.chars().count() > LABEL_MAX { "…" } else { "" };
+        format!("{what}: {cut}{more}")
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SortBy {
     #[default]

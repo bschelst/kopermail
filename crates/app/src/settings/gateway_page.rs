@@ -413,6 +413,8 @@ impl Shell {
             fingerprint: g.fingerprint,
             user: g.user,
             password: session::Secret::new(password),
+            client: String::new(),
+            account: String::new(),
         })
     }
 
@@ -719,7 +721,8 @@ impl Shell {
                     ),
             );
         }
-        page.child(self.gateway_accounts(p, cx))
+        page.child(self.client_name_row(p, cx))
+            .child(self.gateway_accounts(p, cx))
             .child(div().pt_4().child(self.gateway_connections(p, cx)))
     }
 

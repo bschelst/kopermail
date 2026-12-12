@@ -301,6 +301,10 @@ fn editor() -> Vec<String> {
         .map(|v| v.split_whitespace().map(str::to_owned).collect::<Vec<_>>())
         .find(|v| !v.is_empty());
     from_env.unwrap_or_else(|| {
+        // windows has no vi, notepad is always there and waits till it is closed
+        if cfg!(windows) {
+            return vec!["notepad".to_owned()];
+        }
         let nano = ["/usr/bin/nano", "/bin/nano"].iter().any(|p| Path::new(p).exists());
         vec![if nano { "nano" } else { "vi" }.to_owned()]
     })

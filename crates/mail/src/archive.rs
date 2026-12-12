@@ -105,7 +105,7 @@ pub fn parse_archive_id(v: &Value) -> Option<String> {
     (!id.is_empty() && segment(id).is_ok()).then(|| id.to_owned())
 }
 
-/// The id of the in-place archive mailbox (see also org::archive_mailbox_id).
+/// The id of the in-place archive mailbox.
 pub async fn mailbox_id(api: &impl MailApi) -> Result<Option<String>> {
     let path = format!("{}beta/me/settings/exchange", session::GRAPH);
     let v = api

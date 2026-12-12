@@ -206,19 +206,6 @@ async fn get(api: &impl MailApi, path: String) -> Result<Value> {
         .unwrap_or(Value::Null))
 }
 
-/// The id of the in-place archive mailbox, over the graph beta (a preview of microsoft).
-/// Ok(None): the account has no archive. An error: most likely the token of the web
-/// app may not ask this (it needs User.Read.All), then there is no archive for us.
-pub async fn archive_mailbox_id(api: &impl MailApi) -> Result<Option<String>> {
-    let path = format!("{}beta/me/settings/exchange", session::GRAPH);
-    let v = api
-        .request(FetchRequest::get(path))
-        .await?
-        .unwrap_or(Value::Null);
-    let id = clean_field(&v, "inPlaceArchiveMailboxId", 200);
-    Ok((!id.is_empty()).then_some(id))
-}
-
 /// A failed call that means no org data becomes OrgUnavailable, the rest stays.
 fn typed(e: anyhow::Error) -> anyhow::Error {
     match unavailable(http_status(&e)) {

@@ -705,7 +705,9 @@ public final class MainActivity extends Activity {
         String state = blocked ? "disconnected, Kopermail may not come back" : live ? "connected" : "waiting";
         TextView head = line(b, "Session " + slot + "  ·  " + state, 15, blocked ? Color.rgb(176, 32, 32) : INK);
         head.setTypeface(null, Typeface.BOLD);
-        StringBuilder detail = new StringBuilder(owner);
+        // the name kopermail sent ("RackSpace on Bart-laptop"), else user/account id
+        String shown = host != null ? host.shownName(slot, owner) : owner;
+        StringBuilder detail = new StringBuilder(shown);
         if (conn != null) {
             JSONObject total = conn.optJSONObject("bytes");
             JSONObject rate = conn.optJSONObject("rate");
@@ -743,7 +745,7 @@ public final class MainActivity extends Activity {
             Button open = button("Open page", false);
             // the session page asks the fingerprint itself, also when opened from the notification
             open.setOnClickListener(v -> startActivity(new Intent(this, SessionActivity.activityFor(slot))
-                    .putExtra(SessionActivity.EXTRA_TITLE, owner)));
+                    .putExtra(SessionActivity.EXTRA_TITLE, shown)));
             actions.addView(fit(open), host != null ? gap(share()) : share());
         }
         if (host != null && !blocked) {

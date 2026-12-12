@@ -45,10 +45,8 @@ pub struct Queued {
 }
 
 pub struct PendingSend {
-    pub account: String,
-    pub kind: ComposeKind,
-    pub draft: Draft,
-    pub dref: Option<DraftRef>,
+    /// with its outbox row when that save worked
+    pub q: Queued,
     pub due: Instant,
     pub subject: String,
     _timer: Task<()>,
@@ -251,13 +249,19 @@ enum Step {
 }
 
 /// The text of the remove question of an account, with its waiting mails.
-pub(crate) fn remove_account_text(waiting: usize) -> String {
-    let base = "Its cache and sign-in on this computer go too. The mailbox itself stays as it is.";
-    if waiting == 0 {
-        base.to_owned()
-    } else {
-        format!("{base} {waiting} mail(s) in its Local outbox are not sent and go too.")
+/// Local drafts are only on this computer, they go with it.
+pub(crate) fn remove_account_text(waiting: usize, local_drafts: usize) -> String {
+    let mut text =
+        "Its cache and sign-in on this computer go too. The mailbox itself stays as it is.".to_owned();
+    if waiting > 0 {
+        text.push_str(&format!(" {waiting} mail(s) in its Local outbox are not sent and go too."));
     }
+    if local_drafts > 0 {
+        text.push_str(&format!(
+            " {local_drafts} local draft(s) that never reached the server are deleted too."
+        ));
+    }
+    text
 }
 
 /// The bell line of a refused mail.
@@ -374,11 +378,14 @@ impl Shell {
         } else {
             format!("\"{}\"", draft.subject.chars().take(60).collect::<String>())
         };
+        // on disk already in the undo seconds: a crash, kill or logout then does not
+        // lose it, the next start sends it like any outbox mail
+        let mut q = fresh(account, kind, draft, dref);
+        if let Err(e) = self.persist(&mut q) {
+            tracing::warn!("outbox: waiting mail not saved, a crash in the undo time loses it: {e:#}");
+        }
         self.pending_send = Some(PendingSend {
-            account,
-            kind,
-            draft,
-            dref,
+            q,
             due: Instant::now() + delay,
             subject,
             _timer: timer,
@@ -394,7 +401,7 @@ impl Shell {
         let Some(p) = self.pending_send.take() else {
             return;
         };
-        let mut q = fresh(p.account, p.kind, p.draft, p.dref);
+        let mut q = p.q;
         if self.waits_here(&mut q) {
             // a mail for later of imap, pop3 or gmail: saved, the next start sends it
             self.keep_on_quit(&mut q);
@@ -405,6 +412,13 @@ impl Shell {
             self.keep_on_quit(&mut q);
             return;
         };
+        // like send_now: saved with the check on before it goes, a kill during this
+        // blocking send then looks in Sent Items first at the next start
+        let check_now = std::mem::replace(&mut q.check, true);
+        if let Err(e) = self.save_row(&mut q) {
+            tracing::warn!("outbox: waiting mail not saved before the send on quit: {e:#}");
+        }
+        q.check = check_now;
         let rt = self.rt.clone();
         let mime = self.protected_mime(&q.account, &q.draft, q.dref.as_ref());
         let (kind, draft, dref) = (q.kind.clone(), q.draft.clone(), q.dref.clone());
@@ -421,6 +435,8 @@ impl Shell {
         match outcome {
             Ok(Ok(())) => {
                 tracing::info!("waiting mail sent on quit");
+                // gone out: its row away, else the next start sends it again
+                self.forget_row(&q.account, q.row);
                 self.add_reply_reminder(&q.account, &q.kind, &q.draft);
             }
             Ok(Err(e)) => {
@@ -429,20 +445,25 @@ impl Shell {
                     tracing::warn!(
                         "outbox: it may have gone out anyway, a retry can send it twice"
                     );
+                    // the next start looks in Sent Items first
+                    q.check = true;
                 }
                 self.keep_on_quit(&mut q);
             }
             Err(_) => {
                 tracing::warn!(
-                    "waiting mail not sent on quit (timeout), kept in the outbox; it may have gone out anyway, a retry can send it twice"
+                    "waiting mail not sent on quit (timeout), kept in the outbox; it may have gone out anyway, the next start looks in Sent Items first"
                 );
+                q.check = true;
                 self.keep_on_quit(&mut q);
             }
         }
     }
 
     fn keep_on_quit(&mut self, q: &mut Queued) {
-        if let Err(e) = self.persist(q) {
+        // save_row: the row is often there already (made at queue time), the check
+        // flag must reach it too
+        if let Err(e) = self.save_row(q) {
             tracing::warn!("outbox: the waiting mail could not be saved, it is lost: {e:#}");
         }
     }
@@ -579,7 +600,12 @@ impl Shell {
                 .outbox
                 .iter()
                 .any(|q| q.account == account && q.row == Some(row))
-                || self.sending_rows.contains(&(account.to_owned(), row));
+                || self.sending_rows.contains(&(account.to_owned(), row))
+                // the mail in its undo seconds, else it goes before the undo time is over
+                || self
+                    .pending_send
+                    .as_ref()
+                    .is_some_and(|p| p.q.account == account && p.q.row == Some(row));
             if known {
                 continue;
             }
@@ -733,14 +759,15 @@ impl Shell {
 
     pub fn flush_send(&mut self, cx: &mut Context<Self>) {
         if let Some(p) = self.pending_send.take() {
-            self.send_now(fresh(p.account, p.kind, p.draft, p.dref), cx);
+            self.send_now(p.q, cx);
         }
     }
 
     pub fn undo_send(&mut self, cx: &mut Context<Self>) {
         if let Some(p) = self.pending_send.take() {
             self.notice = Some("Sending canceled".into());
-            self.open_compose_from(p.account, p.kind, Some((p.draft, p.dref)), cx);
+            let q = p.q;
+            self.reopen_from_outbox(q.account, q.row, (q.kind, q.draft, q.dref), cx);
         }
     }
 
@@ -1013,9 +1040,8 @@ impl Shell {
         self.outbox = rest;
         let mut last = None;
         for q in mine {
-            self.forget_row(&q.account, q.row);
             last = q.refused.clone();
-            self.open_compose_from(q.account, q.kind, Some((q.draft, q.dref)), cx);
+            self.reopen_from_outbox(q.account, q.row, (q.kind, q.draft, q.dref), cx);
         }
         if let Some(why) = last {
             self.notice = Some(format!("Not sent: {why}. The mail is open again to fix it"));
@@ -1309,11 +1335,15 @@ mod tests {
 
     #[test]
     fn the_remove_question_says_what_waits() {
-        let none = remove_account_text(0);
+        let none = remove_account_text(0, 0);
         assert!(!none.contains("Outbox"));
         assert_eq!(
-            remove_account_text(2),
+            remove_account_text(2, 0),
             format!("{none} 2 mail(s) in its Local outbox are not sent and go too.")
+        );
+        assert_eq!(
+            remove_account_text(0, 1),
+            format!("{none} 1 local draft(s) that never reached the server are deleted too.")
         );
     }
 

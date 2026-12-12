@@ -76,16 +76,21 @@ impl App {
             }
             return;
         };
+        // only the two folder tasks get here, an other one does nothing instead of a panic
+        let folder_task = match purpose {
+            InputFor::NewFolder(parent) => Ok(parent),
+            InputFor::RenameFolder(id) => Err(id),
+            _ => return,
+        };
         e.job(move |api| async move {
-            let (what, result) = match purpose {
-                InputFor::NewFolder(parent) => (
+            let (what, result) = match folder_task {
+                Ok(parent) => (
                     format!("folder {name} made"),
                     mail::folders::create_folder(&api, parent.as_deref(), &name).await.map(|_| ()),
                 ),
-                InputFor::RenameFolder(id) => {
+                Err(id) => {
                     (format!("renamed to {name}"), mail::folders::rename_folder(&api, &id, &name).await)
                 }
-                _ => unreachable!("tasks are handled above"),
             };
             Out::Done { what, result: shown(result), reload: Reload::Sync }
         });

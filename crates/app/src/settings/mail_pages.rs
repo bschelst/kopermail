@@ -295,7 +295,7 @@ impl Shell {
                 h_flex()
                     .justify_end()
                     .gap_2()
-                    .when(local && !form.list.is_empty(), |d| {
+                    .when(!form.list.is_empty(), |d| {
                         d.child(
                             Button::new("rule-run")
                                 .label("Run rules now")
@@ -427,9 +427,11 @@ impl Shell {
                                     ))
                                 }),
                         )
-                        .when(local && enabled, |d| {
+                        // a server rule runs here too, not one with parts this app
+                        // does not know
+                        .when(enabled && (local || !r.complex), |d| {
                             let id = r.id.clone();
-                            d.child(ui::button(("rule-run-one", i), "Run", p, false).on_click(
+                            d.child(ui::button(("rule-run-one", i), "Run now", p, false).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     this.ask_run_rules_in(None, Some(id.clone()), cx);
                                     cx.notify();
@@ -494,50 +496,17 @@ impl Shell {
                 cx.notify();
             }))
         };
-        let folders: Vec<(String, String)> = self
-            .folders
-            .iter()
-            .map(|f| (f.id.clone(), f.name.clone()))
-            .collect();
-        let target_name = e
-            .move_to
-            .as_ref()
-            .and_then(|id| folders.iter().find(|(f, _)| f == id))
-            .map_or("Do not move".to_string(), |(_, n)| format!("Move to {n}"));
-        let this = cx.entity().downgrade();
-        let move_menu = Button::new("rule-move")
-            .label(target_name)
-            .small()
-            .outline()
-            .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
-                let t = this.clone();
-                let menu =
-                    menu.item(PopupMenuItem::new("Do not move").on_click(move |_, _, cx| {
-                        let _ = t.update(cx, |s, cx| {
-                            if let Some(e) = s.forms.rules.as_mut().and_then(|f| f.edit.as_mut()) {
-                                e.move_to = None;
-                            }
-                            cx.notify();
-                        });
-                    }));
-                folders
-                    .iter()
-                    .fold(crate::ui::long_menu(menu), |menu, (id, name)| {
-                        let (t, id) = (this.clone(), id.clone());
-                        menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
-                            let id = id.clone();
-                            let _ = t.update(cx, |s, cx| {
-                                if let Some(e) =
-                                    s.forms.rules.as_mut().and_then(|f| f.edit.as_mut())
-                                {
-                                    e.move_to = Some(id);
-                                }
-                                cx.notify();
-                            });
-                        }))
-                    })
-            });
+        let move_menu = self.rule_folder_menu(e, cx);
+        // a dropdown starts at the left of the field column, like the text fields, not
+        // at the right edge of the row
+        let pick = |label: &'static str, menu: gpui::AnyElement| {
+            ui::row(
+                label,
+                None,
+                div().w(gpui::px(RULE_FIELD_W)).max_w_full().child(menu),
+                p,
+            )
+        };
         let field =
             |label: &'static str, input: &gpui::Entity<gpui_kit::component::input::InputState>| {
                 ui::row(
@@ -668,7 +637,7 @@ impl Shell {
             .child(field("Sender contains", &e.sender_contains))
             .child(address("Sent to", RuleAddress::SentTo, cx))
             .child(field("To or Cc contains", &e.recipient_contains))
-            .child(ui::row("I'm in", None, me_menu, p))
+            .child(pick("I'm in", me_menu.into_any_element()))
             .child(field("Subject contains", &e.subject_contains))
             .child(field("Body contains", &e.body_contains))
             .when(local, |d| {
@@ -685,8 +654,8 @@ impl Shell {
                     .children(regex_error.map(|why| ui::caption(why, p).text_color(p.danger)))
                     .children(save_error.map(|why| ui::caption(why, p).text_color(p.danger)))
             })
-            // same as the rows above: name left, control at the right edge
-            .child(ui::row("Then", None, move_menu, p))
+            .child(pick("Then", move_menu))
+            .when(e.naming_folder, |d| d.child(self.rule_new_folder_row(e, p, cx)))
             .child(
                 v_flex()
                     .gap_1()
@@ -721,7 +690,7 @@ impl Shell {
             )
             .when(local, |d| {
                 d.child(field("Categories", &e.categories))
-                    .child(ui::row("Focused Inbox", None, focus_menu, p))
+                    .child(pick("Focused Inbox", focus_menu.into_any_element()))
             })
             // forwarding needs the server, a local rule does not send mail
             .when(!local, |d| d.child(address("Forward to", RuleAddress::ForwardTo, cx)))

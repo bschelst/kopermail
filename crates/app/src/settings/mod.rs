@@ -5,6 +5,7 @@
 //! Settings dialog: a nav on the left, one page per section.
 
 mod browser;
+mod gateway_client;
 mod gateway_page;
 pub use gateway_page::GatewayForm;
 pub(crate) mod gateway_demo;
@@ -19,6 +20,7 @@ mod snippet_vars;
 pub use snippet_edit::{SnippetEdit, SnippetKind};
 pub(crate) use storage_page::human_size;
 mod mail_pages;
+mod rule_folder;
 mod network_rows;
 pub(crate) use network_rows::PROXY_RESTART;
 pub(crate) mod account_list;
@@ -155,7 +157,7 @@ impl Section {
             }
             Self::Regional => "time zone format 24 hour week start date month names numbers",
             Self::Calendar => {
-                "calendar working hours work days work week all accounts combined caldav carddav dav contacts address books nextcloud radicale baikal sogo icloud fastmail"
+                "calendar working hours work days work week all accounts combined teams meetings join rusty teams browser caldav carddav dav contacts address books nextcloud radicale baikal sogo icloud fastmail"
             }
             Self::Todo => "to do tasks delete confirm starred important planned smart lists",
             Self::Shortcuts => "keyboard shortcuts keys hotkeys keymap bindings",
@@ -175,12 +177,13 @@ impl Section {
     /// Does a search text find this page (its name or one of its words)?
     pub fn matches(self, q: &str) -> bool {
         let q = q.trim().to_lowercase();
+        let label = self.label().to_lowercase();
+        // every word must be there, "teams meetings" found nothing before
         q.is_empty()
-            || self.label().to_lowercase().contains(&q)
-            || self
-                .keywords()
-                .split(' ')
-                .any(|w| w.starts_with(&q) || w.contains(&q))
+            || label.contains(&q)
+            || q.split_whitespace().all(|word| {
+                label.contains(word) || self.keywords().split(' ').any(|k| k.contains(word))
+            })
     }
 
     pub fn label(self) -> &'static str {
@@ -666,6 +669,8 @@ mod search_tests {
         assert!(!Section::Pgp.matches("dark"));
         assert!(Section::Calendar.matches("caldav"));
         assert!(Section::Calendar.matches("CardDAV"));
+        assert!(Section::Calendar.matches("teams meetings"));
+        assert!(!Section::Calendar.matches("teams pizza"));
         assert!(!Section::Account.matches("caldav"));
         assert!(Section::Pgp.matches(""), "an empty search finds all");
     }

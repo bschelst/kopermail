@@ -281,6 +281,9 @@ impl Store {
 
     fn init(conn: Connection, reader: Option<ReaderSpec>) -> Result<Self> {
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // FULL also in WAL: the outbox and local drafts are here, a power cut must not
+        // take the last commit (NORMAL can)
+        conn.pragma_update(None, "synchronous", "FULL")?;
         // the window app and the terminal version can write at the same time: the
         // second waits a moment for the lock in stead of failing with "locked"
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
@@ -1036,6 +1039,8 @@ impl Store {
 
     /// Drop messages received before `keep_since` (unix seconds) and keep at most
     /// `max_bodies` full texts, the ones of the newest messages win.
+    // only the tests use it, not in the app
+    #[cfg(test)]
     pub fn prune(&mut self, keep_since: i64, max_bodies: u32) -> Result<PruneReport> {
         self.prune_except(keep_since, max_bodies, &[])
     }
@@ -1051,8 +1056,10 @@ impl Store {
     /// Empty the whole cache. The next sync downloads everything again.
     /// The outbox stays: those mails are not on the server yet.
     pub fn clear(&mut self) -> Result<()> {
+        // only what the server gives again. Proposals of agents, pins and snoozes and
+        // the local marks are only here, they stay (like the outbox and local drafts)
         self.conn.execute_batch(
-            "DELETE FROM att_files; DELETE FROM att_lists; DELETE FROM bodies; DELETE FROM messages; DELETE FROM folders; DELETE FROM draft_proposals; DELETE FROM local_state; DELETE FROM local_marks; DELETE FROM photos;",
+            "DELETE FROM att_files; DELETE FROM att_lists; DELETE FROM bodies; DELETE FROM messages; DELETE FROM folders; DELETE FROM photos;",
         )?;
         self.compact()
     }

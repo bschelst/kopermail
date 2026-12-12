@@ -42,7 +42,11 @@ pub(crate) fn link_of(s: &SessionState) -> Link {
 }
 
 /// The state in a few words for the row; a stop with its whole reason for the tooltip.
-fn state_text(s: &SessionState) -> String {
+/// `gateway`: the name of the gateway the account signs in on, the sign-in page is there
+fn state_text(s: &SessionState, gateway: Option<&str>) -> String {
+    if let (SessionState::NeedsSignIn, Some(name)) = (s, gateway) {
+        return waiting_on_gateway(name);
+    }
     match s {
         SessionState::Ready { hosts } if outlook_ready(hosts) => "Connected".into(),
         SessionState::Ready { .. } => "Signing in, Outlook not ready yet".into(),
@@ -50,6 +54,16 @@ fn state_text(s: &SessionState) -> String {
         SessionState::NeedsSignIn => "Waiting for sign-in".into(),
         SessionState::Idle => "Not signed in".into(),
         SessionState::Failed(e) => format!("Stopped: {}", short_error(e)),
+    }
+}
+
+/// The sign-in page of this account is on a gateway, so look there and not here.
+pub(crate) fn waiting_on_gateway(name: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        "Waiting for sign-in, check gateway".into()
+    } else {
+        format!("Waiting for sign-in, check gateway {name}")
     }
 }
 
@@ -193,6 +207,12 @@ struct Row {
 }
 
 impl Shell {
+    /// The name of the gateway this account signs in on, None: here. A gateway without
+    /// a name gives a empty one
+    pub(crate) fn gateway_name(&self, id: &str) -> Option<String> {
+        self.settings.general.gateway_of(id).map(|g| g.name.clone())
+    }
+
     fn account_rows(&self) -> Vec<Row> {
         self.ordered_accounts()
             .into_iter()
@@ -206,7 +226,7 @@ impl Shell {
                     return Some(Row {
                         name: self.account_name(&id),
                         address: self.active_address(),
-                        state: state_text(&self.session),
+                        state: state_text(&self.session, self.gateway_name(&id).as_deref()),
                         full: full(&self.session),
                         link: link_of(&self.session),
                         active: true,
@@ -218,7 +238,7 @@ impl Shell {
                 Some(Row {
                     name: self.account_name(&id),
                     address: o.address.clone(),
-                    state: state_text(&o.session),
+                    state: state_text(&o.session, self.gateway_name(&id).as_deref()),
                     full: full(&o.session),
                     link: link_of(&o.session),
                     active: false,
@@ -472,6 +492,19 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sign_in_on_a_gateway_says_where_to_look() {
+        let s = SessionState::NeedsSignIn;
+        assert_eq!(state_text(&s, None), "Waiting for sign-in");
+        assert_eq!(state_text(&s, Some("")), "Waiting for sign-in, check gateway");
+        assert_eq!(
+            state_text(&s, Some(" Phone ")),
+            "Waiting for sign-in, check gateway Phone"
+        );
+        // the other states stay the same on a gateway
+        assert_eq!(state_text(&SessionState::Starting, Some("Phone")), "Starting");
+    }
 
     #[test]
     fn one_button_per_state() {

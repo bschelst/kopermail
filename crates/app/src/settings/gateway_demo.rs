@@ -51,6 +51,7 @@ fn conn(i: u64, user: &str, peer: &str, now: u64, long_name: bool) -> ConnStat {
             wave(i, 5.0, 1_500.0, 6_000.0),
             wave(i + 2, 5.0, 20_000.0, 90_000.0),
         ),
+        name: String::new(),
     }
 }
 

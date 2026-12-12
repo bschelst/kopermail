@@ -64,8 +64,9 @@ pub struct Shared {
 /// shares its cookies with the whole process). Called from a blocking thread.
 pub trait WebViewHost: Send + Sync {
     /// Start or reuse the WebView of `user`/`label` and give the pid of its process.
-    /// `window`: microsoft wants a sign-in, show it to the user.
-    fn open(&self, user: &str, label: &str, window: bool, start: &str) -> Result<u32>;
+    /// `window`: microsoft wants a sign-in, show it to the user. `name`: what kopermail
+    /// calls it ("RackSpace on Bart-laptop"), only to show; empty when it sent none.
+    fn open(&self, user: &str, label: &str, window: bool, start: &str, name: &str) -> Result<u32>;
     /// kopermail went away from this session, the WebView may go to rest.
     fn closed(&self, user: &str, label: &str);
 }
@@ -432,6 +433,8 @@ async fn handle(
             anyhow::bail!(reason);
         }
     };
+    // only for the tray and the statistics, the logs keep the pseudonym
+    shared.status.set_name(id, &hello.display_name().unwrap_or_default());
     let result = run_browser(shared, &cfg, tls, &hello, &label, stop, (id, peer)).await;
     shared.traffic.close(id);
     shared.status.remove(id);
@@ -521,6 +524,9 @@ async fn run_browser(
     let meter = shared
         .traffic
         .open(id, &hello.user, label, peer.ip(), SystemTime::now());
+    shared
+        .traffic
+        .set_name(id, &hello.display_name().unwrap_or_default());
     shared.tick_now.notify_one();
     let ended = crate::relay::relay(tls, launched, stop, &meter, &shared.paused).await?;
     tracing::info!("{} / {} closed: {ended:?}", hello.user, pseudo(label));
@@ -561,6 +567,9 @@ async fn run_webview(
     let meter = shared
         .traffic
         .open(id, &hello.user, label, peer.ip(), SystemTime::now());
+    shared
+        .traffic
+        .set_name(id, &hello.display_name().unwrap_or_default());
     shared.tick_now.notify_one();
     let ended = crate::relay::relay_webview(tls, devtools, stop, &meter, &shared.paused).await;
     let (h, user, l) = (host, hello.user.clone(), label.to_owned());
@@ -580,9 +589,10 @@ async fn open_webview(
 ) -> Result<crate::devtools_ws::Devtools> {
     let (user, l, start, window) =
         (hello.user.clone(), label.to_owned(), hello.start.clone(), !hello.headless);
+    let name = hello.display_name().unwrap_or_default();
     // the app starts a process for it, that is java and may block a while
     let opener = host.clone();
-    let pid = tokio::task::spawn_blocking(move || opener.open(&user, &l, window, &start))
+    let pid = tokio::task::spawn_blocking(move || opener.open(&user, &l, window, &start, &name))
         .await
         .context("webview host stopped")??;
     let found = devtools_of(pid).await;
@@ -688,6 +698,8 @@ mod tests {
             fingerprint: fp.to_owned(),
             user: "bart".into(),
             password: Secret::new(pass.to_owned()),
+            client: String::new(),
+            account: String::new(),
         };
         let start = session::START_URL;
         let err = |r: Result<_, GatewayError>| match r {

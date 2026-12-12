@@ -165,11 +165,6 @@ impl PstFile {
         Ok(out)
     }
 
-    /// The data tree at `bid` whole, up to the file's limit.
-    pub fn read_block(&self, bid: u64) -> io::Result<Vec<u8>> {
-        self.read_value(bid)
-    }
-
     /// The subnodes in the tree at `bid` (0: none).
     pub(crate) fn subnodes(&self, bid: u64) -> io::Result<SubNodes> {
         let mut out = SubNodes::new();

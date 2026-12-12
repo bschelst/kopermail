@@ -19,6 +19,8 @@ async fn main() -> anyhow::Result<()> {
         fingerprint: env("GW_FP")?,
         user: env("GW_USER")?,
         password: session::Secret::new(env("GW_PASS")?),
+        client: String::new(),
+        account: String::new(),
     };
     let label = env("GW_LABEL").unwrap_or_else(|_| "loadtest".into());
     let secs: u64 = env("GW_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(120);

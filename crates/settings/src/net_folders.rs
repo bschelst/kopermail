@@ -54,6 +54,8 @@ pub(crate) fn clean_proxy_url(url: &str) -> String {
 }
 
 impl crate::General {
+    // only the tests use it, not in the app
+    #[cfg(test)]
     pub fn is_folder_hidden(&self, account: &str, folder: &str) -> bool {
         self.hidden_folders
             .iter()

@@ -333,6 +333,8 @@ pub struct Shell {
     pub collapsed_groups: std::collections::HashSet<String>,
     /// the Filter and sort menus above the list
     pub list_filter: crate::list_view::ListFilter,
+    /// only one sender or one subject (right click > Filter), None: all
+    pub list_text_filter: Option<crate::list_view::TextFilter>,
     pub list_sort: crate::list_view::SortBy,
     /// newest (date) or A (text) first, the normal way; false turns it around
     pub list_desc: bool,
@@ -729,6 +731,7 @@ impl Shell {
             themes: crate::theme_files::ThemesState::default(),
             collapsed_groups: Default::default(),
             list_filter: Default::default(),
+            list_text_filter: None,
             list_sort: Default::default(),
             list_desc: true,
             list_cols: Default::default(),
@@ -861,7 +864,7 @@ impl Shell {
                 );
                 self.inbox_id = store.folder_by_rank(0).ok().flatten();
             }
-            self.messages = self.all_inboxes(self.list_limit);
+            self.messages = self.all_inboxes(self.shown_limit());
             self.thread_counts.clear();
             self.conv_children.clear();
             self.apply_list_view();
@@ -894,7 +897,7 @@ impl Shell {
         };
         self.messages = match &self.selected_folder {
             Some(id) => store
-                .messages_in(id, focus, self.list_limit)
+                .messages_in(id, focus, self.shown_limit())
                 .unwrap_or_default(),
             None => Vec::new(),
         };
@@ -953,9 +956,22 @@ impl Shell {
         matches!(self.folder_ranks.get(id), Some(1 | 2))
     }
 
+    /// How many mails the list reads from the cache. With a sender or subject filter
+    /// all of the folder, else a filter on the first page of 100 shows only a few.
+    pub(crate) fn shown_limit(&self) -> u32 {
+        if self.list_text_filter.is_some() {
+            store::MAX_LIST
+        } else {
+            self.list_limit
+        }
+    }
+
     /// The Filter and sort menus on the loaded list.
     pub(crate) fn apply_list_view(&mut self) {
         use crate::list_view::{ListFilter, SortBy};
+        if let Some(t) = &self.list_text_filter {
+            self.messages.retain(|m| t.keeps(m));
+        }
         if self.list_filter == ListFilter::All && self.list_sort == SortBy::Date && self.list_desc {
             return;
         }
@@ -1015,6 +1031,8 @@ impl Shell {
         self.attachments.clear();
         self.thread.clear();
         self.list_limit = PAGE;
+        // a sender or subject filter is about the mails of the folder it was set in
+        self.list_text_filter = None;
         // a folder click leaves the search, the box empties on the next frame
         self.leave_search_state();
         self.search_ai.clear_box = true;
@@ -1325,7 +1343,11 @@ impl Shell {
                 .filter(|n| !n.is_empty()),
             sign_in_window: in_view,
             label: self.active_id.clone(),
-            gateway: crate::gateway::target_for(&self.settings.general, &self.active_id),
+            gateway: crate::gateway::target_for(
+                &self.settings.general,
+                &self.active_id,
+                &self.account_name(&self.active_id),
+            ),
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let tokens = self.tokens.clone();

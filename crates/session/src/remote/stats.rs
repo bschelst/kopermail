@@ -59,6 +59,10 @@ pub struct ConnStat {
     pub bytes: Bytes,
     /// bytes per second over the last seconds
     pub rate: Bytes,
+    /// "RackSpace on Bart-laptop" as kopermail sent it in the hello, empty: none. Left
+    /// out when empty, so a older kopermail or phone app reads it as before
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
 }
 
 /// One day: days since 1970-01-01 (utc) and what went through.
@@ -89,6 +93,10 @@ impl GatewayStats {
     /// Cut everything to the documented sizes, a gateway is not trusted with memory.
     pub fn bounded(mut self) -> Self {
         self.conns.truncate(MAX_CONNS);
+        // the name comes from a other machine: one short line only
+        for c in &mut self.conns {
+            c.name = super::proto::clean_name(&c.name);
+        }
         keep_last(&mut self.per_second, SECONDS);
         keep_last(&mut self.per_minute, MINUTES);
         keep_last(&mut self.per_day, DAYS);

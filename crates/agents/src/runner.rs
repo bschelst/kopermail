@@ -300,13 +300,19 @@ async fn kill_tree(process_id: u32) {
     #[cfg(unix)]
     {
         let group = format!("-{process_id}");
-        let _ = Command::new("kill")
+        let killed = Command::new("kill")
             .args(["-KILL", "--", &group])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
             .await;
+        // a probe that is not killed keeps its helpers running, that must show up
+        match killed {
+            Ok(st) if st.success() => {}
+            Ok(st) => tracing::warn!("kill of probe group {process_id} gave {st}"),
+            Err(e) => tracing::warn!("kill of probe group {process_id} failed: {e}"),
+        }
     }
     #[cfg(windows)]
     run_quietly(&taskkill_tree(process_id)).await;

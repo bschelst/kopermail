@@ -34,17 +34,6 @@ pub fn create_empty(path: impl AsRef<Path>, format: Format) -> io::Result<()> {
     create::create_empty(path.as_ref(), format)
 }
 
-/// Makes a new Unicode data file at `path`, its first message in the folder at `folder`.
-pub fn create_with(path: impl AsRef<Path>, folder: &[&str], message: &NewMessage<'_>, attachments: &[NewAttachment<'_>]) -> io::Result<()> {
-    let path = path.as_ref();
-    create::create_empty(path, Format::Unicode)?;
-    let made = folders::append(path, folder, &[BatchMessage { message: *message, attachments }]);
-    if made.is_err() {
-        let _ = std::fs::remove_file(path);
-    }
-    made
-}
-
 /// Adds `batch` to the folder at the path of names `folder` (from the top of the file), making
 /// the folders that are missing.
 pub fn append(path: impl AsRef<Path>, folder: &[&str], batch: &[BatchMessage<'_>]) -> io::Result<()> {

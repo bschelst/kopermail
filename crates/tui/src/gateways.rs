@@ -153,6 +153,8 @@ pub fn target_of(g: &Gateway) -> Option<GatewayTarget> {
         fingerprint: g.fingerprint.trim().to_owned(),
         user: g.user.trim().to_owned(),
         password: Secret::new(password_of(&g.id).unwrap_or_default()),
+        client: String::new(),
+        account: String::new(),
     })
 }
 

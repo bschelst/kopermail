@@ -277,7 +277,7 @@ impl Shell {
                 .summary(&summary)
                 .body(&body);
             if n.sound {
-                note.sound_name(&n.sound_name);
+                note.sound_name(::settings::sound_for_os(&n.sound_name));
             }
             if let Err(err) = note.show() {
                 tracing::debug!("reminder: {err}");

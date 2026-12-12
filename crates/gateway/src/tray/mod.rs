@@ -107,6 +107,11 @@ fn browser_missing(cfg: &Config, installed: &[BrowserKind]) -> bool {
     }
 }
 
+/// The name kopermail sent ("RackSpace on Bart-laptop"), else the account id.
+fn shown_name(c: &ConnInfo) -> &str {
+    if c.name.is_empty() { &c.label } else { &c.name }
+}
+
 /// One submenu per connection: who, from where, how long, and its Disconnect.
 fn connection(c: &ConnInfo) -> Entry {
     let since = match ago(c.since).as_str() {
@@ -114,7 +119,7 @@ fn connection(c: &ConnInfo) -> Entry {
         a => format!("Connected for {a}"),
     };
     Entry::Sub {
-        label: format!("{} · {}", c.user, c.label),
+        label: format!("{} · {}", c.user, shown_name(c)),
         entries: vec![
             Entry::Info(format!("From {}", c.peer.ip())),
             Entry::Info(since),
@@ -381,6 +386,7 @@ mod tests {
                     id: i as u64 + 1,
                     user: "bart".into(),
                     label: format!("acc{i}"),
+                    name: String::new(),
                     peer: "192.168.122.1:5000".parse().unwrap(),
                     since: SystemTime::now(),
                 })
@@ -424,6 +430,16 @@ mod tests {
             Some(Entry::Action { cmd: Cmd::Disconnect(1), .. })
         ));
         assert!(find(entries, "Disconnect all").is_some());
+    }
+
+    #[test]
+    fn the_sent_name_goes_over_the_account_id() {
+        let mut s = snap(1);
+        s.conns[0].name = "RackSpace on pc".into();
+        let Entry::Sub { label, .. } = connection(&s.conns[0]) else {
+            panic!("no submenu");
+        };
+        assert_eq!(label, "bart · RackSpace on pc");
     }
 
     #[test]

@@ -119,6 +119,7 @@ impl Run {
         Ok(out)
     }
 
+    /// only from go(), and that runs in spawn_blocking: never on the ui thread
     fn block<T>(&self, f: impl std::future::Future<Output = Result<T>>) -> Result<T> {
         self.rt.block_on(f)
     }

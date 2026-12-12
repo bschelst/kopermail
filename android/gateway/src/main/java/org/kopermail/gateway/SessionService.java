@@ -153,6 +153,8 @@ public class SessionService extends Service {
         if (page != null) page.show(url);
     }
     static MutableContextWrapper webContext;
+    /** the traffic pause of kopermail, the webview is in onPause then (main thread) */
+    static boolean paused;
 
     // the manifest needs a own class per process
     public static final class S1 extends SessionService { }
@@ -292,6 +294,7 @@ public class SessionService extends Service {
                         // the timers of the page stop, so outlook does not poll on its own
                         boolean on = "1".equals(data.readString());
                         onMain(() -> {
+                            paused = on;
                             if (web == null) return;
                             if (on) {
                                 web.onPause();

@@ -60,14 +60,6 @@ const CRC_PARTIAL: usize = 471;
 const CRC_FULL: usize = 516;
 
 impl Format {
-    /// The format of the file whose first bytes are `head`: ANSI when `wVer` says 14 or 15
-    /// (MS-PST 2.2.2.6), else Unicode.
-    pub fn of_head(head: &[u8]) -> Format {
-        match head.get(10..12) {
-            Some(&[14 | 15, 0]) => Format::Ansi,
-            _ => Format::Unicode,
-        }
-    }
 
     /// Whether IDs and offsets are 64 bits wide.
     pub(crate) fn wide(self) -> bool {

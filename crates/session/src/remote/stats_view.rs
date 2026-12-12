@@ -207,7 +207,8 @@ pub const COLUMNS: [&str; 6] = ["Account", "User", "From", "Connected", "In / ou
 /// The cells of one table row, in COLUMNS order.
 pub fn row(c: &ConnStat, now: u64) -> [String; 6] {
     [
-        c.account.clone(),
+        // the name kopermail sent, else the pseudonym of the account
+        if c.name.is_empty() { c.account.clone() } else { c.name.clone() },
         c.user.clone(),
         c.peer.clone(),
         duration_text(now.saturating_sub(c.since)),

@@ -226,7 +226,8 @@ public final class SessionStatsActivity extends Activity {
         int slash = owner.indexOf('/');
         String user = slash < 0 ? owner : owner.substring(0, slash);
         String account = slash < 0 ? "" : owner.substring(slash + 1);
-        subtitle.setText(user + "  ·  " + account);
+        String shown = host.shownName(slot, owner);
+        subtitle.setText(shown.equals(owner) ? user + "  ·  " + account : user + "  ·  " + shown);
         String pseudo = MainActivity.pseudo(account);
         // rust takes a lock and makes json: not on the main thread, the answer comes back here
         try {

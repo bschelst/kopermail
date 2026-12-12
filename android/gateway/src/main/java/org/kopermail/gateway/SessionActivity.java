@@ -153,6 +153,12 @@ public class SessionActivity extends Activity {
         // a select box or a dialog of the page needs a activity context
         SessionService.webContext.setBaseContext(this);
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        // a thaw of kopermail (lifecycle frozen, then active) leaves the page hidden in
+        // chromium, also on screen: it stayed white. onPause + onResume shows it again
+        if (!SessionService.paused) {
+            web.onPause();
+            web.onResume();
+        }
     }
 
     /** the page asked a passkey just now */

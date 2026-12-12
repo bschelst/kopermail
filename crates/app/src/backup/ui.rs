@@ -425,10 +425,19 @@ impl Shell {
                 .await
                 .unwrap_or_default();
             let _ = this.update(cx, |s, cx| {
+                // the settings of now in a copy first: the restore takes rules,
+                // signatures and templates of the backup, the ones of now are gone else
+                let kept = ::settings::keep_copy(&s.paths.settings, "before-restore");
+                if let Err(e) = &kept {
+                    tracing::warn!("restore: the settings of now are not copied: {e}");
+                }
                 let (merged, plan) = super::merge(&s.settings, &from, &taken);
                 let need = super::still_needed(&merged, &plan, &stored);
                 s.update_settings(move |st| *st = merged, cx);
                 let mut text = format!("Backup restored, {} new account(s)", plan.new.len());
+                if let Ok(copy) = &kept {
+                    text.push_str(&format!(". Your settings before it are in {}", copy.display()));
+                }
                 if !plan.new.is_empty() {
                     text.push_str(", restart Kopermail to open them");
                 }

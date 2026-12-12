@@ -86,6 +86,8 @@ impl Shell {
                 fingerprint: g.fingerprint.clone(),
                 user: g.user.clone(),
                 password: session::Secret::new(String::new()),
+                client: String::new(),
+                account: String::new(),
             };
             (target, g.id.clone())
         })

@@ -127,6 +127,8 @@ pub fn build_pattern(p: &str) -> Result<Regex, String> {
 }
 
 /// The first bad pattern of a regex rule, for the editor. Word rules are always fine.
+// only the tests use it, not in the app
+#[cfg(test)]
 pub fn check_patterns(r: &Rule) -> Result<(), String> {
     if !r.regex {
         return Ok(());
@@ -137,6 +139,7 @@ pub fn check_patterns(r: &Rule) -> Result<(), String> {
         .try_for_each(|p| build_pattern(p).map(|_| ()))
 }
 
+#[cfg(test)]
 fn text_fields(r: &Rule) -> [&[String]; 4] {
     [
         &r.sender_contains,

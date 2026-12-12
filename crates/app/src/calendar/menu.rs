@@ -38,12 +38,16 @@ pub(super) fn event_menu(
     let mut menu = menu;
     if let Some(url) = e.online_meeting_url.clone() {
         let copy = url.clone();
+        let calendar_id = e.calendar_id.clone();
         menu = menu
             .item(item(
                 this,
                 "Join Teams meeting",
                 IconName::ExternalLink,
-                move |s, _, cx| s.open_link(&url, cx),
+                move |s, _, cx| {
+                    let account = s.account_of_calendar(&calendar_id);
+                    s.open_link_of(&url, &account, cx)
+                },
             ))
             .item(
                 PopupMenuItem::new("Copy meeting link")

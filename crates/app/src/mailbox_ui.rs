@@ -56,6 +56,11 @@ pub struct RuleEdit {
     pub me: SentMe,
     pub forward_to: Entity<InputState>,
     pub move_to: Option<String>,
+    /// the name field of "New folder..." under Then, shown while `naming_folder`
+    pub folder_name: Entity<InputState>,
+    pub naming_folder: bool,
+    /// a folder made from this form (id, name): the list has it only after the sync
+    pub made_folder: Option<(String, String)>,
     pub delete: bool,
     pub mark_read: bool,
     pub flag: bool,
@@ -471,6 +476,9 @@ impl Shell {
                 r.forward_to.join(", "),
             ),
             move_to: r.move_to.clone(),
+            folder_name: line(window, cx, "Name of the new folder", String::new()),
+            naming_folder: false,
+            made_folder: None,
             delete: r.delete,
             mark_read: r.mark_read,
             flag: r.flag,

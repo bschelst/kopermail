@@ -198,9 +198,12 @@ pub(crate) async fn send(
     p: &Parts<'_>,
     existing: Option<DraftRef>,
 ) -> Result<()> {
-    if d.send_at.is_some() {
-        tracing::info!("owa: a send time is not set on this route, the mail goes now");
-    }
+    // the time is not set on this route: going now would be a surprise, the mail
+    // comes back to the writer with the reason
+    anyhow::ensure!(
+        d.send_at.is_none(),
+        "this account can not send at a later time, remove the send time and send it again"
+    );
     if existing.is_none() && d.attachments.is_empty() {
         call(api, "CreateItem", owa::create_item(kind, d, p, Disposition::SendAndSaveCopy)?).await?;
         return Ok(());

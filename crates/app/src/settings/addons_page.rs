@@ -184,7 +184,7 @@ fn details(name: &str, author: Option<&str>, about: Option<String>, p: &Palette)
 impl Shell {
     /// The page opens: the folder is read again (a theme copied in by hand shows up).
     pub(super) fn open_addons(&mut self, cx: &mut Context<Self>) {
-        self.reload_themes();
+        self.reload_themes(cx);
         if self.themes.tab == AddonTab::Gallery && self.themes.gallery.is_empty() {
             self.load_theme_gallery(cx);
         } else {

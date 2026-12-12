@@ -34,6 +34,10 @@ pub struct GatewayTarget {
     pub fingerprint: String,
     pub user: String,
     pub password: Secret,
+    /// name of this kopermail computer, the gateway shows it. Empty: not sent
+    pub client: String,
+    /// name of the account as kopermail shows it, the gateway shows it. Empty: not sent
+    pub account: String,
 }
 
 /// What a failed connect means for the user. Only `Unreachable` is worth a retry.
@@ -177,7 +181,14 @@ fn hello(target: &GatewayTarget, label: &str, headless: bool, start: &str, probe
         start: start.to_owned(),
         probe,
         stats: false,
+        client: String::new(),
+        account: String::new(),
     }
+}
+
+/// A older gateway knows no names in the hello and answers it "does not parse".
+fn old_gateway_refused(e: &GatewayError) -> bool {
+    matches!(e, GatewayError::Refused(r) if r.contains("does not parse") || r.contains("unknown field"))
 }
 
 /// Connect, sign in and start the browser on the gateway.
@@ -187,8 +198,23 @@ pub async fn connect(
     headless: bool,
     start: &str,
 ) -> std::result::Result<(Cdp, UnboundedReceiver<CdpEvent>, RemoteBrowser), GatewayError> {
+    let mut h = hello(target, label, headless, start, false);
+    h.client = proto::clean_name(&target.client);
+    h.account = proto::clean_name(&target.account);
+    let named = !h.client.is_empty() || !h.account.is_empty();
     let mut tls = open(target).await?;
-    sign_in(&mut tls, target, &hello(target, label, headless, start, false)).await?;
+    match sign_in(&mut tls, target, &h).await {
+        Ok(()) => {}
+        Err(e) if named && old_gateway_refused(&e) => {
+            // the gateway closes after a bad hello, so a new connection, once, without names
+            tracing::info!("the gateway does not know the names yet, signing in without them");
+            h.client.clear();
+            h.account.clear();
+            tls = open(target).await?;
+            sign_in(&mut tls, target, &h).await?;
+        }
+        Err(e) => return Err(e),
+    }
     let (cdp, events, tasks) = Cdp::over_stream(tls);
     Ok((cdp, events, RemoteBrowser { tasks }))
 }
@@ -267,6 +293,14 @@ mod tests {
     fn bad_fingerprint_is_a_clear_error() {
         assert!(tls_config("nope").is_err());
         assert!(tls_config(&"AB".repeat(32)).is_ok());
+    }
+
+    #[test]
+    fn old_gateway_answer_is_known() {
+        let old = GatewayError::Refused("the hello does not parse".into());
+        assert!(old_gateway_refused(&old));
+        assert!(!old_gateway_refused(&GatewayError::Denied));
+        assert!(!old_gateway_refused(&GatewayError::Refused("bad label".into())));
     }
 
     #[test]

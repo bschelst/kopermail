@@ -21,4 +21,3 @@ session = { path = "../session" }
 skrifa = { version = "0.49", default-features = false, features = ["std"] }
 style = { package = "stylo", version = "0.24" }
 taffy = { version = "0.16", default-features = false }
-tracing.workspace = true

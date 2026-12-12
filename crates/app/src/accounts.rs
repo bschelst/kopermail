@@ -681,7 +681,11 @@ impl Shell {
             .then(|| session::PERSONAL_START_URL.to_owned()),
             sign_in_window: fresh,
             label: rt.id.clone(),
-            gateway: crate::gateway::target_for(&self.settings.general, &rt.id),
+            gateway: crate::gateway::target_for(
+                &self.settings.general,
+                &rt.id,
+                &self.account_name(&rt.id),
+            ),
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let tokens = rt.tokens.clone();

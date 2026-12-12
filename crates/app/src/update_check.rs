@@ -241,22 +241,33 @@ impl Shell {
         }
     }
 
-    /// A newer version once in the status bar; by hand every outcome.
+    /// A newer version once in the status bar and on the desktop; by hand every outcome
+    /// (then only the status bar, you look at the window already).
     fn tell_update(&mut self, by_hand: bool) {
         match &self.update.status {
             Status::Newer { version, .. } => {
-                if by_hand || self.update.told.as_deref() != Some(version.as_str()) {
+                let first = self.update.told.as_deref() != Some(version.as_str());
+                if by_hand || first {
+                    let version = version.clone();
                     self.update.told = Some(version.clone());
                     self.notice =
                         Some(format!("Kopermail {version} is out, see Help > About to get it"));
+                    if first && !by_hand {
+                        self.update_note(&version, update_note_text(&version, false));
+                    }
                 }
             }
             Status::Ready { version } => {
-                if by_hand || self.update.told.as_deref() != Some(version.as_str()) {
+                let first = self.update.told.as_deref() != Some(version.as_str());
+                if by_hand || first {
+                    let version = version.clone();
                     self.update.told = Some(version.clone());
                     self.notice = Some(format!(
                         "Kopermail {version} is downloaded, it goes in when you close Kopermail"
                     ));
+                    if first && !by_hand {
+                        self.update_note(&version, update_note_text(&version, true));
+                    }
                 }
             }
             Status::Downloading { version } if by_hand => {
@@ -271,6 +282,36 @@ impl Shell {
             _ => {}
         }
     }
+
+    /// The new version on the desktop too, only when desktop notifications are on.
+    /// The window can be minimised or in the tray for days, the status bar is not seen.
+    fn update_note(&self, version: &str, (summary, body): (String, &'static str)) {
+        if !self.settings.notifications.enabled {
+            return;
+        }
+        let mut note = notify_rust::Notification::new();
+        note.appname(::settings::DISPLAY_NAME).summary(&summary).body(body);
+        // no notification daemon is no reason to bother the user, the status bar has it
+        if let Err(e) = note.show() {
+            tracing::debug!("update notification for {version}: {e}");
+        }
+    }
+}
+
+/// Title and text of the desktop notification. `ready`: the windows installer has it
+/// downloaded already.
+fn update_note_text(version: &str, ready: bool) -> (String, &'static str) {
+    if ready {
+        (
+            format!("Kopermail {version} is ready"),
+            "It goes in when you close Kopermail.",
+        )
+    } else {
+        (
+            format!("Kopermail {version} is available"),
+            "See Help > About to download it.",
+        )
+    }
 }
 
 #[cfg(test)]
@@ -279,6 +320,16 @@ mod tests {
     use serde_json::json;
 
     const REPO: &str = "https://github.com/bschelst/kopermail";
+
+    #[test]
+    fn the_desktop_note_says_what_to_do() {
+        let (title, body) = update_note_text("0.4.90", false);
+        assert_eq!(title, "Kopermail 0.4.90 is available");
+        assert!(body.contains("Help > About"));
+        let (title, body) = update_note_text("0.4.90", true);
+        assert_eq!(title, "Kopermail 0.4.90 is ready");
+        assert!(body.contains("close Kopermail"));
+    }
 
     #[test]
     fn the_api_url_comes_from_the_repository() {

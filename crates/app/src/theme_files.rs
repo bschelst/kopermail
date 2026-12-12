@@ -439,7 +439,10 @@ pub(crate) fn install_theme_file(src: &Path, dir: &Path) -> Result<UserTheme, St
             let _ = std::fs::remove_file(done);
         }
         for (old, done) in kept {
-            let _ = std::fs::rename(old, done);
+            // a failed restore must be seen, the old theme is half gone then
+            if let Err(e) = std::fs::rename(old, done) {
+                tracing::warn!("theme file {} not put back: {e}", done.display());
+            }
         }
     };
     for (part, done) in &made {
@@ -486,13 +489,13 @@ fn remove_theme_files(dir: &Path, id: &str) -> Result<(), String> {
 
 impl Shell {
     /// The themes folder read again (the Appearance page opens, after a change).
-    pub(crate) fn reload_themes(&mut self) {
+    pub(crate) fn reload_themes(&mut self, cx: &mut Context<Self>) {
         let Ok(dir) = settings::themes_dir() else { return };
         let (ok, bad) = settings::load_themes(&dir);
         self.themes.installed = ok;
         self.themes.bad = bad;
         self.themes.loaded = true;
-        self.load_previews(&dir);
+        self.load_previews(&dir, cx);
         self.themes.updates = themes_to_update(&dir, &self.themes.installed, &self.themes.gallery);
     }
 
@@ -528,7 +531,8 @@ impl Shell {
     }
 
     /// The kept previews of the installed and the gallery themes, checked as png.
-    fn load_previews(&mut self, dir: &Path) {
+    /// Reading and decoding (up to 12 MB a file) is done in the back, not on the ui thread.
+    fn load_previews(&mut self, dir: &Path, cx: &mut Context<Self>) {
         let ids: Vec<String> = self
             .themes
             .installed
@@ -536,11 +540,20 @@ impl Shell {
             .map(|t| t.id.clone())
             .chain(self.themes.gallery.iter().map(|t| t.id.clone()))
             .collect();
-        for id in ids {
-            if let Some(img) = crate::theme::theme_png(&preview_path(dir, &id)) {
-                self.themes.previews.insert(id, img);
-            }
-        }
+        let dir = dir.to_path_buf();
+        let job = cx.background_executor().spawn(async move {
+            ids.into_iter()
+                .filter_map(|id| crate::theme::theme_png(&preview_path(&dir, &id)).map(|img| (id, img)))
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let found = job.await;
+            let _ = this.update(cx, |s, cx| {
+                s.themes.previews.extend(found);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// None: the normal look again.
@@ -575,7 +588,7 @@ impl Shell {
         if self.settings.appearance.theme.as_deref() == Some(id.as_str()) {
             self.choose_theme(None, cx);
         }
-        self.reload_themes();
+        self.reload_themes(cx);
         cx.notify();
     }
 
@@ -629,7 +642,7 @@ impl Shell {
                     ),
                     _ => format!("Theme {} {}", t.name, if update { "updated" } else { "installed" }),
                 });
-                self.reload_themes();
+                self.reload_themes(cx);
                 // an update leaves the choice of theme alone, the one in use is drawn new
                 if !update || in_use {
                     self.choose_theme(Some(t.id), cx);
@@ -650,7 +663,7 @@ impl Shell {
             self.themes.gallery = parse_index(include_bytes!("../../../themes/index.json")).unwrap_or_default();
             self.themes.note = Some("Demo mode: the gallery of this build, not fetched from Kopermail.".into());
             if let Ok(dir) = settings::themes_dir() {
-                self.load_previews(&dir);
+                self.load_previews(&dir, cx);
                 self.themes.updates = themes_to_update(&dir, &self.themes.installed, &self.themes.gallery);
             }
             return;
@@ -688,7 +701,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             if job.await.is_ok_and(|done| !done.is_empty()) {
                 let _ = this.update(cx, |s, cx| {
-                    s.load_previews(&dir);
+                    s.load_previews(&dir, cx);
                     cx.notify();
                 });
             }

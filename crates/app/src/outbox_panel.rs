@@ -75,17 +75,22 @@ fn find(list: &[Queued], account: &str, row: Option<i64>, subject: &str) -> Opti
 
 impl Shell {
     fn outbox_take(&mut self, account: &str, row: Option<i64>, subject: &str) -> Option<Queued> {
-        let i = find(&self.outbox, account, row, subject)?;
-        let q = self.outbox.remove(i);
+        let q = self.outbox_take_keep_row(account, row, subject)?;
         self.forget_row(&q.account, q.row);
         Some(q)
     }
 
+    /// Out of the list, the row in the cache stays (the caller removes it later).
+    fn outbox_take_keep_row(&mut self, account: &str, row: Option<i64>, subject: &str) -> Option<Queued> {
+        let i = find(&self.outbox, account, row, subject)?;
+        Some(self.outbox.remove(i))
+    }
+
     /// back into a compose to change it, it leaves the Outbox
     fn outbox_open(&mut self, account: String, row: Option<i64>, subject: String, cx: &mut Context<Self>) {
-        if let Some(q) = self.outbox_take(&account, row, &subject) {
+        if let Some(q) = self.outbox_take_keep_row(&account, row, &subject) {
             self.outbox_panel = false;
-            self.open_compose_from(q.account, q.kind, Some((q.draft, q.dref)), cx);
+            self.reopen_from_outbox(q.account, q.row, (q.kind, q.draft, q.dref), cx);
         }
         cx.notify();
     }
@@ -93,10 +98,10 @@ impl Shell {
     /// Cancel send on a mail for later: out of the Outbox, back in a compose as a draft
     /// without its time, so it does not go by itself any more
     fn outbox_cancel_send(&mut self, account: String, row: Option<i64>, subject: String, cx: &mut Context<Self>) {
-        if let Some(q) = self.outbox_take(&account, row, &subject) {
+        if let Some(q) = self.outbox_take_keep_row(&account, row, &subject) {
             self.outbox_panel = false;
             self.notice = Some("Send cancelled, the mail is a draft again".into());
-            self.open_compose_from(q.account, q.kind, Some((unscheduled(q.draft), q.dref)), cx);
+            self.reopen_from_outbox(q.account, q.row, (q.kind, unscheduled(q.draft), q.dref), cx);
         }
         cx.notify();
     }

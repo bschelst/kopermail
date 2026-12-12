@@ -97,6 +97,14 @@ pub fn cache_key(key_file: &Path) -> Result<(CacheKey, KeySource), VaultError> {
         return Ok((key.clone(), *source));
     }
     let marker = keyring_marker(key_file);
+    // the cache was made with the key file and the keyring never had the key: stay on
+    // the file. A keyring that works later has no entry, a new key from it does not
+    // open that cache and the app does not start anymore
+    if key_file.exists() && !marker.exists() {
+        let found = (from_file(key_file)?, KeySource::KeyFile);
+        *known = Some((key_file.to_path_buf(), found.0.clone(), found.1));
+        return Ok(found);
+    }
     let found = match from_keyring() {
         Ok(key) => {
             if !marker.exists() {

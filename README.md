@@ -130,6 +130,9 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
 - Date groups, sender photos, and icons for attachments, @mentions, importance, replied and forwarded
 - A small picture under the row when a mail has a photo attached
 - Sort by date, sender, subject or size, and filter on unread, flagged, attachments and more
+- Filter in the right click menu of a mail, or under the Filter button above the list, shows
+  only the mails from that sender or with that subject. It looks through the whole folder, and
+  Show all mails or another folder ends it
 - Two list layouts: a compact one, and columns like Outlook on the desktop (importance, type,
   attachment, From, Subject, Received, Size, Categories, Flag). Drag a border to resize a
   column, drag a header to move it, click it to sort
@@ -148,7 +151,9 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
 - Quick steps on the Home ribbon (done, flag and read, read and delete) and Mark all as read
 - Rules on the server: from, sent to, to or cc contains, "I'm in" To or Cc or as the only one,
   subject and body words, with addresses filled in as you type. Create rule... on a mail opens
-  a new rule with its sender and subject already in
+  a new rule with its sender and subject already in. Then shows the whole folder tree, and New
+  folder… makes the folder right there. Run now on a simple rule, or Run rules now, applies it
+  to the mail already in the Inbox. A forward is not done again then
 - Rules for imap, pop3 and Gmail accounts that run in Kopermail, only while it is open: the
   same conditions, then move, mark as read, flag, category, delete, to Focused or Other and stop
   processing more rules. They run once on each new mail in the Inbox after a sync, offline too
@@ -868,8 +873,14 @@ fingerprint of a gateway Kopermail asks for it again. The
 address and the fingerprint are also in `connection.txt` in the data folder (tray: Show
 connection details).
 
+Name of this computer, on the same page, is what the gateway shows next to the account, for
+example "RackSpace on Bart-laptop", so on the gateway you see who is connected. Left empty it
+is the name of the computer. An older gateway does not know the name yet, and Kopermail then
+connects without it. When an account waits for a sign-in on a gateway, the account list says
+"check gateway" with the name of that gateway.
+
 The Connections part of that page shows what goes through the gateway while the page is
-open: the open connections (account as pseudonym, address, since when, bytes and the rate
+open: the open connections (the name Kopermail sent, or a pseudonym of the account, address, since when, bytes and the rate
 now), a throughput graph for the last 10 minutes, 24 hours or 30 days, and totals. On the
 Windows machine itself, Statistics… in the tray shows the same in a window. Only byte counts
 are kept, never content. The daily totals are saved in `traffic.json` so 30 days survive a
@@ -937,7 +948,8 @@ Tap it and sign in on the phone. After that the session works without the page b
 After 90 seconds without use the session parks on a blank page, so Outlook does not keep
 running and loading mail in the background.
 
-Sessions lists the accounts that use the phone, at most five. Each one shows whether
+Sessions lists the accounts that use the phone, at most five, by the name Kopermail sends
+(account and computer, see Name of this computer above). Each one shows whether
 Kopermail is connected, from which address, and the bytes in and out. Open page shows the
 sign-in page of that session when Microsoft asks for one. Your mail never shows on the phone:
 once the session is on Outlook, the page shows a short note instead, and a sign-in page closes
@@ -1091,6 +1103,11 @@ Then:
 cargo build -p app --release
 ./target/release/kopermail
 ```
+
+On Windows a plain `cargo build -p app` does not compile: the Windows part of gpui needs the
+patches in `scripts/gpui-windows-patches`. In Git Bash (with `jq`) run
+`scripts/build-windows.sh`, it applies them to a copy and builds `target/release/kopermail.exe`.
+Other cargo commands go the same way, for example `scripts/build-windows.sh test`.
 
 The terminal version is `cargo build -p tui --release`, it gives `target/release/kopermail-tui`.
 `scripts/build-freebsd.sh` cross builds it for FreeBSD from Linux.

@@ -29,6 +29,8 @@ const HEAD_H: f32 = 24.;
 const TITLE_FULL_W: f32 = 400.;
 const TITLE_LABELS_W: f32 = 330.;
 const GRIP_W: f32 = 5.;
+/// about the width of "From: " and 18 characters on the Filter button
+const FILTER_LABEL_W: f32 = 190.;
 /// a click right after a border drag is the end of that drag, not a sort
 const AFTER_DRAG: Duration = Duration::from_millis(300);
 
@@ -58,7 +60,10 @@ impl Shell {
         let (width, _) = self.list_title_size.get();
         // not measured yet counts as wide
         let wide = |min: f32| width <= 0. || width >= min;
-        let (count, labels) = (wide(TITLE_FULL_W), wide(TITLE_LABELS_W));
+        // a sender or subject filter puts a long label on Filter: the other buttons then
+        // need more room for their words, else By date and Columns were cut at the edge
+        let extra = if self.list_text_filter.is_some() { FILTER_LABEL_W } else { 0. };
+        let (count, labels) = (wide(TITLE_FULL_W + extra), wide(TITLE_LABELS_W + extra));
         h_flex()
             .relative()
             .gap_2()
@@ -126,22 +131,41 @@ impl Shell {
         use gpui_kit::component::button::ButtonVariants as _;
         use gpui_kit::component::menu::DropdownMenu as _;
         let current = self.list_filter;
+        let text = self.list_text_filter.as_ref().map(|t| t.label());
+        let on = current != ListFilter::All || text.is_some();
         let this = cx.entity().downgrade();
         Button::new("list-filter")
             .icon(IconName::ListFilter)
             // a narrow title row: only the icon, but a filter that is on keeps its name
-            .when(labels || current != ListFilter::All, |b| {
-                b.label(if current == ListFilter::All {
-                    "Filter"
-                } else {
-                    current.label()
+            .when(labels || on, |b| {
+                b.label(match (&text, current) {
+                    (Some(t), _) => t.clone(),
+                    (None, ListFilter::All) => "Filter".to_owned(),
+                    (None, f) => f.label().to_owned(),
                 })
             })
             .small()
-            .when(current != ListFilter::All, |b| b.outline())
-            .when(current == ListFilter::All, |b| b.ghost())
-            .tooltip("Show only some of the mails in this list")
-            .dropdown_menu(move |menu, _, _| filter_items(menu, &this, current))
+            .when(on, |b| b.outline())
+            .when(!on, |b| b.ghost())
+            .tooltip("Show only some of the mails in this list: unread, from a sender, a subject...")
+            .dropdown_menu(move |menu, _, cx| {
+                let menu = filter_items(menu, &this, current).separator();
+                super::row_menu::text_filter_items(menu, &this, cx)
+            })
+    }
+
+    /// Only the mails of one sender or subject, None: all again. It reads the whole
+    /// folder from the cache then, not only the first page.
+    pub(crate) fn set_text_filter(
+        &mut self,
+        f: Option<crate::list_view::TextFilter>,
+        cx: &mut Context<Self>,
+    ) {
+        self.list_text_filter = f;
+        self.list_limit = crate::state::PAGE;
+        self.collapsed_groups.clear();
+        self.reload_from_store();
+        cx.notify();
     }
 
     /// Sort above the list: on what, and which way round.

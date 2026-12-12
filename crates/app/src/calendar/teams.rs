@@ -156,10 +156,12 @@ impl Shell {
     pub(super) fn cal_teams_block(
         &self,
         url: &str,
+        calendar_id: &str,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (join, copy) = (url.to_owned(), url.to_owned());
+        let account = self.account_of_calendar(calendar_id);
         let teams = url.contains("teams.microsoft.") || url.contains("teams.live.");
         v_flex()
             .gap_2()
@@ -188,7 +190,7 @@ impl Shell {
                             .label(if teams { "Join Teams meeting" } else { "Join" })
                             .small()
                             .primary()
-                            .on_click(cx.listener(move |this, _, _, cx| this.open_link(&join, cx))),
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_link_of(&join, &account, cx))),
                     )
                     .child(
                         Button::new("cal-join-copy")

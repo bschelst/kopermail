@@ -24,6 +24,8 @@ pub struct ConnInfo {
     pub id: u64,
     pub user: String,
     pub label: String,
+    /// "RackSpace on Bart-laptop" as kopermail sent it, empty: none. Never in a log
+    pub name: String,
     pub peer: SocketAddr,
     pub since: SystemTime,
 }
@@ -125,6 +127,7 @@ impl Status {
                 id,
                 user: user.to_owned(),
                 label: label.to_owned(),
+                name: String::new(),
                 peer,
                 since: SystemTime::now(),
             };
@@ -133,6 +136,20 @@ impl Status {
         };
         self.bump();
         claim
+    }
+
+    /// The name kopermail sent for this connection, for the tray.
+    pub fn set_name(&self, id: u64, name: &str) {
+        let changed = match self.lock().conns.get_mut(&id) {
+            Some((c, _)) if c.name != name => {
+                c.name = name.to_owned();
+                true
+            }
+            _ => false,
+        };
+        if changed {
+            self.bump();
+        }
     }
 
     /// No new connections from now, and stop the open ones.
@@ -224,6 +241,17 @@ mod tests {
         assert!(changes.has_changed().unwrap());
         assert!(!s.is_open(id));
         assert_eq!(s.snapshot().conns.len(), 0);
+    }
+
+    #[test]
+    fn a_name_can_be_set() {
+        let s = Status::default();
+        let (id, _stop) = add(&s, "bart", "a17");
+        assert_eq!(s.snapshot().conns[0].name, "");
+        s.set_name(id, "RackSpace on pc");
+        assert_eq!(s.snapshot().conns[0].name, "RackSpace on pc");
+        s.set_name(999, "nobody");
+        assert_eq!(s.count(), 1);
     }
 
     #[test]

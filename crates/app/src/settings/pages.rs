@@ -5,7 +5,7 @@
 use gpui::{Context, Div, ParentElement, SharedString, Stateful, Styled, div, prelude::*};
 use settings::{
     DateStyle, MAX_FONT_SIZE, MAX_MARK_READ_SECS, MIN_FONT_SIZE, ReadingPane, Settings, Shade,
-    TimeFormat, WeekStart,
+    TeamsOpen, TimeFormat, WeekStart,
 };
 
 use crate::state::Shell;
@@ -847,8 +847,25 @@ impl Shell {
                 p,
                 cx,
             ))
+            .child(self.teams_row(p, cx))
             // the caldav / carddav accounts, used to be on the Account page
             .child(self.dav_section(p, cx))
+    }
+
+    /// Where the Join button of a Teams meeting goes, with under it if that is there.
+    fn teams_row(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let now = self.settings.general.teams_meetings;
+        let mut choice = div().flex().gap_1();
+        for (key, label, how) in [
+            ("teams-rusty", "Rusty Teams", TeamsOpen::RustyTeams),
+            ("teams-app", "Microsoft Teams", TeamsOpen::TeamsApp),
+            ("teams-browser", "Browser", TeamsOpen::Browser),
+        ] {
+            choice = choice.child(ui::segment(key, label, p, now == how).on_click(cx.listener(
+                move |this, _, _, cx| this.update_settings(|s| s.general.teams_meetings = how, cx),
+            )));
+        }
+        ui::row("Join Teams meetings in", Some(crate::teams_app::status(now)), choice, p)
     }
 
     pub(super) fn page_regional(&self, p: &Palette, cx: &mut Context<Self>) -> Div {

@@ -218,6 +218,16 @@ pub(super) fn row_menu(
                 Some(IconName::Download),
                 |s, cx| s.save_as_eml(cx),
             ))
+            .submenu_with_icon(
+                Some(IconName::ListFilter.into()),
+                "Filter",
+                window,
+                cx,
+                {
+                    let t = this.clone();
+                    move |m, _, cx| text_filter_items(m, &t, cx)
+                },
+            )
             .item({
                 let t = this.clone();
                 PopupMenuItem::new("Create rule...")
@@ -290,4 +300,50 @@ pub(super) fn category_items(
             let _ = t.update(cx, |s, cx| s.new_category(window, cx));
         }),
     )
+}
+
+/// Right click > Filter: only the mails of this sender, or of this subject (a reply
+/// counts too), and back to all when a filter is on.
+pub(super) fn text_filter_items(
+    menu: PopupMenu,
+    this: &WeakEntity<Shell>,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    use crate::list_view::TextFilter;
+    let Some(shell) = this.upgrade() else {
+        return menu;
+    };
+    let (sender, subject, on) = {
+        let s = shell.read(cx);
+        let m = s.selected();
+        (
+            m.and_then(TextFilter::from_sender),
+            m.and_then(TextFilter::from_subject),
+            s.list_text_filter.clone(),
+        )
+    };
+    let pick = |menu: PopupMenu, label: String, icon: IconName, f: Option<TextFilter>| {
+        let t = this.clone();
+        let checked = f.is_some() && f == on;
+        menu.item(
+            PopupMenuItem::new(label)
+                .icon(icon)
+                .checked(checked)
+                .on_click(move |_, _, cx| {
+                    let f = f.clone();
+                    let _ = t.update(cx, |s, cx| s.set_text_filter(f, cx));
+                }),
+        )
+    };
+    let mut menu = menu;
+    if let Some(f) = sender {
+        menu = pick(menu, format!("From {}", f.value()), IconName::User, Some(f));
+    }
+    if let Some(f) = subject {
+        menu = pick(menu, "With this subject".to_owned(), IconName::Mail, Some(f));
+    }
+    if on.is_some() {
+        menu = pick(menu.separator(), "Show all mails".to_owned(), IconName::X, None);
+    }
+    menu
 }

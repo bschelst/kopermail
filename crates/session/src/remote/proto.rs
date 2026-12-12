@@ -28,6 +28,8 @@ pub const MAX_USER: usize = 32;
 pub const MIN_PASSWORD: usize = 12;
 pub const MAX_PASSWORD: usize = 1024;
 const MAX_START_URL: usize = 2048;
+/// computer and account name in the hello, in chars
+pub const MAX_NAME: usize = 64;
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -47,6 +49,13 @@ pub struct Hello {
     /// when false, so a older gateway still takes the normal hello
     #[serde(default, skip_serializing_if = "is_false")]
     pub stats: bool,
+    /// the name of the kopermail computer, only to show on the gateway. Left out when
+    /// empty, a older gateway refuses fields it does not know
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client: String,
+    /// the name of the account as kopermail shows it ("RackSpace"), only to show
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub account: String,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -63,6 +72,7 @@ impl fmt::Debug for Hello {
             .field("headless", &self.headless)
             .field("probe", &self.probe)
             .field("stats", &self.stats)
+            // client and account names not, a log line stays without names
             .finish_non_exhaustive()
     }
 }
@@ -100,8 +110,32 @@ impl Hello {
         if !valid_start(&self.start) {
             bail!("start page must be an https outlook or microsoft login page");
         }
+        if !valid_name(&self.client) || !valid_name(&self.account) {
+            bail!("bad computer or account name");
+        }
         Ok(())
     }
+
+    /// "RackSpace on Bart-laptop" for the gateway screens, None when kopermail sent no names.
+    pub fn display_name(&self) -> Option<String> {
+        match (self.account.is_empty(), self.client.is_empty()) {
+            (true, true) => None,
+            (false, true) => Some(self.account.clone()),
+            (true, false) => Some(self.client.clone()),
+            (false, false) => Some(format!("{} on {}", self.account, self.client)),
+        }
+    }
+}
+
+/// A name only to show: not too long and no control chars, empty is fine.
+pub fn valid_name(name: &str) -> bool {
+    name.chars().count() <= MAX_NAME && !name.chars().any(char::is_control)
+}
+
+/// Make a name fit for the hello: control chars out, trimmed, at most MAX_NAME chars.
+pub fn clean_name(name: &str) -> String {
+    let kept: String = name.chars().filter(|c| !c.is_control()).collect();
+    kept.trim().chars().take(MAX_NAME).collect::<String>().trim_end().to_owned()
 }
 
 /// Names windows refuses as a file or folder, whatever the extension.
@@ -204,7 +238,55 @@ mod tests {
             start: crate::START_URL.into(),
             probe: false,
             stats: false,
+            client: String::new(),
+            account: String::new(),
         }
+    }
+
+    #[test]
+    fn names_are_checked() {
+        let mut h = hello();
+        h.client = "Bart-laptop".into();
+        h.account = "RackSpace".into();
+        h.validate().unwrap();
+        h.client = "é".repeat(MAX_NAME);
+        h.validate().unwrap();
+        h.client = "a".repeat(MAX_NAME + 1);
+        assert!(h.validate().is_err());
+        h.client = "pc".into();
+        h.account = "Rack\nSpace".into();
+        assert!(h.validate().is_err());
+    }
+
+    #[test]
+    fn display_name_variants() {
+        let mut h = hello();
+        assert_eq!(h.display_name(), None);
+        h.account = "RackSpace".into();
+        assert_eq!(h.display_name().as_deref(), Some("RackSpace"));
+        h.client = "Bart-laptop".into();
+        assert_eq!(h.display_name().as_deref(), Some("RackSpace on Bart-laptop"));
+        h.account.clear();
+        assert_eq!(h.display_name().as_deref(), Some("Bart-laptop"));
+    }
+
+    #[test]
+    fn empty_names_are_not_sent() {
+        // a older gateway has deny_unknown_fields, so without names it must look the same
+        let plain = serde_json::to_string(&hello()).unwrap();
+        assert!(!plain.contains("client") && !plain.contains("account"), "{plain}");
+        let mut h = hello();
+        h.client = "pc".into();
+        h.account = "Work".into();
+        let text = serde_json::to_string(&h).unwrap();
+        assert_eq!(serde_json::from_str::<Hello>(&text).unwrap(), h);
+    }
+
+    #[test]
+    fn clean_name_cuts_and_strips() {
+        assert_eq!(clean_name("  Rack\u{7}Space \n"), "RackSpace");
+        assert_eq!(clean_name(&"x".repeat(100)).chars().count(), MAX_NAME);
+        assert!(valid_name(&clean_name(&"é\t".repeat(200))));
     }
 
     #[test]

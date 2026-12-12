@@ -356,7 +356,8 @@ impl SessionHandle {
             self.throttle.pause(wait);
             wait *= 2;
         }
-        unreachable!("the loop returns on its last attempt")
+        // the loop returns on its last attempt, this is only for when that changes
+        anyhow::bail!("throttled, no answer after {} tries", THROTTLE_RETRIES + 1)
     }
 
     async fn fetch_once(&self, mut req: FetchRequest) -> Result<FetchResponse> {

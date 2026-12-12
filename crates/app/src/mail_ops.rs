@@ -709,17 +709,34 @@ impl Shell {
         self.send_changes(what, vec![Change::new(id, op)], |_, _, _| {}, cx);
     }
 
-    /// Only links that passed format::safe_link get here.
+    /// Only links that passed format::safe_link get here. A meeting is of the open
+    /// account.
     pub fn open_link(&mut self, url: &str, cx: &mut Context<Self>) {
+        let account = self.active_id.clone();
+        self.open_link_of(url, &account, cx);
+    }
+
+    /// The same, for a link of an other account (a meeting in the combined calendar):
+    /// Rusty Teams gets the Teams account of that one.
+    pub fn open_link_of(&mut self, url: &str, account: &str, cx: &mut Context<Self>) {
         // tracker protection: utm_ and click ids out before the browser sees it
         let url = if self.settings.privacy.clean_links {
             mail::trackers::clean_link(url)
         } else {
             url.to_owned()
         };
-        match mail::format::safe_link(&url) {
-            Some(u) => cx.open_url(&u),
-            None => self.notice = Some("That link was blocked".into()),
+        let Some(u) = mail::format::safe_link(&url) else {
+            self.notice = Some("That link was blocked".into());
+            cx.notify();
+            return;
+        };
+        // a teams meeting goes where the setting says
+        let teams = settings::teams_account_of(&self.settings.general.teams_accounts, account)
+            .map(str::to_owned);
+        let how = self.settings.general.teams_meetings;
+        if let Some(line) = crate::teams_app::open(&u, how, teams.as_deref(), cx) {
+            self.notice = Some(line);
+            cx.notify();
         }
     }
 
@@ -978,7 +995,7 @@ impl Shell {
             note.id(id);
         }
         if n.sound {
-            note.sound_name(&n.sound_name);
+            note.sound_name(::settings::sound_for_os(&n.sound_name));
         }
         // only freedesktop tells us which button was clicked
         #[cfg(target_os = "linux")]

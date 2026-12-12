@@ -421,6 +421,12 @@ impl Parker {
         if !self.with_clock(|c| c.thaw_due(Instant::now(), THAW_EVERY)) {
             return;
         }
+        // never on a page that is on screen: "frozen" makes chromium call WasHidden and
+        // "active" does not show it again, so the sign-in page on the phone went white.
+        // A page on screen is not frozen anyway
+        if page_on_screen(cdp, session).await {
+            return;
+        }
         for state in ["frozen", "active"] {
             let set = cdp.call(
                 "Page.setWebLifecycleState",
@@ -631,6 +637,19 @@ async fn document_complete(cdp: &Cdp, session: &str) -> bool {
     )
     .await
     .is_ok_and(|v| v["result"]["value"] == "complete")
+}
+
+/// The page is on screen now (the sign-in page on the phone). A evaluate works also
+/// on a frozen page, so this answers there too. No answer counts as not on screen,
+/// then the thaw goes like before
+async fn page_on_screen(cdp: &Cdp, session: &str) -> bool {
+    cdp.call(
+        "Runtime.evaluate",
+        json!({ "expression": "document.visibilityState", "returnByValue": true }),
+        Some(session),
+    )
+    .await
+    .is_ok_and(|v| v["result"]["value"] == "visible")
 }
 
 #[cfg(test)]

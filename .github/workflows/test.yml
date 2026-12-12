@@ -1,4 +1,4 @@
-# `cargo test` on Linux and Windows; macOS only builds, see build.yml.
+# `cargo test` on Linux and Windows, a `cargo check` on macOS (the release build is in build.yml).
 name: Test
 
 # Tests gate pushes to main and pull requests; releases build from tags in build.yml.
@@ -85,3 +85,25 @@ jobs:
 
       - name: Tests
         run: cargo test --config "patch.crates-io.gpui-pre-windows.path=\"$GPUI_PRE_WINDOWS_PATCHED\""
+
+  # build.yml only builds macOS on a tag: a compile error for mac shows up here, not at release time
+  macos:
+    name: macOS check
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # no git token left on disk for the steps after it
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-15
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: test
+
+      - name: Check
+        run: cargo check -p app -p tui -p gateway --all-targets
