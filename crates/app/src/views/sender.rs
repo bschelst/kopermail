@@ -146,7 +146,6 @@ impl Sender<'_> {
         if !has_name || self.addr.is_empty() {
             return None;
         }
-        let (local, domain) = split_addr(self.addr);
         Some(
             h_flex()
                 .min_w_0()
@@ -154,8 +153,8 @@ impl Sender<'_> {
                 .text_color(p.muted)
                 // "From:" like the To: and Cc: lines under it
                 .child(div().flex_none().pr_1().child("From:"))
-                .child(div().min_w_0().truncate().child(SharedString::from(local.to_owned())))
-                .child(div().flex_none().child(SharedString::from(domain.to_owned())))
+                // selectable, people want to copy the address out of it
+                .child(div().min_w_0().child(super::plain_select::plain_view("reader-from-addr", self.addr)))
                 .into_any_element(),
         )
     }
