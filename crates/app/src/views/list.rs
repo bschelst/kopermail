@@ -560,7 +560,7 @@ impl Shell {
         match self.session {
             _ if self.demo => "Empty folder.",
             S::Idle => "Not signed in. Use Sign in in the status bar.",
-            S::Starting => "Starting the browser session...",
+            S::Starting => "Starting the browser login session...",
             S::NeedsSignIn => "Finish the sign-in in the browser window.",
             S::Ready { .. } if self.fetching_older => "Loading the mail of this folder...",
             S::Ready { .. } => "Nothing cached for this folder yet.",
@@ -590,7 +590,7 @@ fn starting_state(p: &Palette) -> Div {
                 .text_base()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(p.text)
-                .child("Starting the browser session"),
+                .child("Starting the browser login session"),
         )
         .child(
             div()

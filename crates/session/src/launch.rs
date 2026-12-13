@@ -594,6 +594,19 @@ async fn launch_once(
     // the start page stays last
     let page = args.pop();
     args.extend(extra.iter().map(OsString::from));
+    // with the log on trace the browser logs too: on windows it says nothing on stderr,
+    // there it writes chrome_debug.log in the profile, the only place that says why it
+    // stopped (a pipe closed after 30 s with no word)
+    if tracing::enabled!(target: "browser", tracing::Level::TRACE) {
+        args.extend(["--enable-logging", "--v=1"].map(OsString::from));
+    }
+    tracing::info!(
+        "starting {} on {} ({} switches)",
+        exe.display(),
+        profile.display(),
+        args.len()
+    );
+    tracing::debug!(target: "browser", "switches: {args:?}");
     // the devtools pipe is fds 3 and 4 in the browser; in a flatpak those go along to the host
     if flatpak_app(exe).is_some() {
         wait_for_reap(profile).await;
