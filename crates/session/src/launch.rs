@@ -622,6 +622,16 @@ async fn launch_once(
         let _ = tokio::task::spawn_blocking(move || crate::leftovers::reap_orphans(&p)).await;
     }
     let mut cmd = crate::host::browser_command(exe, &[3, 4], &[profile]);
+    // windows: with a compatibility layer set (exe properties, or the PCA put one) edge
+    // starts itself again without it, the new process does not get our two pipe handles
+    // and quits after a second ("--edge-skip-compat-layer-relaunch" in chrome_debug.log)
+    #[cfg(windows)]
+    {
+        if let Some(layer) = std::env::var_os("__COMPAT_LAYER") {
+            tracing::warn!("compatibility layer {layer:?} on kopermail, not given to the browser");
+        }
+        cmd.env_remove("__COMPAT_LAYER");
+    }
     let leftovers = flatpak_app(exe).map(|_| Leftovers {
         profile: profile.to_path_buf(),
         before: crate::leftovers::snapshot(profile),
