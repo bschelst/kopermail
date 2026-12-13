@@ -40,6 +40,8 @@ public class SessionActivity extends Activity {
     private LinearLayout root;
     /** in place of the page while it is on outlook */
     private TextView note;
+    /** under the note: back to the gateway, without hunting for the back gesture */
+    private android.widget.Button close;
     /** above the page when it asks a passkey, that can not work in a WebView */
     private TextView passkeyHint;
     /** the page shows mail: only after fingerprint or pin, when the user wants that */
@@ -69,6 +71,14 @@ public class SessionActivity extends Activity {
         note.setPadding(pad * 2, pad * 2, pad * 2, pad * 2);
         note.setVisibility(View.GONE);
         root.addView(note, new LinearLayout.LayoutParams(-1, -2));
+        close = new android.widget.Button(this);
+        close.setText("Close");
+        close.setVisibility(View.GONE);
+        // only this screen closes, the session goes on in its service
+        close.setOnClickListener(v -> finish());
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-2, -2);
+        at.setMargins(pad * 2, 0, pad * 2, pad * 2);
+        root.addView(close, at);
         passkeyHint = new TextView(this);
         passkeyHint.setText("This account wants a passkey, and passkeys do not work in this "
                 + "app, only in a browser. If the page offers \"Sign in another way\", pick the "
@@ -143,6 +153,7 @@ public class SessionActivity extends Activity {
         if (web == null || !isResumed || !unlocked) return;
         boolean mail = SessionService.showsMail(url);
         note.setVisibility(mail ? View.VISIBLE : View.GONE);
+        close.setVisibility(mail ? View.VISIBLE : View.GONE);
         passkeyHint.setVisibility(!mail && SessionService.passkeyAsked ? View.VISIBLE : View.GONE);
         if (mail) {
             detach(web);

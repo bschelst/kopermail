@@ -77,6 +77,13 @@ public final class MainActivity extends Activity {
     private LinearLayout userList;
     private LinearLayout sessionList;
     private TextView totals;
+    /** the three numbers on top of the sessions tab */
+    private TextView sumLive;
+    private TextView sumIn;
+    private TextView sumOut;
+    private static final int LINE = Color.rgb(214, 218, 226);
+    private static final int GOOD = Color.rgb(30, 132, 80);
+    private static final int BAD = Color.rgb(176, 32, 32);
 
     // ---- tabs: gateway, sessions, users ----
     private static final String TAB = "tab";
@@ -391,7 +398,13 @@ public final class MainActivity extends Activity {
 
     private View sessionSection() {
         LinearLayout s = page();
-        totals = line(s, "", 13, MUTED);
+        LinearLayout summary = row();
+        sumLive = stat(summary, "Connected");
+        sumIn = stat(summary, "Received");
+        sumOut = stat(summary, "Sent");
+        s.addView(summary, full());
+        totals = line(s, "", 12, MUTED);
+        totals.setPadding(dp(2), dp(6), 0, 0);
         sessionList = new LinearLayout(this);
         sessionList.setOrientation(LinearLayout.VERTICAL);
         s.addView(sessionList, full());
@@ -648,19 +661,20 @@ public final class MainActivity extends Activity {
             sessionList.addView(sessionBlock(host, i, owner, connOf(conns, owner)), spaced(full()));
         }
         // one line for the free places, five times "free" said nothing
-        line(sessionList, free == SessionHost.SLOTS
+        TextView places = line(sessionList, free == SessionHost.SLOTS
                 ? "No sessions yet. Kopermail opens one per account when it connects (at most "
                         + SessionHost.SLOTS + ")."
-                : free + " of " + SessionHost.SLOTS + " places free.", 13, MUTED);
+                : free + " of " + SessionHost.SLOTS + " places free", 13, MUTED);
+        places.setGravity(free == SessionHost.SLOTS ? Gravity.START : Gravity.CENTER_HORIZONTAL);
+        places.setPadding(0, dp(12), 0, 0);
         tabCount(1, live);
-        String sum = "";
-        if (traffic != null) {
-            // the json of the gateway calls bytes in "i" and out "o"
-            JSONObject all = traffic.optJSONObject("since_start");
-            sum = "Served " + traffic.optLong("served") + " connections since the start"
-                    + (all == null ? "" : ", in " + size(all.optLong("i")) + ", out " + size(all.optLong("o")))
-                    + ".";
-        }
+        sumLive.setText(live + " / " + SessionHost.SLOTS);
+        // the json of the gateway calls bytes in "i" and out "o"
+        JSONObject all = traffic != null ? traffic.optJSONObject("since_start") : null;
+        sumIn.setText(all == null ? "–" : size(all.optLong("i")));
+        sumOut.setText(all == null ? "–" : size(all.optLong("o")));
+        String sum = traffic == null ? ""
+                : traffic.optLong("served") + " connections served since the start";
         totals.setText(sum);
         // no empty line taking space when the gateway is off
         totals.setVisibility(sum.isEmpty() ? View.GONE : View.VISIBLE);
@@ -700,31 +714,73 @@ public final class MainActivity extends Activity {
     private View sessionBlock(SessionHost host, int slot, String owner, JSONObject conn) {
         LinearLayout b = new LinearLayout(this);
         b.setOrientation(LinearLayout.VERTICAL);
+        b.setPadding(dp(16), dp(14), dp(16), dp(14));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.argb(30, 0, 0, 0)), card(), null));
         boolean live = host != null && host.connected(slot);
         boolean blocked = host != null && host.blocked(slot);
-        String state = blocked ? "disconnected, Kopermail may not come back" : live ? "connected" : "waiting";
-        TextView head = line(b, "Session " + slot + "  ·  " + state, 15, blocked ? Color.rgb(176, 32, 32) : INK);
-        head.setTypeface(null, Typeface.BOLD);
+        int tone = blocked ? BAD : live ? GOOD : MUTED;
         // the name kopermail sent ("RackSpace on Bart-laptop"), else user/account id
         String shown = host != null ? host.shownName(slot, owner) : owner;
-        StringBuilder detail = new StringBuilder(shown);
-        if (conn != null) {
-            JSONObject total = conn.optJSONObject("bytes");
-            JSONObject rate = conn.optJSONObject("rate");
-            detail.append("\nfrom ").append(conn.optString("peer"));
-            if (total != null) {
-                detail.append("\nin ").append(size(total.optLong("i")))
-                        .append(", out ").append(size(total.optLong("o")));
-            }
-            if (rate != null) {
-                detail.append("  ·  now ").append(size(rate.optLong("i"))).append("/s in, ")
-                        .append(size(rate.optLong("o"))).append("/s out");
-            }
+
+        // top: dot, name, state label on the right
+        LinearLayout top = row();
+        View dot = new View(this);
+        GradientDrawable round = new GradientDrawable();
+        round.setShape(GradientDrawable.OVAL);
+        round.setColor(tone);
+        dot.setBackground(round);
+        LinearLayout.LayoutParams dp10 = new LinearLayout.LayoutParams(dp(10), dp(10));
+        dp10.setMarginEnd(dp(10));
+        top.addView(dot, dp10);
+        TextView name = new TextView(this);
+        name.setText(shown);
+        name.setTextSize(16);
+        name.setTextColor(INK);
+        name.setTypeface(null, Typeface.BOLD);
+        name.setMaxLines(1);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView chip = new TextView(this);
+        chip.setText(blocked ? "Blocked" : live ? "Connected" : "Waiting");
+        chip.setTextSize(12);
+        chip.setTextColor(tone);
+        chip.setTypeface(null, Typeface.BOLD);
+        chip.setPadding(dp(10), dp(3), dp(10), dp(3));
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(12));
+        pill.setColor(Color.argb(28, Color.red(tone), Color.green(tone), Color.blue(tone)));
+        chip.setBackground(pill);
+        LinearLayout.LayoutParams cp = wrap();
+        cp.setMarginStart(dp(8));
+        top.addView(chip, cp);
+        b.addView(top, full());
+
+        String peer = conn != null ? conn.optString("peer", "") : "";
+        TextView sub = line(b, "Session " + slot + (peer.isEmpty() ? "" : "  ·  from " + peer), 13, MUTED);
+        sub.setPadding(dp(20), dp(2), 0, 0);
+        if (blocked) {
+            TextView why = line(b, "Kopermail can not connect again until you allow it", 13, BAD);
+            why.setPadding(dp(20), dp(2), 0, 0);
         }
-        line(b, detail.toString(), 13, MUTED);
+
+        // traffic: two small blocks, in and out with the speed of now
+        JSONObject total = conn != null ? conn.optJSONObject("bytes") : null;
+        if (total != null) {
+            JSONObject rate = conn.optJSONObject("rate");
+            LinearLayout traffic = row();
+            traffic.setPadding(0, dp(12), 0, 0);
+            traffic.addView(flow("↓ " + size(total.optLong("i")),
+                    rate == null ? "in" : "in  ·  " + size(rate.optLong("i")) + "/s"),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0, -2, 1);
+            second.setMarginStart(dp(8));
+            traffic.addView(flow("↑ " + size(total.optLong("o")),
+                    rate == null ? "out" : "out  ·  " + size(rate.optLong("o")) + "/s"), second);
+            b.addView(traffic, full());
+        }
         LinearLayout actions = row();
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        actions.setPadding(0, dp(10), 0, 0);
+        actions.setPadding(0, dp(14), 0, 0);
         Button details = button("Details", false);
         details.setOnClickListener(v -> showDetails(slot));
         actions.addView(fit(details), gap(share()));
@@ -759,6 +815,64 @@ public final class MainActivity extends Activity {
         }
         b.addView(actions, full());
         return b;
+    }
+
+    /** white card with a thin line and round corners, the page behind is light grey */
+    private GradientDrawable card() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.WHITE);
+        g.setCornerRadius(dp(12));
+        g.setStroke(Math.max(1, dp(1)), LINE);
+        return g;
+    }
+
+    /** a big number with a small label under it, in a card, an equal part of the row */
+    private TextView stat(LinearLayout parent, String label) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(12), dp(10), dp(12), dp(10));
+        box.setBackground(card());
+        TextView value = new TextView(this);
+        value.setText("–");
+        value.setTextSize(18);
+        value.setTextColor(INK);
+        value.setTypeface(null, Typeface.BOLD);
+        value.setMaxLines(1);
+        box.addView(value, full());
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextSize(12);
+        l.setTextColor(MUTED);
+        box.addView(l, full());
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        if (parent.getChildCount() > 0) p.setMarginStart(dp(8));
+        parent.addView(box, p);
+        return value;
+    }
+
+    /** in or out of one session: the amount big, the speed of now small under it */
+    private View flow(String amount, String label) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(10), dp(8), dp(10), dp(8));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.rgb(245, 247, 251));
+        g.setCornerRadius(dp(8));
+        box.setBackground(g);
+        TextView a = new TextView(this);
+        a.setText(amount);
+        a.setTextSize(15);
+        a.setTextColor(INK);
+        a.setTypeface(null, Typeface.BOLD);
+        a.setMaxLines(1);
+        box.addView(a, full());
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextSize(12);
+        l.setTextColor(MUTED);
+        l.setMaxLines(1);
+        box.addView(l, full());
+        return box;
     }
 
     /** an equal part of the row, so three buttons fit next to each other on a small phone */
