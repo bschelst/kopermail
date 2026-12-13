@@ -948,6 +948,13 @@ fn main() -> Result<()> {
                 return;
             };
             gpui_kit::init(cx);
+            // the kit follows "hide scroll bars automaticaly" of windows 11 (on by default):
+            // then a bar only came while scrolling, a long page looked like it had no more.
+            // On hover, as on linux, on every system
+            gpui_kit::component::Theme::set_scrollbar_mode(
+                gpui_kit::component::scroll::ScrollbarMode::Hover,
+                cx,
+            );
             emoji_look::apply_at_start(settings.appearance.emoji, cx);
             // every key is timed to the frame that shows it, bound keys too
             cx.intercept_keystrokes(|_, _, _| perf::mark("key")).detach();

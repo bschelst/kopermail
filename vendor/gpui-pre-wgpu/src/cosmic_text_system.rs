@@ -132,6 +132,7 @@ impl CosmicTextSystem {
 
     pub fn new(system_font_fallback: &str) -> Self {
         let font_system = FontSystem::new();
+        let system_font_fallback = desktop_family(font_system.db(), system_font_fallback);
 
         Self(RwLock::new(CosmicTextSystemState {
             font_system,
@@ -141,7 +142,7 @@ impl CosmicTextSystem {
             loaded_fonts: Vec::new(),
             loaded_font_ids_by_key: HashMap::default(),
             font_ids_by_family_cache: HashMap::default(),
-            system_font_fallback: system_font_fallback.to_string(),
+            system_font_fallback,
             missing_glyph_sink: None,
             emoji_font: None,
         }))
@@ -165,6 +166,57 @@ impl CosmicTextSystem {
             missing_glyph_sink: None,
             emoji_font: None,
         }))
+    }
+}
+
+/// The ui font of the desktop (fontconfig "sans-serif", Noto Sans on KDE) in stead of the
+/// fixed IBM Plex Sans, so the app looks like the other windows. Only a family that is
+/// realy in the database counts, else the fixed one stays.
+fn desktop_family(db: &cosmic_text::fontdb::Database, fixed: &str) -> String {
+    let asked = std::process::Command::new("fc-match")
+        .args(["-f", "%{family[0]}", "sans-serif"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok());
+    let installed =
+        |name: &str| db.faces().any(|face| face.families.iter().any(|(family, _)| family == name));
+    pick_family(asked.as_deref(), installed, fixed)
+}
+
+/// first the desktop font, then Noto Sans, then the fixed one
+fn pick_family(asked: Option<&str>, installed: impl Fn(&str) -> bool, fixed: &str) -> String {
+    asked
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .into_iter()
+        .chain(["Noto Sans"])
+        .find(|name| installed(name))
+        .unwrap_or(fixed)
+        .to_owned()
+}
+
+#[cfg(test)]
+mod desktop_family_tests {
+    use super::pick_family;
+
+    #[test]
+    fn the_desktop_font_wins_when_it_is_installed() {
+        let got = pick_family(Some("Cantarell\n"), |n| n == "Cantarell", "IBM Plex Sans");
+        assert_eq!(got, "Cantarell");
+    }
+
+    #[test]
+    fn noto_sans_when_the_desktop_font_is_missing_or_unknown() {
+        let noto = |n: &str| n == "Noto Sans";
+        assert_eq!(pick_family(Some("Gone Font"), noto, "IBM Plex Sans"), "Noto Sans");
+        assert_eq!(pick_family(None, noto, "IBM Plex Sans"), "Noto Sans");
+        assert_eq!(pick_family(Some("  "), noto, "IBM Plex Sans"), "Noto Sans");
+    }
+
+    #[test]
+    fn the_fixed_font_when_nothing_else_is_there() {
+        assert_eq!(pick_family(Some("Gone Font"), |_| false, "IBM Plex Sans"), "IBM Plex Sans");
     }
 }
 

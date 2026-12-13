@@ -421,6 +421,10 @@ impl Shell {
 
     /// Under the last mail: load older mail, busy, or the end of the folder.
     fn list_footer(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        // no session yet: older mail can not come, the button only confused
+        if self.session_starting() && self.visible_messages().is_empty() {
+            return div();
+        }
         // always offered in a folder: the cache first, then the server
         let can_load_more = self.search_results.is_none()
             && (self.handle.is_some() || self.messages.len() as u32 >= self.list_limit);
@@ -473,6 +477,9 @@ impl Shell {
         if self.no_account() {
             return div().child(self.no_account_state(p, cx));
         }
+        if self.session_starting() {
+            return div().child(starting_state(p));
+        }
         let hint: SharedString = self
             .archive_hint()
             .or_else(|| self.pst_hint())
@@ -521,6 +528,13 @@ impl Shell {
         )
     }
 
+    /// the browser session is still coming up, the list can only wait
+    fn session_starting(&self) -> bool {
+        !self.demo
+            && self.search_results.is_none()
+            && matches!(self.session, outlook_core::SessionState::Starting)
+    }
+
     pub(super) fn empty_hint(&self) -> &'static str {
         use outlook_core::SessionState as S;
         if self.search_results.is_some() {
@@ -553,6 +567,38 @@ impl Shell {
             S::Failed(_) => "The session failed, see the status bar.",
         }
     }
+}
+
+/// The empty list while the session starts: a turning spinner in the middle, what goes on
+/// and that it takes a moment. A grey line at the top left was easy to miss.
+fn starting_state(p: &Palette) -> Div {
+    use gpui_kit::component::Sizable as _;
+    v_flex()
+        .w_full()
+        .pt(px(72.))
+        .pb_6()
+        .px_6()
+        .gap_3()
+        .items_center()
+        .child(
+            gpui_kit::component::spinner::Spinner::new()
+                .color(p.accent)
+                .large(),
+        )
+        .child(
+            div()
+                .text_base()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .child("Starting the browser session"),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(p.muted)
+                .text_center()
+                .child("Please wait, this can take a few seconds. Your mail shows up here."),
+        )
 }
 
 /// One entry of the virtual list.
