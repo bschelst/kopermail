@@ -600,6 +600,11 @@ async fn launch_once(
     if tracing::enabled!(target: "browser", tracing::Level::TRACE) {
         args.extend(["--enable-logging", "--v=1"].map(OsString::from));
     }
+    // edge on windows can start itself again (compat layer relaunch), the copy has not our
+    // pipe handles and quits after a second. This is the switch edge gives the copy self,
+    // with it there is no relaunch. Chrome and the others ignore it
+    #[cfg(windows)]
+    args.push(OsString::from("--edge-skip-compat-layer-relaunch"));
     tracing::info!(
         "starting {} on {} ({} switches)",
         exe.display(),
