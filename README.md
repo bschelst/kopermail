@@ -809,6 +809,7 @@ and a button to clean up now.
 - A local MCP server on 127.0.0.1, port of your choice
 - Named tokens you can revoke, and per account the folders a tool may read
 - A tool can propose a draft, Kopermail never sends one by itself
+- Mail comes in pages of at most 200, with `has_more` and `next_offset` to read on
 
 ### Gateway
 

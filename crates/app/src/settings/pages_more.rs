@@ -25,8 +25,8 @@ impl Shell {
         };
         page = page
             .child(ui::row(
-                "Email address",
-                None,
+                "Server address",
+                Some("Agents connect here, with a token"),
                 div().text_color(p.text).child(address),
                 p,
             ))
@@ -136,7 +136,8 @@ impl Shell {
                     ),
             );
         }
-        page = page.child(div().pt_2().child(
+        // flex: else the button stretches over the whole width of the page
+        page = page.child(div().pt_2().flex().child(
             ui::button("mcp-new-token", "New token", p, true).on_click(cx.listener(
                 |this, _, window, cx| {
                     this.ask_text(

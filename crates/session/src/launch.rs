@@ -513,6 +513,10 @@ pub fn yield_profiles() {
     YIELD_PROFILES.store(true, Ordering::Relaxed);
 }
 
+pub(crate) fn yields_profiles() -> bool {
+    YIELD_PROFILES.load(Ordering::Relaxed)
+}
+
 /// how long our own browser of a moment ago may take to quit before the profile counts
 /// as used by a other one (a sign-in window that just closed)
 const PROFILE_FREE_WAIT: Duration = Duration::from_secs(5);

@@ -110,6 +110,7 @@ pub(crate) fn icon_of(label: &str) -> Option<I> {
         "AI features" => I::Sparkles,
         "Enable MCP server" => I::Server,
         "Allow reply proposals" => I::Reply,
+        "Server address" => I::Link,
         "Port" => I::Network,
         // storage
         "Mail cache" => I::Archive,

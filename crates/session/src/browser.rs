@@ -498,9 +498,8 @@ async fn run_inner(
         let start_url = cfg.start_url.as_deref().unwrap_or(crate::START_URL);
         // dropping `launched` kills the browser. A visible one opens the start page as
         // a app window itself, the navigate below loads it again with devtools on
-        let (launched, cdp, cdp_events) =
-            Browser::start(cfg, exe.as_deref(), headless, start_url).await?;
-        let (session, main_target) = attach_page(&cdp).await?;
+        let (launched, cdp, cdp_events, session, main_target) =
+            start_attached(cfg, exe.as_deref(), headless, start_url).await?;
         let (url_tx, mut url_rx) = watch::channel(String::new());
         let loki = LokiHost::default();
         let pump = spawn_here(pump_events(
@@ -664,6 +663,52 @@ async fn plain_user_agent(cdp: &Cdp, session: &str) {
         .await
     {
         tracing::debug!("user agent not set: {e:#}");
+    }
+}
+
+/// how often a browser that went away before its first page is started again
+const START_RETRIES: u32 = 2;
+
+/// A browser whose devtools pipe closed before the first answer. On a slow windows
+/// edge hands over to a old edge on the profile later as launch looks (300ms), then
+/// the first call finds the pipe closed: "connection closed during Target.getTargets"
+fn closed_at_start(e: &anyhow::Error) -> bool {
+    format!("{e:#}").contains("browser connection closed")
+}
+
+type Started = (Browser, Cdp, UnboundedReceiver<CdpEvent>, String, String);
+
+/// Start the browser and attach to its page. When the browser is gone at once, the
+/// old browsers on our profile are ended and it starts again, a few times.
+async fn start_attached(
+    cfg: &SessionConfig,
+    exe: Option<&std::path::Path>,
+    headless: bool,
+    start_url: &str,
+) -> Result<Started> {
+    let mut tries = 0u32;
+    loop {
+        let (launched, cdp, cdp_events) = Browser::start(cfg, exe, headless, start_url).await?;
+        let e = match attach_page(&cdp).await {
+            Ok((session, target)) => return Ok((launched, cdp, cdp_events, session, target)),
+            Err(e) => e,
+        };
+        let local = cfg.gateway.is_none();
+        if !local || tries >= START_RETRIES || !closed_at_start(&e) || crate::launch::yields_profiles() {
+            return Err(e);
+        }
+        tries += 1;
+        // ours is gone anyway, drop it before the old ones are ended
+        drop(cdp);
+        drop(launched);
+        let n = crate::stale::end_browsers_on(&cfg.profile_dir)
+            .await
+            .unwrap_or_else(|err| {
+                tracing::warn!("could not end the old browser on the profile: {err:#}");
+                0
+            });
+        tracing::warn!("browser went away at the start ({e:#}), ended {n} old one(s), try {tries}");
+        tokio::time::sleep(Duration::from_secs(2 * u64::from(tries))).await;
     }
 }
 
@@ -1496,6 +1541,14 @@ where
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_closed_pipe_at_the_start_is_tried_again() {
+        let closed = anyhow!("browser connection closed during Target.getTargets");
+        assert!(closed_at_start(&closed));
+        assert!(closed_at_start(&closed.context("cannot open outlook")));
+        assert!(!closed_at_start(&anyhow!("the browser has no page")));
+    }
+
     #[test]
     fn only_a_hang_reloads_the_page() {
         let hang = anyhow::anyhow!("Runtime.evaluate timed out").context("mail text");

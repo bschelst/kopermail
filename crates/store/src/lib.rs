@@ -963,6 +963,52 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// For agents: one page of a folder, newest first, pinned ones not on top. Skips
+    /// `offset` mails and gives at most `limit` (max MAX_PAGE). The bool says there
+    /// is more after this page: one extra is asked for that
+    pub fn messages_page(
+        &self,
+        folder_id: &str,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<MessageSummary>, bool)> {
+        let limit = limit.clamp(1, MAX_PAGE);
+        // m.id too, else mails with the same time can swap between two pages
+        let mut st = self.conn.prepare(&format!(
+            "{SELECT} WHERE m.folder_id = ?1 AND {VISIBLE}
+             ORDER BY m.received DESC, m.id DESC LIMIT ?2 OFFSET ?3"
+        ))?;
+        let rows = st.query_map(params![folder_id, limit + 1, offset], row_to_message)?;
+        let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(split_more(all, limit))
+    }
+
+    /// The same as `search_in` for one folder, in pages like `messages_page`.
+    pub fn search_page(
+        &self,
+        query: &str,
+        folder_id: &str,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<MessageSummary>, bool)> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok((Vec::new(), false));
+        }
+        let limit = limit.clamp(1, MAX_PAGE);
+        let pattern = format!("%{}%", like_escape(query));
+        let mut st = self.conn.prepare(&format!(
+            "{SELECT}
+             WHERE (m.subject LIKE ?1 ESCAPE '\\' OR m.sender LIKE ?1 ESCAPE '\\'
+               OR m.preview LIKE ?1 ESCAPE '\\' OR m.from_address LIKE ?1 ESCAPE '\\')
+               AND m.folder_id = ?2
+             ORDER BY m.received DESC, m.id DESC LIMIT ?3 OFFSET ?4"
+        ))?;
+        let rows = st.query_map(params![pattern, folder_id, limit + 1, offset], row_to_message)?;
+        let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(split_more(all, limit))
+    }
+
     /// A pragma that answers one number. SQLCipher answers some of them as text (column
     /// cipher_page_size), so both are read.
     fn pragma_number(&self, name: &'static str) -> Result<i64> {
@@ -1229,6 +1275,13 @@ fn split(s: &str) -> Vec<String> {
         .filter(|x| !x.is_empty())
         .map(str::to_owned)
         .collect()
+}
+
+/// a page asked with one extra: that one only says there is more
+fn split_more(mut all: Vec<MessageSummary>, limit: u32) -> (Vec<MessageSummary>, bool) {
+    let more = all.len() > limit as usize;
+    all.truncate(limit as usize);
+    (all, more)
 }
 
 /// escape like wildcards, the user types plain text
