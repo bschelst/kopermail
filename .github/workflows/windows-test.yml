@@ -1,0 +1,62 @@
+# Only kopermail.exe for windows, as a artifact: no release, no installer, no version
+# bump. For troubleshooting on a windows pc without tagging a new version.
+# Start it from the Actions tab or: gh workflow run windows-test.yml -f console=true
+name: Windows test build
+
+on:
+  workflow_dispatch:
+    inputs:
+      console:
+        description: 'Build as console program (log in the console, no windows_subsystem)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows test exe
+    runs-on: windows-latest
+    timeout-minutes: 90
+    # same as build.yml: the vendored OpenSSL of SQLCipher needs Strawberry Perl
+    env:
+      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-15
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: windows-test
+
+      - uses: ./.github/actions/setup-windows
+
+      - name: Build
+        env:
+          CONSOLE: ${{ inputs.console }}
+        run: |
+          features=()
+          if [ "$CONSOLE" = "true" ]; then features=(--features console); fi
+          cargo build -p app --release "${features[@]}" --config "patch.crates-io.gpui-pre-windows.path=\"$GPUI_PRE_WINDOWS_PATCHED\""
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kopermail-test-windows-amd64${{ inputs.console && '-console' || '' }}
+          path: target/release/kopermail.exe
+          retention-days: 7

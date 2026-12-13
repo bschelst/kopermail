@@ -3,8 +3,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 // windows: a window app, no console window next to it (closing that one killed the
-// app). Debug builds keep the console for the log
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+// app). Debug builds keep the console for the log, the `console` feature too (test
+// builds from windows-test.yml, to see if the browser start depends on it)
+#![cfg_attr(
+    all(windows, not(debug_assertions), not(feature = "console")),
+    windows_subsystem = "windows"
+)]
 
 extern crate gpui_kit as gpui;
 
