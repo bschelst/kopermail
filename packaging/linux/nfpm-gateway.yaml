@@ -1,0 +1,48 @@
+# .deb, .rpm and Arch packages of kopermail-gateway (nfpm: https://nfpm.goreleaser.com). Run by
+# package-gateway.sh, it stages the files, puts their path in ${STAGE} and the glibc floor of the
+# binary in ${GLIBC_MIN}, and exports VERSION, NFPM_ARCH and KOPERMAIL_MAINTAINER.
+#
+#   packaging/linux/package-gateway.sh --formats "deb rpm archlinux"
+name: kopermail-gateway
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: 1
+section: net
+priority: optional
+maintainer: ${KOPERMAIL_MAINTAINER}
+homepage: https://github.com/bschelst/kopermail
+license: GPL-3.0-only
+description: |-
+  Runs the Kopermail session browser on this machine for a Kopermail on a other one.
+  For a mail server that only lets a browser on a known system in: Kopermail connects
+  to the gateway over TLS and the sign-in happens here. First run: kopermail-gateway setup
+
+# The binary links only glibc and libgcc. The session runs in a Chromium based browser,
+# so that is recommended.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= ${GLIBC_MIN})
+      - libgcc-s1
+    recommends:
+      - microsoft-edge-stable | google-chrome-stable | chromium | chromium-browser
+  rpm:
+    depends:
+      - libc.so.6(GLIBC_${GLIBC_MIN})(64bit)
+      - libgcc_s.so.1()(64bit)
+    recommends:
+      - (microsoft-edge-stable or google-chrome-stable or chromium)
+  archlinux:
+    depends:
+      - glibc>=${GLIBC_MIN}
+      - gcc-libs
+
+contents:
+  - src: ${STAGE}/usr/bin/kopermail-gateway
+    dst: /usr/bin/kopermail-gateway
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/usr/share/doc/kopermail-gateway/
+    dst: /usr/share/doc/kopermail-gateway/
+    type: tree

@@ -125,7 +125,10 @@ jobs:
       - name: Package
         env:
           KOPERMAIL_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-        run: packaging/linux/package.sh --skip-build --formats "appimage deb rpm"
+        run: |
+          packaging/linux/package.sh --skip-build --formats "appimage deb rpm"
+          # the gateway as deb and rpm too, next to its tarball, in the same upload
+          packaging/linux/package-gateway.sh --skip-build --formats "deb rpm"
 
       # deb, rpm, AppImage and its .zsync. Uploaded before Arch and Flatpak, so a
       # later failure leaves these artifacts in the run.
@@ -142,7 +145,9 @@ jobs:
         continue-on-error: true
         env:
           KOPERMAIL_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-        run: packaging/linux/package.sh --skip-build --formats archlinux
+        run: |
+          packaging/linux/package.sh --skip-build --formats archlinux
+          packaging/linux/package-gateway.sh --skip-build --formats archlinux
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.arch.outcome == 'success'
