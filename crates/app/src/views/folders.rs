@@ -42,7 +42,10 @@ pub(crate) fn tree(folders: &[Folder]) -> Vec<(usize, &Folder)> {
 
 /// The tree with the brothers in the order of the user (Move up / Move down), the
 /// ones not in `order` after, as always.
-pub(crate) fn tree_ordered<'a>(folders: &'a [Folder], order: &[String]) -> Vec<(usize, &'a Folder)> {
+pub(crate) fn tree_ordered<'a>(
+    folders: &'a [Folder],
+    order: &[String],
+) -> Vec<(usize, &'a Folder)> {
     let known = |id: &str| folders.iter().any(|f| f.id == id);
     let mut out = Vec::with_capacity(folders.len());
     fn walk<'a>(
@@ -279,6 +282,8 @@ impl Shell {
         )
     }
 
+    // the menu builder of gpui gives menu, window and cx, the rest is what we know of the folder
+    #[allow(clippy::too_many_arguments)]
     fn folder_menu(
         menu: PopupMenu,
         id: String,
@@ -1125,12 +1130,7 @@ impl Shell {
         } else {
             &self.others.iter().find(|o| o.id == account)?.ranks
         };
-        let total = |n: u32| {
-            div()
-                .text_sm()
-                .text_color(p.muted)
-                .child(format!("[{n}]"))
-        };
+        let total = |n: u32| div().text_sm().text_color(p.muted).child(format!("[{n}]"));
         // the choice of "Change folder count", drafts show the total when there is none
         let count = self
             .settings
@@ -1655,7 +1655,11 @@ impl Shell {
 
     /// The folder pane, with under it the "mailbox is n% full" bar like outlook when the
     /// mailbox of the open account is nearly full. Fixed at the bottom, not scrolled.
-    pub(super) fn folder_pane_with_quota(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn folder_pane_with_quota(
+        &self,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         // the colours of a theme for the folder pane, if it has own ones
         let p = &p.area(::settings::ThemeArea::Folders);
         let Some(pc) = self.mailbox_full_percent() else {
@@ -1688,12 +1692,12 @@ impl Shell {
                     .child(format!("Your mailbox is {pc}% full.")),
             )
             .child(
-                div()
-                    .mt_2()
-                    .h(px(6.))
-                    .w_full()
-                    .bg(p.border)
-                    .child(div().h_full().w(gpui::relative(f32::from(pc) / 100.)).bg(p.accent)),
+                div().mt_2().h(px(6.)).w_full().bg(p.border).child(
+                    div()
+                        .h_full()
+                        .w(gpui::relative(f32::from(pc) / 100.))
+                        .bg(p.accent),
+                ),
             )
             .child(fix);
         v_flex()
@@ -1728,11 +1732,7 @@ impl Shell {
         col = col.child(self.local_section(p, cx));
         // opened .pst files, not of any account
         col = col.children(self.pst_sections(p, cx));
-        let pane = div()
-            .id("folder-pane")
-            .relative()
-            .size_full()
-            .bg(p.surface);
+        let pane = div().id("folder-pane").relative().size_full().bg(p.surface);
         crate::theme::backdrop(pane, ::settings::ThemeArea::Folders, p, cx)
             // its width for the tooltips of cut names (folder_name_tip)
             .child(crate::ui::size_probe(
@@ -1835,7 +1835,10 @@ impl Shell {
         // a filter shows the tree also when it was closed
         let shown = self.shown_folders(&self.active_id);
         let rows = if self.tree_open || filtering {
-            tree_ordered(&shown, self.settings.general.folder_order_of(&self.active_id))
+            tree_ordered(
+                &shown,
+                self.settings.general.folder_order_of(&self.active_id),
+            )
         } else {
             Vec::new()
         };
@@ -2137,6 +2140,7 @@ fn tomorrow_morning() -> i64 {
 /// The colour choices of an account in a menu, the current one checked.
 /// Notifications and Colour of an account as two submenus, so the menu stays short.
 pub(crate) trait AccountSubmenus {
+    #[allow(clippy::too_many_arguments)]
     fn account_submenus(
         self,
         this: &gpui::WeakEntity<Shell>,

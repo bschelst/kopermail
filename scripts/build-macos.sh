@@ -104,17 +104,16 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# The app icon from assets/icons; iconutil compiles
-# whatever sizes the set has, all downscaled from the 1024px one.
+# The app icon from assets/icons, the full set macOS asks for: 16 to 512 and each
+# one at @2x, all downscaled from the 1024px one (512@2x is the 1024 itself).
 iconset="$(mktemp -d)/kopermail.iconset"
 mkdir -p "$iconset"
 png="$repoRoot/assets/icons/kopermail-1024.png"
-for size in 16 32 64 128 256; do
+for size in 16 32 128 256 512; do
   sips -z "$size" "$size" "$png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  double=$((size * 2))
+  sips -z "$double" "$double" "$png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
-cp "$iconset/icon_32x32.png" "$iconset/icon_16x16@2x.png"
-cp "$iconset/icon_64x64.png" "$iconset/icon_32x32@2x.png"
-cp "$iconset/icon_256x256.png" "$iconset/icon_128x128@2x.png"
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/icon.icns"
 
 # Developer ID signing when a certificate is configured in the build environment;

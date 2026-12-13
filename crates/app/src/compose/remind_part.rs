@@ -52,7 +52,10 @@ pub(crate) fn valid_remind(at: i64, now: i64) -> bool {
 /// The typed custom time, or why not.
 pub(super) fn parse_remind(text: &str, now: i64) -> Result<i64, String> {
     let at = crate::mailbox_ui::parse_local(text).ok_or_else(|| {
-        format!("Write the time like {}", crate::mailbox_ui::tomorrow_example())
+        format!(
+            "Write the time like {}",
+            crate::mailbox_ui::tomorrow_example()
+        )
     })?;
     if !valid_remind(at, now) {
         return Err("The reminder must be later than now, and within a year".into());
@@ -134,7 +137,7 @@ impl ComposeView {
                                 v.remind.show_input = false;
                                 v.error = None;
                             }
-                            Err(why) => v.error = Some(why.into()),
+                            Err(why) => v.error = Some(why),
                         }
                         cx.notify();
                     })),

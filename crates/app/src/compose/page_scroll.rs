@@ -6,7 +6,10 @@
 //! the page along (like the reading pane), and the link under the mouse shows its
 //! real address at the bottom, a protected (safe links) one unwrapped.
 
-use gpui::{AnyElement, Context, IntoElement as _, ParentElement as _, Pixels, Point, ScrollHandle, Styled as _, div};
+use gpui::{
+    AnyElement, Context, IntoElement as _, ParentElement as _, Pixels, Point, ScrollHandle,
+    Styled as _, div,
+};
 
 use super::ComposeView;
 use crate::theme::Palette;
@@ -24,6 +27,24 @@ impl ComposeView {
     /// at each frame, before the page is made
     pub(super) fn page_follow(&mut self, cx: &mut Context<Self>) {
         self.page.dragging = self.editor.read(cx).is_dragging();
+    }
+
+    /// PgUp, PgDn (with shift: select). False for an other key or a page not drawn yet.
+    pub(super) fn page_key(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
+        let down = match key {
+            "pagedown" => true,
+            "pageup" => false,
+            _ => return false,
+        };
+        let view = self.page.handle.bounds().size.height;
+        if view <= gpui::px(0.) {
+            return false;
+        }
+        // the same step as the reader: the view less one line, the last line stays in sight
+        let step = (view - gpui::px(40.)).max(gpui::px(40.));
+        crate::views::find::page_scroll(&self.page.handle, key, cx);
+        self.editor.update(cx, |e, cx| e.page(down, shift, step, cx));
+        true
     }
 
     /// The address of the link under the mouse, at the bottom left of the page.

@@ -6,14 +6,14 @@
 
 mod account_groups;
 mod auto_copies;
+mod colour_rules;
+mod contact_groups;
 mod dav;
 mod emoji;
 mod folder_look;
 mod folder_prefs;
 mod gateways;
 mod list_columns;
-mod contact_groups;
-mod colour_rules;
 mod local_rules;
 mod model;
 mod net_folders;
@@ -36,14 +36,14 @@ use std::path::{Path, PathBuf};
 
 pub use account_groups::*;
 pub use auto_copies::*;
+pub use colour_rules::*;
+pub use contact_groups::*;
 pub use dav::*;
 pub use emoji::*;
 pub use folder_look::*;
 pub use folder_prefs::*;
 pub use gateways::*;
 pub use list_columns::*;
-pub use contact_groups::*;
-pub use colour_rules::*;
 pub use local_rules::*;
 pub use model::*;
 pub use net_folders::*;
@@ -167,19 +167,40 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
     write_atomic(path, &json)
 }
 
+/// the number in the next temp name of write_atomic
+static TMP_NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+    use std::sync::atomic::Ordering;
     let dir = path.parent().ok_or(SettingsError::NoConfigDir)?;
     fs::create_dir_all(dir)?;
-    // own tmp name per write: two saves at the same moment do not write in one file
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let name = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = dir.join(format!(".{name}.{}.{n}.tmp", std::process::id()));
-    {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
+    let name = path
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // own tmp name per write: two saves at the same moment do not write in one file.
+    // create_new: a file or symlink that is already there with that name is never
+    // opened (so never followed), then we take the next name
+    let mut tries = 0;
+    let (tmp, mut f) = loop {
+        let n = TMP_NEXT.fetch_add(1, Ordering::Relaxed);
+        let tmp = dir.join(format!(".{name}.{}.{n}.tmp", std::process::id()));
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        // only the user may read the settings (accounts and addresses are in it)
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        match opts.open(&tmp) {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && tries < 16 => tries += 1,
+            Err(e) => return Err(e.into()),
+        }
+    };
+    let written = f.write_all(bytes).and_then(|()| f.sync_all());
+    drop(f);
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
     }
     if let Err(e) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
@@ -224,6 +245,29 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, vec![FILE_NAME.to_owned()]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_are_only_for_the_user_and_a_symlink_is_not_followed() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let victim = dir.path().join("victim");
+        fs::write(&victim, b"keep").unwrap();
+        // the names the next saves would use, all pointing to a other file
+        // from the number the next save takes, other tests move it on a bit at most
+        let next = TMP_NEXT.load(std::sync::atomic::Ordering::Relaxed);
+        for n in next..next + 8 {
+            let tmp = dir
+                .path()
+                .join(format!(".{FILE_NAME}.{}.{n}.tmp", std::process::id()));
+            std::os::unix::fs::symlink(&victim, tmp).unwrap();
+        }
+        save(&path, &Settings::default()).unwrap();
+        assert_eq!(fs::read(&victim).unwrap(), b"keep");
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]

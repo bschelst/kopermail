@@ -55,6 +55,8 @@ impl ComposeView {
             return;
         }
         let (store, handle) = (self.store.clone(), self.handle.clone());
+        // Send waits for these, see send_waits_for_uploads
+        self.originals_coming(cx);
         let task = self.rt.spawn(async move {
             // the kept one, else the server. A empty kept list is no answer: it was kept
             // before the files were known, the forward came without any file and nothing
@@ -81,7 +83,9 @@ impl ComposeView {
                 let bytes = match mail::offline::cached_file(&store, &mid, &a.id) {
                     Some(b) => Ok(b),
                     None => match &handle {
-                        Some(h) => mail::attachments::download(h, &mid, a).await.map_err(|e| format!("{e:#}")),
+                        Some(h) => mail::attachments::download(h, &mid, a)
+                            .await
+                            .map_err(|e| format!("{e:#}")),
                         None => Err("offline".to_owned()),
                     },
                 };
@@ -101,6 +105,13 @@ impl ComposeView {
         });
         cx.spawn(async move |this, cx| {
             let Ok((got, failed)) = task.await else {
+                let _ = this.update(cx, |v, cx| {
+                    v.status = Some(
+                        "The files of the original could not be fetched. Add them yourself if they must go along"
+                            .into(),
+                    );
+                    v.originals_in(true, cx);
+                });
                 return;
             };
             let _ = this.update(cx, |v, cx| v.take_original_files(got, failed, cx));
@@ -108,13 +119,17 @@ impl ComposeView {
         .detach();
     }
 
-    fn take_original_files(&mut self, got: Vec<Attachment>, failed: Vec<String>, cx: &mut Context<Self>) {
+    fn take_original_files(
+        &mut self,
+        got: Vec<Attachment>,
+        failed: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         for a in got {
             // the same file the user put on himself, or a second answer: once only
-            let twice = self
-                .attachments
-                .iter()
-                .any(|b| b.name == a.name && b.bytes.len() == a.bytes.len() && b.inline_id == a.inline_id);
+            let twice = self.attachments.iter().any(|b| {
+                b.name == a.name && b.bytes.len() == a.bytes.len() && b.inline_id == a.inline_id
+            });
             if twice {
                 continue;
             }
@@ -132,7 +147,9 @@ impl ComposeView {
                 failed.join(", ")
             ));
         }
-        cx.notify();
+        // after the files are in the list: a waiting Send takes them with it
+        let missing = !failed.is_empty();
+        self.originals_in(missing, cx);
     }
 }
 

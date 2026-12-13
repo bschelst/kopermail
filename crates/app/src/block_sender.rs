@@ -8,9 +8,9 @@
 //! Kopermail for imap, pop3 and Gmail.
 
 use gpui::Context;
+use mail::MoveTarget;
 use mail::folders::{BulkAction, Pick};
 use mail::mailbox::Rule;
-use mail::MoveTarget;
 
 use crate::state::Shell;
 
@@ -37,7 +37,11 @@ pub(crate) fn block_rule(address: &str, junk: &str) -> Rule {
 /// The bare address of a sender: the address field, else the part in < > of From.
 fn sender_address(from: &str, address: &str) -> Option<String> {
     let a = address.trim();
-    let a = if a.is_empty() { mail::bare_address(from).unwrap_or_default().trim() } else { a };
+    let a = if a.is_empty() {
+        mail::bare_address(from).unwrap_or_default().trim()
+    } else {
+        a
+    };
     (a.contains('@') && !a.contains(char::is_whitespace)).then(|| a.to_ascii_lowercase())
 }
 
@@ -78,11 +82,23 @@ impl Shell {
     }
 
     /// The mails of the sender in `folder` to Junk, only after the rule is there.
-    fn sweep_blocked(&mut self, address: String, junk: &str, folder: String, cx: &mut Context<Self>) {
+    fn sweep_blocked(
+        &mut self,
+        address: String,
+        junk: &str,
+        folder: String,
+        cx: &mut Context<Self>,
+    ) {
         if folder.is_empty() || folder == junk {
             return;
         }
-        self.run_bulk("Block", folder, Pick::From(address), BulkAction::Move(MoveTarget::Junk), cx);
+        self.run_bulk(
+            "Block",
+            folder,
+            Pick::From(address),
+            BulkAction::Move(MoveTarget::Junk),
+            cx,
+        );
     }
 
     /// The Junk folder of the open account (rank 4 of the well known folders).
@@ -93,7 +109,13 @@ impl Shell {
             .map(|(id, _)| id.clone())
     }
 
-    fn save_block_rule(&mut self, address: String, junk: String, folder: String, cx: &mut Context<Self>) {
+    fn save_block_rule(
+        &mut self,
+        address: String,
+        junk: String,
+        folder: String,
+        cx: &mut Context<Self>,
+    ) {
         let rule = block_rule(&address, &junk);
         if self.is_local_account(&self.active_id) {
             if self.save_local_block(rule, cx) {
@@ -113,12 +135,18 @@ impl Shell {
             "Blocking the sender",
             move |h| async move {
                 let list = mail::mailbox::rules(&h).await?;
-                if list.iter().any(|r| is_block_of(&r.from, r.move_to.as_deref(), &rule)) {
+                if list
+                    .iter()
+                    .any(|r| is_block_of(&r.from, r.move_to.as_deref(), &rule))
+                {
                     return Ok(false);
                 }
                 // before all other rules, so no other rule moves it first
                 let first = list.iter().map(|r| r.sequence).min().unwrap_or(2);
-                let rule = Rule { sequence: first.saturating_sub(1).max(1), ..rule };
+                let rule = Rule {
+                    sequence: first.saturating_sub(1).max(1),
+                    ..rule
+                };
                 mail::mailbox::save_rule(&h, &rule).await?;
                 Ok(true)
             },
@@ -138,16 +166,20 @@ impl Shell {
     /// The block as first local rule. False when it could not be saved, the notice says why.
     fn save_local_block(&mut self, rule: Rule, cx: &mut Context<Self>) -> bool {
         if let Err(why) = crate::local_rules::check_local(&rule) {
-            self.notice = Some(why.into());
+            self.notice = Some(why);
             return false;
         }
         let rules = self.settings.local_mail.rules_of(&self.active_id);
-        if rules.iter().any(|r| is_block_of(&r.from, r.move_to.as_deref(), &rule)) {
+        if rules
+            .iter()
+            .any(|r| is_block_of(&r.from, r.move_to.as_deref(), &rule))
+        {
             self.notice = Some(block_notice(false));
             return true;
         }
         if rules.len() >= settings::MAX_LOCAL_RULES {
-            self.notice = Some("That is the most rules one account can have, delete one first".into());
+            self.notice =
+                Some("That is the most rules one account can have, delete one first".into());
             return false;
         }
         let mut kept = crate::local_rules::from_rule(&rule);
@@ -155,11 +187,22 @@ impl Shell {
         let account = self.active_id.clone();
         // at the top: the rules run in list order, a other rule with stop must not win
         self.update_settings(
-            move |st| st.local_mail.rules.entry(account).or_default().insert(0, kept),
+            move |st| {
+                st.local_mail
+                    .rules
+                    .entry(account)
+                    .or_default()
+                    .insert(0, kept)
+            },
             cx,
         );
         // only when the Rules page of this account is open, else it would ask a server
-        if self.forms.rules.as_ref().is_some_and(|f| f.local && f.account == self.active_id) {
+        if self
+            .forms
+            .rules
+            .as_ref()
+            .is_some_and(|f| f.local && f.account == self.active_id)
+        {
             self.reload_rules(cx);
         }
         self.notice = Some(block_notice(true));
@@ -170,7 +213,10 @@ impl Shell {
 /// Already a rule that sends this one sender to the same Junk folder?
 fn is_block_of(from: &[String], move_to: Option<&str>, rule: &Rule) -> bool {
     from.len() == 1
-        && rule.from.first().is_some_and(|a| a.eq_ignore_ascii_case(&from[0]))
+        && rule
+            .from
+            .first()
+            .is_some_and(|a| a.eq_ignore_ascii_case(&from[0]))
         && move_to == rule.move_to.as_deref()
 }
 
@@ -198,7 +244,10 @@ mod tests {
 
     #[test]
     fn the_address_comes_from_the_field_or_from() {
-        assert_eq!(sender_address("x", " Ana@Example.com ").as_deref(), Some("ana@example.com"));
+        assert_eq!(
+            sender_address("x", " Ana@Example.com ").as_deref(),
+            Some("ana@example.com")
+        );
         assert_eq!(
             sender_address("Ana <ana@example.com>", "").as_deref(),
             Some("ana@example.com")

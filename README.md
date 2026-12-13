@@ -1066,9 +1066,20 @@ Every release on the [Releases page](https://github.com/bschelst/kopermail/relea
 |---|---|
 | Linux | `.AppImage`, `.deb`, `.rpm`, Arch `.pkg.tar.zst`, `.flatpak`, plain `.tar.gz` |
 | Windows | `-setup.zip` for x64 and ARM64, with the `-setup.exe` in it: one click, it installs for your own account without admin rights, adds Start menu and desktop shortcuts and opens Kopermail. Uninstall it under Settings > Apps, your mail and settings stay. Installed like this it updates itself: once a day it looks on GitHub, downloads a new version and puts it in when you close Kopermail (off under Settings > About). Or the `.zip` with `kopermail.exe` (unzip it, then start the exe) |
-| macOS | `.zip` with `Kopermail.app` (Apple Silicon) |
+| macOS | `.zip` with `Kopermail.app`, for a Mac with Apple Silicon (M1 or newer) and macOS 14 Sonoma or newer. Intel Macs are not supported |
 | Gateway | `kopermail-gateway-<version>-<os>`: `.tar.gz` for Linux and macOS, for Windows a one-click `-setup.exe` in a `-setup.zip` (no admin rights, it opens the setup of the gateway right after, and it updates itself at the next start, off with `updates = false` in the config) or a `.zip` with the `.exe`, both for x64 and ARM64, `.apk` for Android 11 and newer |
 | Terminal | `kopermail-tui-<version>-<os>`: `.tar.gz` for Linux and macOS, `.zip` with the `.exe` for Windows x64 |
+
+The macOS app is not signed with an Apple Developer ID and not notarized yet, so macOS
+blocks it the first time with "Kopermail cannot be opened". Unzip it, move `Kopermail.app` to
+Applications and try to open it once. Then go to System Settings > Privacy & Security and
+click Open Anyway next to the line about Kopermail. Or remove the download mark in a terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Kopermail.app
+```
+
+After that it opens like any other app.
 
 For the Microsoft session you also need Microsoft Edge, Google Chrome or Chromium. A
 Firefox-based browser does not work there. An imap, pop3 or Gmail-only setup needs no

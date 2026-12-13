@@ -7,15 +7,18 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::capped::{CappedLines, Line, MAX_LINE, MAX_OUTPUT, MAX_PROBE, read_capped};
 use crate::invocation::{Invocation, RunPlan};
 use crate::parse::{OutputParser, RunEvent};
 use crate::profile::OutputFormat;
 
 const STDERR_TAIL_LINES: usize = 20;
+/// a stderr line for the screen, longer ones are dropped
+const MAX_STDERR_LINE: usize = 64 * 1024;
 const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 #[cfg(windows)]
 const STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
@@ -126,7 +129,9 @@ async fn run_quietly(invocation: &Invocation) {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     if let Ok(mut child) = command.spawn()
-        && tokio::time::timeout(STOP_TIMEOUT, child.wait()).await.is_err()
+        && tokio::time::timeout(STOP_TIMEOUT, child.wait())
+            .await
+            .is_err()
     {
         let _ = child.kill().await;
     }
@@ -189,8 +194,13 @@ pub async fn run(
         let stderr_tail = Arc::clone(&stderr_tail);
         let events = events.clone();
         tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
+            let mut lines = CappedLines::new(BufReader::new(stderr), MAX_STDERR_LINE, MAX_OUTPUT);
             while let Ok(Some(line)) = lines.next_line().await {
+                // past the limit we still read (else the agent blocks), but show no more
+                let Line::Text(line) = line else { continue };
+                if lines.total > MAX_OUTPUT {
+                    continue;
+                }
                 if let Ok(mut tail) = stderr_tail.lock() {
                     if tail.len() == STDERR_TAIL_LINES {
                         tail.pop_front();
@@ -205,7 +215,7 @@ pub async fn run(
     let mut parser = OutputParser::new(format);
     let mut final_text: Option<String> = None;
     let mut failure_message: Option<String> = None;
-    let mut stdout_lines = BufReader::new(stdout).lines();
+    let mut stdout_lines = CappedLines::new(BufReader::new(stdout), MAX_LINE, MAX_OUTPUT);
     let mut stop_armed = true;
     // Some(code) once the agent process is gone, then a short drain and done
     let mut exited: Option<Option<i32>> = None;
@@ -243,8 +253,25 @@ pub async fn run(
             _ = tokio::time::sleep_until(drain_until.unwrap_or_else(tokio::time::Instant::now)),
                 if drain_until.is_some() => break,
             line = stdout_lines.next_line() => match line {
-                Ok(Some(line)) => handle_events(parser.feed(&line)),
-                Err(error) if error.kind() == std::io::ErrorKind::InvalidData => continue,
+                Ok(Some(_)) if stdout_lines.total > MAX_OUTPUT => {
+                    // a agent that does not stop talking: stop it, like the stop button
+                    tracing::warn!("agent output over {MAX_OUTPUT} bytes, stopped");
+                    if let Some(process_id) = child.id() {
+                        kill_tree(process_id).await;
+                    }
+                    let _ = child.kill().await;
+                    stdin_task.abort();
+                    stderr_task.abort();
+                    return failed(
+                        format!("stopped, the agent wrote more as {} MB", MAX_OUTPUT >> 20),
+                        snapshot(&stderr_tail),
+                        None,
+                    );
+                }
+                Ok(Some(Line::Text(line))) => handle_events(parser.feed(&line)),
+                Ok(Some(Line::Skipped)) => {
+                    tracing::warn!("agent line too long or no utf-8, skipped");
+                }
                 _ => break,
             }
         }
@@ -290,6 +317,13 @@ fn first_line(bytes: &[u8]) -> Option<String> {
         .map(str::to_string)
 }
 
+/// what a probe gave, its output cut to MAX_PROBE
+struct Probed {
+    status: std::process::ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
 pub async fn probe(invocation: &Invocation) -> Result<String, String> {
     probe_within(invocation, PROBE_TIMEOUT).await
 }
@@ -327,11 +361,30 @@ async fn probe_within(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let child = command
+    let mut child = command
         .spawn()
         .map_err(|error| format!("cannot start {}: {error}", invocation.program))?;
     let process_id = child.id();
-    let output = match tokio::time::timeout(limit, child.wait_with_output()).await {
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        if let Some(id) = process_id {
+            kill_tree(id).await;
+        }
+        return Err("cannot attach to the process pipes".to_string());
+    };
+    // only the start of the output is kept, a probe that floods its pipes stays small
+    let collect = async {
+        let (out, err, status) = tokio::join!(
+            read_capped(stdout, MAX_PROBE),
+            read_capped(stderr, MAX_PROBE),
+            child.wait()
+        );
+        status.map(|status| Probed {
+            status,
+            stdout: out,
+            stderr: err,
+        })
+    };
+    let output = match tokio::time::timeout(limit, collect).await {
         Ok(out) => out.map_err(|error| error.to_string())?,
         Err(_) => {
             if let Some(id) = process_id {
@@ -356,6 +409,22 @@ async fn probe_within(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    // a probe that writes a lot after its version line: only the start is kept
+    #[tokio::test]
+    async fn a_probe_that_floods_its_output_still_gives_the_first_line() {
+        let probe_inv = Invocation {
+            program: "sh".into(),
+            args: vec![
+                "-c".into(),
+                "printf 'v1.2\\n'; head -c 20000000 /dev/zero".into(),
+            ],
+            cwd: None,
+            stdin: None,
+        };
+        let out = probe_within(&probe_inv, std::time::Duration::from_secs(10)).await;
+        assert_eq!(out.as_deref(), Ok("v1.2"));
+    }
 
     // like a hook that leaves a helper behind: the agent is done, the pipe stays open
     #[tokio::test]
@@ -409,7 +478,10 @@ mod tests {
         assert_eq!(out.status, RunStatus::Stopped);
         assert_eq!(out.exit_code, None);
         tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-        assert!(!still_running("sleep 42.71"), "a helper of the run is still there");
+        assert!(
+            !still_running("sleep 42.71"),
+            "a helper of the run is still there"
+        );
     }
 
     #[test]

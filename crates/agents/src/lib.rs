@@ -7,6 +7,7 @@
 
 mod action;
 pub mod assist;
+mod capped;
 mod catalog;
 mod chat;
 mod invocation;

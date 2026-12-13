@@ -88,6 +88,24 @@ fn search_cache(
     hits
 }
 
+/// The scope the box really uses. All with one account is the mailbox, Current folder
+/// without a real folder open (a search folder) too. In All inboxes the mails of
+/// more accounts are on screen, so the current folder or mailbox is all of them: a
+/// search there in only the open account missed the rest
+pub(crate) fn effective_scope(
+    chosen: SearchScope,
+    has_others: bool,
+    real_folder: bool,
+    combined: bool,
+) -> SearchScope {
+    match chosen {
+        _ if combined && has_others => SearchScope::All,
+        SearchScope::All if !has_others => SearchScope::Mailbox,
+        SearchScope::Folder if !real_folder => SearchScope::Mailbox,
+        s => s,
+    }
+}
+
 /// The hits of the other accounts (scope All mailboxes), each with its account.
 fn search_others(
     others: &[(String, Arc<Mutex<Store>>)],
@@ -125,14 +143,19 @@ pub(crate) fn merge_hits(
 }
 
 impl Shell {
-    /// The scope the box really uses: All with one account is the mailbox, Current
-    /// folder without a real folder open (all inboxes, a search folder) too.
+    /// The scope the box really uses, see effective_scope.
     pub(crate) fn search_scope(&self) -> SearchScope {
-        match self.settings.mail.search_scope {
-            SearchScope::All if self.others.is_empty() => SearchScope::Mailbox,
-            SearchScope::Folder if self.scope_folder().is_none() => SearchScope::Mailbox,
-            s => s,
-        }
+        effective_scope(
+            self.settings.mail.search_scope,
+            !self.others.is_empty(),
+            self.scope_folder().is_some(),
+            self.combined_open(),
+        )
+    }
+
+    /// Is All inboxes open (the mails of more accounts in one list)?
+    pub(crate) fn combined_open(&self) -> bool {
+        self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES)
     }
 
     /// The open folder when it is a real folder of this account.
@@ -156,7 +179,9 @@ impl Shell {
     /// hits of the other accounts that the local search found already.
     pub(crate) fn scoped_server_hits(&self, hits: Vec<MessageSummary>) -> Vec<MessageSummary> {
         match (self.search_scope(), self.scope_folder()) {
-            (SearchScope::Folder, Some(f)) => hits.into_iter().filter(|m| m.folder_id == f).collect(),
+            (SearchScope::Folder, Some(f)) => {
+                hits.into_iter().filter(|m| m.folder_id == f).collect()
+            }
             (SearchScope::All, _) => {
                 let active = &self.active_id;
                 let others: Vec<(String, MessageSummary)> = self
@@ -274,11 +299,19 @@ impl Shell {
         let folder = (scope == SearchScope::Folder)
             .then(|| self.scope_folder())
             .flatten();
+        let combined = self.combined_open();
         let others: Vec<(String, Arc<Mutex<Store>>)> = if scope == SearchScope::All {
-            // with a group picked: only its accounts
+            // with a group picked: only its accounts. In All inboxes the accounts that
+            // list shows, so the search finds what the view has
             self.others
                 .iter()
-                .filter(|o| self.in_group_scope(&o.id))
+                .filter(|o| {
+                    if combined {
+                        self.in_combined(&o.id)
+                    } else {
+                        self.in_group_scope(&o.id)
+                    }
+                })
                 .map(|o| (o.id.clone(), o.store.clone()))
                 .collect()
         } else {
@@ -316,7 +349,36 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{MessageSummary, SearchTicket, merge_hits};
+    use super::{MessageSummary, SearchScope, SearchTicket, effective_scope, merge_hits};
+
+    #[test]
+    fn all_inboxes_searches_every_account_it_shows() {
+        for chosen in [SearchScope::Folder, SearchScope::Mailbox, SearchScope::All] {
+            assert_eq!(effective_scope(chosen, true, false, true), SearchScope::All);
+        }
+        // one account only: there is nothing more to search
+        assert_eq!(
+            effective_scope(SearchScope::Mailbox, false, false, true),
+            SearchScope::Mailbox
+        );
+        // a normal folder keeps the choice
+        assert_eq!(
+            effective_scope(SearchScope::Mailbox, true, true, false),
+            SearchScope::Mailbox
+        );
+        assert_eq!(
+            effective_scope(SearchScope::Folder, true, true, false),
+            SearchScope::Folder
+        );
+        assert_eq!(
+            effective_scope(SearchScope::Folder, true, false, false),
+            SearchScope::Mailbox
+        );
+        assert_eq!(
+            effective_scope(SearchScope::All, false, true, false),
+            SearchScope::Mailbox
+        );
+    }
 
     fn mail(id: &str, received: i64) -> MessageSummary {
         MessageSummary {

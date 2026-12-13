@@ -21,16 +21,18 @@ fn imap(id: &str, address: &str) -> ExtraAccount {
 }
 
 fn sample() -> Settings {
-    let mut s = Settings::default();
-    s.accounts = vec![
-        imap("a1", "one@example.com"),
-        ExtraAccount {
-            id: "m1".into(),
-            address: "me@corp.com".into(),
-            name: "Work".into(),
-            kind: AccountKind::Microsoft,
-        },
-    ];
+    let mut s = Settings {
+        accounts: vec![
+            imap("a1", "one@example.com"),
+            ExtraAccount {
+                id: "m1".into(),
+                address: "me@corp.com".into(),
+                name: "Work".into(),
+                kind: AccountKind::Microsoft,
+            },
+        ],
+        ..Default::default()
+    };
     s.lock.pin_hash = Some("$argon2id$v=19$m=1,t=1,p=1$c2FsdA$aGFzaA".into());
     s.lock.auto_lock_mins = 5;
     s.sanitized()
@@ -109,13 +111,15 @@ fn refuses_wrong_version_kind_and_size() {
 #[test]
 fn merge_never_removes_accounts() {
     let here = sample();
-    let mut other = Settings::default();
     // same address other id, same id other address, and one new
-    other.accounts = vec![
-        imap("zz9", "ONE@example.com"),
-        imap("m1", "x@y.z"),
-        imap("n1", "new@example.com"),
-    ];
+    let other = Settings {
+        accounts: vec![
+            imap("zz9", "ONE@example.com"),
+            imap("m1", "x@y.z"),
+            imap("n1", "new@example.com"),
+        ],
+        ..Default::default()
+    };
     let (merged, plan) = merge(&here, &other, &HashSet::new());
     for a in &here.accounts {
         assert!(merged.accounts.contains(a), "{} went away", a.id);
@@ -134,10 +138,12 @@ fn merge_never_removes_accounts() {
 #[test]
 fn merge_respects_the_cap() {
     let here = sample();
-    let mut other = Settings::default();
-    other.accounts = (0..12)
-        .map(|i| imap(&format!("b{i}"), &format!("b{i}@x.y")))
-        .collect();
+    let other = Settings {
+        accounts: (0..12)
+            .map(|i| imap(&format!("b{i}"), &format!("b{i}@x.y")))
+            .collect(),
+        ..Default::default()
+    };
     let (merged, plan) = merge(&here, &other, &HashSet::new());
     assert_eq!(merged.accounts.len(), MAX_ACCOUNTS);
     assert_eq!(plan.over_cap, 12 - (MAX_ACCOUNTS - 2));
@@ -326,13 +332,15 @@ fn secret_debug_hides_the_value() {
 #[test]
 fn an_old_password_here_keeps_a_new_id_out() {
     let here = sample();
-    let mut from = Settings::default();
-    from.accounts = vec![imap("n1", "new@example.com"), imap("n2", "two@example.com")];
-    from.dav = vec![settings::DavAccount {
-        id: "d1".into(),
-        name: "cal".into(),
+    let from = Settings {
+        accounts: vec![imap("n1", "new@example.com"), imap("n2", "two@example.com")],
+        dav: vec![settings::DavAccount {
+            id: "d1".into(),
+            name: "cal".into(),
+            ..Default::default()
+        }],
         ..Default::default()
-    }];
+    };
     // the names to look up hold all kinds for the new ids, none for the ones of here
     let names = guarded_names(&here, &from);
     for n in ["imap-password:n1", "google-refresh:n2", "dav-password:d1"] {

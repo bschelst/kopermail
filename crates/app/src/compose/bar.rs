@@ -94,7 +94,11 @@ pub(super) fn send_later_menu(
         .label("Send later")
         .item(set("In 1 hour", Some(hour), false))
         .item(set("Tomorrow morning (08:00)", tomorrow_morning(), false))
-        .item(set("Tomorrow afternoon (13:00)", tomorrow_afternoon(), false))
+        .item(set(
+            "Tomorrow afternoon (13:00)",
+            tomorrow_afternoon(),
+            false,
+        ))
         .item(set("Pick a time...", None, true));
     // send now only makes sense when a time is set
     if scheduled {
@@ -347,7 +351,7 @@ impl ComposeView {
                             Some(_) => v.error = Some("Pick a time later than now".into()),
                             None => {
                                 let eg = crate::mailbox_ui::tomorrow_example();
-                                v.error = Some(format!("Write the time like {eg}").into());
+                                v.error = Some(format!("Write the time like {eg}"));
                             }
                         }
                         cx.notify();

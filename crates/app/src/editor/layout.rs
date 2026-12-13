@@ -325,7 +325,11 @@ const VAR_INK: u32 = 0x1a56c4;
 
 /// The runs of one chunk: a variable at its start gets the token look.
 fn chunk_runs(style: &Style, kind: Kind, text: &str, fonts: &Fonts) -> (Vec<TextRun>, Pixels) {
-    let n = if fonts.vars { crate::tvars::var_len(text) } else { 0 };
+    let n = if fonts.vars {
+        crate::tvars::var_len(text)
+    } else {
+        0
+    };
     if n == 0 || n > text.len() || !text.is_char_boundary(n) {
         let (tr, size) = text_run(style, kind, text.len(), fonts);
         return (vec![tr], size);
@@ -468,7 +472,12 @@ fn place_block(
         } else {
             format!("{}.", doc.number_of(bi)).into()
         };
-        let (run, size) = text_run(&marker_style(block.style_at(0)), Kind::Paragraph, label.len(), lc.fonts);
+        let (run, size) = text_run(
+            &marker_style(block.style_at(0)),
+            Kind::Paragraph,
+            label.len(),
+            lc.fonts,
+        );
         let shaped = lc.ts.shape_line(label, size, &[run], None);
         let ascent = shaped.ascent;
         out.markers.push(Marker {
@@ -613,10 +622,13 @@ fn wrap_block(block: &Block, bi: usize, x0: Pixels, avail: Pixels, lc: &Lc) -> V
             let mut text = &run.text[chunk.clone()];
             loop {
                 // a word is shaped once, the layouts at the other widths share it
-                let shaped = lc.shapes.borrow_mut().get(text, &run.style, block.kind, || {
-                    let (runs, size) = chunk_runs(&run.style, block.kind, text, fonts);
-                    ts.shape_line(SharedString::from(text.to_owned()), size, &runs, None)
-                });
+                let shaped = lc
+                    .shapes
+                    .borrow_mut()
+                    .get(text, &run.style, block.kind, || {
+                        let (runs, size) = chunk_runs(&run.style, block.kind, text, fonts);
+                        ts.shape_line(SharedString::from(text.to_owned()), size, &runs, None)
+                    });
                 let w = shaped.width;
                 let fits = cur.x + w <= avail;
                 // trailing spaces may hang over the edge
@@ -672,7 +684,6 @@ fn wrap_block(block: &Block, bi: usize, x0: Pixels, avail: Pixels, lc: &Lc) -> V
     finish(&mut cur, block.len(), false, &mut lines);
     lines
 }
-
 
 #[allow(clippy::too_many_arguments)]
 fn make_line(
@@ -819,9 +830,8 @@ impl Layout {
                     .map(|p| {
                         let fx = p.image.as_ref().and_then(|i| i.fx);
                         let m = fx.map(|f| picfx::shadow_margins(&f));
-                        let (l, t, r, b) = m.map_or((0., 0., 0., 0.), |m| {
-                            (m.left, m.top, m.right, m.bottom)
-                        });
+                        let (l, t, r, b) =
+                            m.map_or((0., 0., 0., 0.), |m| (m.left, m.top, m.right, m.bottom));
                         (
                             p.x + px(l),
                             base - p.ascent + px(t),
@@ -864,8 +874,16 @@ impl Layout {
     fn hit_table(&self, t: &TableBox, p: Point<Pixels>) -> Option<Pos> {
         let cols = t.cols.max(1);
         let rows = t.ys.len().saturating_sub(1).max(1);
-        let col = t.xs.windows(2).position(|w| p.x < w[1]).unwrap_or(cols - 1).min(cols - 1);
-        let row = t.ys.windows(2).position(|w| p.y < w[1]).unwrap_or(rows - 1).min(rows - 1);
+        let col =
+            t.xs.windows(2)
+                .position(|w| p.x < w[1])
+                .unwrap_or(cols - 1)
+                .min(cols - 1);
+        let row =
+            t.ys.windows(2)
+                .position(|w| p.y < w[1])
+                .unwrap_or(rows - 1)
+                .min(rows - 1);
         let range = t.cells.get(row * cols + col)?.clone();
         let lines = self.lines.get(range)?;
         let line = lines
@@ -880,7 +898,11 @@ impl Layout {
     fn line_in_cell(&self, ti: usize, row: usize, x: Pixels, down: bool) -> Option<usize> {
         let t = self.tables.get(ti)?;
         let cols = t.cols.max(1);
-        let col = t.xs.windows(2).position(|w| x < w[1]).unwrap_or(cols - 1).min(cols - 1);
+        let col =
+            t.xs.windows(2)
+                .position(|w| x < w[1])
+                .unwrap_or(cols - 1)
+                .min(cols - 1);
         let r = t.cells.get(row * cols + col)?;
         if r.start >= r.end {
             return None;
@@ -889,7 +911,14 @@ impl Layout {
     }
 
     /// Up or down from line `i` that is in cell `ci` of table `ti`.
-    fn vertical_in_table(&self, i: usize, ti: usize, ci: usize, x: Pixels, down: bool) -> Option<usize> {
+    fn vertical_in_table(
+        &self,
+        i: usize,
+        ti: usize,
+        ci: usize,
+        x: Pixels,
+        down: bool,
+    ) -> Option<usize> {
         let t = self.tables.get(ti)?;
         let range = t.cells.get(ci)?.clone();
         let j = if down { Some(i + 1) } else { i.checked_sub(1) };
@@ -902,7 +931,11 @@ impl Layout {
         let cols = t.cols.max(1);
         let rows = t.ys.len().saturating_sub(1).max(1);
         let row = ci / cols;
-        let next_row = if down { Some(row + 1) } else { row.checked_sub(1) };
+        let next_row = if down {
+            Some(row + 1)
+        } else {
+            row.checked_sub(1)
+        };
         if let Some(r) = next_row.filter(|r| *r < rows) {
             let col = ci % cols;
             let cell = t.cells.get(r * cols + col)?;
@@ -912,9 +945,23 @@ impl Layout {
             return self.line_in_cell(ti, r, x, down);
         }
         // out of the table, under or above it
-        let first = t.cells.iter().filter(|c| c.start < c.end).map(|c| c.start).min()?;
-        let last = t.cells.iter().filter(|c| c.start < c.end).map(|c| c.end).max()?;
-        if down { Some(last) } else { first.checked_sub(1) }
+        let first = t
+            .cells
+            .iter()
+            .filter(|c| c.start < c.end)
+            .map(|c| c.start)
+            .min()?;
+        let last = t
+            .cells
+            .iter()
+            .filter(|c| c.start < c.end)
+            .map(|c| c.end)
+            .max()?;
+        if down {
+            Some(last)
+        } else {
+            first.checked_sub(1)
+        }
     }
 
     fn offset_in_line(line: &LineBox, x: Pixels) -> usize {
@@ -957,6 +1004,26 @@ impl Layout {
         }
         let line = self.lines.get(j)?;
         Some(Pos::new(line.block, Self::offset_in_line(line, goal_x)))
+    }
+
+    /// PgUp and PgDn: line by line until `step` high is passed, at the same x. The
+    /// same pos when there is no line further.
+    pub fn page(&self, pos: Pos, goal_x: Pixels, down: bool, step: Pixels) -> Option<Pos> {
+        let start_y = self.caret(pos)?.0.y;
+        let mut p = pos;
+        // never more steps as there are lines, also with a table that loops
+        for _ in 0..=self.lines.len() {
+            let Some(q) = self.vertical(p, goal_x, down) else { break };
+            if q == p {
+                break;
+            }
+            p = q;
+            let y = self.caret(p)?.0.y;
+            if (y - start_y).abs() >= step {
+                break;
+            }
+        }
+        Some(p)
     }
 
     /// Start and end of the visual line of `pos`, for Home and End.
@@ -1022,7 +1089,13 @@ mod tests {
 
     #[test]
     fn light_highlights_keep_dark_text() {
-        let underlined = Style { underline: true, strike: true, bold: true, highlight: Some(0xffff00), ..Style::default() };
+        let underlined = Style {
+            underline: true,
+            strike: true,
+            bold: true,
+            highlight: Some(0xffff00),
+            ..Style::default()
+        };
         let m = marker_style(underlined.clone());
         assert!(!m.underline && !m.strike && m.highlight.is_none());
         assert_eq!(m.bold, underlined.bold, "the dot stays as bold as the text");

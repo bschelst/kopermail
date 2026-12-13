@@ -81,6 +81,10 @@ pub(crate) struct Uploads {
     send_after: bool,
     /// the last one came in after such a Send: send at the next frame
     fire: bool,
+    /// fetches of the files of the original (forward) or its pictures (reply) on the way
+    originals: usize,
+    /// the waiting Send was a Send anyway: the questions are not asked again
+    anyway: bool,
 }
 
 /// "12.3 MB", "640 KB"
@@ -96,9 +100,14 @@ pub(crate) fn size_label(n: u64) -> String {
 pub(crate) fn too_big(size: u64, already: u64, limit: u64) -> Option<String> {
     let limit_mb = limit / MB;
     if size > limit {
-        Some(format!("{} is over the {limit_mb} MB a mail can carry. Share it as a link instead.", size_label(size)))
+        Some(format!(
+            "{} is over the {limit_mb} MB a mail can carry. Share it as a link instead.",
+            size_label(size)
+        ))
     } else if already.saturating_add(size) > limit {
-        Some(format!("With the other files this mail would be over {limit_mb} MB"))
+        Some(format!(
+            "With the other files this mail would be over {limit_mb} MB"
+        ))
     } else {
         None
     }
@@ -134,7 +143,11 @@ pub(crate) fn waiting_label(n: usize) -> String {
 }
 
 /// Read a file in pieces, `done` follows. Stops (Err "stopped") when `stop` is set.
-fn read_pieces(path: &std::path::Path, done: &AtomicU64, stop: &AtomicBool) -> Result<Vec<u8>, String> {
+fn read_pieces(
+    path: &std::path::Path,
+    done: &AtomicU64,
+    stop: &AtomicBool,
+) -> Result<Vec<u8>, String> {
     let mut f = std::fs::File::open(path).map_err(|e| format!("Could not open the file: {e}"))?;
     let mut out = Vec::new();
     let mut buf = vec![0u8; PIECE];
@@ -142,7 +155,9 @@ fn read_pieces(path: &std::path::Path, done: &AtomicU64, stop: &AtomicBool) -> R
         if stop.load(Ordering::Relaxed) {
             return Err("stopped".into());
         }
-        let n = f.read(&mut buf).map_err(|e| format!("Could not read the file: {e}"))?;
+        let n = f
+            .read(&mut buf)
+            .map_err(|e| format!("Could not read the file: {e}"))?;
         if n == 0 {
             return Ok(out);
         }
@@ -158,12 +173,49 @@ impl ComposeView {
     /// bytes of the files of this mail, ready or coming
     fn bytes_in_mail(&self) -> u64 {
         let local: u64 = self.attachments.iter().map(|a| a.bytes.len() as u64).sum();
-        let coming: u64 = self.uploads.list.iter().filter(|u| u.busy()).map(|u| u.size).sum();
+        let coming: u64 = self
+            .uploads
+            .list
+            .iter()
+            .filter(|u| u.busy())
+            .map(|u| u.size)
+            .sum();
         local + coming + self.existing_attachments().map(|u| u.size).sum::<u64>()
     }
 
     pub(super) fn uploads_busy(&self) -> usize {
         self.uploads.list.iter().filter(|u| u.busy()).count()
+    }
+
+    /// What Send waits for: uploads, and the files of the original as one
+    fn send_waits_on(&self) -> usize {
+        self.uploads_busy() + self.uploads.originals
+    }
+
+    /// A fetch of the files of the original starts.
+    pub(super) fn originals_coming(&mut self, cx: &mut Context<Self>) {
+        self.uploads.originals += 1;
+        cx.notify();
+    }
+
+    /// A fetch of the files of the original is done. A Send that was pressed meanwhile
+    /// goes now (before it went out without them), but not when files are missing:
+    /// then the user sees what is missing and sends again himself
+    pub(super) fn originals_in(&mut self, missing: bool, cx: &mut Context<Self>) {
+        self.uploads.originals = self.uploads.originals.saturating_sub(1);
+        if self.uploads.send_after && self.send_waits_on() == 0 {
+            self.uploads.send_after = false;
+            if missing {
+                self.uploads.anyway = false;
+                self.error = Some(
+                    "Not sent: not all files of the original came in. Send again to send without them."
+                        .into(),
+                );
+            } else {
+                self.uploads.fire = true;
+            }
+        }
+        cx.notify();
     }
 
     /// --demo-open=compose-attach: files as if dropped on the window (demo only).
@@ -174,7 +226,8 @@ impl ComposeView {
     }
 
     pub(super) fn has_upload_chips(&self) -> bool {
-        !self.uploads.list.is_empty()
+        // also a waiting Send with only the files of the original coming: its line shows
+        !self.uploads.list.is_empty() || self.uploads.send_after
     }
 
     /// Files from the picker or dropped on the window: a chip each, read off the ui thread.
@@ -185,7 +238,12 @@ impl ComposeView {
         let mut taken = 0;
         for path in paths {
             let Ok(meta) = std::fs::metadata(&path) else {
-                not_opened.push(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned());
+                not_opened.push(
+                    path.file_name()
+                        .unwrap_or(path.as_os_str())
+                        .to_string_lossy()
+                        .into_owned(),
+                );
                 continue;
             };
             if !meta.is_file() {
@@ -201,7 +259,11 @@ impl ComposeView {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "attachment".into());
-            let warn = too_big(meta.len(), self.bytes_in_mail(), MAX_TOTAL_ATTACHMENT_BYTES as u64);
+            let warn = too_big(
+                meta.len(),
+                self.bytes_in_mail(),
+                MAX_TOTAL_ATTACHMENT_BYTES as u64,
+            );
             self.uploads.next += 1;
             let p = Pending {
                 id: self.uploads.next,
@@ -220,7 +282,10 @@ impl ComposeView {
                 self.read_one(id, cx);
             }
         }
-        tracing::info!("files to attach: {total}, folders {folders}, not opened {}", not_opened.len());
+        tracing::info!(
+            "files to attach: {total}, folders {folders}, not opened {}",
+            not_opened.len()
+        );
         if let Some(note) = skipped_note(files, folders, &not_opened) {
             self.error = Some(note);
         }
@@ -292,12 +357,18 @@ impl ComposeView {
 
     fn tick_once(&mut self, cx: &mut Context<Self>) -> bool {
         let mut landed = Vec::new();
-        for p in self.uploads.list.iter_mut().filter(|u| u.phase == Phase::Sending) {
+        for p in self
+            .uploads
+            .list
+            .iter_mut()
+            .filter(|u| u.phase == Phase::Sending)
+        {
             let now = (p.done.load(Ordering::Relaxed) + DEMO_PER_TICK).min(p.size);
             p.done.store(now, Ordering::Relaxed);
             // a name with "fail" in it fails half way, to see the error and Retry
             if p.name.to_lowercase().contains("fail") && now * 2 >= p.size {
-                p.phase = Phase::Failed("The server did not take the file (demo). Try again.".into());
+                p.phase =
+                    Phase::Failed("The server did not take the file (demo). Try again.".into());
                 p.bytes = None;
             } else if now >= p.size {
                 landed.push(p.id);
@@ -315,12 +386,17 @@ impl ComposeView {
             }
         }
         let busy = self.uploads_busy();
-        if self.uploads.send_after && busy == 0 {
+        if self.uploads.send_after && self.send_waits_on() == 0 {
             self.uploads.send_after = false;
             // a failed one stops the send, the chip says why
-            let failed = self.uploads.list.iter().any(|u| matches!(u.phase, Phase::Failed(_)));
+            let failed = self
+                .uploads
+                .list
+                .iter()
+                .any(|u| matches!(u.phase, Phase::Failed(_)));
             if failed {
-                self.error = Some("Not sent: a file did not upload. Retry it or remove it first.".into());
+                self.error =
+                    Some("Not sent: a file did not upload. Retry it or remove it first.".into());
             }
             self.uploads.fire = !failed;
         }
@@ -333,17 +409,22 @@ impl ComposeView {
     }
 
     /// Send with files still coming: wait for them. True: the send waits.
-    pub(super) fn send_waits_for_uploads(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.uploads.list.iter().any(|u| matches!(u.phase, Phase::Failed(_))) {
+    pub(super) fn send_waits_for_uploads(&mut self, anyway: bool, cx: &mut Context<Self>) -> bool {
+        if self
+            .uploads
+            .list
+            .iter()
+            .any(|u| matches!(u.phase, Phase::Failed(_)))
+        {
             self.error = Some("A file did not upload. Retry it or remove it first.".into());
             cx.notify();
             return true;
         }
-        let busy = self.uploads_busy();
-        if busy == 0 {
+        if self.send_waits_on() == 0 {
             return false;
         }
         self.uploads.send_after = true;
+        self.uploads.anyway |= anyway;
         self.error = None;
         self.tick(cx);
         cx.notify();
@@ -353,7 +434,12 @@ impl ComposeView {
     /// At each frame: the Send that waited goes now.
     pub(super) fn flush_uploads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.uploads.fire) {
-            self.send(window, cx);
+            // after Send anyway the questions were answered already
+            if std::mem::take(&mut self.uploads.anyway) {
+                self.send_now(window, cx);
+            } else {
+                self.send(window, cx);
+            }
         }
     }
 
@@ -362,7 +448,7 @@ impl ComposeView {
             p.stop.store(true, Ordering::Relaxed);
         }
         self.uploads.list.retain(|u| u.id != id);
-        if self.uploads.send_after && self.uploads_busy() == 0 {
+        if self.uploads.send_after && self.send_waits_on() == 0 {
             self.uploads.send_after = false;
         }
         cx.notify();
@@ -379,7 +465,12 @@ impl ComposeView {
 
     /// The chips of the files that are coming, failed or too big.
     pub(super) fn upload_chips(&self, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut out: Vec<AnyElement> = self.uploads.list.iter().map(|u| self.upload_chip(u, p, cx)).collect();
+        let mut out: Vec<AnyElement> = self
+            .uploads
+            .list
+            .iter()
+            .map(|u| self.upload_chip(u, p, cx))
+            .collect();
         if self.uploads.send_after {
             // Send waits for the files: say so, with a way back
             let wait = h_flex()
@@ -387,7 +478,11 @@ impl ComposeView {
                 .items_center()
                 .text_sm()
                 .text_color(p.muted)
-                .child(format!("{} The mail goes out when the upload is done.", waiting_label(self.uploads_busy())))
+                .child(match self.uploads_busy() {
+                    0 => "Getting the files of the original mail… The mail goes out when they are in."
+                        .to_owned(),
+                    n => format!("{} The mail goes out when the upload is done.", waiting_label(n)),
+                })
                 .child(
                     Button::new("upload-cancel-send")
                         .label("Don't send")
@@ -395,6 +490,8 @@ impl ComposeView {
                         .ghost()
                         .on_click(cx.listener(|v, _, _, cx| {
                             v.uploads.send_after = false;
+                            v.uploads.fire = false;
+                            v.uploads.anyway = false;
                             cx.notify();
                         })),
                 )
@@ -408,8 +505,14 @@ impl ComposeView {
         let id = u.id;
         let bad = matches!(u.phase, Phase::Failed(_) | Phase::TooBig(_));
         let (note, icon) = match &u.phase {
-            Phase::Reading => (format!("Reading {}%", (u.part() * 100.) as u32), IconName::Paperclip),
-            Phase::Sending => (format!("Uploading {}%", (u.part() * 100.) as u32), IconName::Upload),
+            Phase::Reading => (
+                format!("Reading {}%", (u.part() * 100.) as u32),
+                IconName::Paperclip,
+            ),
+            Phase::Sending => (
+                format!("Uploading {}%", (u.part() * 100.) as u32),
+                IconName::Upload,
+            ),
             Phase::Failed(e) | Phase::TooBig(e) => (e.clone(), IconName::TriangleAlert),
         };
         let x = Button::new(("upload-x", id as usize))
@@ -426,7 +529,11 @@ impl ComposeView {
                 .on_click(cx.listener(move |v, _, _, cx| v.retry_upload(id, cx)))
         });
         let bar = u.busy().then(|| {
-            div().h(px(3.)).w_full().bg(p.border).child(div().h_full().w(gpui::relative(u.part())).bg(p.accent))
+            div()
+                .h(px(3.))
+                .w_full()
+                .bg(p.border)
+                .child(div().h_full().w(gpui::relative(u.part())).bg(p.accent))
         });
         v_flex()
             .id(("upload-chip", id as usize))
@@ -439,16 +546,42 @@ impl ComposeView {
                     .px_2()
                     .py_0p5()
                     .text_sm()
-                    .child(div().flex_none().text_color(if bad { p.danger } else { p.muted }).child(icon))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(if bad { p.danger } else { p.muted })
+                            .child(icon),
+                    )
                     .child(div().min_w_0().truncate().child(u.name.clone()))
-                    .child(div().flex_none().text_color(p.muted).child(format!("({})", size_label(u.size))))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(p.muted)
+                            .child(format!("({})", size_label(u.size))),
+                    )
                     .children(retry)
                     .child(x),
             )
             .when(bad, |d| {
-                d.child(div().px_2().pb_1().text_xs().text_color(p.danger).child(note.clone()))
+                d.child(
+                    div()
+                        .px_2()
+                        .pb_1()
+                        .text_xs()
+                        .text_color(p.danger)
+                        .child(note.clone()),
+                )
             })
-            .when(!bad, |d| d.child(div().px_2().pb_0p5().text_xs().text_color(p.muted).child(note)))
+            .when(!bad, |d| {
+                d.child(
+                    div()
+                        .px_2()
+                        .pb_0p5()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child(note),
+                )
+            })
             .children(bar)
             .into_any_element()
     }
@@ -457,7 +590,11 @@ impl ComposeView {
 /// The bar on the chip of a ready file while it goes up to the server draft.
 pub(crate) fn server_bar(name: &str, size: u64, p: &Palette) -> Option<AnyElement> {
     let sent = mail::upload_progress::sent(name, size)?;
-    let part = if size == 0 { 1. } else { (sent as f32 / size as f32).clamp(0., 1.) };
+    let part = if size == 0 {
+        1.
+    } else {
+        (sent as f32 / size as f32).clamp(0., 1.)
+    };
     Some(
         div()
             .absolute()
@@ -481,7 +618,10 @@ mod tests {
         let many = skipped_note(40, 0, &[]).unwrap();
         assert!(many.contains("25") && many.contains("40"), "{many}");
         let both = skipped_note(3, 2, &["a.txt".into()]).unwrap();
-        assert!(both.contains("2 folders") && both.contains("a.txt"), "{both}");
+        assert!(
+            both.contains("2 folders") && both.contains("a.txt"),
+            "{both}"
+        );
     }
 
     #[test]

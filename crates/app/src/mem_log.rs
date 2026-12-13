@@ -21,7 +21,7 @@ impl MemBeat {
     /// True every EVERY_TICKS calls.
     pub fn tick(&mut self) -> bool {
         self.ticks = self.ticks.wrapping_add(1);
-        self.ticks % EVERY_TICKS == 0
+        self.ticks.is_multiple_of(EVERY_TICKS)
     }
 }
 
@@ -71,7 +71,10 @@ mod tests {
     #[test]
     fn a_missing_or_broken_field_is_none() {
         assert_eq!(parse_status("Name:\tx\n"), (None, None));
-        assert_eq!(parse_status("RssAnon:\tlots kB\nVmSwap:\t0 kB\n"), (None, Some(0)));
+        assert_eq!(
+            parse_status("RssAnon:\tlots kB\nVmSwap:\t0 kB\n"),
+            (None, Some(0))
+        );
         // a field that only starts the same is not taken
         assert_eq!(parse_status("RssAnonX:\t5 kB\n"), (None, None));
     }

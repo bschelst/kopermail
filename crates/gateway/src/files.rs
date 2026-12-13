@@ -55,8 +55,7 @@ fn dir_check(owner: u32, mode: u32, me: u32) -> DirCheck {
 #[cfg(unix)]
 fn secure_existing(dir: &Path) -> Result<()> {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
-    let meta =
-        std::fs::metadata(dir).with_context(|| format!("cannot read {}", dir.display()))?;
+    let meta = std::fs::metadata(dir).with_context(|| format!("cannot read {}", dir.display()))?;
     // SAFETY: geteuid has no preconditions and can not fail
     let me = unsafe { libc::geteuid() };
     match dir_check(meta.uid(), meta.mode() & 0o777, me) {
@@ -84,23 +83,41 @@ fn secure_existing(dir: &Path) -> Result<()> {
 pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     let dir = path.parent().context("file without a folder")?;
     private_dir(dir)?;
-    // the pid in it: the cli and the running server never share one temp file
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.mode(0o600);
-    }
-    let mut f = opts
-        .open(&tmp)
-        .with_context(|| format!("cannot write {}", tmp.display()))?;
-    f.write_all(data)?;
-    f.sync_all()?;
+    let (tmp, mut f) = new_temp(path)?;
+    let written = f.write_all(data).and_then(|()| f.sync_all());
     drop(f);
-    std::fs::rename(&tmp, path).with_context(|| format!("cannot write {}", path.display()))?;
+    if let Err(e) = written.map_err(anyhow::Error::from).and_then(|()| {
+        std::fs::rename(&tmp, path).with_context(|| format!("cannot write {}", path.display()))
+    }) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     Ok(())
+}
+
+/// A fresh temp file with a random name, made new (never an existing file) and on unix
+/// without following a symlink, so nobody can point our write at a other file
+fn new_temp(path: &Path) -> Result<(std::path::PathBuf, std::fs::File)> {
+    use argon2::password_hash::rand_core::{OsRng, RngCore as _};
+    let mut last = None;
+    // a clash with a random 64 bit name is next to impossible, a few tries is plenty
+    for _ in 0..4 {
+        let tmp = path.with_extension(format!("{:016x}.tmp", OsRng.next_u64()));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        }
+        match opts.open(&tmp) {
+            Ok(f) => return Ok((tmp, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
+            Err(e) => return Err(e).with_context(|| format!("cannot write {}", tmp.display())),
+        }
+    }
+    Err(last.map_or_else(|| anyhow::anyhow!("no temp file"), anyhow::Error::from))
+        .with_context(|| format!("cannot write {}", path.display()))
 }
 
 #[cfg(test)]
@@ -127,6 +144,32 @@ mod tests {
                 .mode();
             assert_eq!(dmode & 0o777, 0o700);
         }
+    }
+
+    #[test]
+    fn temp_names_differ_and_are_new() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.toml");
+        let (a, _fa) = new_temp(&path).unwrap();
+        let (b, _fb) = new_temp(&path).unwrap();
+        assert_ne!(a, b);
+        assert!(a.to_string_lossy().ends_with(".tmp"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_in_the_folder_is_not_followed() {
+        // an old pid style name pointing elsewhere: the target stays as it was
+        let dir = tempfile::tempdir().unwrap();
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, b"keep").unwrap();
+        let path = dir.path().join("data/x.toml");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let link = path.with_extension(format!("{}.tmp", std::process::id()));
+        std::os::unix::fs::symlink(&victim, &link).unwrap();
+        write_private(&path, b"new").unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
     }
 
     #[cfg(unix)]

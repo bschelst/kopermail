@@ -149,7 +149,7 @@ mod tests {
             nonce: B64.encode([2u8; 12]),
             data: B64.encode([3u8; 32]),
         };
-        assert!(M_KIB <= MAX_M_KIB && T_COST <= MAX_T && P_COST <= MAX_P);
+        const { assert!(M_KIB <= MAX_M_KIB && T_COST <= MAX_T && P_COST <= MAX_P) };
         let heavy = [
             Sealed {
                 m_kib: MAX_M_KIB + 1,

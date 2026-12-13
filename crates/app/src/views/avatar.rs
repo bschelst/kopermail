@@ -214,7 +214,8 @@ impl Photos {
         if self.known.len() < MAX_KNOWN {
             return;
         }
-        self.known.retain(|_, p| matches!(p, Photo::Some(_) | Photo::Asked));
+        self.known
+            .retain(|_, p| matches!(p, Photo::Some(_) | Photo::Asked));
         if self.known.len() >= MAX_KNOWN {
             self.known.retain(|_, p| matches!(p, Photo::Asked));
         }
@@ -471,7 +472,10 @@ async fn fetch(h: &session::SessionHandle, addr: &str, disk: Option<Disk>) -> Fe
             static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             // the status only at info, the text of the server can be in the rest
             if SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 {
-                tracing::info!("sender photo: {}", crate::actions::log_safe(&format!("{e:#}")));
+                tracing::info!(
+                    "sender photo: {}",
+                    crate::actions::log_safe(&format!("{e:#}"))
+                );
             }
             tracing::debug!("sender photo: {e:#}");
             match cached.and_then(|c| c.bytes) {
@@ -484,7 +488,10 @@ async fn fetch(h: &session::SessionHandle, addr: &str, disk: Option<Disk>) -> Fe
 
 async fn read_disk(reader: Reader, addr: String) -> Option<store::CachedPhoto> {
     let got = tokio::task::spawn_blocking(move || {
-        let mut conn = reader.conn.lock().map_err(|_| "photo cache poisoned".to_owned())?;
+        let mut conn = reader
+            .conn
+            .lock()
+            .map_err(|_| "photo cache poisoned".to_owned())?;
         let st = conn.get_or_insert_with(|| {
             reader
                 .spec
@@ -514,7 +521,10 @@ async fn read_disk(reader: Reader, addr: String) -> Option<store::CachedPhoto> {
 /// In the background, the photo shows already. A failed write only costs a request
 /// on the next start.
 fn write_disk(writer: Shared, addr: String, bytes: Option<Vec<u8>>) {
-    if bytes.as_ref().is_some_and(|b| b.len() > store::MAX_PHOTO_BYTES) {
+    if bytes
+        .as_ref()
+        .is_some_and(|b| b.len() > store::MAX_PHOTO_BYTES)
+    {
         return;
     }
     tokio::task::spawn_blocking(move || {
@@ -533,7 +543,10 @@ fn write_disk(writer: Shared, addr: String, bytes: Option<Vec<u8>>) {
 
 /// Decoding a jpeg costs a few ms, not on the UI thread.
 async fn decode(bytes: Vec<u8>) -> Option<Arc<Pic>> {
-    tokio::task::spawn_blocking(move || to_pic(&bytes)).await.ok().flatten()
+    tokio::task::spawn_blocking(move || to_pic(&bytes))
+        .await
+        .ok()
+        .flatten()
 }
 
 /// A photo from the server, None when it is no picture we can read.
@@ -599,12 +612,24 @@ mod tests {
     fn the_disk_row_is_fresh_or_not() {
         let row = |bytes: Option<Vec<u8>>, saved| store::CachedPhoto { bytes, saved };
         let now = 1_000_000_000;
-        assert_eq!(verdict(&row(Some(vec![1]), now - 3600), now), Verdict::Photo);
-        assert_eq!(verdict(&row(Some(vec![1]), now - DISK_FRESH), now), Verdict::AskServer);
+        assert_eq!(
+            verdict(&row(Some(vec![1]), now - 3600), now),
+            Verdict::Photo
+        );
+        assert_eq!(
+            verdict(&row(Some(vec![1]), now - DISK_FRESH), now),
+            Verdict::AskServer
+        );
         assert_eq!(verdict(&row(None, now - 3600), now), Verdict::NoPhoto);
-        assert_eq!(verdict(&row(None, now - DISK_NONE_FRESH), now), Verdict::AskServer);
+        assert_eq!(
+            verdict(&row(None, now - DISK_NONE_FRESH), now),
+            Verdict::AskServer
+        );
         // saved in the future: the clock went back
-        assert_eq!(verdict(&row(Some(vec![1]), now + 60), now), Verdict::AskServer);
+        assert_eq!(
+            verdict(&row(Some(vec![1]), now + 60), now),
+            Verdict::AskServer
+        );
     }
 
     #[test]
@@ -635,7 +660,7 @@ mod tests {
     #[test]
     fn the_kept_photo_is_twice_the_biggest_avatar() {
         // the people card draws 88 px, a 2x screen wants 176
-        assert!(MAX_SRC >= 2 * 88);
+        const { assert!(MAX_SRC >= 2 * 88) };
         let p = to_pic(&png(1000, 1000)).unwrap();
         assert_eq!(p.src.dimensions(), (176, 176));
     }
@@ -653,7 +678,11 @@ mod tests {
         assert!(p.get("p0@x.com").is_some());
         assert!(p.get("p1@x.com").is_none());
         assert!(p.get("new@x.com").is_some());
-        let kept = p.known.values().filter(|v| matches!(v, Photo::Some(_))).count();
+        let kept = p
+            .known
+            .values()
+            .filter(|v| matches!(v, Photo::Some(_)))
+            .count();
         assert_eq!(kept, MAX_PHOTOS);
         // no photo and failures do not count
         p.insert("none@x.com".into(), Fetched::NoPhoto);

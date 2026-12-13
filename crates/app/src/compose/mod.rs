@@ -8,47 +8,47 @@
 
 mod ai;
 mod auto_copies;
-mod remind_part;
 mod bar;
 mod checks;
 mod closing;
+pub(crate) mod emoji_part;
+mod from_outside;
 mod local_keep;
 mod orig_files;
-mod from_outside;
-pub(crate) mod emoji_part;
+mod remind_part;
 mod send_bar;
 mod smime_part;
 mod spell_lang;
 mod tpl_part;
 pub(crate) use send_bar::{dark_page, set_dark_page};
-mod draw;
-mod files;
-mod format;
 mod color_pick;
-mod draw_pens;
-mod uploads;
-mod focus_field;
+pub(crate) mod contact_card;
 mod draft_pics;
 mod draft_reply;
+mod draw;
+mod draw_pens;
+mod files;
+mod focus_field;
+mod format;
 mod from_part;
-mod page_scroll;
+mod hours_calc;
 pub(crate) mod layout;
+mod mention;
+mod page_scroll;
 mod picture_bar;
+mod quick_bar;
 mod quote_web;
+pub(crate) mod recip_field;
+pub(crate) mod recips;
 mod ribbon;
 mod table_part;
+mod uploads;
 mod vars;
-pub(crate) mod recips;
-pub(crate) mod recip_field;
-pub(crate) mod contact_card;
-mod mention;
 mod work_hours;
-mod hours_calc;
-mod quick_bar;
 
 pub(crate) use bar::tomorrow_morning;
-pub(crate) use remind_part::MAX_REMIND_AHEAD;
 pub(crate) use format::{format_parts_for, snippet_doc, snippet_html};
+pub(crate) use remind_part::MAX_REMIND_AHEAD;
 pub(crate) use tpl_part::build as build_template;
 
 use std::hash::{Hash as _, Hasher as _};
@@ -57,8 +57,8 @@ use std::time::Duration;
 
 use gpui::{
     AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement, PathPromptOptions,
-    Render, SharedString, Styled, Subscription, Task, WeakEntity, Window,
-    WindowBounds, WindowOptions, div, prelude::*, px, size,
+    Render, SharedString, Styled, Subscription, Task, WeakEntity, Window, WindowBounds,
+    WindowOptions, div, prelude::*, px, size,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -304,7 +304,16 @@ fn kind_title(kind: &ComposeKind, editing: bool) -> &'static str {
 /// Cheap fingerprint for "did anything change since the last save". Files by name and size.
 fn fingerprint(d: &Draft) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (&d.to, &d.cc, &d.bcc, &d.reply_to, &d.subject, &d.body, &d.from).hash(&mut h);
+    (
+        &d.to,
+        &d.cc,
+        &d.bcc,
+        &d.reply_to,
+        &d.subject,
+        &d.body,
+        &d.from,
+    )
+        .hash(&mut h);
     (
         d.html,
         d.read_receipt,
@@ -357,12 +366,19 @@ pub(crate) fn group_matches(groups: &[settings::ContactGroup], token: &str) -> V
 pub(crate) fn group_members(groups: &[settings::ContactGroup], line: &str) -> Option<Vec<String>> {
     let rest = line.strip_prefix(GROUP_MARK)?;
     let name = rest.rsplit_once(" (").map_or(rest, |(n, _)| n);
-    groups.iter().find(|g| g.name == name).map(|g| g.members.clone())
+    groups
+        .iter()
+        .find(|g| g.name == name)
+        .map(|g| g.members.clone())
 }
 
 /// The people of a group in one short line: the names, else the addresses.
 pub(crate) fn group_line(members: &[String]) -> String {
-    let names: Vec<String> = members.iter().take(4).map(|m| recips::shown_name(m)).collect();
+    let names: Vec<String> = members
+        .iter()
+        .take(4)
+        .map(|m| recips::shown_name(m))
+        .collect();
     match members.len().saturating_sub(names.len()) {
         0 => names.join(", "),
         more => format!("{} and {more} more", names.join(", ")),
@@ -529,7 +545,10 @@ fn quote_html(
             while end > 0 && !b.text.is_char_boundary(end) {
                 end -= 1;
             }
-            h.push_str(&format!("<div>{}</div>{QUOTE_CUT_NOTE}", esc(&b.text[..end])));
+            h.push_str(&format!(
+                "<div>{}</div>{QUOTE_CUT_NOTE}",
+                esc(&b.text[..end])
+            ));
         }
         None => h.push_str(&format!("<div>{}</div>", esc(&b.text))),
     }
@@ -542,7 +561,9 @@ const QUOTE_CUT_NOTE: &str = "<div><br></div><div><i>The original mail is too bi
     full here, all of it is attached as original-mail.html.</i></div>";
 
 /// The whole original as a file when the quote has only the first part of it.
-fn big_original(original: Option<&(MessageSummary, Option<outlook_core::MessageBody>)>) -> Vec<Attachment> {
+fn big_original(
+    original: Option<&(MessageSummary, Option<outlook_core::MessageBody>)>,
+) -> Vec<Attachment> {
     let Some((_, Some(b))) = original else {
         return Vec::new();
     };
@@ -591,7 +612,12 @@ fn with_baked(mut d: Draft, baked: crate::editor::BakedMail) -> Draft {
             .attachments
             .iter()
             .find(|a| a.inline_id.as_deref() == Some(from.as_str()))
-            .map(|a| a.name.rsplit_once('.').map_or(a.name.as_str(), |(s, _)| s).to_owned())
+            .map(|a| {
+                a.name
+                    .rsplit_once('.')
+                    .map_or(a.name.as_str(), |(s, _)| s)
+                    .to_owned()
+            })
             .unwrap_or_else(|| "picture".into());
         files.push(Attachment {
             name: format!("{stem}.{}", b.ext),
@@ -600,8 +626,11 @@ fn with_baked(mut d: Draft, baked: crate::editor::BakedMail) -> Draft {
             inline_id: Some(cid),
         });
     }
-    d.attachments
-        .retain(|a| a.inline_id.as_ref().is_none_or(|id| baked.used.contains(id)));
+    d.attachments.retain(|a| {
+        a.inline_id
+            .as_ref()
+            .is_none_or(|id| baked.used.contains(id))
+    });
     d.attachments.extend(files);
     d
 }
@@ -654,7 +683,11 @@ impl ComposeView {
                 subject: init.subject.clone(),
                 body,
                 html: init.html,
-                attachments: if quote.is_some() { big_original(init.original.as_ref()) } else { Vec::new() },
+                attachments: if quote.is_some() {
+                    big_original(init.original.as_ref())
+                } else {
+                    Vec::new()
+                },
                 read_receipt: init.read_receipt,
                 ..Draft::default()
             };
@@ -669,7 +702,8 @@ impl ComposeView {
             recips::with_names(&draft.bcc, &init.name_stores),
         );
         let mut recips = recips::Recipients::from_lists(&to_n, &cc_n, &bcc_n);
-        let auto_keys = auto_copies::add_copies(&mut recips, &init.auto_copies.0, &init.auto_copies.1);
+        let auto_keys =
+            auto_copies::add_copies(&mut recips, &init.auto_copies.0, &init.auto_copies.1);
         let recips_bcc_empty = recips.bcc.is_empty();
         let to = input(window, cx, "", "");
         let cc = input(window, cx, "", "");
@@ -706,7 +740,11 @@ impl ComposeView {
         } else {
             richtext::Doc::from_text(&draft.body)
         };
-        tracing::info!("compose body read in {} ms ({} bytes)", t.elapsed().as_millis(), draft.body.len());
+        tracing::info!(
+            "compose body read in {} ms ({} bytes)",
+            t.elapsed().as_millis(),
+            draft.body.len()
+        );
         let pictures = pictures_of(&draft.attachments);
         let editor = cx.new(|cx| {
             let mut e = crate::editor::RichEditor::new(cx);
@@ -759,10 +797,11 @@ impl ComposeView {
             ));
         }
         // a picture clicked in the text: the picture bar comes up
-        subs.push(cx.subscribe(
-            &editor,
-            |_, _, _: &crate::editor::PictureSelection, cx| cx.notify(),
-        ));
+        subs.push(
+            cx.subscribe(&editor, |_, _, _: &crate::editor::PictureSelection, cx| {
+                cx.notify()
+            }),
+        );
         // a picture pasted in the text becomes an inline attachment
         subs.push(
             cx.subscribe(&editor, |this, _, ev: &crate::editor::PastedPicture, cx| {
@@ -776,14 +815,19 @@ impl ComposeView {
             this.follow_mention(cx);
         }));
         // "Language: ..." in the right click menu of a word
-        subs.push(cx.subscribe(&editor, |this, _, ev: &crate::editor::SpellLangPicked, cx| {
-            this.pick_spell_lang(ev.0.clone(), cx)
-        }));
-        subs.push(cx.subscribe(&editor, |this, _, ev: &crate::editor::PopupKey, cx| {
-            if !this.mention_key(ev.0, cx) {
-                crate::tvars::ui::auto_key(this, ev.0, cx);
-            }
-        }));
+        subs.push(cx.subscribe(
+            &editor,
+            |this, _, ev: &crate::editor::SpellLangPicked, cx| {
+                this.pick_spell_lang(ev.0.clone(), cx)
+            },
+        ));
+        subs.push(
+            cx.subscribe(&editor, |this, _, ev: &crate::editor::PopupKey, cx| {
+                if !this.mention_key(ev.0, cx) {
+                    crate::tvars::ui::auto_key(this, ev.0, cx);
+                }
+            }),
+        );
         // the picker list follows the search line
         subs.push(cx.subscribe(&emoji_search, |_, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
@@ -795,16 +839,19 @@ impl ComposeView {
         let saved_print = editing.then(|| fingerprint(&draft));
         let from_label = init.me.clone();
         // a saved mail keeps its From, a reply starts from the address the mail came to
-        let picked_from = from_part::known_sender(&init.senders, draft.from.as_deref()).or_else(|| {
-            let body = init.original.as_ref().and_then(|(_, b)| b.as_ref());
-            body.filter(|_| !matches!(init.kind, ComposeKind::New))
-                .and_then(|b| from_part::sender_for_reply(&init.senders, &b.to, &b.cc))
-        });
+        let picked_from =
+            from_part::known_sender(&init.senders, draft.from.as_deref()).or_else(|| {
+                let body = init.original.as_ref().and_then(|(_, b)| b.as_ref());
+                body.filter(|_| !matches!(init.kind, ComposeKind::New))
+                    .and_then(|b| from_part::sender_for_reply(&init.senders, &b.to, &b.cc))
+            });
         let mut view = Self {
             embedded: init.embedded,
             pgp: init.pgp_default.filter(|_| draft.smime.is_none()),
             // both on by default: PGP wins, as before there was S/MIME
-            smime: draft.smime.or(init.smime_default.filter(|_| init.pgp_default.is_none())),
+            smime: draft
+                .smime
+                .or(init.smime_default.filter(|_| init.pgp_default.is_none())),
             smime_book: init.smime_book.clone(),
             smime_warn: None,
             from_label,
@@ -977,7 +1024,9 @@ impl ComposeView {
         if fresh {
             match view.kind.clone() {
                 ComposeKind::Forward(id) => view.fetch_original_files(id, true, cx),
-                ComposeKind::Reply(id) | ComposeKind::ReplyAll(id) => view.fetch_original_files(id, false, cx),
+                ComposeKind::Reply(id) | ComposeKind::ReplyAll(id) => {
+                    view.fetch_original_files(id, false, cx)
+                }
                 ComposeKind::New => {}
             }
         }
@@ -1004,7 +1053,10 @@ impl ComposeView {
         if let Some(shell) = self.shell.upgrade() {
             let s = shell.read(cx);
             self.suggestions = group_matches(&s.settings.mail.contact_groups, &token);
-            merge_found(&mut self.suggestions, cached_suggestions(&self.store, &token));
+            merge_found(
+                &mut self.suggestions,
+                cached_suggestions(&self.store, &token),
+            );
             let mine = contact_matches(&s.people.list, &token);
             merge_found(&mut self.suggestions, mine);
         } else {
@@ -1174,17 +1226,32 @@ impl ComposeView {
         // a reply all leaves out the other addresses of the account too, but
         // not the one it answers to (a reply on an own mail sent from an alias)
         let all = matches!(self.kind, ComposeKind::ReplyAll(_));
-        let own: Vec<String> = self.senders.iter().map(|s| settings::sender_address(s)).collect();
+        let own: Vec<String> = self
+            .senders
+            .iter()
+            .map(|s| settings::sender_address(s))
+            .collect();
         let mine = |r: &String| all && own.contains(&settings::sender_address(r));
-        let to: Vec<String> =
-            to.into_iter().enumerate().filter(|(i, r)| *i == 0 || !mine(r)).map(|(_, r)| r).collect();
+        let to: Vec<String> = to
+            .into_iter()
+            .enumerate()
+            .filter(|(i, r)| *i == 0 || !mine(r))
+            .map(|(_, r)| r)
+            .collect();
         let cc: Vec<String> = cc.into_iter().filter(|r| !mine(r)).collect();
-        let (to, cc) = (recips::with_names(&to, &self.name_stores), recips::with_names(&cc, &self.name_stores));
+        let (to, cc) = (
+            recips::with_names(&to, &self.name_stores),
+            recips::with_names(&cc, &self.name_stores),
+        );
         let put: Vec<String> = to.iter().chain(&cc).map(|r| recips::key_of(r)).collect();
         let join = |a: Vec<String>, b: &[String]| {
             let mut seen = std::collections::HashSet::new();
             a.into_iter()
-                .chain(b.iter().filter(|r| !replaces.contains(&recips::key_of(r))).cloned())
+                .chain(
+                    b.iter()
+                        .filter(|r| !replaces.contains(&recips::key_of(r)))
+                        .cloned(),
+                )
                 .filter(|r| seen.insert(recips::key_of(r)))
                 .collect::<Vec<_>>()
         };
@@ -1275,7 +1342,8 @@ impl ComposeView {
             // with an alias before goes back to the account then, the server and the
             // imap draft keep a From that is left out
             from: self.from.clone().or_else(|| {
-                (!self.senders.is_empty() && !self.from_label.is_empty()).then(|| self.from_label.clone())
+                (!self.senders.is_empty() && !self.from_label.is_empty())
+                    .then(|| self.from_label.clone())
             }),
             // a picture deleted from the text is no attachment anymore
             attachments: {
@@ -1657,17 +1725,14 @@ impl ComposeView {
         self.busy = true;
         self.saving = true;
         self.status = Some("Saving...".into());
-        let task = self
-            .rt
-            .spawn(async move {
-                // a session that does not answer may not keep the save (and Send) blocked
-                match tokio::time::timeout(SAVE_TIMEOUT, mail::save(&handle, &kind, &draft, dref))
-                    .await
-                {
-                    Ok(r) => r,
-                    Err(_) => Err(anyhow::anyhow!("the server did not answer in time")),
-                }
-            });
+        let task = self.rt.spawn(async move {
+            // a session that does not answer may not keep the save (and Send) blocked
+            match tokio::time::timeout(SAVE_TIMEOUT, mail::save(&handle, &kind, &draft, dref)).await
+            {
+                Ok(r) => r,
+                Err(_) => Err(anyhow::anyhow!("the server did not answer in time")),
+            }
+        });
         cx.spawn_in(window, async move |this, cx| {
             let outcome = match task.await {
                 Ok(r) => r.map_err(|e| format!("{e:#}")),
@@ -1742,7 +1807,7 @@ impl ComposeView {
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // a save that runs does not hold Send: the outbox sends it, with the draft of
         // the save when that one is back before the pictures are done
-        if self.sending || self.send_waits_for_uploads(cx) {
+        if self.sending || self.send_waits_for_uploads(false, cx) {
             return;
         }
         self.refresh_handle(cx);
@@ -1773,7 +1838,8 @@ impl ComposeView {
 
     /// Send without the questions, after Send anyway.
     pub(super) fn send_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sending {
+        // Send anyway comes here direct: also that one waits for files still coming
+        if self.sending || self.send_waits_for_uploads(true, cx) {
             return;
         }
         self.send_warn = None;
@@ -1828,7 +1894,13 @@ impl ComposeView {
         .detach();
     }
 
-    fn queue_baked(&mut self, draft: Draft, failed: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn queue_baked(
+        &mut self,
+        draft: Draft,
+        failed: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if failed > 0 {
             let _ = self.shell.update(cx, |s, cx| {
                 s.notice = Some(no_effect_note(failed, "went"));
@@ -1967,7 +2039,12 @@ impl ComposeView {
                         }),
                     )
                     .child(recip_field::person_row(
-                        &name, &addr, photo, self.scale, i == 0, p,
+                        &name,
+                        &addr,
+                        photo,
+                        self.scale,
+                        i == 0,
+                        p,
                     )),
             );
         }
@@ -1996,7 +2073,11 @@ impl ComposeView {
             .filter(|(_, a)| a.inline_id.is_none())
         {
             files = files.child(
-                chip(format!("{} ({})", a.name, uploads::size_label(a.bytes.len() as u64)))
+                chip(format!(
+                    "{} ({})",
+                    a.name,
+                    uploads::size_label(a.bytes.len() as u64)
+                ))
                 .relative()
                 .children(uploads::server_bar(&a.name, a.bytes.len() as u64, p))
                 .child(
@@ -2110,8 +2191,8 @@ impl ComposeView {
         // the window down to the bottom and scrolls on its own
         // dark mode: a dark page too when the setting says so, only on screen
         let dark_page = p.bg.l < 0.5 && send_bar::dark_page();
-        let popup = self.vars.auto.is_some()
-            || self.mention.as_ref().is_some_and(|m| !m.hits.is_empty());
+        let popup =
+            self.vars.auto.is_some() || self.mention.as_ref().is_some_and(|m| !m.hits.is_empty());
         self.editor.update(cx, |e, cx| {
             e.set_dark(dark_page, cx);
             e.popup_open = popup;
@@ -2136,6 +2217,17 @@ impl ComposeView {
             .border_color(p.border)
             .overflow_y_scrollbar()
             .track_scroll(&self.page.handle)
+            // PgUp and PgDn: the page scrolls and the cursor goes along, like in outlook
+            .on_key_down(cx.listener(|v, ev: &gpui::KeyDownEvent, _, cx| {
+                let m = &ev.keystroke.modifiers;
+                let key = ev.keystroke.key.as_str();
+                if v.preview_on || m.control || m.alt || m.platform {
+                    return;
+                }
+                if v.page_key(key, m.shift, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .when(self.preview_on, |d| d.child(self.preview_panel(&p, cx)))
             .when(!self.preview_on, |d| {
                 let editor = self.editor.clone();
@@ -2191,7 +2283,9 @@ impl ComposeView {
                     })
                     .when(self.remind.show_input, |d| d.child(self.remind_row(&p, cx)))
                     .when(self.show_hyperlink, |d| d.child(self.hyperlink_row(&p, cx)))
-                    .when(self.show_table_form && self.html, |d| d.child(self.table_row(&p, cx)))
+                    .when(self.show_table_form && self.html, |d| {
+                        d.child(self.table_row(&p, cx))
+                    })
                     .when(self.show_link_input, |d| d.child(self.link_row(&p, cx)))
                     .when(has_files, |d| d.child(self.files_row(&p, cx))),
             )
@@ -2229,25 +2323,30 @@ impl ComposeView {
             )
             .children(self.spell_lang_chip(cx))
             .children(self.card_layer(&p, cx))
-            .children(self.card.is_none().then(|| {
-                // the hover card of the to, cc and bcc names, same as in the reader
-                let place = self.hover_place(cx);
-                let shell = self.shell.clone();
-                crate::hover_card::layer(
-                    &place,
-                    &place,
-                    |a, cx| {
-                        shell
-                            .upgrade()
-                            .map(|s| crate::hover_card::known_of(s.read(cx), a))
-                            .unwrap_or_default()
-                    },
-                    self.shell.clone(),
-                    self.scale,
-                    &p,
-                    cx,
-                )
-            }).flatten())
+            .children(
+                self.card
+                    .is_none()
+                    .then(|| {
+                        // the hover card of the to, cc and bcc names, same as in the reader
+                        let place = self.hover_place(cx);
+                        let shell = self.shell.clone();
+                        crate::hover_card::layer(
+                            &place,
+                            &place,
+                            |a, cx| {
+                                shell
+                                    .upgrade()
+                                    .map(|s| crate::hover_card::known_of(s.read(cx), a))
+                                    .unwrap_or_default()
+                            },
+                            self.shell.clone(),
+                            self.scale,
+                            &p,
+                            cx,
+                        )
+                    })
+                    .flatten(),
+            )
             // Esc closes the contact card, also when an input has the focus
             .capture_key_down(cx.listener(|v, ev: &gpui::KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "escape" && v.card.is_some() {
@@ -2257,12 +2356,14 @@ impl ComposeView {
                     cx.stop_propagation();
                 }
             }))
-            .capture_action(cx.listener(|v, _: &gpui_kit::component::input::Escape, _, cx| {
-                if v.card.is_some() {
-                    v.close_card(cx);
-                    cx.stop_propagation();
-                }
-            }));
+            .capture_action(
+                cx.listener(|v, _: &gpui_kit::component::input::Escape, _, cx| {
+                    if v.card.is_some() {
+                        v.close_card(cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            );
         // in the main window: a card with a border on the grey, like outlook
         div()
             .size_full()
@@ -2351,7 +2452,10 @@ impl Shell {
         // an other account in the folder pane is not in the open store, the reply came
         // without subject and without the quote
         let stores: Vec<_> = std::iter::once(self.store.clone())
-            .chain(self.store_for(&from).filter(|s| !std::sync::Arc::ptr_eq(s, &self.store)))
+            .chain(
+                self.store_for(&from)
+                    .filter(|s| !std::sync::Arc::ptr_eq(s, &self.store)),
+            )
             .collect();
         let original = match &kind {
             ComposeKind::New => None,
@@ -2483,7 +2587,11 @@ impl Shell {
             me,
             // only over smtp (imap, pop3, Gmail): outlook sends from the mailbox itself
             senders: if self.is_local_account(&from) {
-                mail_settings.send_from.get(&from).cloned().unwrap_or_default()
+                mail_settings
+                    .send_from
+                    .get(&from)
+                    .cloned()
+                    .unwrap_or_default()
             } else {
                 Vec::new()
             },
@@ -2568,7 +2676,9 @@ impl Render for ComposeView {
         gpui::div()
             .size_full()
             .capture_any_mouse_down(|_, _, _| crate::perf::mark("click"))
-            .on_action(cx.listener(|v, _: &crate::editor::InsertLink, window, cx| v.toggle_link_box(window, cx)))
+            .on_action(cx.listener(|v, _: &crate::editor::InsertLink, window, cx| {
+                v.toggle_link_box(window, cx)
+            }))
             .child(self.render_main(window, cx))
             .child(crate::perf::probe())
             .into_any_element()
@@ -2616,9 +2726,8 @@ fn cached_recipients(
         return (Vec::new(), Vec::new());
     };
     let all = matches!(kind, ComposeKind::ReplyAll(_));
-    let mine = |r: &String| {
-        !me.is_empty() && mail::bare_address(r).unwrap_or(r).eq_ignore_ascii_case(me)
-    };
+    let mine =
+        |r: &String| !me.is_empty() && mail::bare_address(r).unwrap_or(r).eq_ignore_ascii_case(me);
     let sender = match (m.from.trim(), m.from_address.trim()) {
         (_, "") => None,
         ("", a) => Some(a.to_owned()),
@@ -2664,8 +2773,7 @@ mod cached_tests {
     #[test]
     fn reply_all_adds_the_others_without_me() {
         let o = original("Last, First", "lead@x.com");
-        let (to, cc) =
-            cached_recipients(Some(&o), &ComposeKind::ReplyAll("m1".into()), "me@x.com");
+        let (to, cc) = cached_recipients(Some(&o), &ComposeKind::ReplyAll("m1".into()), "me@x.com");
         assert_eq!(to, ["Last, First <lead@x.com>", "Ann <ann@x.com>"]);
         assert_eq!(cc, ["bob@x.com"]);
     }
@@ -2691,7 +2799,10 @@ mod group_tests {
         let few = vec!["Ana <a@x.com>".to_owned(), "b@x.com".to_owned()];
         assert_eq!(group_line(&few), "Ana, b@x.com");
         let many: Vec<String> = (0..6).map(|i| format!("p{i}@x.com")).collect();
-        assert_eq!(group_line(&many), "p0@x.com, p1@x.com, p2@x.com, p3@x.com and 2 more");
+        assert_eq!(
+            group_line(&many),
+            "p0@x.com, p1@x.com, p2@x.com, p3@x.com and 2 more"
+        );
     }
 
     #[test]

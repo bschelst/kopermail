@@ -123,14 +123,16 @@ mod tests {
 
     #[test]
     fn dedupe_stops_at_the_cap_and_counts() {
-        let mut d = Dedupe::default();
-        d.seen = (0..MAX_SEEN as u32)
-            .map(|i| {
-                let mut k = [0u8; 32];
-                k[..4].copy_from_slice(&i.to_le_bytes());
-                k
-            })
-            .collect();
+        let mut d = Dedupe {
+            seen: (0..MAX_SEEN as u32)
+                .map(|i| {
+                    let mut k = [0u8; 32];
+                    k[..4].copy_from_slice(&i.to_le_bytes());
+                    k
+                })
+                .collect(),
+            ..Default::default()
+        };
         let a = b"Message-ID: <x@y>\r\n\r\nbody";
         assert!(d.first(a));
         assert!(d.first(a), "after the cap no dedupe");

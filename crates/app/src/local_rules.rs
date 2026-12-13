@@ -743,7 +743,7 @@ impl Shell {
     /// The rule of the editor into the settings: a new one at the end.
     pub(crate) fn save_local_rule(&mut self, rule: Rule, cx: &mut Context<Self>) {
         if let Err(why) = check_local(&rule) {
-            self.notice = Some(why.into());
+            self.notice = Some(why);
             return;
         }
         let mut kept = from_rule(&rule);

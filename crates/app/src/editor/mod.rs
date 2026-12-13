@@ -6,20 +6,20 @@
 //! fonts, sizes, colours, lists, indent, alignment, links and pictures. The document is
 //! a richtext::Doc, this part does the editing, the keys, the mouse and the ime.
 
-mod element;
-pub mod layout;
-pub mod picfx;
 mod bakecache;
-mod memo;
-mod marker;
-mod mention;
+mod element;
 mod emoticon;
-mod table_ops;
-mod pointer;
+pub mod layout;
+mod marker;
+mod memo;
+mod mention;
 mod pic_resize;
+pub mod picfx;
+mod pointer;
 pub(crate) mod spell_lang;
-pub(crate) use spell_lang::SpellLangPicked;
+mod table_ops;
 pub use marker::PopupKey;
+pub(crate) use spell_lang::SpellLangPicked;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -28,9 +28,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, FocusHandle, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ParentElement as _, Pixels, Point, Render, Styled as _,
-    UTF16Selection, Window, actions, div,
+    Context, FocusHandle, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
+    MouseMoveEvent, ParentElement as _, Pixels, Point, Render, Styled as _, UTF16Selection, Window,
+    actions, div,
 };
 use gpui_kit::component::menu::ContextMenuExt as _;
 use richtext::{Align, Doc, IMAGE_CHAR, ImageFx, Kind, MAX_INDENT, Pos, Style, order};
@@ -135,7 +135,13 @@ impl History {
 fn pictures_in(doc: &Doc, a: Pos, b: Pos) -> Option<Doc> {
     let (a, b) = order(a, b);
     let mut blocks = vec![richtext::Block::default()];
-    for (bi, blk) in doc.blocks.iter().enumerate().take(b.block + 1).skip(a.block) {
+    for (bi, blk) in doc
+        .blocks
+        .iter()
+        .enumerate()
+        .take(b.block + 1)
+        .skip(a.block)
+    {
         let mut at = 0;
         for run in &blk.runs {
             let inside = (bi > a.block || at >= a.offset) && (bi < b.block || at < b.offset);
@@ -291,9 +297,9 @@ pub fn bake_doc(doc: &Doc, pictures: &HashMap<String, Picture>, avail: f32) -> B
             continue;
         };
         let (w, h) = (w.round().max(1.), h.round().max(1.));
-        let baked = pictures.get(&cid).and_then(|pic| {
-            picfx::bake_bytes(&pic.image.bytes, &fx, w, h, picfx::SEND_RATIO)
-        });
+        let baked = pictures
+            .get(&cid)
+            .and_then(|pic| picfx::bake_bytes(&pic.image.bytes, &fx, w, h, picfx::SEND_RATIO));
         match baked {
             Some(b) => {
                 // its own id: the same picture can be in the text twice, once plain
@@ -594,7 +600,12 @@ impl RichEditor {
     /// The display size of a picture: the size it gets in the editor at this width.
     pub fn picture_size(&self, cid: &str, fx: Option<&ImageFx>) -> Option<(f32, f32)> {
         let pic = self.pictures.get(cid)?;
-        Some(picfx::image_size(pic.width, pic.height, fx, self.text_width()))
+        Some(picfx::image_size(
+            pic.width,
+            pic.height,
+            fx,
+            self.text_width(),
+        ))
     }
 
     /// width for the text at the last paint, a sane mail width before that
@@ -627,7 +638,11 @@ impl RichEditor {
             }
             return;
         };
-        tracing::debug!(jobs = self.baked.borrow().jobs, w = key.2, "picture effect bake job");
+        tracing::debug!(
+            jobs = self.baked.borrow().jobs,
+            w = key.2,
+            "picture effect bake job"
+        );
         let bytes = pic.image.bytes.clone();
         let (_, fx, w, h) = key.clone();
         let job = cx.background_executor().spawn(async move {
@@ -1034,6 +1049,26 @@ impl RichEditor {
         self.goal_x = Some(goal);
     }
 
+    /// PgUp, PgDn (shift: select): the cursor a page further, `step` is the height of
+    /// the page that shows the text. On the first or last page: to the start or end
+    pub fn page(&mut self, down: bool, extend: bool, step: Pixels, cx: &mut Context<Self>) {
+        let head = self.head;
+        let goal = self
+            .goal_x
+            .or_else(|| self.layout_do(|l| l.caret(head).map(|c| c.0.x)));
+        let Some(goal) = goal else { return };
+        let target = match self.layout_do(|l| l.page(head, goal, down, step)) {
+            Some(p) if p != head => p,
+            // no line further: to the very start or end. Stuck for a other reason
+            // (a odd table): stay, never a jump to the end of the mail
+            _ if self.layout_do(|l| l.vertical(head, goal, down)).is_some() => return,
+            _ if down => self.doc.end(),
+            _ => Pos::default(),
+        };
+        self.set_cursor(target, extend, cx);
+        self.goal_x = Some(goal);
+    }
+
     fn home_end(&mut self, end: bool, extend: bool, cx: &mut Context<Self>) {
         let head = self.head;
         let line = self.layout_do(|l| l.line_bounds(head));
@@ -1173,9 +1208,7 @@ impl RichEditor {
         if let Some(r) = spell
             .misspelled_in(&text, self.spell_lang.as_deref())
             .into_iter()
-            .find(|r| {
-                p.offset >= r.start && p.offset <= r.end && mention::outside_links(r, &links)
-            })
+            .find(|r| p.offset >= r.start && p.offset <= r.end && mention::outside_links(r, &links))
         {
             self.anchor = Pos {
                 block: p.block,
@@ -1496,8 +1529,13 @@ impl Render for RichEditor {
                             (e.spell_word.clone(), e.spell_lang.clone(), e.in_table())
                         })
                         .unwrap_or_default();
-                    let menu = spell_menu(menu, &this, word.as_deref(), lang.as_deref(), window, cx);
-                    if cell { table_ops::table_menu(menu, &this) } else { menu }
+                    let menu =
+                        spell_menu(menu, &this, word.as_deref(), lang.as_deref(), window, cx);
+                    if cell {
+                        table_ops::table_menu(menu, &this)
+                    } else {
+                        menu
+                    }
                 }
             })
     }
@@ -1528,20 +1566,23 @@ fn spell_menu(
             }));
         }
         let (e, w) = (this.clone(), word.to_owned());
-        menu = menu
-            .item(
-                PopupMenuItem::new("Add to dictionary").icon(gpui_kit::assets::IconName::BookPlus).on_click(move |_, _, cx| {
+        menu = menu.item(
+            PopupMenuItem::new("Add to dictionary")
+                .icon(gpui_kit::assets::IconName::BookPlus)
+                .on_click(move |_, _, cx| {
                     crate::spell::add_own(&w);
                     let _ = e.update(cx, |_, cx| cx.notify());
                 }),
-            );
+        );
         menu = spell_lang::language_submenu(menu, this, lang, &spell, window, cx).separator();
     }
     let item = |label: &'static str, icon: gpui_kit::assets::IconName, c: ClipCmd| {
         let e = this.clone();
-        PopupMenuItem::new(label).icon(icon).on_click(move |_, window, cx| {
-            let _ = e.update(cx, |ed, cx| ed.clipboard_cmd(c, window, cx));
-        })
+        PopupMenuItem::new(label)
+            .icon(icon)
+            .on_click(move |_, window, cx| {
+                let _ = e.update(cx, |ed, cx| ed.clipboard_cmd(c, window, cx));
+            })
     };
     use gpui_kit::assets::IconName;
     menu.item(item("Cut", IconName::Scissors, ClipCmd::Cut))
@@ -1655,7 +1696,10 @@ mod tests {
             "{}",
             mail.html
         );
-        assert!(mail.html.contains("<img src=\"cid:p1\" width=\"100\" height=\"50\""));
+        assert!(
+            mail.html
+                .contains("<img src=\"cid:p1\" width=\"100\" height=\"50\"")
+        );
         assert!(!mail.html.contains("data-kfx"));
         assert!(mail.used.contains("p1") && mail.used.contains(cid));
     }

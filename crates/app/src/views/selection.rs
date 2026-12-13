@@ -22,7 +22,9 @@ fn letter_width(c: char) -> f32 {
         'i' | 'j' | 'l' => 222,
         '\'' => 191,
         '|' => 260,
-        ' ' | '\u{a0}' | '!' | ',' | '.' | '/' | ':' | ';' | 'I' | '[' | '\\' | ']' | 'f' | 't' => 278,
+        ' ' | '\u{a0}' | '!' | ',' | '.' | '/' | ':' | ';' | 'I' | '[' | '\\' | ']' | 'f' | 't' => {
+            278
+        }
         '(' | ')' | '-' | '`' | 'r' | '{' | '}' => 333,
         '"' => 355,
         '*' => 389,
@@ -38,9 +40,16 @@ fn letter_width(c: char) -> f32 {
         'W' => 944,
         '@' => 1015,
         // zero width and combining
-        '\u{ad}' | '\u{300}'..='\u{36f}' | '\u{200b}'..='\u{200f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' => 0,
+        '\u{ad}'
+        | '\u{300}'..='\u{36f}'
+        | '\u{200b}'..='\u{200f}'
+        | '\u{fe00}'..='\u{fe0f}'
+        | '\u{feff}' => 0,
         // cjk and emoji
-        '\u{1100}'..='\u{115f}' | '\u{2e80}'..='\u{d7ff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ff60}'
+        '\u{1100}'..='\u{115f}'
+        | '\u{2e80}'..='\u{d7ff}'
+        | '\u{f900}'..='\u{faff}'
+        | '\u{ff00}'..='\u{ff60}'
         | '\u{1f000}'..='\u{3ffff}' => 1000,
         c if c.is_uppercase() => 690,
         _ => 556,
@@ -96,8 +105,14 @@ pub fn expand(texts: &[TextBox], x: f32, y: f32, clicks: usize) -> Option<(Spot,
     if !cs.get(at).copied().is_some_and(is_word) {
         return Some(((i, at), (i, at + 1)));
     }
-    let start = cs[..at].iter().rposition(|&c| !is_word(c)).map_or(0, |p| p + 1);
-    let end = cs[at..].iter().position(|&c| !is_word(c)).map_or(cs.len(), |p| at + p);
+    let start = cs[..at]
+        .iter()
+        .rposition(|&c| !is_word(c))
+        .map_or(0, |p| p + 1);
+    let end = cs[at..]
+        .iter()
+        .position(|&c| !is_word(c))
+        .map_or(cs.len(), |p| at + p);
     Some(((i, start), (i, end)))
 }
 
@@ -342,16 +357,25 @@ mod tests {
         // the line of a real mail, as Arial draws it at 15 px: the word is at 74.5-202
         let line = "Message: \"nndw08789app229\" has been up for \"476.0\" seconds, so it rebooted in the last";
         let t = tb(0., 0., 596., line);
-        let ((i, s), (_, e)) = expand(&[t.clone()], 100., 5., 2).unwrap();
+        let ((i, s), (_, e)) = expand(std::slice::from_ref(&t), 100., 5., 2).unwrap();
         let word: String = line.chars().skip(s).take(e - s).collect();
         assert_eq!((i, word.as_str()), (0, "nndw08789app229"));
         let (x, _, w, _) = highlight(&t, s, e);
-        assert!((x - 74.5).abs() < 2. && (x + w - 202.).abs() < 2., "{x} {w}");
+        assert!(
+            (x - 74.5).abs() < 2. && (x + w - 202.).abs() < 2.,
+            "{x} {w}"
+        );
         // a code font stays evenly cut
-        let code = TextBox { mono: true, ..tb(0., 0., 60., "il mWw") };
+        let code = TextBox {
+            mono: true,
+            ..tb(0., 0., 60., "il mWw")
+        };
         assert_eq!(cuts(&code), vec![0., 10., 20., 30., 40., 50., 60.]);
         // odd sizes: no panic
-        assert_eq!(highlight(&tb(5., 0., 0., "\u{200b}"), 0, 9), (5., 0., 1., 10.));
+        assert_eq!(
+            highlight(&tb(5., 0., 0., "\u{200b}"), 0, 9),
+            (5., 0., 1., 10.)
+        );
     }
 
     #[test]
