@@ -712,8 +712,14 @@ async fn start_attached(
     }
 }
 
+/// The first answer of a fresh browser can take long: on a managed windows pc the
+/// security scan held edge 15-30 s before it even started (the normal 30 s ran out)
+const FIRST_ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
+
 async fn attach_page(cdp: &Cdp) -> Result<(String, String)> {
-    let targets = cdp.call("Target.getTargets", json!({}), None).await?;
+    let targets = cdp
+        .call_with_timeout("Target.getTargets", json!({}), None, FIRST_ANSWER_TIMEOUT)
+        .await?;
     let target_id = targets["targetInfos"]
         .as_array()
         // "app" too: the sign-in window is started as an app window
