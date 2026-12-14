@@ -7,9 +7,9 @@
 //! with a user and password, and then drives the browser here over its devtools pipe.
 
 mod autostart;
-mod self_update;
 mod cli;
 mod icon;
+mod self_update;
 mod setup;
 mod tray;
 

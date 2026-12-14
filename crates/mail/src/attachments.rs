@@ -133,14 +133,70 @@ pub async fn inline_images(
     message_id: &str,
     list: &[AttachmentInfo],
 ) -> Vec<(String, String)> {
-    inline_files(api, message_id, list)
-        .await
-        .into_iter()
+    data_urls(&inline_files(api, message_id, list).await)
+}
+
+/// The pictures as (cid, data url), for the html renderer.
+pub fn data_urls(files: &[InlineFile]) -> Vec<(String, String)> {
+    files
+        .iter()
         .map(|f| {
             let b64 = base64::engine::general_purpose::STANDARD.encode(&f.bytes);
-            (f.cid, format!("data:{};base64,{b64}", f.content_type))
+            (f.cid.clone(), format!("data:{};base64,{b64}", f.content_type))
         })
         .collect()
+}
+
+/// How many mails the pictures are kept of, in memory only.
+const RECENT_MAILS: usize = 4;
+
+/// (mail id, its attachment list, its pictures as (cid, bytes))
+type Recent = (String, Vec<AttachmentInfo>, Vec<(String, Vec<u8>)>);
+
+/// The pictures the reader got lately. A reply right after needs them again, over a
+/// slow connection that was a second 40 s wait (24 s for the list alone was seen).
+static RECENT: std::sync::Mutex<Vec<Recent>> = std::sync::Mutex::new(Vec::new());
+
+/// The pictures of one mail that are kept at most, a bigger mail is not kept.
+const RECENT_MAIL_BYTES: usize = 8 * 1024 * 1024;
+/// All kept pictures together at most, the oldest mail goes first.
+const RECENT_TOTAL_BYTES: usize = 16 * 1024 * 1024;
+
+fn recent_bytes(e: &Recent) -> usize {
+    e.2.iter().map(|(_, b)| b.len()).sum()
+}
+
+/// Keep the list and pictures of a mail the reader just fetched.
+pub fn remember_pictures(message_id: &str, list: &[AttachmentInfo], files: &[InlineFile]) {
+    let Ok(mut r) = RECENT.lock() else {
+        return;
+    };
+    r.retain(|e| e.0 != message_id);
+    let size: usize = files.iter().map(|f| f.bytes.len()).sum();
+    if size > RECENT_MAIL_BYTES {
+        // a reply on it fetches them again, better than 25 MB kept in memory
+        return;
+    }
+    let pics = files.iter().map(|f| (f.cid.clone(), f.bytes.clone())).collect();
+    r.push((message_id.to_owned(), list.to_vec(), pics));
+    while r.len() > RECENT_MAILS || r.iter().map(recent_bytes).sum::<usize>() > RECENT_TOTAL_BYTES {
+        r.remove(0);
+    }
+}
+
+/// An account goes (or is locked): its pictures may not stay in memory.
+pub fn forget_pictures() {
+    if let Ok(mut r) = RECENT.lock() {
+        r.clear();
+    }
+}
+
+/// The list and the pictures (cid, bytes) the reader kept of a mail, if any.
+pub fn recall_pictures(message_id: &str) -> Option<(Vec<AttachmentInfo>, Vec<(String, Vec<u8>)>)> {
+    let r = RECENT.lock().ok()?;
+    r.iter()
+        .find(|e| e.0 == message_id)
+        .map(|e| (e.1.clone(), e.2.clone()))
 }
 
 /// A picture in the body of a mail, with its bytes (for a reply: shown in the quote and
@@ -357,6 +413,28 @@ mod tests {
             ..l[0].clone()
         };
         assert!(block_on(download(&api, "m", &big)).is_err());
+    }
+
+    #[test]
+    fn the_reader_pictures_come_back_for_a_reply_last_few_only() {
+        let pic = |cid: &str| InlineFile {
+            cid: cid.into(),
+            name: "logo.png".into(),
+            content_type: "image/png".into(),
+            bytes: vec![1, 2, 3],
+        };
+        remember_pictures("keep-a", &[], &[pic("c1")]);
+        let (list, pics) = recall_pictures("keep-a").unwrap();
+        assert!(list.is_empty());
+        assert_eq!(pics, vec![("c1".to_owned(), vec![1, 2, 3])]);
+        // a newer fetch of the same mail replaces the old one
+        remember_pictures("keep-a", &[], &[pic("c2")]);
+        assert_eq!(recall_pictures("keep-a").unwrap().1[0].0, "c2");
+        for i in 0..RECENT_MAILS {
+            remember_pictures(&format!("keep-other-{i}"), &[], &[]);
+        }
+        assert!(recall_pictures("keep-a").is_none());
+        assert!(recall_pictures("never-seen").is_none());
     }
 
     #[test]

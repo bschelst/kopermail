@@ -9,9 +9,9 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail};
+use argon2::Argon2;
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher as _, PasswordVerifier as _, SaltString};
-use argon2::Argon2;
 use serde::{Deserialize, Serialize};
 use session::remote::proto::{MAX_PASSWORD, MIN_PASSWORD, valid_user};
 
@@ -50,8 +50,11 @@ pub fn hash_password(pass: &str) -> Result<String> {
 }
 
 fn verify_hash(pass: &str, hash: &str) -> bool {
-    PasswordHash::new(hash)
-        .is_ok_and(|h| Argon2::default().verify_password(pass.as_bytes(), &h).is_ok())
+    PasswordHash::new(hash).is_ok_and(|h| {
+        Argon2::default()
+            .verify_password(pass.as_bytes(), &h)
+            .is_ok()
+    })
 }
 
 /// A hash of a random password, checked for a user that does not exist: a unknown name

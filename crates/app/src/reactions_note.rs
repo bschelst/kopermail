@@ -276,6 +276,7 @@ impl Shell {
             text
         };
         let mut note = notify_rust::Notification::new();
+        crate::note_icon::apply(&mut note);
         note.appname(settings::DISPLAY_NAME).summary(&body);
         if n.sound {
             note.sound_name(::settings::sound_for_os(&n.sound_name));

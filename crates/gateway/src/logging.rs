@@ -37,7 +37,13 @@ impl Rolling {
     fn open(path: PathBuf, max: u64, keep: usize) -> std::io::Result<Self> {
         let file = OpenOptions::new().create(true).append(true).open(&path)?;
         let size = file.metadata().map(|m| m.len()).unwrap_or(0);
-        let mut me = Self { path, max, keep, file, size };
+        let mut me = Self {
+            path,
+            max,
+            keep,
+            file,
+            size,
+        };
         if me.size >= me.max {
             me.roll()?;
         }
@@ -65,7 +71,10 @@ impl Rolling {
         }
         std::fs::rename(&self.path, self.numbered(1))?;
         // the logs dir is private already (private_dir in init), the new file sits in it
-        self.file = OpenOptions::new().create(true).append(true).open(&self.path)?;
+        self.file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)?;
         self.size = 0;
         Ok(())
     }
@@ -122,8 +131,8 @@ pub fn init(logs: &Path, to_stderr: bool) -> Result<()> {
     // the .old of earlier versions, the numbered files took its place
     let _ = std::fs::remove_file(logs.join("gateway.log.old"));
     let file = Rolling::open(logs.join("gateway.log"), MAX_LOG, KEEP)?;
-    let filter = EnvFilter::try_from_env("KOPERMAIL_GATEWAY_LOG")
-        .unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter =
+        EnvFilter::try_from_env("KOPERMAIL_GATEWAY_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
     let file_layer = tracing_subscriber::fmt::layer()
         .with_ansi(false)
         .with_target(false)
@@ -185,7 +194,13 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            ["gateway.log", "gateway.log.1", "gateway.log.2", "gateway.log.3", "gateway.log.4"]
+            [
+                "gateway.log",
+                "gateway.log.1",
+                "gateway.log.2",
+                "gateway.log.3",
+                "gateway.log.4"
+            ]
         );
         for n in &names {
             let len = std::fs::metadata(dir.join(n)).unwrap().len();

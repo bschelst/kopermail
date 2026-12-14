@@ -158,9 +158,21 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let e = self.invites.get(mail)?.event.as_ref()?;
-        let mut info = v_flex().gap_1().min_w_0().child(
+        let gone = e.is_cancelled;
+        // a canceled meeting: a red label on top, the time struck through and grey
+        let mut info = v_flex().gap_1().min_w_0().flex_1().when(gone, |v| {
+            v.child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.danger)
+                    .child("Canceled"),
+            )
+        });
+        info = info.child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
+                .when(gone, |d| d.line_through().text_color(p.muted))
                 .child(SharedString::from(when_text(e))),
         );
         if !e.location.is_empty() {
@@ -179,9 +191,49 @@ impl Shell {
                     .child(format!("Organizer: {}", e.organizer)),
             );
         }
-        let mut buttons = h_flex().gap_2().flex_wrap();
+        let tone = if gone { p.danger } else { p.accent };
+        let buttons = self.invite_buttons(mail, e, p, cx);
+        Some(
+            h_flex()
+                .items_stretch()
+                .border_1()
+                .border_color(p.border)
+                .rounded_md()
+                .overflow_hidden()
+                .bg(p.raised)
+                // a small stripe on the left in the colour of the state
+                .child(div().flex_none().w(gpui::px(3.)).bg(tone))
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_3()
+                        .p_3()
+                        .items_start()
+                        .child(div().pt(gpui::px(2.)).text_color(tone).child(IconName::Calendar))
+                        // the buttons under the text, not under the icon
+                        .child(info.child(buttons)),
+                ),
+        )
+    }
+
+    /// Answer, join and calendar buttons of the card. A canceled meeting only gets
+    /// remove and show, joining it has no sense anymore.
+    fn invite_buttons(&self, mail: &str, e: &Event, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let mut buttons = h_flex().gap_2().flex_wrap().pt_2();
         if e.is_cancelled {
-            buttons = buttons.child(div().text_color(p.danger).child("This meeting is canceled"));
+            if !e.id.is_empty() {
+                let ev = e.clone();
+                buttons = buttons.child(
+                    Button::new("inv-remove")
+                        .outline()
+                        .icon(IconName::Trash)
+                        .label("Remove from calendar")
+                        .small()
+                        .tooltip("The organizer canceled it, take it out of your calendar")
+                        .on_click(cx.listener(move |this, _, _, cx| this.cal_delete(&ev, cx))),
+                );
+            }
         } else if e.id.is_empty() {
             // times out of the mail itself, there is no calendar item to answer on
             buttons = buttons.child(
@@ -219,7 +271,7 @@ impl Shell {
                 );
             }
         }
-        if let Some(url) = e.online_meeting_url.clone() {
+        if let Some(url) = e.online_meeting_url.clone().filter(|_| !e.is_cancelled) {
             buttons = buttons.child(
                 Button::new("inv-join")
                     .outline()
@@ -241,23 +293,7 @@ impl Shell {
                 .tooltip("Open this meeting in the calendar")
                 .on_click(cx.listener(move |this, _, _, cx| this.invite_in_calendar(&m, cx))),
         );
-        Some(
-            v_flex()
-                .gap_3()
-                .p_3()
-                .border_1()
-                .border_color(p.border)
-                .rounded_md()
-                .bg(p.raised)
-                .child(
-                    h_flex()
-                        .gap_3()
-                        .items_start()
-                        .child(div().text_color(p.accent).child(IconName::Calendar))
-                        .child(info),
-                )
-                .child(buttons),
-        )
+        buttons
     }
 
     /// The warning on top of a mail whose sender the server could not verify.

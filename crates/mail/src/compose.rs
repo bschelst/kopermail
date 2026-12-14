@@ -172,6 +172,18 @@ pub struct Draft {
     pub from: Option<String>,
     /// "Remind me if no reply": unix seconds, kept on this computer only, never sent
     pub remind_at: Option<i64>,
+    /// Send was pressed before the files of the original were in: the outbox gets them
+    /// right before it sends, the compose closed at once. Never sent, never saved
+    pub originals: Option<OriginalFiles>,
+}
+
+/// The original mail a reply or forward still needs its files of.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct OriginalFiles {
+    pub message_id: String,
+    /// a forward takes the attachments too, a reply only the pictures in the text
+    pub files_too: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

@@ -114,7 +114,10 @@ pub fn run(items: Vec<String>) -> Result<()> {
         "serve" => serve(paths, args),
         "fingerprint" => {
             args.done()?;
-            println!("{}", crate::tls::fingerprint(&paths).context("run `init` first")?);
+            println!(
+                "{}",
+                crate::tls::fingerprint(&paths).context("run `init` first")?
+            );
             Ok(())
         }
         "user" => user(&paths, args),
@@ -122,7 +125,11 @@ pub fn run(items: Vec<String>) -> Result<()> {
         "config" => {
             args.done()?;
             let cfg = Config::load(&paths.config())?;
-            println!("# {}\n{}", paths.config().display(), toml::to_string_pretty(&cfg)?);
+            println!(
+                "# {}\n{}",
+                paths.config().display(),
+                toml::to_string_pretty(&cfg)?
+            );
             Ok(())
         }
         "help" | "--help" | "-h" => {
@@ -198,16 +205,25 @@ fn init(paths: &Paths, mut args: Args) -> Result<()> {
     println!("{}", remote_line(cfg.remote_allowed()));
     println!(
         "certificate:  {}",
-        if made { "made now" } else { "kept the existing one" }
+        if made {
+            "made now"
+        } else {
+            "kept the existing one"
+        }
     );
     println!("fingerprint:  {fp}");
-    println!("both also in: {} (tray: Show connection details)", done.details.display());
+    println!(
+        "both also in: {} (tray: Show connection details)",
+        done.details.display()
+    );
     if cfg.listen == DEFAULT_LISTEN {
         println!("\nNote: 127.0.0.1 is only this machine. For a vm use its host-only ip:");
         println!("  kopermail-gateway init --listen 192.168.122.10:9443");
     } else if cfg!(windows) {
         let port = cfg.listen_addr()?.port();
-        println!("\nThe windows firewall blocks the port at first. Allow it once, in a admin PowerShell:");
+        println!(
+            "\nThe windows firewall blocks the port at first. Allow it once, in a admin PowerShell:"
+        );
         println!(
             "  New-NetFirewallRule -DisplayName kopermail-gateway -Direction Inbound -Protocol TCP -LocalPort {port} -Action Allow"
         );
@@ -243,7 +259,11 @@ fn migrate_config(paths: &Paths, cfg: &mut Config) {
     match cfg.save(&paths.config()) {
         Ok(()) => tracing::info!(
             "gateway.toml: added allow_remote = {on} ({})",
-            if on { "it listened on the network already" } else { "only this machine" }
+            if on {
+                "it listened on the network already"
+            } else {
+                "only this machine"
+            }
         ),
         Err(e) => tracing::warn!("could not add allow_remote to gateway.toml: {e:#}"),
     }
@@ -265,7 +285,9 @@ fn read_password(from_stdin: bool) -> Result<String> {
 }
 
 fn user(paths: &Paths, mut args: Args) -> Result<()> {
-    let action = args.next().context("user add|passwd|remove NAME, or user list")?;
+    let action = args
+        .next()
+        .context("user add|passwd|remove NAME, or user list")?;
     let mut users = Users::load(&paths.users())?;
     match action.as_str() {
         "list" => {
@@ -290,7 +312,11 @@ fn user(paths: &Paths, mut args: Args) -> Result<()> {
                 bail!("no user {name}");
             }
             let pass = read_password(stdin)?;
-            let mode = if action == "add" { UserMode::Add } else { UserMode::Passwd };
+            let mode = if action == "add" {
+                UserMode::Add
+            } else {
+                UserMode::Passwd
+            };
             crate::setup::apply::save_user(paths, &name, &pass, mode)?;
             println!("{name}: password saved (only a hash is kept)");
             return Ok(());
@@ -301,7 +327,10 @@ fn user(paths: &Paths, mut args: Args) -> Result<()> {
             if !users.remove(&name) {
                 bail!("no user {name}");
             }
-            println!("{name} removed; its browser profiles stay in {}", paths.profiles().display());
+            println!(
+                "{name} removed; its browser profiles stay in {}",
+                paths.profiles().display()
+            );
         }
         other => bail!("unknown user command \"{other}\""),
     }
@@ -356,7 +385,9 @@ fn serve(paths: Paths, mut args: Args) -> Result<()> {
         // a old setup that gave the network ip as flag keeps working; a file that
         // says allow_remote = false still wins
         if was_old {
-            cfg.allow_remote = Some(cfg.remote_allowed() || cfg.listen_addr().is_ok_and(|a| !a.ip().is_loopback()));
+            cfg.allow_remote = Some(
+                cfg.remote_allowed() || cfg.listen_addr().is_ok_and(|a| !a.ip().is_loopback()),
+            );
         }
     }
     if let Some(b) = browser {
@@ -466,13 +497,23 @@ mod tests {
         let d = dir.path().display().to_string();
         let paths = Paths::new(Some(dir.path().to_path_buf())).unwrap();
         // the vm setup: init with its network ip, then serve must accept it
-        run(vec!["--data-dir".into(), d.clone(), "init".into(), "--listen".into(), "100.64.1.2:9443".into()]).unwrap();
+        run(vec![
+            "--data-dir".into(),
+            d.clone(),
+            "init".into(),
+            "--listen".into(),
+            "100.64.1.2:9443".into(),
+        ])
+        .unwrap();
         let cfg = Config::load(&paths.config()).unwrap();
         assert_eq!(cfg.allow_remote, Some(true));
         cfg.check_bind(&paths.config()).unwrap();
         // a plain init again keeps it
         run(vec!["--data-dir".into(), d, "init".into()]).unwrap();
-        assert_eq!(Config::load(&paths.config()).unwrap().allow_remote, Some(true));
+        assert_eq!(
+            Config::load(&paths.config()).unwrap().allow_remote,
+            Some(true)
+        );
     }
 
     #[test]

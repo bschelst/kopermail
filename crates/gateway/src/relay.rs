@@ -5,8 +5,9 @@
 //! Copy the devtools messages between the TLS connection and the browser pipes. What
 //! kopermail sends is checked one message at a time (guard.rs); what the browser sends
 //! goes back as it is, never parsed (screenshots of many MB).
-//! Memory per connection is bounded: CHUNK bytes per buffer, CHANNEL chunks in flight,
-//! one message from kopermail of at most MAX_MESSAGE.
+//! Memory per connection is bounded: CHUNK bytes per buffer, CHANNEL chunks in flight
+//! to kopermail, BROWSER_QUEUE whole messages to the browser, one message from kopermail
+//! of at most MAX_MESSAGE.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -21,6 +22,12 @@ use crate::traffic::Meter;
 
 const CHUNK: usize = 64 * 1024;
 const CHANNEL: usize = 16;
+/// whole messages to the browser, each up to MAX_MESSAGE: 16 of them was 1.5 GB on a phone
+const BROWSER_QUEUE: usize = 2;
+/// a browser that took no message for this long is frozen (webview of a locked phone).
+/// The connection ends then: waiting for ever also hid a kopermail that went away, and
+/// its session place stayed busy
+const BROWSER_STALL: Duration = Duration::from_secs(120);
 /// a mail with big attachments goes out in one Runtime.evaluate, the same cap as the
 /// reader in session
 const MAX_MESSAGE: usize = 96 * 1024 * 1024;
@@ -30,6 +37,8 @@ const EXIT_GRACE: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ended {
     BrowserClosed,
+    /// the browser took nothing for BROWSER_STALL
+    BrowserStalled,
     ClientClosed,
     /// kopermail sent something that is no devtools command
     Refused,
@@ -74,7 +83,11 @@ fn spawn_pipe_writer(
         .name("gateway-pipe-out".into())
         .spawn(move || {
             while let Some(chunk) = for_browser.blocking_recv() {
-                if pipe_w.write_all(&chunk).and_then(|()| pipe_w.flush()).is_err() {
+                if pipe_w
+                    .write_all(&chunk)
+                    .and_then(|()| pipe_w.flush())
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -109,8 +122,16 @@ async fn client_to_browser<R: AsyncRead + Unpin>(
                 Action::Forward => {
                     msg.push(0);
                     let frame = std::mem::take(&mut msg);
-                    if to_browser.send(frame).await.is_err() {
-                        return Ended::BrowserClosed;
+                    match tokio::time::timeout(BROWSER_STALL, to_browser.send(frame)).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(_)) => return Ended::BrowserClosed,
+                        Err(_) => {
+                            tracing::warn!(
+                                "closing the connection: the browser took nothing for {} s",
+                                BROWSER_STALL.as_secs()
+                            );
+                            return Ended::BrowserStalled;
+                        }
                     }
                 }
                 Action::Refuse { answer, reason } => {
@@ -212,7 +233,10 @@ where
 /// to the browser at the end, when the browser did not close itself.
 async fn relay_pipes<S>(
     stream: S,
-    (pipe_r, pipe_w): (Box<dyn std::io::Read + Send>, Box<dyn std::io::Write + Send>),
+    (pipe_r, pipe_w): (
+        Box<dyn std::io::Read + Send>,
+        Box<dyn std::io::Write + Send>,
+    ),
     mut stop: watch::Receiver<bool>,
     (meter, paused): (&Meter, &AtomicBool),
     close: Option<Vec<u8>>,
@@ -222,7 +246,7 @@ where
 {
     let (net_r, mut net_w) = tokio::io::split(stream);
     let (to_net, mut from_browser) = mpsc::channel::<Vec<u8>>(CHANNEL);
-    let (to_browser, for_browser) = mpsc::channel::<Vec<u8>>(CHANNEL);
+    let (to_browser, for_browser) = mpsc::channel::<Vec<u8>>(BROWSER_QUEUE);
     let (answer_tx, mut answer_rx) = mpsc::channel::<Vec<u8>>(CHANNEL);
 
     // the pipes are plain blocking handles (unix fds, windows anonymous pipes, the
@@ -276,7 +300,10 @@ mod tests {
         assert!(answer.starts_with(b"{") && answer.ends_with(b"\0"));
         client.write_all(b"garbage\0").await.unwrap();
         assert_eq!(task.await.unwrap(), Ended::Refused);
-        assert!(browser_rx.try_recv().is_err(), "nothing else reached the browser");
+        assert!(
+            browser_rx.try_recv().is_err(),
+            "nothing else reached the browser"
+        );
         // every byte from kopermail is counted, also the refused ones
         let counted = meter.snapshot_in();
         assert_eq!(counted, 45 + 48 + 8, "{counted}");
@@ -293,13 +320,22 @@ mod tests {
         let task = tokio::spawn(async move {
             client_to_browser(server, &to_browser, &answer_tx, &Meter::default(), &p).await
         });
-        client.write_all(b"{\"id\":1,\"method\":\"Page.enable\"}\0").await.unwrap();
+        client
+            .write_all(b"{\"id\":1,\"method\":\"Page.enable\"}\0")
+            .await
+            .unwrap();
         let answer = answer_rx.recv().await.unwrap();
         assert!(String::from_utf8_lossy(&answer).contains("paused"));
         assert!(browser_rx.try_recv().is_err());
         paused.store(false, Ordering::Relaxed);
-        client.write_all(b"{\"id\":2,\"method\":\"Page.enable\"}\0").await.unwrap();
-        assert_eq!(browser_rx.recv().await.unwrap(), b"{\"id\":2,\"method\":\"Page.enable\"}\0");
+        client
+            .write_all(b"{\"id\":2,\"method\":\"Page.enable\"}\0")
+            .await
+            .unwrap();
+        assert_eq!(
+            browser_rx.recv().await.unwrap(),
+            b"{\"id\":2,\"method\":\"Page.enable\"}\0"
+        );
         drop(client);
         assert_eq!(task.await.unwrap(), Ended::ClientClosed);
     }
@@ -312,7 +348,13 @@ mod tests {
         // half a browser message is out, the answer comes, then the rest
         to_net.send(b"{\"a\":".to_vec()).await.unwrap();
         let writer = tokio::spawn(async move {
-            browser_to_client(&mut net_w, &mut from_browser, &mut answer_rx, &Meter::default()).await
+            browser_to_client(
+                &mut net_w,
+                &mut from_browser,
+                &mut answer_rx,
+                &Meter::default(),
+            )
+            .await
         });
         tokio::time::sleep(Duration::from_millis(20)).await;
         answer_tx.send(b"ANSWER\0".to_vec()).await.unwrap();
@@ -323,7 +365,11 @@ mod tests {
         let mut got = Vec::new();
         client.read_to_end(&mut got).await.unwrap();
         // the answer is either after the whole message or not written at all: never inside
-        assert!(got.starts_with(b"{\"a\":1}\0"), "{:?}", String::from_utf8_lossy(&got));
+        assert!(
+            got.starts_with(b"{\"a\":1}\0"),
+            "{:?}",
+            String::from_utf8_lossy(&got)
+        );
     }
 
     /// a fake WebView on a unix socket pair: it answers every command with its id
@@ -349,9 +395,14 @@ mod tests {
                 webview.read_exact(&mut mask).unwrap();
                 let mut p = vec![0u8; len];
                 webview.read_exact(&mut p).unwrap();
-                p.iter_mut().enumerate().for_each(|(i, b)| *b ^= mask[i & 3]);
+                p.iter_mut()
+                    .enumerate()
+                    .for_each(|(i, b)| *b ^= mask[i & 3]);
                 let text = String::from_utf8(p).unwrap();
-                let answer = format!("{{\"id\":{},\"result\":{{}}}}", &text[6..text.find(',').unwrap()]);
+                let answer = format!(
+                    "{{\"id\":{},\"result\":{{}}}}",
+                    &text[6..text.find(',').unwrap()]
+                );
                 let mut f = vec![0x81, answer.len() as u8];
                 f.extend_from_slice(answer.as_bytes());
                 webview.write_all(&f).unwrap();
@@ -361,7 +412,10 @@ mod tests {
         let reader = ours.try_clone().unwrap();
         let closer = ours.try_clone().unwrap();
         let devtools = Devtools {
-            pipes: (Box::new(WsReader::new(reader)), Box::new(WsWriter::new(ours))),
+            pipes: (
+                Box::new(WsReader::new(reader)),
+                Box::new(WsWriter::new(ours)),
+            ),
             closer: Box::new(move || {
                 let _ = closer.shutdown(std::net::Shutdown::Both);
             }),
@@ -369,11 +423,26 @@ mod tests {
         let (mut client, server) = tokio::io::duplex(4096);
         let (_stop_tx, stop) = watch::channel(false);
         let relay = tokio::spawn(async move {
-            relay_webview(server, devtools, stop, &Meter::default(), &AtomicBool::new(false)).await
+            relay_webview(
+                server,
+                devtools,
+                stop,
+                &Meter::default(),
+                &AtomicBool::new(false),
+            )
+            .await
         });
-        client.write_all(b"{\"id\":7,\"method\":\"Page.enable\"}\0").await.unwrap();
+        client
+            .write_all(b"{\"id\":7,\"method\":\"Page.enable\"}\0")
+            .await
+            .unwrap();
         // refused by the guard, never reaches the webview
-        client.write_all(b"{\"id\":8,\"method\":\"Target.createTarget\",\"params\":{\"url\":\"x\"}}\0").await.unwrap();
+        client
+            .write_all(
+                b"{\"id\":8,\"method\":\"Target.createTarget\",\"params\":{\"url\":\"x\"}}\0",
+            )
+            .await
+            .unwrap();
         let mut got = Vec::new();
         let mut buf = [0u8; 256];
         while got.iter().filter(|&&b| b == 0).count() < 2 {
@@ -387,6 +456,9 @@ mod tests {
         assert_eq!(relay.await.unwrap().unwrap(), Ended::ClientClosed);
         // the socket was shut, so the fake webview stopped too
         let seen = fake.join().unwrap();
-        assert_eq!(seen, vec!["{\"id\":7,\"method\":\"Page.enable\"}".to_owned()]);
+        assert_eq!(
+            seen,
+            vec!["{\"id\":7,\"method\":\"Page.enable\"}".to_owned()]
+        );
     }
 }

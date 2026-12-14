@@ -15,6 +15,8 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.net.wifi.WifiManager;
 import android.os.Parcel;
 import android.util.Log;
 
@@ -74,8 +76,43 @@ final class SessionHost {
     }
 
     private void changed() {
+        keepAwake();
         Runnable r = onChange;
         if (r != null) main.post(r);
+    }
+
+    private PowerManager.WakeLock cpu;
+    private WifiManager.WifiLock wifi;
+
+    /**
+     * While a computer uses a session the cpu and wifi stay on. Locked, the phone let them
+     * sleep and the WebView answered nothing: a picture sent from the computer stayed on
+     * the clock. Released when no session is in use, so a idle gateway costs no battery.
+     */
+    private synchronized void keepAwake() {
+        boolean used = false;
+        for (int i = 1; i <= SLOTS; i++) used |= busy[i] != null && !WIPING.equals(busy[i]);
+        try {
+            if (cpu == null) {
+                cpu = app.getSystemService(PowerManager.class)
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kopermail:sessions");
+                cpu.setReferenceCounted(false);
+                wifi = app.getSystemService(WifiManager.class)
+                        .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "kopermail:sessions");
+                wifi.setReferenceCounted(false);
+            }
+            if (used && !cpu.isHeld()) {
+                cpu.acquire();
+                wifi.acquire();
+                Log.i(TAG, "sessions in use: cpu and wifi kept on");
+            } else if (!used && cpu.isHeld()) {
+                cpu.release();
+                if (wifi.isHeld()) wifi.release();
+                Log.i(TAG, "no session in use: cpu and wifi may sleep");
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "wake lock not changed: " + e);
+        }
     }
 
     /** Called by rust. Gives the pid of the session process, -1 when all are in use, or
@@ -114,9 +151,10 @@ final class SessionHost {
         if (window) {
             askSignIn(slot, shown);
         } else {
-            // without window means signed in: the page of the sign-in goes. The
-            // notification not, it is one for all accounts and a other may still wait
+            // without window means signed in: the page of the sign-in goes, and the
+            // sign-in notification of this place to
             call(b, SessionService.SIGNED_IN, null);
+            cancelSignIn(slot);
         }
         Log.i(TAG, "session " + slot + " open (" + (window ? "window" : "hidden") + ")");
         changed();
@@ -127,9 +165,13 @@ final class SessionHost {
     public void closed(String user, String label) {
         String key = user + "/" + label;
         synchronized (this) {
-            for (int i = 1; i <= SLOTS; i++) if (key.equals(busy[i])) busy[i] = null;
+            for (int i = 1; i <= SLOTS; i++) {
+                if (!key.equals(busy[i])) continue;
+                busy[i] = null;
+                // only the notification of this place: a other account may still wait
+                cancelSignIn(i);
+            }
         }
-        app.getSystemService(NotificationManager.class).cancel(SIGN_IN_NOTIFICATION);
         changed();
     }
 
@@ -175,6 +217,7 @@ final class SessionHost {
 
     private synchronized void release(int slot) {
         busy[slot] = null;
+        keepAwake();
     }
 
     /**
@@ -256,7 +299,8 @@ final class SessionHost {
         Intent show = new Intent(app, SessionActivity.activityFor(slot))
                 .putExtra(SessionActivity.EXTRA_TITLE, key)
                 .putExtra(SessionActivity.EXTRA_SIGN_IN, true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                // a page of this place still open gets the tap in onNewIntent, not a stale screen
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent tap = PendingIntent.getActivity(app, slot, show,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(app, GatewayService.ALERTS)
@@ -273,7 +317,12 @@ final class SessionHost {
                         .setContentTitle("Microsoft wants a sign-in")
                         .build())
                 .build();
-        app.getSystemService(NotificationManager.class).notify(SIGN_IN_NOTIFICATION, n);
+        app.getSystemService(NotificationManager.class).notify(SIGN_IN_NOTIFICATION + slot, n);
+    }
+
+    /** One notification per place, so closing one account does not take a others away. */
+    private void cancelSignIn(int slot) {
+        app.getSystemService(NotificationManager.class).cancel(SIGN_IN_NOTIFICATION + slot);
     }
 
     /** Pause or resume the WebViews of every place that has a process now. Not on the
@@ -353,7 +402,7 @@ final class SessionHost {
             prefs().edit().putBoolean("block" + slot, true).commit();
             if (!WIPING.equals(busy[slot])) busy[slot] = null;
         }
-        app.getSystemService(NotificationManager.class).cancel(SIGN_IN_NOTIFICATION);
+        cancelSignIn(slot);
         changed();
         work.execute(() -> {
             IBinder b;
@@ -390,7 +439,7 @@ final class SessionHost {
             prefs().edit().remove("slot" + slot).remove("block" + slot).remove("name" + slot)
                     .putBoolean("dirty" + slot, true).commit();
         }
-        app.getSystemService(NotificationManager.class).cancel(SIGN_IN_NOTIFICATION);
+        cancelSignIn(slot);
         changed();
         work.execute(() -> {
             boolean wiped = false;

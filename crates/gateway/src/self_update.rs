@@ -27,7 +27,9 @@ pub fn start() {
     if !manager().is_some_and(|m| !m.get_is_portable()) {
         return;
     }
-    tracing::info!("updates: once a day from the GitHub releases, they go in at the next start (off: updates = false in the config)");
+    tracing::info!(
+        "updates: once a day from the GitHub releases, they go in at the next start (off: updates = false in the config)"
+    );
     let spawned = std::thread::Builder::new()
         .name("updates".into())
         .spawn(move || {
@@ -35,15 +37,20 @@ pub fn start() {
             loop {
                 let outcome = manager()
                     .ok_or_else(|| "not installed any more".to_owned())
-                    .and_then(|um| match um.check_for_updates().map_err(|e| e.to_string())? {
-                        UpdateCheck::UpdateAvailable(info) => {
-                            um.download_updates(&info, None).map_err(|e| e.to_string())?;
-                            Ok(Some(info.TargetFullRelease.Version.clone()))
-                        }
-                        UpdateCheck::NoUpdateAvailable | UpdateCheck::RemoteIsEmpty => Ok(None),
-                    });
+                    .and_then(
+                        |um| match um.check_for_updates().map_err(|e| e.to_string())? {
+                            UpdateCheck::UpdateAvailable(info) => {
+                                um.download_updates(&info, None)
+                                    .map_err(|e| e.to_string())?;
+                                Ok(Some(info.TargetFullRelease.Version.clone()))
+                            }
+                            UpdateCheck::NoUpdateAvailable | UpdateCheck::RemoteIsEmpty => Ok(None),
+                        },
+                    );
                 match outcome {
-                    Ok(Some(v)) => tracing::info!("version {v} is downloaded, it goes in at the next start"),
+                    Ok(Some(v)) => {
+                        tracing::info!("version {v} is downloaded, it goes in at the next start")
+                    }
                     Ok(None) => tracing::debug!("no newer version"),
                     Err(e) => tracing::warn!("update check: {e}"),
                 }
@@ -63,8 +70,12 @@ pub fn apply_pending(listen: std::net::SocketAddr) {
     use velopack::{UpdateManager, sources::GithubSource};
 
     let source = GithubSource::new(env!("CARGO_PKG_REPOSITORY"), None, false);
-    let Ok(um) = UpdateManager::new(source, None, None) else { return };
-    let Some(ready) = um.get_update_pending_restart() else { return };
+    let Ok(um) = UpdateManager::new(source, None, None) else {
+        return;
+    };
+    let Some(ready) = um.get_update_pending_restart() else {
+        return;
+    };
     // the port taken = a other gateway serves, that one gets it at its own restart
     if std::net::TcpListener::bind(listen).is_err() {
         return;
@@ -72,7 +83,10 @@ pub fn apply_pending(listen: std::net::SocketAddr) {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match um.wait_exit_then_apply_updates(&ready, true, true, args) {
         Ok(()) => {
-            tracing::info!("version {} goes in, the gateway starts again", ready.Version);
+            tracing::info!(
+                "version {} goes in, the gateway starts again",
+                ready.Version
+            );
             std::process::exit(0);
         }
         Err(e) => tracing::warn!("update did not go in: {e}"),

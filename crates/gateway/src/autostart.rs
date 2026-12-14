@@ -38,7 +38,10 @@ fn path_text(p: &Path) -> Result<String> {
         .to_str()
         .with_context(|| format!("{} is not valid text", p.display()))?;
     if s.chars().any(char::is_control) || s.contains('"') {
-        bail!("{} has characters that can not go in a start command", p.display());
+        bail!(
+            "{} has characters that can not go in a start command",
+            p.display()
+        );
     }
     Ok(s.to_owned())
 }
@@ -213,8 +216,7 @@ mod win {
     use anyhow::{Result, bail};
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::System::Registry::{
-        HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
-        RegSetKeyValueW,
+        HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
     };
 
     const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";

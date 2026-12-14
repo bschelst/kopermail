@@ -64,7 +64,10 @@ impl Meter {
     }
 
     fn read(&self) -> Bytes {
-        Bytes::new(self.inn.load(Ordering::Relaxed), self.out.load(Ordering::Relaxed))
+        Bytes::new(
+            self.inn.load(Ordering::Relaxed),
+            self.out.load(Ordering::Relaxed),
+        )
     }
 }
 
@@ -140,7 +143,9 @@ pub fn unix_now() -> u64 {
 }
 
 fn unix_of(t: SystemTime) -> u64 {
-    t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    t.duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 impl Traffic {
@@ -152,7 +157,9 @@ impl Traffic {
             .as_ref()
             .and_then(|f| match std::fs::read(f) {
                 Ok(data) => serde_json::from_slice::<DaysFile>(&data)
-                    .map_err(|e| tracing::warn!("{}: {e}, the daily totals start again", f.display()))
+                    .map_err(|e| {
+                        tracing::warn!("{}: {e}, the daily totals start again", f.display())
+                    })
                     .ok(),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
                 Err(e) => {
@@ -167,7 +174,13 @@ impl Traffic {
             .take(MAX_USERS)
             .map(|(key, days)| {
                 let history = History::with_days(days, now);
-                (key, PerUser { history, ..PerUser::default() })
+                (
+                    key,
+                    PerUser {
+                        history,
+                        ..PerUser::default()
+                    },
+                )
             })
             .collect();
         Self {
@@ -189,7 +202,14 @@ impl Traffic {
     }
 
     /// A browser connection starts; the relay counts into the meter.
-    pub fn open(&self, id: u64, user: &str, label: &str, peer: IpAddr, since: SystemTime) -> Arc<Meter> {
+    pub fn open(
+        &self,
+        id: u64,
+        user: &str,
+        label: &str,
+        peer: IpAddr,
+        since: SystemTime,
+    ) -> Arc<Meter> {
         let meter = Arc::new(Meter::default());
         let mut inner = self.lock();
         inner.served += 1;
@@ -225,7 +245,10 @@ impl Traffic {
         let mut inner = self.lock();
         if let Some(l) = inner.live.remove(&id) {
             let now = l.meter.read();
-            let rest = Bytes::new(now.inn.saturating_sub(l.seen.inn), now.out.saturating_sub(l.seen.out));
+            let rest = Bytes::new(
+                now.inn.saturating_sub(l.seen.inn),
+                now.out.saturating_sub(l.seen.out),
+            );
             inner.pending = inner.pending.plus(rest);
             if let Some(u) = inner.users.get_mut(&user_key(&l.user)) {
                 u.pending = u.pending.plus(rest);
@@ -237,11 +260,21 @@ impl Traffic {
     /// changed and a minute ended, then it is time to save them.
     pub fn tick(&self, now: u64) -> bool {
         let mut inner = self.lock();
-        let Inner { live, history, pending, since_start, users, .. } = &mut *inner;
+        let Inner {
+            live,
+            history,
+            pending,
+            since_start,
+            users,
+            ..
+        } = &mut *inner;
         let mut delta = std::mem::take(pending);
         for l in live.values_mut() {
             let m = l.meter.read();
-            let d = Bytes::new(m.inn.saturating_sub(l.seen.inn), m.out.saturating_sub(l.seen.out));
+            let d = Bytes::new(
+                m.inn.saturating_sub(l.seen.inn),
+                m.out.saturating_sub(l.seen.out),
+            );
             l.seen = m;
             l.recent.push(d);
             l.graph.push(d);
@@ -315,7 +348,12 @@ impl Traffic {
     /// other users of this gateway (no names, no addresses, no totals of all).
     pub fn snapshot_for(&self, user: &str, now: u64) -> GatewayStats {
         let inner = self.lock();
-        let conns = inner.live.values().filter(|l| l.user == user).map(conn_stat).collect();
+        let conns = inner
+            .live
+            .values()
+            .filter(|l| l.user == user)
+            .map(conn_stat)
+            .collect();
         let empty = PerUser::default();
         let u = inner.users.get(&user_key(user)).unwrap_or(&empty);
         GatewayStats {
@@ -441,7 +479,10 @@ mod tests {
         assert_eq!(again.snapshot(now).today(), Bytes::new(7, 0));
         // only numbers on disk, no account or address
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("primary") && !text.contains("bart") && !text.contains("fe80"), "{text}");
+        assert!(
+            !text.contains("primary") && !text.contains("bart") && !text.contains("fe80"),
+            "{text}"
+        );
         // a broken file: start empty, no error
         std::fs::write(&file, "{nope").unwrap();
         assert!(Traffic::load(Some(file)).snapshot(now).per_day.is_empty());
@@ -450,8 +491,16 @@ mod tests {
     #[test]
     fn a_user_only_sees_its_own_numbers() {
         let t = Traffic::load(None);
-        t.open(1, "bart", "primary", ip(), SystemTime::now()).add_in(10);
-        t.open(2, "anna", "work", "10.0.0.7".parse().unwrap(), SystemTime::now()).add_in(500);
+        t.open(1, "bart", "primary", ip(), SystemTime::now())
+            .add_in(10);
+        t.open(
+            2,
+            "anna",
+            "work",
+            "10.0.0.7".parse().unwrap(),
+            SystemTime::now(),
+        )
+        .add_in(500);
         t.tick(T0);
         let bart = t.snapshot_for("bart", T0);
         assert_eq!(bart.conns.len(), 1);
@@ -461,7 +510,10 @@ mod tests {
         assert_eq!(bart.today(), Bytes::new(10, 0));
         // nothing of anna in it, not her name, address or bytes
         let text = serde_json::to_string(&bart).unwrap();
-        assert!(!text.contains("anna") && !text.contains("10.0.0.7"), "{text}");
+        assert!(
+            !text.contains("anna") && !text.contains("10.0.0.7"),
+            "{text}"
+        );
         assert_eq!(t.snapshot_for("anna", T0).since_start, Bytes::new(500, 0));
         // a user without any connection gets an empty answer, no totals of the others
         let nobody = t.snapshot_for("piet", T0);
@@ -477,7 +529,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("traffic.json");
         let t = Traffic::load(Some(file.clone()));
-        t.open(1, "bart", "primary", ip(), SystemTime::now()).add_in(7);
+        t.open(1, "bart", "primary", ip(), SystemTime::now())
+            .add_in(7);
         let now = unix_now();
         t.tick(now);
         t.save();
@@ -498,7 +551,8 @@ mod tests {
     fn many_connections_stay_bounded() {
         let t = Traffic::load(None);
         for i in 0..50 {
-            t.open(i, "bart", &format!("acc{i}"), ip(), SystemTime::now()).add_in(1);
+            t.open(i, "bart", &format!("acc{i}"), ip(), SystemTime::now())
+                .add_in(1);
         }
         for s in 0..2000 {
             t.tick(T0 + s);

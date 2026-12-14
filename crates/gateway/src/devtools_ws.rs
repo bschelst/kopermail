@@ -59,7 +59,10 @@ pub fn connect_webview(pid: u32) -> io::Result<Devtools> {
     let reader = stream.try_clone()?;
     let closer = stream.try_clone()?;
     Ok(Devtools {
-        pipes: (Box::new(WsReader::new(reader)), Box::new(WsWriter::new(stream))),
+        pipes: (
+            Box::new(WsReader::new(reader)),
+            Box::new(WsWriter::new(stream)),
+        ),
         closer: Box::new(move || {
             let _ = closer.shutdown(std::net::Shutdown::Both);
         }),
@@ -110,7 +113,12 @@ pub struct WsReader<R> {
 
 impl<R: Read> WsReader<R> {
     pub fn new(inner: R) -> Self {
-        Self { inner, out: Vec::new(), pos: 0, closed: false }
+        Self {
+            inner,
+            out: Vec::new(),
+            pos: 0,
+            closed: false,
+        }
     }
 
     /// The next whole message plus its NUL in `out`, false when the other side closed.
@@ -152,7 +160,10 @@ impl<R: Read> WsReader<R> {
             let mut payload = vec![0u8; len];
             self.inner.read_exact(&mut payload)?;
             if let Some(m) = mask {
-                payload.iter_mut().enumerate().for_each(|(i, b)| *b ^= m[i & 3]);
+                payload
+                    .iter_mut()
+                    .enumerate()
+                    .for_each(|(i, b)| *b ^= m[i & 3]);
             }
             if data {
                 self.out.extend_from_slice(&payload);
@@ -211,7 +222,10 @@ pub struct WsWriter<W> {
 
 impl<W: Write> WsWriter<W> {
     pub fn new(inner: W) -> Self {
-        Self { inner, msg: Vec::new() }
+        Self {
+            inner,
+            msg: Vec::new(),
+        }
     }
 
     fn send(&mut self) -> io::Result<()> {
@@ -303,12 +317,21 @@ mod tests {
             assert!(data[1] & 0x80 != 0, "client frames must be masked");
             let (len, mut at) = match data[1] & 0x7f {
                 126 => (u16::from_be_bytes([data[2], data[3]]) as usize, 4),
-                127 => (u64::from_be_bytes(data[2..10].try_into().unwrap()) as usize, 10),
+                127 => (
+                    u64::from_be_bytes(data[2..10].try_into().unwrap()) as usize,
+                    10,
+                ),
                 n => (n as usize, 2),
             };
             let mask = [data[at], data[at + 1], data[at + 2], data[at + 3]];
             at += 4;
-            out.push(data[at..at + len].iter().enumerate().map(|(i, b)| b ^ mask[i & 3]).collect());
+            out.push(
+                data[at..at + len]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, b)| b ^ mask[i & 3])
+                    .collect(),
+            );
             data = &data[at + len..];
         }
         out
@@ -325,7 +348,9 @@ mod tests {
         wire.extend(server_frame(OP_TEXT, true, &big));
         wire.extend(server_frame(OP_CLOSE, true, b""));
         let mut all = Vec::new();
-        WsReader::new(Cursor::new(wire)).read_to_end(&mut all).unwrap();
+        WsReader::new(Cursor::new(wire))
+            .read_to_end(&mut all)
+            .unwrap();
         let mut want = b"{\"id\":1}\0{\"id\":2}\0".to_vec();
         want.extend_from_slice(&big);
         want.push(0);
@@ -336,7 +361,9 @@ mod tests {
     fn a_closed_socket_between_frames_is_the_end() {
         let wire = server_frame(OP_TEXT, true, b"a");
         let mut all = Vec::new();
-        WsReader::new(Cursor::new(wire)).read_to_end(&mut all).unwrap();
+        WsReader::new(Cursor::new(wire))
+            .read_to_end(&mut all)
+            .unwrap();
         assert_eq!(all, b"a\0");
     }
 
@@ -345,7 +372,11 @@ mod tests {
         let mut wire = server_frame(OP_TEXT, true, b"abcdef");
         wire.truncate(4);
         let mut all = Vec::new();
-        assert!(WsReader::new(Cursor::new(wire)).read_to_end(&mut all).is_err());
+        assert!(
+            WsReader::new(Cursor::new(wire))
+                .read_to_end(&mut all)
+                .is_err()
+        );
     }
 
     #[test]
@@ -376,7 +407,10 @@ mod tests {
         w.write_all(&big).unwrap();
         w.write_all(b"\0").unwrap();
         let msgs = decode_client(&w.inner);
-        assert_eq!(msgs, vec![b"{\"id\":1}".to_vec(), b"{\"id\":2}".to_vec(), big]);
+        assert_eq!(
+            msgs,
+            vec![b"{\"id\":1}".to_vec(), b"{\"id\":2}".to_vec(), big]
+        );
     }
 
     struct Duplex {
@@ -400,16 +434,25 @@ mod tests {
     #[test]
     fn the_upgrade_is_checked() {
         let ok = b"HTTP/1.1 101 WebSocket Protocol Handshake\r\nUpgrade: WebSocket\r\n\r\n";
-        let mut d = Duplex { input: Cursor::new(ok.to_vec()), output: Vec::new() };
+        let mut d = Duplex {
+            input: Cursor::new(ok.to_vec()),
+            output: Vec::new(),
+        };
         handshake(&mut d).unwrap();
         assert!(d.output.starts_with(b"GET /devtools/browser HTTP/1.1\r\n"));
 
         let no = b"HTTP/1.1 404 Not Found\r\n\r\n";
-        let mut d = Duplex { input: Cursor::new(no.to_vec()), output: Vec::new() };
+        let mut d = Duplex {
+            input: Cursor::new(no.to_vec()),
+            output: Vec::new(),
+        };
         assert!(handshake(&mut d).unwrap_err().to_string().contains("404"));
 
         let endless = vec![b'a'; MAX_HEADERS + 10];
-        let mut d = Duplex { input: Cursor::new(endless), output: Vec::new() };
+        let mut d = Duplex {
+            input: Cursor::new(endless),
+            output: Vec::new(),
+        };
         assert!(handshake(&mut d).is_err());
     }
 }

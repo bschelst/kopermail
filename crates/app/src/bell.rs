@@ -267,6 +267,7 @@ impl Shell {
         self.toast(item, None, None, cx);
         if n.enabled {
             let mut note = notify_rust::Notification::new();
+            crate::note_icon::apply(&mut note);
             // locked: no subject on the desktop either
             let (summary, body) = if self.lock.locked {
                 ("Reminder".to_owned(), String::new())

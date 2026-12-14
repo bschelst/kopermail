@@ -170,7 +170,9 @@ impl Wizard {
             Step::Port => self.port_number().map(|_| ()),
             Step::User => {
                 if !session::remote::proto::valid_user(&self.user) {
-                    return Err("A user name is 1 to 32 of a-z, 0-9, dot, dash or underscore".into());
+                    return Err(
+                        "A user name is 1 to 32 of a-z, 0-9, dot, dash or underscore".into(),
+                    );
                 }
                 // a existing user may keep its password
                 if user_exists && self.password.is_empty() && self.again.is_empty() {
@@ -179,7 +181,9 @@ impl Wizard {
                 crate::users::check_new_password(&self.password).map_err(|e| {
                     let t = format!("{e:#}");
                     let mut c = t.chars();
-                    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or(t)
+                    c.next()
+                        .map(|f| f.to_uppercase().chain(c).collect())
+                        .unwrap_or(t)
                 })?;
                 if self.password != self.again {
                     return Err("The two passwords are not the same".into());
@@ -227,7 +231,9 @@ impl Wizard {
         self.again.clear();
         let addr = inited.cfg.listen_addr()?;
         let address = if addr.ip().is_unspecified() {
-            suggested_ip().map_or(listen.clone(), |ip| SocketAddr::new(ip, addr.port()).to_string())
+            suggested_ip().map_or(listen.clone(), |ip| {
+                SocketAddr::new(ip, addr.port()).to_string()
+            })
         } else {
             listen.clone()
         };
@@ -289,7 +295,11 @@ pub fn summary(f: &Finished) -> String {
         f.address,
         f.fingerprint,
         f.user,
-        if f.password_changed { "the one you just set" } else { "the one you set before" },
+        if f.password_changed {
+            "the one you just set"
+        } else {
+            "the one you set before"
+        },
     );
     if f.address.starts_with("127.") {
         t.push_str("\n\n127.0.0.1 only works for a Kopermail on this same machine.");

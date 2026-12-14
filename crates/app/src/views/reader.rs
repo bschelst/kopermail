@@ -929,6 +929,18 @@ impl Shell {
                 .w_full()
                 .flex_1()
                 .min_h_0()
+                // a click anywhere in the mail, also next to the picture or on the
+                // subject, gives PgUp/PgDn to the mail and not to the list anymore
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _: &gpui::MouseDownEvent, window, cx| {
+                        if this.keys_on_list {
+                            this.keys_on_list = false;
+                            window.focus(&this.focus, cx);
+                            cx.notify();
+                        }
+                    }),
+                )
                 .child(page).child(super::drag_scroll::follower(self, cx))
                 .overflow_y_scrollbar()
                 .track_scroll(&self.find.scroll),

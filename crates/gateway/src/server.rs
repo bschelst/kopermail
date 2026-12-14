@@ -31,6 +31,10 @@ const MAX_PENDING: usize = 32;
 const FAIL_DELAY: Duration = Duration::from_secs(1);
 /// a new connection for a profile that is still open waits this long for the old one
 const TAKEOVER_WAIT: Duration = Duration::from_secs(10);
+/// keepalive probes after this much quiet, then every interval (linux and android send
+/// 9 probes before they drop the connection)
+const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
 /// at shutdown, how long the browsers get to close (the cli waits a bit longer)
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(10);
 /// how often users.toml is looked at while browsers are open (one stat)
@@ -100,7 +104,10 @@ impl Shared {
     }
 
     pub fn config(&self) -> Config {
-        self.config.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.config
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Change the settings and save them; the next browser uses them.
@@ -234,11 +241,14 @@ async fn traffic_ticker(shared: Arc<Shared>) {
 
 /// The statistics after a sign-in with `stats` in the hello: Ok, then one long line.
 async fn send_stats(shared: &Shared, user: &str, tls: &mut TlsStream<TcpStream>) -> Result<()> {
-    use tokio::io::AsyncWriteExt as _;
     use session::remote::stats::MAX_STATS_LINE;
+    use tokio::io::AsyncWriteExt as _;
     proto::write_json(tls, &Reply::Ok).await?;
     // only the numbers of the one who asks, never those of the other users
-    let stats = shared.traffic.snapshot_for(user, crate::traffic::unix_now()).bounded();
+    let stats = shared
+        .traffic
+        .snapshot_for(user, crate::traffic::unix_now())
+        .bounded();
     let mut line = serde_json::to_vec(&stats)?;
     if line.len() > MAX_STATS_LINE {
         anyhow::bail!("the statistics got too long");
@@ -395,6 +405,15 @@ async fn handle(
     checks: &Semaphore,
 ) -> Result<()> {
     let _ = tcp.set_nodelay(true);
+    // a client that went away without closing (laptop asleep, wifi gone) kept its
+    // session place busy, a new connect of the same account got no place and no
+    // sign-in notification. Keepalive ends such a connection in about two minutes
+    let keepalive = socket2::TcpKeepalive::new()
+        .with_time(KEEPALIVE_IDLE)
+        .with_interval(KEEPALIVE_INTERVAL);
+    if let Err(error) = socket2::SockRef::from(&tcp).set_tcp_keepalive(&keepalive) {
+        tracing::debug!("keepalive not set for {peer}: {error}");
+    }
     let signed_in = tokio::time::timeout(
         HANDSHAKE_TIMEOUT,
         sign_in(shared, &acceptor, tcp, peer, checks),
@@ -434,7 +453,9 @@ async fn handle(
         }
     };
     // only for the tray and the statistics, the logs keep the pseudonym
-    shared.status.set_name(id, &hello.display_name().unwrap_or_default());
+    shared
+        .status
+        .set_name(id, &hello.display_name().unwrap_or_default());
     let result = run_browser(shared, &cfg, tls, &hello, &label, stop, (id, peer)).await;
     shared.traffic.close(id);
     shared.status.remove(id);
@@ -557,7 +578,13 @@ async fn run_webview(
             return Err(e);
         }
     };
-    proto::write_json(&mut tls, &Reply::Ok).await?;
+    // the app marked the place busy in open: a client that left before the Ok kept it
+    // "in use" for ever, every later open of the account got no place and no notification
+    if let Err(error) = proto::write_json(&mut tls, &Reply::Ok).await {
+        let (user, l) = (hello.user.clone(), label.to_owned());
+        let _ = tokio::task::spawn_blocking(move || host.closed(&user, &l)).await;
+        return Err(error.into());
+    }
     tracing::info!(
         "{} connected for {} ({}, webview)",
         hello.user,
@@ -574,7 +601,12 @@ async fn run_webview(
     let ended = crate::relay::relay_webview(tls, devtools, stop, &meter, &shared.paused).await;
     let (h, user, l) = (host, hello.user.clone(), label.to_owned());
     let _ = tokio::task::spawn_blocking(move || h.closed(&user, &l)).await;
-    tracing::info!("{} / {} closed: {:?}", hello.user, pseudo(label), ended.as_ref().ok());
+    tracing::info!(
+        "{} / {} closed: {:?}",
+        hello.user,
+        pseudo(label),
+        ended.as_ref().ok()
+    );
     ended.map(|_| ())
 }
 
@@ -587,8 +619,12 @@ async fn open_webview(
     hello: &Hello,
     label: &str,
 ) -> Result<crate::devtools_ws::Devtools> {
-    let (user, l, start, window) =
-        (hello.user.clone(), label.to_owned(), hello.start.clone(), !hello.headless);
+    let (user, l, start, window) = (
+        hello.user.clone(),
+        label.to_owned(),
+        hello.start.clone(),
+        !hello.headless,
+    );
     let name = hello.display_name().unwrap_or_default();
     // the app starts a process for it, that is java and may block a while
     let opener = host.clone();
@@ -649,9 +685,17 @@ mod tests {
     fn bind_errors_say_what_to_do() {
         let addr: SocketAddr = "192.168.122.10:9443".parse().unwrap();
         let used = std::io::Error::from(std::io::ErrorKind::AddrInUse);
-        assert!(bind_error(addr, used).to_string().contains("already running"));
+        assert!(
+            bind_error(addr, used)
+                .to_string()
+                .contains("already running")
+        );
         let foreign = std::io::Error::from(std::io::ErrorKind::AddrNotAvailable);
-        assert!(bind_error(addr, foreign).to_string().contains("gateway.toml"));
+        assert!(
+            bind_error(addr, foreign)
+                .to_string()
+                .contains("gateway.toml")
+        );
     }
 
     const PW: &str = "correct horse battery";
@@ -734,7 +778,9 @@ mod tests {
         assert_eq!(shared.status.count(), 0);
 
         // the statistics: read only, with the same sign-in
-        let stats = session::remote::fetch_stats(&target(PW, &fp)).await.unwrap();
+        let stats = session::remote::fetch_stats(&target(PW, &fp))
+            .await
+            .unwrap();
         assert!(stats.conns.is_empty());
         assert_eq!(stats.per_second.len(), session::remote::stats::SECONDS);
         assert_eq!(shared.status.count(), 0);

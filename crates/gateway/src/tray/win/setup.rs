@@ -16,13 +16,12 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_DEFPUSHBUTTON,
-    BS_PUSHBUTTON, CW_USEDEFAULT, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    ES_AUTOHSCROLL, ES_MULTILINE, ES_NUMBER, ES_PASSWORD, ES_READONLY, GetMessageW,
-    IDC_ARROW, LoadCursorW, MSG, PostQuitMessage, RegisterClassExW, SW_HIDE,
-    SW_RESTORE, SW_SHOW, SendMessageW, SetForegroundWindow, ShowWindow, TranslateMessage,
-    WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
-    WS_EX_CLIENTEDGE, WS_GROUP, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-    WS_VSCROLL,
+    BS_PUSHBUTTON, CW_USEDEFAULT, DefWindowProcW, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL,
+    ES_MULTILINE, ES_NUMBER, ES_PASSWORD, ES_READONLY, GetMessageW, IDC_ARROW, LoadCursorW, MSG,
+    PostQuitMessage, RegisterClassExW, SW_HIDE, SW_RESTORE, SW_SHOW, SendMessageW,
+    SetForegroundWindow, ShowWindow, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC,
+    WM_DESTROY, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_GROUP, WS_MINIMIZEBOX,
+    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VSCROLL,
 };
 
 use super::{class_name, create, font, get_text, set_font, set_text};
@@ -134,7 +133,15 @@ fn open_with(paths: Paths, shared: Option<Arc<Shared>>, running: Option<String>,
     }
     register();
     let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    let top = create(0, &class_name(CLASS), "Set up kopermail-gateway", style, (CW_USEDEFAULT, CW_USEDEFAULT, W, H), null_mut(), 0);
+    let top = create(
+        0,
+        &class_name(CLASS),
+        "Set up kopermail-gateway",
+        style,
+        (CW_USEDEFAULT, CW_USEDEFAULT, W, H),
+        null_mut(),
+        0,
+    );
     if top.is_null() {
         tracing::warn!("the setup window did not open");
         return;
@@ -183,44 +190,132 @@ fn register() {
 
 /// Every control once, at its place; show_step hides what a step does not use.
 fn make_controls(top: HWND) -> [HWND; COUNT] {
-    let (st, bt, ed) = (class_name("STATIC"), class_name("BUTTON"), class_name("EDIT"));
+    let (st, bt, ed) = (
+        class_name("STATIC"),
+        class_name("BUTTON"),
+        class_name("EDIT"),
+    );
     let x = 24;
     let full = W - 2 * x - 16;
     let tab = WS_TABSTOP;
     let edit = |c: C, style: u32, r: (i32, i32, i32, i32)| {
-        create(WS_EX_CLIENTEDGE, &ed, "", WS_CHILD | tab | ES_AUTOHSCROLL as u32 | style, r, top, ID_BASE + c as usize)
+        create(
+            WS_EX_CLIENTEDGE,
+            &ed,
+            "",
+            WS_CHILD | tab | ES_AUTOHSCROLL as u32 | style,
+            r,
+            top,
+            ID_BASE + c as usize,
+        )
     };
     let mk = |c: C, class: &[u16], text: &str, style: u32, r| {
-        create(0, class, text, WS_CHILD | style, r, top, ID_BASE + c as usize)
+        create(
+            0,
+            class,
+            text,
+            WS_CHILD | style,
+            r,
+            top,
+            ID_BASE + c as usize,
+        )
     };
     let mut h = [null_mut(); COUNT];
     h[C::Title as usize] = mk(C::Title, &st, "", 0, (x, 16, full, 28));
     h[C::Body as usize] = mk(C::Body, &st, "", 0, (x, 52, full, 120));
     let radio = (BS_AUTORADIOBUTTON as u32) | tab;
-    h[C::Local as usize] = mk(C::Local, &bt, "Only this machine (127.0.0.1)", radio | WS_GROUP, (x, 150, full, 24));
-    h[C::Network as usize] = mk(C::Network, &bt, "The network: Kopermail runs on another computer", radio, (x, 178, full, 24));
-    h[C::IpLabel as usize] = mk(C::IpLabel, &st, "IP address of this machine to listen on:", 0, (x + 24, 212, 300, 20));
+    h[C::Local as usize] = mk(
+        C::Local,
+        &bt,
+        "Only this machine (127.0.0.1)",
+        radio | WS_GROUP,
+        (x, 150, full, 24),
+    );
+    h[C::Network as usize] = mk(
+        C::Network,
+        &bt,
+        "The network: Kopermail runs on another computer",
+        radio,
+        (x, 178, full, 24),
+    );
+    h[C::IpLabel as usize] = mk(
+        C::IpLabel,
+        &st,
+        "IP address of this machine to listen on:",
+        0,
+        (x + 24, 212, 300, 20),
+    );
     h[C::Ip as usize] = edit(C::Ip, 0, (x + 24, 234, 300, 26));
-    h[C::Remote as usize] = mk(C::Remote, &bt, "Allow connections from the network (allow_remote)", (BS_AUTOCHECKBOX as u32) | tab | WS_GROUP, (x + 24, 270, full - 24, 24));
-    h[C::Warning as usize] = mk(C::Warning, &st, REMOTE_WARNING, 0, (x + 24, 298, full - 24, 60));
+    h[C::Remote as usize] = mk(
+        C::Remote,
+        &bt,
+        "Allow connections from the network (allow_remote)",
+        (BS_AUTOCHECKBOX as u32) | tab | WS_GROUP,
+        (x + 24, 270, full - 24, 24),
+    );
+    h[C::Warning as usize] = mk(
+        C::Warning,
+        &st,
+        REMOTE_WARNING,
+        0,
+        (x + 24, 298, full - 24, 60),
+    );
     h[C::PortLabel as usize] = mk(C::PortLabel, &st, "Port:", 0, (x, 150, 200, 20));
     h[C::Port as usize] = edit(C::Port, ES_NUMBER as u32, (x, 172, 120, 26));
     h[C::UserLabel as usize] = mk(C::UserLabel, &st, "User name:", 0, (x, 150, 300, 20));
     h[C::User as usize] = edit(C::User, 0, (x, 172, 300, 26));
-    h[C::PwLabel as usize] = mk(C::PwLabel, &st, "Password (12 characters or more):", 0, (x, 208, 300, 20));
+    h[C::PwLabel as usize] = mk(
+        C::PwLabel,
+        &st,
+        "Password (12 characters or more):",
+        0,
+        (x, 208, 300, 20),
+    );
     h[C::Pw as usize] = edit(C::Pw, ES_PASSWORD as u32, (x, 230, 300, 26));
     h[C::AgainLabel as usize] = mk(C::AgainLabel, &st, "Password again:", 0, (x, 266, 300, 20));
     h[C::Again as usize] = edit(C::Again, ES_PASSWORD as u32, (x, 288, 300, 26));
     h[C::Note as usize] = mk(C::Note, &st, "", 0, (x, 324, full, 40));
     let ro = (ES_MULTILINE | ES_READONLY) as u32 | WS_VSCROLL;
-    h[C::Summary as usize] = create(WS_EX_CLIENTEDGE, &ed, "", WS_CHILD | tab | ro, (x, 52, full, 330), top, ID_BASE + C::Summary as usize);
-    h[C::Copy as usize] = mk(C::Copy, &bt, "Copy address, fingerprint and user", (BS_PUSHBUTTON as u32) | tab, (x, 392, 260, 30));
+    h[C::Summary as usize] = create(
+        WS_EX_CLIENTEDGE,
+        &ed,
+        "",
+        WS_CHILD | tab | ro,
+        (x, 52, full, 330),
+        top,
+        ID_BASE + C::Summary as usize,
+    );
+    h[C::Copy as usize] = mk(
+        C::Copy,
+        &bt,
+        "Copy address, fingerprint and user",
+        (BS_PUSHBUTTON as u32) | tab,
+        (x, 392, 260, 30),
+    );
     h[C::Copied as usize] = mk(C::Copied, &st, "", 0, (x + 272, 398, 200, 22));
     h[C::Error as usize] = mk(C::Error, &st, "", 0, (x, 430, full, 40));
     let by = H - 90;
-    h[C::Back as usize] = mk(C::Back, &bt, "< Back", (BS_PUSHBUTTON as u32) | tab, (W - 16 - 3 * 108 - 24, by, 100, 30));
-    h[C::Next as usize] = mk(C::Next, &bt, "Next >", (BS_DEFPUSHBUTTON as u32) | tab, (W - 16 - 2 * 108 - 24, by, 100, 30));
-    h[C::Cancel as usize] = mk(C::Cancel, &bt, "Cancel", (BS_PUSHBUTTON as u32) | tab, (W - 16 - 108 - 24, by, 100, 30));
+    h[C::Back as usize] = mk(
+        C::Back,
+        &bt,
+        "< Back",
+        (BS_PUSHBUTTON as u32) | tab,
+        (W - 16 - 3 * 108 - 24, by, 100, 30),
+    );
+    h[C::Next as usize] = mk(
+        C::Next,
+        &bt,
+        "Next >",
+        (BS_DEFPUSHBUTTON as u32) | tab,
+        (W - 16 - 2 * 108 - 24, by, 100, 30),
+    );
+    h[C::Cancel as usize] = mk(
+        C::Cancel,
+        &bt,
+        "Cancel",
+        (BS_PUSHBUTTON as u32) | tab,
+        (W - 16 - 108 - 24, by, 100, 30),
+    );
     set_font(h[C::Title as usize], font(true));
     h
 }
@@ -229,9 +324,26 @@ fn make_controls(top: HWND) -> [HWND; COUNT] {
 fn visible(step: Step) -> &'static [C] {
     match step {
         Step::Welcome | Step::Browser => &[C::Body],
-        Step::Address => &[C::Body, C::Local, C::Network, C::IpLabel, C::Ip, C::Remote, C::Warning],
+        Step::Address => &[
+            C::Body,
+            C::Local,
+            C::Network,
+            C::IpLabel,
+            C::Ip,
+            C::Remote,
+            C::Warning,
+        ],
         Step::Port => &[C::Body, C::PortLabel, C::Port],
-        Step::User => &[C::Body, C::UserLabel, C::User, C::PwLabel, C::Pw, C::AgainLabel, C::Again, C::Note],
+        Step::User => &[
+            C::Body,
+            C::UserLabel,
+            C::User,
+            C::PwLabel,
+            C::Pw,
+            C::AgainLabel,
+            C::Again,
+            C::Note,
+        ],
         Step::Summary => &[C::Summary, C::Copy, C::Copied],
     }
 }
@@ -239,16 +351,20 @@ fn visible(step: Step) -> &'static [C] {
 fn body(wiz: &Wizard, paths: &Paths) -> String {
     match wiz.step {
         Step::Welcome => WELCOME.into(),
-        Step::Address => "Where does Kopermail run? Only this machine is the safe default. Pick the \
+        Step::Address => {
+            "Where does Kopermail run? Only this machine is the safe default. Pick the \
             network when Kopermail runs on another computer, such as the host of this VM."
-            .into(),
+                .into()
+        }
         Step::Port => "The TCP port the gateway listens on. 9443 is the default, pick another \
             one when something else uses it."
             .into(),
         Step::User => "Kopermail signs in to the gateway with this user and password. Only a \
             hash of the password is saved on this machine."
             .into(),
-        Step::Browser => browser_lines(&Config::load(&paths.config()).unwrap_or_default()).join("\n"),
+        Step::Browser => {
+            browser_lines(&Config::load(&paths.config()).unwrap_or_default()).join("\n")
+        }
         Step::Summary => String::new(),
     }
 }
@@ -260,7 +376,13 @@ fn show_step(error: Option<String>) {
             s.as_ref().map(|s| {
                 let w = &s.wiz;
                 let exists = crate::setup::apply::user_exists(&s.paths, &w.user).unwrap_or(false);
-                (s.c, w.clone(), body(w, &s.paths), exists, w.done.as_ref().map(summary))
+                (
+                    s.c,
+                    w.clone(),
+                    body(w, &s.paths),
+                    exists,
+                    w.done.as_ref().map(summary),
+                )
             })
         })
     }) else {
@@ -268,7 +390,12 @@ fn show_step(error: Option<String>) {
     };
     let (c, wiz, body_text, exists, summary_text) = view;
     let ctl = |x: C| c[x as usize];
-    let title = format!("Step {} of {}: {}", wiz.step.index() + 1, Step::ALL.len(), wiz.step.title());
+    let title = format!(
+        "Step {} of {}: {}",
+        wiz.step.index() + 1,
+        Step::ALL.len(),
+        wiz.step.title()
+    );
     set_text(ctl(C::Title), &title);
     set_text(ctl(C::Body), &body_text);
     let shown = visible(wiz.step);
@@ -281,12 +408,27 @@ fn show_step(error: Option<String>) {
         }
         SendMessageW(ctl(C::Local), BM_SETCHECK, usize::from(!wiz.network), 0);
         SendMessageW(ctl(C::Network), BM_SETCHECK, usize::from(wiz.network), 0);
-        SendMessageW(ctl(C::Remote), BM_SETCHECK, usize::from(wiz.allow_remote), 0);
+        SendMessageW(
+            ctl(C::Remote),
+            BM_SETCHECK,
+            usize::from(wiz.allow_remote),
+            0,
+        );
         for x in [C::IpLabel, C::Ip, C::Remote, C::Warning] {
             EnableWindow(ctl(x), i32::from(wiz.network));
         }
-        EnableWindow(ctl(C::Back), i32::from(!matches!(wiz.step, Step::Welcome | Step::Summary)));
-        ShowWindow(ctl(C::Cancel), if wiz.step == Step::Summary { SW_HIDE } else { SW_SHOW });
+        EnableWindow(
+            ctl(C::Back),
+            i32::from(!matches!(wiz.step, Step::Welcome | Step::Summary)),
+        );
+        ShowWindow(
+            ctl(C::Cancel),
+            if wiz.step == Step::Summary {
+                SW_HIDE
+            } else {
+                SW_SHOW
+            },
+        );
     }
     set_text(ctl(C::Ip), &wiz.ip);
     set_text(ctl(C::Port), &wiz.port);
@@ -317,7 +459,11 @@ fn read_fields(c: &[HWND; COUNT]) -> impl FnOnce(&mut Wizard) {
     // SAFETY: check state of our own buttons
     let checked = |x: C| unsafe { SendMessageW(ctl(x), BM_GETCHECK, 0, 0) } == 1;
     let (network, allow) = (checked(C::Network), checked(C::Remote));
-    let (ip, port, user) = (get_text(ctl(C::Ip)), get_text(ctl(C::Port)), get_text(ctl(C::User)));
+    let (ip, port, user) = (
+        get_text(ctl(C::Ip)),
+        get_text(ctl(C::Port)),
+        get_text(ctl(C::User)),
+    );
     let (pw, again) = (get_text(ctl(C::Pw)), get_text(ctl(C::Again)));
     move |w: &mut Wizard| match w.step {
         Step::Address => {
@@ -391,7 +537,9 @@ fn copy_clicked(hwnd: HWND) {
             .ok()
             .and_then(|s| s.as_ref().and_then(|s| s.wiz.done.as_ref().map(copy_text)))
     });
-    let (Some(text), Some(c)) = (text, controls()) else { return };
+    let (Some(text), Some(c)) = (text, controls()) else {
+        return;
+    };
     let said = if super::copy_to_clipboard(hwnd, &text) {
         "Copied."
     } else {
@@ -431,7 +579,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                     unsafe { DestroyWindow(hwnd) };
                 }
                 i if i == ID_BASE + C::Copy as usize => copy_clicked(hwnd),
-                i if i == ID_BASE + C::Local as usize || i == ID_BASE + C::Network as usize => radio_clicked(),
+                i if i == ID_BASE + C::Local as usize || i == ID_BASE + C::Network as usize => {
+                    radio_clicked()
+                }
                 _ => {}
             }
             0

@@ -14,7 +14,7 @@ mod closing;
 pub(crate) mod emoji_part;
 mod from_outside;
 mod local_keep;
-mod orig_files;
+pub(crate) mod orig_files;
 mod remind_part;
 mod send_bar;
 mod smime_part;
@@ -212,6 +212,12 @@ pub struct ComposeView {
     /// the caches of all accounts, for the names of bare addresses
     name_stores: Vec<Arc<Mutex<Store>>>,
     handle: Option<SessionHandle>,
+    /// the original a reply or forward takes files of, while they are fetched
+    originals_need: Option<mail::OriginalFiles>,
+    /// Send went before those were in: the draft tells the outbox to get them
+    originals_to_outbox: bool,
+    /// the text of a mail back from the outbox, its pictures that are out of it stay out
+    originals_body: Option<String>,
     account: String,
     rt: Arc<Runtime>,
     demo: bool,
@@ -663,7 +669,7 @@ impl ComposeView {
             subject: Some(init.subject.trim().to_owned()),
             ..Default::default()
         };
-        let (draft, dref) = init.prefill.unwrap_or_else(|| {
+        let (mut draft, dref) = init.prefill.unwrap_or_else(|| {
             // an empty line to type on (or the template), the signature, then the original mail
             let part = match (&init.template, &init.intro) {
                 (Some(t), _) => t.html.clone(),
@@ -693,6 +699,8 @@ impl ComposeView {
             };
             (d, None)
         });
+        // set only on a mail back from the outbox, see the fetch at the end
+        let reopen = draft.originals.take().map(|o| (o, draft.body.clone()));
         let join = |l: &[String]| l.join("; ");
         // the people become tokens, the inputs are for typing more
         // a bare address gets the name we know from earlier mail, like outlook does
@@ -942,6 +950,9 @@ impl ComposeView {
             templates: init.templates,
             store: init.store,
             handle: init.handle,
+            originals_need: None,
+            originals_to_outbox: false,
+            originals_body: None,
             account: init.account.clone(),
             rt: init.rt,
             demo: init.demo,
@@ -1020,8 +1031,13 @@ impl ComposeView {
             view.preview_on = true;
             view.refresh_preview(cx);
         }
-        // a new reply or forward: the pictures of the quote, a forward also its files
-        if fresh {
+        // a new reply or forward: the pictures of the quote, a forward also its files.
+        // A mail back from the outbox that never got them: fetch them again here, else
+        // a plain Send now sends it without
+        if let Some((o, body)) = reopen {
+            view.originals_body = Some(body);
+            view.fetch_original_files(o.message_id, o.files_too, cx);
+        } else if fresh {
             match view.kind.clone() {
                 ComposeKind::Forward(id) => view.fetch_original_files(id, true, cx),
                 ComposeKind::Reply(id) | ComposeKind::ReplyAll(id) => {
@@ -1357,6 +1373,14 @@ impl ComposeView {
             links: self.links.clone(),
             own_quote: self.own_quote,
             exact_recipients: self.exact_recipients,
+            // the one place: every copy of this mail (outbox, local draft, quit, a
+            // reopen) knows the files of the original are still coming. A server draft
+            // can not hold it, there it falls off by itself
+            originals: if self.originals_pending() {
+                self.originals_need.clone()
+            } else {
+                None
+            },
         }
     }
 
@@ -1676,8 +1700,30 @@ impl ComposeView {
             // a autosave is running, close when that one is done
             self.close_after_save = true;
         } else {
-            self.save(true, window, cx);
+            self.close_keeping_here(window, cx);
         }
+    }
+
+    /// Close at once: the draft is kept on this computer and goes to Drafts in the
+    /// background. Before the window stayed open until the server answered, on a slow
+    /// session that was up to a minute. Keeping here fails: the old way, save then close
+    fn close_keeping_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(e) = self.keep_local(cx) {
+            tracing::warn!("draft not kept here on close ({e}), saving to the server first");
+            self.save(true, window, cx);
+            return;
+        }
+        tracing::info!("draft kept on this computer on close, it goes to Drafts in the background");
+        self.close_view(window, cx);
+        let (shell, account) = (self.shell.clone(), self.account.clone());
+        let Some(row) = self.local_row else {
+            return;
+        };
+        // later, never inside a update of the shell. The row is marked closed there
+        // first: a separate window can still live a moment and then it was skipped
+        cx.defer(move |cx| {
+            let _ = shell.update(cx, |s, cx| s.local_draft_closed(&account, row, cx));
+        });
     }
 
     /// The name on the tab: the subject, or what kind of mail it is.
@@ -1839,13 +1885,23 @@ impl ComposeView {
     /// Send without the questions, after Send anyway.
     pub(super) fn send_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Send anyway comes here direct: also that one waits for files still coming
+        self.originals_to_outbox = false;
         if self.sending || self.send_waits_for_uploads(true, cx) {
             return;
         }
+        let to_outbox =
+            std::mem::take(&mut self.originals_to_outbox) && self.originals_pending();
         self.send_warn = None;
         // a drawing left on the canvas goes along, also without "Insert drawing"
         self.draw_flush(cx);
-        let draft = self.draft(cx);
+        let mut draft = self.draft(cx);
+        // the files of the original still coming: the outbox gets them and the window
+        // closes now. Not for a sealed mail or "Send anyway": that one goes without
+        if to_outbox && draft.originals.is_some() {
+            tracing::info!("send: the files of the original are not in yet, the outbox gets them");
+        } else {
+            draft.originals = None;
+        }
         // a picture that went missing on the way out is easy to see in the log then
         tracing::info!(
             "send: {} files kept of {}, {} pictures in the text",

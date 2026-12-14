@@ -25,7 +25,11 @@ fn ask<R: BufRead, W: Write>(r: &mut R, w: &mut W, q: &str, current: &str) -> Re
         bail!("setup stopped, nothing was changed");
     }
     let line = line.trim();
-    Ok(if line.is_empty() { current.to_owned() } else { line.to_owned() })
+    Ok(if line.is_empty() {
+        current.to_owned()
+    } else {
+        line.to_owned()
+    })
 }
 
 fn yes<R: BufRead, W: Write>(r: &mut R, w: &mut W, q: &str, current: bool) -> Result<bool> {
@@ -47,18 +51,28 @@ fn step<R: BufRead, W: Write>(
             ask(r, w, "Press Enter to start", "")?;
         }
         Step::Address => {
-            wiz.network = yes(r, w, "Let Kopermail on another machine connect", wiz.network)?;
+            wiz.network = yes(
+                r,
+                w,
+                "Let Kopermail on another machine connect",
+                wiz.network,
+            )?;
             if wiz.network {
                 writeln!(w, "{REMOTE_WARNING}")?;
                 wiz.ip = ask(r, w, "IP address of this machine to listen on", &wiz.ip)?;
-                wiz.allow_remote = yes(r, w, "Allow connections from the network", wiz.allow_remote)?;
+                wiz.allow_remote =
+                    yes(r, w, "Allow connections from the network", wiz.allow_remote)?;
             }
         }
         Step::Port => wiz.port = ask(r, w, "Port", &wiz.port)?,
         Step::User => {
             wiz.user = ask(r, w, "User name for Kopermail", &wiz.user)?;
             if super::apply::user_exists(paths, &wiz.user)? {
-                writeln!(w, "{} exists, leave the password empty to keep it.", wiz.user)?;
+                writeln!(
+                    w,
+                    "{} exists, leave the password empty to keep it.",
+                    wiz.user
+                )?;
             }
             wiz.password = password("Password (12 characters or more): ")?;
             wiz.again = password("Password again: ")?;
@@ -84,7 +98,13 @@ pub fn run<R: BufRead, W: Write>(
 ) -> Result<()> {
     let mut wiz = Wizard::new(paths, None);
     while wiz.step != Step::Summary {
-        writeln!(w, "\n== {} ({}/{}) ==", wiz.step.title(), wiz.step.index() + 1, Step::ALL.len())?;
+        writeln!(
+            w,
+            "\n== {} ({}/{}) ==",
+            wiz.step.title(),
+            wiz.step.index() + 1,
+            Step::ALL.len()
+        )?;
         step(&mut wiz, r, w, password, paths)?;
         if let Err(e) = wiz.next(paths) {
             writeln!(w, "\n{e}")?;

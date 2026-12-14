@@ -54,11 +54,12 @@ impl ComposeView {
     }
 
     /// The text as it is on screen now goes in the local row (a new one the first time).
-    fn keep_local(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+    pub(super) fn keep_local(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         if self.demo {
             return Err("the demo saves nothing".into());
         }
         let shell = self.shell.upgrade().ok_or("the main window is gone")?;
+        // draft() says it when the files of the original are still coming
         let draft = self.draft(cx);
         let print = fingerprint(&draft);
         let (account, row, kind, dref) =

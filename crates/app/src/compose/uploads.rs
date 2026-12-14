@@ -192,6 +192,11 @@ impl ComposeView {
         self.uploads_busy() + self.uploads.originals
     }
 
+    /// Send was clicked and waits for files (uploads or the original's)
+    pub(super) fn send_waiting(&self) -> bool {
+        self.uploads.send_after
+    }
+
     /// A fetch of the files of the original starts.
     pub(super) fn originals_coming(&mut self, cx: &mut Context<Self>) {
         self.uploads.originals += 1;
@@ -201,7 +206,14 @@ impl ComposeView {
     /// A fetch of the files of the original is done. A Send that was pressed meanwhile
     /// goes now (before it went out without them), but not when files are missing:
     /// then the user sees what is missing and sends again himself
+    /// the files of the original are still on the way
+    pub(super) fn originals_pending(&self) -> bool {
+        self.uploads.originals > 0
+    }
+
     pub(super) fn originals_in(&mut self, missing: bool, cx: &mut Context<Self>) {
+        // they are in (or will not come): the outbox has nothing to get any more
+        self.originals_to_outbox = false;
         self.uploads.originals = self.uploads.originals.saturating_sub(1);
         if self.uploads.send_after && self.send_waits_on() == 0 {
             self.uploads.send_after = false;
@@ -421,6 +433,14 @@ impl ComposeView {
             return true;
         }
         if self.send_waits_on() == 0 {
+            return false;
+        }
+        // only the files of the original still come: the mail goes to the outbox now
+        // and that one gets them. Not for PGP or S/MIME, those are sealed before the
+        // queue, a file added after would not be in it
+        let sealed = self.pgp.is_some() || self.smime.and_then(|m| m.some()).is_some();
+        if self.uploads_busy() == 0 && self.originals_need.is_some() && !sealed {
+            self.originals_to_outbox = true;
             return false;
         }
         self.uploads.send_after = true;

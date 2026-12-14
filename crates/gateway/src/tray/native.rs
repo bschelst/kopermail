@@ -208,9 +208,12 @@ mod mac {
         // SAFETY: NSDefaultRunLoopMode is a constant NSString from AppKit, always set.
         let mode = unsafe { NSDefaultRunLoopMode };
         let mut deadline = Some(&*until);
-        while let Some(ev) =
-            app.nextEventMatchingMask_untilDate_inMode_dequeue(NSEventMask::Any, deadline, mode, true)
-        {
+        while let Some(ev) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+            NSEventMask::Any,
+            deadline,
+            mode,
+            true,
+        ) {
             app.sendEvent(&ev);
             // after the first event only take what is there already
             deadline = None;

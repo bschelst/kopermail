@@ -50,12 +50,14 @@ pub(crate) fn show(text: &NoteText<'_>, buttons: &[(&str, &str)]) -> zbus::Resul
     if let Some(sound) = text.sound {
         hints.insert("sound-name", Value::from(sound));
     }
+    // the desktop groups it under kopermail and shows that logo
+    hints.insert("desktop-entry", Value::from(crate::note_icon::THEME_NAME));
     let reply = bus.call_method(
         Some(DAEMON),
         PATH,
         Some(DAEMON),
         "Notify",
-        &(text.app, text.replace.unwrap_or(0), "", text.summary, text.body, actions, hints, -1i32),
+        &(text.app, text.replace.unwrap_or(0), crate::note_icon::icon(), text.summary, text.body, actions, hints, -1i32),
     )?;
     let id: u32 = reply.body().deserialize()?;
     // the daemon that gave us the id, only his signals count

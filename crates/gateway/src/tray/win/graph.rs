@@ -11,14 +11,14 @@ use std::cell::RefCell;
 use session::remote::stats_view::{Chart, bar_px, bar_span, nice_top, rate_text, size_text};
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor, CreateCompatibleBitmap, CreateCompatibleDC, CreateSolidBrush, DT_CENTER,
-    DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW,
-    EndPaint, FillRect, HDC, InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode,
-    SetTextColor, TRANSPARENT,
+    BeginPaint, BitBlt, COLOR_WINDOW, COLOR_WINDOWTEXT, CreateCompatibleBitmap, CreateCompatibleDC,
+    CreateSolidBrush, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER,
+    DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetSysColor, HDC, InvalidateRect,
+    PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, GetClientRect, LoadCursorW,
-    IDC_ARROW, RegisterClassExW, WM_ERASEBKGND, WM_PAINT, WNDCLASSEXW,
+    DefWindowProcW, GetClientRect, IDC_ARROW, LoadCursorW, RegisterClassExW, WM_ERASEBKGND,
+    WM_PAINT, WNDCLASSEXW,
 };
 
 use super::{class_name, wide};
@@ -100,7 +100,13 @@ fn text(hdc: HDC, s: &str, mut r: RECT, flags: u32, color: COLORREF) {
     // SAFETY: the string is NUL ended (-1 length), the rect lives for the call.
     unsafe {
         SetTextColor(hdc, color);
-        DrawTextW(hdc, w.as_ptr(), -1, &mut r, flags | DT_SINGLELINE | DT_NOPREFIX);
+        DrawTextW(
+            hdc,
+            w.as_ptr(),
+            -1,
+            &mut r,
+            flags | DT_SINGLELINE | DT_NOPREFIX,
+        );
     }
 }
 
@@ -114,7 +120,12 @@ fn fill(hdc: HDC, r: RECT, color: COLORREF) {
 }
 
 fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
-    RECT { left, top, right, bottom }
+    RECT {
+        left,
+        top,
+        right,
+        bottom,
+    }
 }
 
 fn paint(hwnd: HWND, target: HDC) {
@@ -142,14 +153,34 @@ fn draw(hdc: HDC, w: i32, h: i32, chart: Option<&Chart>) {
     // SAFETY: plain color query
     let ink = unsafe { GetSysColor(COLOR_WINDOWTEXT) };
     let Some(chart) = chart else {
-        text(hdc, "Loading…", rect(0, 0, w, h), DT_CENTER | DT_VCENTER, MUTED);
+        text(
+            hdc,
+            "Loading…",
+            rect(0, 0, w, h),
+            DT_CENTER | DT_VCENTER,
+            MUTED,
+        );
         return;
     };
-    let plot = rect(AXIS_W, TOP, (w - 8).max(AXIS_W + 1), (h - BOTTOM).max(TOP + 1));
-    let (pw, ph) = ((plot.right - plot.left) as u32, (plot.bottom - plot.top) as u32);
+    let plot = rect(
+        AXIS_W,
+        TOP,
+        (w - 8).max(AXIS_W + 1),
+        (h - BOTTOM).max(TOP + 1),
+    );
+    let (pw, ph) = (
+        (plot.right - plot.left) as u32,
+        (plot.bottom - plot.top) as u32,
+    );
     let peak = chart.peak();
     let top = nice_top(peak);
-    let fmt = |v: u64| if chart.is_rate { rate_text(v) } else { size_text(v) };
+    let fmt = |v: u64| {
+        if chart.is_rate {
+            rate_text(v)
+        } else {
+            size_text(v)
+        }
+    };
     // grid lines at the top, the middle and the bottom with their value left of them
     for (frac, value) in [(0, top), (1, top / 2), (2, 0)] {
         // a empty graph has no scale, only its zero line
@@ -158,7 +189,13 @@ fn draw(hdc: HDC, w: i32, h: i32, chart: Option<&Chart>) {
         }
         let y = plot.top + (ph as i32 - 1) * frac / 2;
         fill(hdc, rect(plot.left, y, plot.right, y + 1), GRID);
-        text(hdc, &fmt(value), rect(0, y - 9, AXIS_W - 6, y + 9), DT_RIGHT | DT_VCENTER, MUTED);
+        text(
+            hdc,
+            &fmt(value),
+            rect(0, y - 9, AXIS_W - 6, y + 9),
+            DT_RIGHT | DT_VCENTER,
+            MUTED,
+        );
     }
     for (i, b) in chart.points.iter().enumerate() {
         let (x0, x1) = bar_span(i, chart.points.len(), pw);
@@ -172,7 +209,11 @@ fn draw(hdc: HDC, w: i32, h: i32, chart: Option<&Chart>) {
         let (left, right) = (plot.left + x0 as i32, plot.left + x1 as i32);
         let base = plot.bottom;
         fill(hdc, rect(left, base - hin as i32, right, base), IN);
-        fill(hdc, rect(left, base - total as i32, right, base - hin as i32), OUT);
+        fill(
+            hdc,
+            rect(left, base - total as i32, right, base - hin as i32),
+            OUT,
+        );
     }
     if peak == 0 {
         let msg = "No traffic in this time";
@@ -180,11 +221,33 @@ fn draw(hdc: HDC, w: i32, h: i32, chart: Option<&Chart>) {
     }
     // legend top right, the peak top left
     fill(hdc, rect(w - 150, 7, w - 140, 17), IN);
-    text(hdc, "in", rect(w - 136, 0, w - 90, TOP), DT_LEFT | DT_VCENTER, ink);
+    text(
+        hdc,
+        "in",
+        rect(w - 136, 0, w - 90, TOP),
+        DT_LEFT | DT_VCENTER,
+        ink,
+    );
     fill(hdc, rect(w - 90, 7, w - 80, 17), OUT);
-    text(hdc, "out", rect(w - 76, 0, w - 8, TOP), DT_LEFT | DT_VCENTER, ink);
-    let what = if chart.is_rate { "Throughput" } else { "Per day" };
-    text(hdc, &format!("{what}, peak {}", fmt(peak)), rect(8, 0, w - 160, TOP), DT_LEFT | DT_VCENTER, ink);
+    text(
+        hdc,
+        "out",
+        rect(w - 76, 0, w - 8, TOP),
+        DT_LEFT | DT_VCENTER,
+        ink,
+    );
+    let what = if chart.is_rate {
+        "Throughput"
+    } else {
+        "Per day"
+    };
+    text(
+        hdc,
+        &format!("{what}, peak {}", fmt(peak)),
+        rect(8, 0, w - 160, TOP),
+        DT_LEFT | DT_VCENTER,
+        ink,
+    );
     let y = plot.bottom + 2;
     let band = rect(plot.left, y, plot.right, y + BOTTOM - 2);
     text(hdc, &chart.labels[0], band, DT_LEFT, MUTED);

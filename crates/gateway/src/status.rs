@@ -269,7 +269,10 @@ mod tests {
         let (_, a) = add(&s, "bart", "primary");
         s.close();
         assert!(*a.borrow());
-        assert!(matches!(s.claim("anna", "primary", peer(), 8), Claim::Closed));
+        assert!(matches!(
+            s.claim("anna", "primary", peer(), 8),
+            Claim::Closed
+        ));
     }
 
     #[test]

@@ -344,6 +344,8 @@ impl Shell {
         }
         self.lock.locked = true;
         self.lock.error = None;
+        // locked: no pictures of mails left in memory outside the encrypted cache
+        mail::attachments::forget_pictures();
         tracing::info!("locked");
         cx.notify();
         cx.refresh_windows();

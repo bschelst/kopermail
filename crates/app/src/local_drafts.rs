@@ -112,6 +112,13 @@ fn now() -> i64 {
 }
 
 /// Would the save to the server drop a recipient that is no address (yet)?
+/// may go to server Drafts. Not with a half typed recipient (the upload drops it), not
+/// while the files of the original are still to get (a server draft can not hold
+/// that, they were gone for good). Both stay here, a open from the panel fixes it
+fn may_upload(draft: &Draft) -> bool {
+    !loses_recipients(draft) && draft.originals.is_none()
+}
+
 fn loses_recipients(draft: &Draft) -> bool {
     let kept = draft.clone().for_saving();
     let n = |d: &Draft| d.to.len() + d.cc.len() + d.bcc.len() + d.reply_to.len();
@@ -250,6 +257,24 @@ impl Shell {
         cx.notify();
     }
 
+    /// Its compose closed with the text kept here: not open anymore, so it goes to the
+    /// server now and not only at the next try (2 min). A recipient that is no address
+    /// yet keeps it here, the user hears it, else it stayed here without a word.
+    pub(crate) fn local_draft_closed(&mut self, account: &str, row: i64, cx: &mut Context<Self>) {
+        self.local.open.retain(|(a, r, _)| !(a == account && *r == row));
+        let this = self.local.list.iter().find(|d| d.account == account && d.row == row);
+        let why = match this {
+            Some(d) if loses_recipients(&d.draft) => Some("a recipient is not a full address yet. Open it under Local drafts to fix it"),
+            Some(d) if d.draft.originals.is_some() => Some("the files of the original are not in yet. Open it under Local drafts to fetch them"),
+            _ => None,
+        };
+        if let Some(why) = why {
+            self.notice = Some(format!("Draft kept on this computer only: {why}"));
+            cx.notify();
+        }
+        self.upload_local_drafts_for(account, cx);
+    }
+
     /// Open in a compose now (the compose still lives and has this row).
     pub(crate) fn local_draft_is_open(&self, account: &str, row: i64, cx: &gpui::App) -> bool {
         self.local.open.iter().any(|(a, r, v)| {
@@ -352,7 +377,7 @@ impl Shell {
             .filter(|d| d.account == account && !self.local_draft_is_open(account, d.row, cx))
             // a half typed recipient does not fit in a server draft, the upload drops
             // it and then the row. It stays here, the user opens it from the panel
-            .filter(|d| !loses_recipients(&d.draft))
+            .filter(|d| may_upload(&d.draft))
             .cloned()
             .collect();
         if todo.is_empty() {
@@ -521,5 +546,24 @@ mod tests {
     fn the_notice_counts() {
         assert_eq!(saved_notice(1), "1 local draft saved to Drafts");
         assert_eq!(saved_notice(2), "2 local drafts saved to Drafts");
+    }
+
+    #[test]
+    fn a_draft_that_waits_on_the_original_stays_here() {
+        let mut d = super::Draft { to: vec!["ann@x.com".into()], ..Default::default() };
+        assert!(super::may_upload(&d));
+        d.originals = Some(mail::OriginalFiles { message_id: "m1".into(), files_too: true });
+        assert!(!super::may_upload(&d));
+    }
+
+    #[test]
+    fn the_note_about_the_original_survives_the_local_row() {
+        // outbox rows and local drafts both keep the draft as json
+        let d = super::Draft {
+            originals: Some(mail::OriginalFiles { message_id: "m1".into(), files_too: false }),
+            ..Default::default()
+        };
+        let back: super::Draft = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert_eq!(back.originals, d.originals);
     }
 }

@@ -91,7 +91,11 @@ fn the_whole_way_writes_what_the_cli_would() {
     let cfg = Config::load(&paths.config()).unwrap();
     assert_eq!(cfg.allow_remote, Some(true));
     cfg.check_bind(&paths.config()).unwrap();
-    assert!(crate::users::Users::load(&paths.users()).unwrap().verify("bart", PW));
+    assert!(
+        crate::users::Users::load(&paths.users())
+            .unwrap()
+            .verify("bart", PW)
+    );
     assert_eq!(done.fingerprint, crate::tls::fingerprint(&paths).unwrap());
     let text = summary(&done);
     assert!(text.contains("100.64.1.2:9555") && text.contains(&done.fingerprint));
@@ -100,13 +104,20 @@ fn the_whole_way_writes_what_the_cli_would() {
     // again, from the tray of the running gateway: prefilled, the password kept
     let mut again = Wizard::new(&paths, Some("100.64.1.2:9555".into()));
     assert!(again.network && again.allow_remote);
-    assert_eq!((again.ip.as_str(), again.port.as_str(), again.user.as_str()), ("100.64.1.2", "9555", "bart"));
+    assert_eq!(
+        (again.ip.as_str(), again.port.as_str(), again.user.as_str()),
+        ("100.64.1.2", "9555", "bart")
+    );
     for _ in 0..5 {
         again.next(&paths).unwrap();
     }
     let done = again.done.unwrap();
     assert!(!done.password_changed && !done.restart_needed);
-    assert!(crate::users::Users::load(&paths.users()).unwrap().verify("bart", PW));
+    assert!(
+        crate::users::Users::load(&paths.users())
+            .unwrap()
+            .verify("bart", PW)
+    );
 }
 
 #[test]

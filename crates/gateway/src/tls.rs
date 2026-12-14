@@ -22,8 +22,8 @@ pub fn ensure_cert(paths: &Paths, extra_names: &[String]) -> Result<bool> {
     }
     let mut names = vec!["kopermail-gateway".to_owned(), "localhost".to_owned()];
     names.extend(extra_names.iter().cloned());
-    let certified = rcgen::generate_simple_self_signed(names)
-        .context("cannot make the certificate")?;
+    let certified =
+        rcgen::generate_simple_self_signed(names).context("cannot make the certificate")?;
     // the key first: a cert without its key is useless, a key without cert is made again
     crate::files::write_private(&paths.key(), certified.key_pair.serialize_pem().as_bytes())?;
     crate::files::write_private(&paths.cert(), certified.cert.pem().as_bytes())?;
@@ -46,7 +46,8 @@ pub fn details_text(listen: &str, fingerprint: &str) -> String {
     let mut text = format!(
         "In kopermail, Settings > Gateway:\n\n  Address:      {listen}\n  Fingerprint:  {fingerprint}\n  User, password: as made with `kopermail-gateway user add`\n"
     );
-    if listen.starts_with("127.") || listen.starts_with("[::1]") || listen.starts_with("localhost") {
+    if listen.starts_with("127.") || listen.starts_with("[::1]") || listen.starts_with("localhost")
+    {
         text.push_str(
             "\nNote: this address only works on this machine. For kopermail on a other one,\nset `listen` in gateway.toml to the ip of this machine (the host-only one of a vm).\n",
         );

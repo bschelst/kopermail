@@ -32,7 +32,9 @@ impl Look {
 /// RGBA pixels, `size` x `size`. None only when the embedded png is broken.
 pub fn rgba(look: Look, size: u32) -> Option<Vec<u8>> {
     let img = image::load_from_memory(PNG).ok()?;
-    let mut px = img.resize_exact(size, size, FilterType::Lanczos3).to_rgba8();
+    let mut px = img
+        .resize_exact(size, size, FilterType::Lanczos3)
+        .to_rgba8();
     match look {
         Look::Active => {}
         Look::Idle => {

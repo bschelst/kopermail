@@ -50,9 +50,21 @@ pub enum Cmd {
 pub enum Entry {
     /// a line of text, not clickable
     Info(String),
-    Action { label: String, cmd: Cmd, enabled: bool },
-    Check { label: String, checked: bool, enabled: bool, cmd: Cmd },
-    Sub { label: String, entries: Vec<Entry> },
+    Action {
+        label: String,
+        cmd: Cmd,
+        enabled: bool,
+    },
+    Check {
+        label: String,
+        checked: bool,
+        enabled: bool,
+        cmd: Cmd,
+    },
+    Sub {
+        label: String,
+        entries: Vec<Entry>,
+    },
     Separator,
 }
 
@@ -174,7 +186,9 @@ fn browsers(cfg: &Config, installed: &[BrowserKind]) -> Vec<Entry> {
 fn status_lines(snap: &Snapshot, no_browser: bool, count: &str) -> Vec<Entry> {
     let mut out = vec![Entry::Info(health_line(&snap.health))];
     if no_browser {
-        out.push(Entry::Info("No browser found, pick one under Browser".into()));
+        out.push(Entry::Info(
+            "No browser found, pick one under Browser".into(),
+        ));
     }
     out.push(Entry::Info(count.to_owned()));
     if let Some(e) = &snap.last_error {
@@ -239,7 +253,11 @@ pub fn build(snap: &Snapshot, cfg: &Config, autostart: bool, installed: &[Browse
     ]);
     Model {
         tooltip,
-        look: if no_browser { Look::Error } else { Look::of(snap) },
+        look: if no_browser {
+            Look::Error
+        } else {
+            Look::of(snap)
+        },
         entries,
     }
 }
@@ -410,7 +428,10 @@ mod tests {
         let m = build(&snap(2), &Config::default(), false, EDGE);
         assert!(m.tooltip.contains("2 active connections"));
         assert_eq!(m.look, Look::Active);
-        assert!(m.entries.contains(&Entry::Info("2 active connections".into())));
+        assert!(
+            m.entries
+                .contains(&Entry::Info("2 active connections".into()))
+        );
         let idle = build(&snap(0), &Config::default(), false, EDGE);
         assert_eq!(idle.look, Look::Idle);
     }
@@ -427,7 +448,10 @@ mod tests {
         assert!(one.contains(&Entry::Info("From 192.168.122.1".into())));
         assert!(matches!(
             find(one, "Disconnect"),
-            Some(Entry::Action { cmd: Cmd::Disconnect(1), .. })
+            Some(Entry::Action {
+                cmd: Cmd::Disconnect(1),
+                ..
+            })
         ));
         assert!(find(entries, "Disconnect all").is_some());
     }
@@ -454,11 +478,19 @@ mod tests {
         };
         assert!(matches!(
             find(entries, "Google Chrome"),
-            Some(Entry::Check { checked: true, enabled: true, .. })
+            Some(Entry::Check {
+                checked: true,
+                enabled: true,
+                ..
+            })
         ));
         assert!(matches!(
             find(entries, "Microsoft Edge (not installed)"),
-            Some(Entry::Check { checked: false, enabled: false, .. })
+            Some(Entry::Check {
+                checked: false,
+                enabled: false,
+                ..
+            })
         ));
         assert!(matches!(
             find(&m.entries, "Start at login"),
@@ -500,8 +532,20 @@ mod tests {
     fn window_entries_only_where_there_are_windows() {
         assert!(window_entries(false).is_empty());
         let on = window_entries(true);
-        assert!(matches!(find(&on, "Statistics…"), Some(Entry::Action { cmd: Cmd::Statistics, .. })));
-        assert!(matches!(find(&on, "Set up…"), Some(Entry::Action { cmd: Cmd::Setup, .. })));
+        assert!(matches!(
+            find(&on, "Statistics…"),
+            Some(Entry::Action {
+                cmd: Cmd::Statistics,
+                ..
+            })
+        ));
+        assert!(matches!(
+            find(&on, "Set up…"),
+            Some(Entry::Action {
+                cmd: Cmd::Setup,
+                ..
+            })
+        ));
         let m = build(&snap(0), &Config::default(), false, EDGE);
         assert_eq!(find(&m.entries, "Statistics…").is_some(), WINDOWS);
         assert!(find(&m.entries, "Show connection details").is_some());

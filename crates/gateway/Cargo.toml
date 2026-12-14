@@ -28,6 +28,8 @@ argon2 = "0.5"
 password-hash = { version = "0.5", features = ["getrandom"] }
 rpassword = "7"
 image = { version = "0.25", default-features = false, features = ["png"] }
+# keepalive on accepted connections, a half open one held its session place
+socket2 = "0.6"
 
 [dev-dependencies]
 tempfile.workspace = true

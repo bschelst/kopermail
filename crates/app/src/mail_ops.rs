@@ -988,6 +988,7 @@ impl Shell {
             (summary, body)
         };
         let mut note = notify_rust::Notification::new();
+        crate::note_icon::apply(&mut note);
         note.appname(settings::DISPLAY_NAME)
             .summary(&summary)
             .body(&note_body(&body));

@@ -110,6 +110,10 @@ pub(crate) fn classify(e: &anyhow::Error) -> Failure {
 /// After these the server may have the mail already, a retry can send it twice.
 fn ambiguous(e: &anyhow::Error) -> bool {
     let lower = format!("{e:#}").to_ascii_lowercase();
+    // the files of the original did not come: it stopped before the send
+    if lower.starts_with(crate::compose::orig_files::ORIGINALS_NOT_IN) {
+        return false;
+    }
     [
         "no answer within",
         "timed out",
@@ -319,6 +323,27 @@ fn takes_requests(state: &SessionState) -> bool {
     matches!(state, SessionState::Ready { .. } | SessionState::Failed(_))
 }
 
+/// the draft with the files of its original added, when Send went before they were in.
+/// A mail without that note goes as it is, no copy made
+async fn with_originals<'a>(
+    store: Option<&Mutex<store::Store>>,
+    h: &session::SessionHandle,
+    draft: &'a Draft,
+    left: &Mutex<Vec<String>>,
+) -> anyhow::Result<std::borrow::Cow<'a, Draft>> {
+    if draft.originals.is_none() {
+        return Ok(std::borrow::Cow::Borrowed(draft));
+    }
+    let Some(store) = store else {
+        anyhow::bail!("the files of the original are not in yet: no cache for this account");
+    };
+    let (full, out) = crate::compose::orig_files::add_originals(store, h, draft.clone()).await?;
+    if let Ok(mut l) = left.lock() {
+        *l = out;
+    }
+    Ok(std::borrow::Cow::Owned(full))
+}
+
 impl Shell {
     /// `account` is the one the mail was written from (the compose knows it).
     pub fn queue_send(
@@ -404,6 +429,13 @@ impl Shell {
         let mut q = p.q;
         if self.waits_here(&mut q) {
             // a mail for later of imap, pop3 or gmail: saved, the next start sends it
+            self.keep_on_quit(&mut q);
+            return;
+        }
+        // the files of the original still to get: no time for that on quit, a send
+        // now would go without them. The next start fetches and sends it
+        if q.draft.originals.is_some() {
+            tracing::info!("outbox: the waiting mail still needs the files of the original, kept for the next start");
             self.keep_on_quit(&mut q);
             return;
         }
@@ -850,6 +882,11 @@ impl Shell {
         } = q;
         // after a unclear failure: first look if it went out anyway
         let mark = check.then(|| draft.outbox_id.clone()).flatten();
+        // Send was pressed before the files of the original were in: get them here
+        let store = draft.originals.as_ref().and_then(|_| self.store_for(&account));
+        // files of the original that never go along (too big, a item): told after the send
+        let left = Arc::new(Mutex::new(Vec::<String>::new()));
+        let left_here = left.clone();
         let task = self.rt.spawn(async move {
             let step = match mark {
                 Some(m) => match check_sent(&h, &m, scheduled, dref.as_ref()).await {
@@ -863,7 +900,11 @@ impl Shell {
                 Some(s) => s,
                 None => Step::Sent(match mime {
                     Some(m) => send_pgp(&h, &kind, m, dref.clone()).await,
-                    None => mail::send(&h, &kind, &draft, dref.clone()).await,
+                    None => match with_originals(store.as_deref(), &h, &draft, &left).await {
+                        // the draft in the outbox stays without them, a retry gets them again
+                        Ok(d) => mail::send(&h, &kind, &d, dref.clone()).await,
+                        Err(e) => Err(e),
+                    },
                 }),
             };
             (step, kind, draft, dref)
@@ -909,10 +950,15 @@ impl Shell {
                             );
                             crate::devlog::append_sent(&shell.log_dir(), &line);
                         }
-                        shell.notice = Some(if scheduled {
-                            "Scheduled, the server sends it at the chosen time".into()
-                        } else {
-                            "Sent".into()
+                        let left = left_here.lock().map(|l| l.clone()).unwrap_or_default();
+                        shell.notice = Some(match (scheduled, left.is_empty()) {
+                            (true, true) => "Scheduled, the server sends it at the chosen time".into(),
+                            (false, true) => "Sent".into(),
+                            (_, false) => format!(
+                                "{} without these files of the original (too big or not a file): {}",
+                                if scheduled { "Scheduled" } else { "Sent" },
+                                left.join(", ")
+                            ),
                         });
                         // people look in Sent Items next, it must be there already
                         if !scheduled {
@@ -1416,5 +1462,17 @@ mod tests {
         assert!(ambiguous(&anyhow::anyhow!("/x gave http 504: gateway")));
         assert!(!ambiguous(&anyhow::anyhow!("the session is not running")));
         assert!(!ambiguous(&anyhow::anyhow!("/x gave http 400: bad")));
+    }
+
+    #[test]
+    fn files_of_the_original_not_in_is_never_a_maybe_sent() {
+        let not_in = crate::compose::orig_files::ORIGINALS_NOT_IN;
+        let timeout = anyhow::anyhow!("{not_in}, 1 file(s) missing: timed out after 30s");
+        assert!(!ambiguous(&timeout));
+        assert!(matches!(classify(&timeout), Failure::Transient));
+        let gone = anyhow::anyhow!("{not_in}: listing gave http 404: not found");
+        assert!(matches!(classify(&gone), Failure::Rejected));
+        // a plain send timeout is still a maybe
+        assert!(ambiguous(&anyhow::anyhow!("send timed out")));
     }
 }

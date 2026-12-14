@@ -221,7 +221,12 @@ pub(crate) async fn page_of(
         let list = mail::attachments::list(api, &body.id)
             .await
             .unwrap_or_default();
-        inline = mail::attachments::inline_images(api, &body.id, &list).await;
+        let files = mail::attachments::inline_files(api, &body.id, &list).await;
+        // a reply on this mail takes them from here, no second slow trip
+        if !list.is_empty() {
+            mail::attachments::remember_pictures(&body.id, &list, &files);
+        }
+        inline = mail::attachments::data_urls(&files);
     }
     mail::format::for_render(html, &body.text, &inline)
 }

@@ -378,7 +378,15 @@ pub(crate) fn run(s: &mut Shell, open: &str, cx: &mut Context<Shell>) -> bool {
     );
     s.invites.insert(
         "stress-invite".into(),
-        mail::extras::MailExtras { event: Some(invite_event(now)), ..Default::default() },
+        mail::extras::MailExtras {
+            // stress-invite-cancel shows the card of a canceled meeting
+            event: Some(mail::calendar::Event {
+                is_cancelled: parts.contains(&"cancel"),
+                online_meeting_url: Some("https://teams.example.com/meet".into()),
+                ..invite_event(now)
+            }),
+            ..Default::default()
+        },
     );
     if parts.contains(&"light") {
         s.update_settings(|st| st.appearance.shade = ::settings::Shade::Light, cx);

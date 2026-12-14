@@ -92,7 +92,11 @@ struct Entry {
 
 impl Entry {
     fn last_seen(&self) -> Option<SystemTime> {
-        self.fails.iter().map(|(t, _)| *t).chain(self.last_lock).max()
+        self.fails
+            .iter()
+            .map(|(t, _)| *t)
+            .chain(self.last_lock)
+            .max()
     }
 }
 
@@ -186,7 +190,10 @@ impl Lockout {
             Ok(_) => match std::fs::read_to_string(&path) {
                 Ok(t) => t,
                 Err(e) => {
-                    tracing::warn!("cannot read {}: {e}, starting without old locks", path.display());
+                    tracing::warn!(
+                        "cannot read {}: {e}, starting without old locks",
+                        path.display()
+                    );
                     return l;
                 }
             },
@@ -194,7 +201,10 @@ impl Lockout {
         let saved: Saved = match serde_json::from_str(&text) {
             Ok(s) => s,
             Err(e) => {
-                tracing::warn!("{} is broken ({e}), starting without old locks", path.display());
+                tracing::warn!(
+                    "{} is broken ({e}), starting without old locks",
+                    path.display()
+                );
                 return l;
             }
         };
@@ -274,7 +284,9 @@ impl Lockout {
     }
 
     fn is_known(&self, key: &Key, now: SystemTime) -> bool {
-        self.known.get(key).is_some_and(|at| since(now, *at) < KNOWN_FOR)
+        self.known
+            .get(key)
+            .is_some_and(|at| since(now, *at) < KNOWN_FOR)
     }
 
     /// Some(time left) when this address may not try this user now.
@@ -357,7 +369,11 @@ impl Lockout {
             self.known.retain(|_, at| since(now, *at) < KNOWN_FOR);
             if self.known.len() >= MAX_KNOWN && !self.known.contains_key(&key) {
                 // the oldest one goes
-                let oldest = self.known.iter().min_by_key(|(_, at)| **at).map(|(k, _)| k.clone());
+                let oldest = self
+                    .known
+                    .iter()
+                    .min_by_key(|(_, at)| **at)
+                    .map(|(k, _)| k.clone());
                 if let Some(k) = oldest {
                     self.known.remove(&k);
                 }
@@ -426,7 +442,10 @@ mod tests {
             assert_eq!(l.fail(ip(1), "bart", &wrong(i), t + secs(i as u64)), None);
             assert!(l.locked(ip(1), "bart", t).is_none());
         }
-        assert_eq!(l.fail(ip(1), "bart", &wrong(99), t + secs(10)), Some(Locked::Pair(LOCK)));
+        assert_eq!(
+            l.fail(ip(1), "bart", &wrong(99), t + secs(10)),
+            Some(Locked::Pair(LOCK))
+        );
         assert!(l.locked(ip(1), "bart", t + secs(11)).is_some());
         // a other address or a other user is not touched
         assert!(l.locked(ip(2), "bart", t).is_none());
@@ -478,7 +497,10 @@ mod tests {
         for i in 0..MAX_FAILS - 1 {
             l.fail(ip(1), "bart", &wrong(i), t);
         }
-        assert_eq!(l.fail(ip(1), "bart", &wrong(99), t + WINDOW + secs(1)), None);
+        assert_eq!(
+            l.fail(ip(1), "bart", &wrong(99), t + WINDOW + secs(1)),
+            None
+        );
     }
 
     #[test]
@@ -506,9 +528,18 @@ mod tests {
             started = l.fail(IpAddr::from([10, 0, 0, n as u8]), "bart", &wrong(n), t);
         }
         assert_eq!(started, Some(Locked::Global(GLOBAL_LOCK)));
-        assert!(l.locked(ip(200), "bart", t + secs(1)).is_some(), "a new address waits");
-        assert!(l.locked(ip(1), "bart", t + secs(1)).is_none(), "the known one does not");
-        assert!(l.locked(ip(200), "bart", t + GLOBAL_LOCK + secs(1)).is_none());
+        assert!(
+            l.locked(ip(200), "bart", t + secs(1)).is_some(),
+            "a new address waits"
+        );
+        assert!(
+            l.locked(ip(1), "bart", t + secs(1)).is_none(),
+            "the known one does not"
+        );
+        assert!(
+            l.locked(ip(200), "bart", t + GLOBAL_LOCK + secs(1))
+                .is_none()
+        );
     }
 
     #[test]

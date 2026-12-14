@@ -46,6 +46,7 @@ pub(crate) fn tell_it_runs() {
         "Kopermail is open already. Look for its window, or its icon in the tray or menu bar."
     };
     let mut note = notify_rust::Notification::new();
+    crate::note_icon::apply(&mut note);
     note.appname(::settings::DISPLAY_NAME).summary("Kopermail").body(text);
     if let Err(e) = note.show() {
         eprintln!("{text} ({e})");

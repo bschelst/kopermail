@@ -91,7 +91,10 @@ struct Command {
 pub enum Action {
     Forward,
     /// not for the browser: this error answer goes back to kopermail
-    Refuse { answer: Vec<u8>, reason: String },
+    Refuse {
+        answer: Vec<u8>,
+        reason: String,
+    },
     /// not a devtools command at all: end the connection
     Close(String),
 }
@@ -106,10 +109,12 @@ fn refusal(method: &str, params: &Params) -> Option<String> {
             Some(url) if session::remote::proto::valid_start(url) => None,
             _ => Some("Page.navigate only to outlook and microsoft sign-in pages".into()),
         },
-        "Browser.setDownloadBehavior" | "Page.setDownloadBehavior" => match params.behavior.as_deref() {
-            Some("deny") => None,
-            _ => Some("downloads stay off on the gateway".into()),
-        },
+        "Browser.setDownloadBehavior" | "Page.setDownloadBehavior" => {
+            match params.behavior.as_deref() {
+                Some("deny") => None,
+                _ => Some("downloads stay off on the gateway".into()),
+            }
+        }
         _ => None,
     }
 }
@@ -133,7 +138,11 @@ pub fn check_with(msg: &[u8], paused: bool) -> Action {
         return Action::Close("a devtools command without id or method".into());
     };
     let params = cmd.params.unwrap_or_default();
-    let reason = if paused { Some(PAUSED.to_owned()) } else { refusal(&method, &params) };
+    let reason = if paused {
+        Some(PAUSED.to_owned())
+    } else {
+        refusal(&method, &params)
+    };
     let Some(reason) = reason else {
         return Action::Forward;
     };
@@ -190,16 +199,24 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&answer[..answer.len() - 1]).unwrap();
         assert_eq!(v["id"], 7);
         assert_eq!(v["sessionId"], "S");
-        assert!(refused(r#"{"id":8,"method":"Page.printToPDF","params":{}}"#).contains("not allowed"));
+        assert!(
+            refused(r#"{"id":8,"method":"Page.printToPDF","params":{}}"#).contains("not allowed")
+        );
         // the android one may only turn downloads off, like the browser one
-        assert!(refused(r#"{"id":9,"method":"Page.setDownloadBehavior","params":{"behavior":"allow"}}"#).contains("downloads stay off"));
+        assert!(
+            refused(
+                r#"{"id":9,"method":"Page.setDownloadBehavior","params":{"behavior":"allow"}}"#
+            )
+            .contains("downloads stay off")
+        );
         let deny = r#"{"id":10,"method":"Page.setDownloadBehavior","sessionId":"S","params":{"behavior":"deny"}}"#;
         assert!(matches!(check(deny.as_bytes()), Action::Forward));
     }
 
     #[test]
     fn paused_every_command_gets_a_answer_and_garbage_still_closes() {
-        let msg = r#"{"id":11,"method":"Runtime.evaluate","sessionId":"S","params":{"expression":"1"}}"#;
+        let msg =
+            r#"{"id":11,"method":"Runtime.evaluate","sessionId":"S","params":{"expression":"1"}}"#;
         assert_eq!(check_with(msg.as_bytes(), false), Action::Forward);
         let Action::Refuse { answer, reason } = check_with(msg.as_bytes(), true) else {
             panic!("not refused while paused");
@@ -222,7 +239,9 @@ mod tests {
             let msg = format!(r#"{{"id":9,"method":"Page.navigate","params":{{"url":"{url}"}}}}"#);
             assert!(refused(&msg).contains("Page.navigate"), "{url}");
         }
-        assert!(refused(r#"{"id":10,"method":"Page.navigate","params":{}}"#).contains("Page.navigate"));
+        assert!(
+            refused(r#"{"id":10,"method":"Page.navigate","params":{}}"#).contains("Page.navigate")
+        );
         let allow = r#"{"id":11,"method":"Browser.setDownloadBehavior","params":{"behavior":"allow","downloadPath":"C:\\x"}}"#;
         assert!(refused(allow).contains("downloads"));
     }
@@ -248,7 +267,18 @@ mod tests {
             "Target.detachedFromTarget",
             "Target.targetInfoChanged",
         ];
-        const DOMAINS: &[&str] = &["Browser.", "Network.", "Page.", "Runtime.", "Storage.", "Target.", "Fetch.", "Emulation.", "DOM.", "Input."];
+        const DOMAINS: &[&str] = &[
+            "Browser.",
+            "Network.",
+            "Page.",
+            "Runtime.",
+            "Storage.",
+            "Target.",
+            "Fetch.",
+            "Emulation.",
+            "DOM.",
+            "Input.",
+        ];
         let mut used = std::collections::BTreeSet::new();
         // each "Domain. up to the closing quote, no guessing about which quotes pair up
         for src in SESSION {
@@ -266,7 +296,10 @@ mod tests {
             }
         }
         for m in &used {
-            assert!(ALLOWED.contains(m), "{m} is sent by the session but not allowed in guard.rs");
+            assert!(
+                ALLOWED.contains(m),
+                "{m} is sent by the session but not allowed in guard.rs"
+            );
         }
         for m in ALLOWED {
             assert!(

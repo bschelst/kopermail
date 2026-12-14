@@ -5,6 +5,7 @@
 package org.kopermail.gateway;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -47,6 +48,11 @@ public class SessionActivity extends Activity {
     /** the page shows mail: only after fingerprint or pin, when the user wants that */
     private boolean unlocked;
     private boolean isResumed;
+    /** opened for a sign-in: teams or outlook on screen is then no "signed in" */
+    private boolean signIn;
+    /** the page was loaded again once for this sign-in */
+    private boolean reloaded;
+    private TextView bar;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -54,9 +60,7 @@ public class SessionActivity extends Activity {
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        TextView bar = new TextView(this);
-        String title = getIntent().getStringExtra(EXTRA_TITLE);
-        bar.setText("Sign in for " + (title == null ? "Kopermail" : title));
+        bar = new TextView(this);
         bar.setTextColor(Color.WHITE);
         bar.setTextSize(16);
         bar.setBackgroundColor(Color.rgb(24, 31, 48));
@@ -99,7 +103,23 @@ public class SessionActivity extends Activity {
             });
         }
         setContentView(root);
-        if (getIntent().getBooleanExtra(EXTRA_SIGN_IN, false)) {
+        takeIntent(getIntent());
+    }
+
+    /** a tap on the notification while this page still lives comes here, not in onCreate */
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        takeIntent(intent);
+        if (isResumed && unlocked) attach();
+    }
+
+    private void takeIntent(Intent intent) {
+        String title = intent.getStringExtra(EXTRA_TITLE);
+        bar.setText("Sign in for " + (title == null ? "Kopermail" : title));
+        signIn = intent.getBooleanExtra(EXTRA_SIGN_IN, false);
+        reloaded = false;
+        if (signIn) {
             SessionService.signInPage = this;
             SessionService.sawLogin = false;
             // mostly the login page is there already, before this page opens
@@ -152,6 +172,19 @@ public class SessionActivity extends Activity {
         WebView web = SessionService.web;
         if (web == null || !isResumed || !unlocked) return;
         boolean mail = SessionService.showsMail(url);
+        // asked for a sign-in but the page is on teams or outlook: after the daily sign-in
+        // check (AADSTS70045) teams stays there with a dead token. That is no "Signed in",
+        // the page is loaded once more so it can go to the microsoft login
+        boolean waiting = mail && signIn;
+        note.setText(waiting
+                ? "Waiting for the Microsoft sign-in page. When it does not come, press "
+                        + "Sign in again on your computer."
+                : "Signed in. Mail and chats are not shown on the phone, they are read on "
+                        + "your computer. When Microsoft wants a sign-in again, that page shows here.");
+        if (waiting && !reloaded) {
+            reloaded = true;
+            web.reload();
+        }
         note.setVisibility(mail ? View.VISIBLE : View.GONE);
         close.setVisibility(mail ? View.VISIBLE : View.GONE);
         passkeyHint.setVisibility(!mail && SessionService.passkeyAsked ? View.VISIBLE : View.GONE);

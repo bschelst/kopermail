@@ -16,18 +16,16 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{COLOR_BTNFACE, GetSysColorBrush};
 use windows_sys::Win32::UI::Controls::{
     ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LVCF_FMT, LVCF_TEXT,
-    LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEITEM, LVM_GETITEMCOUNT,
-    LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMTEXTW,
-    LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_NOSORTHEADER, LVS_REPORT, LVS_SINGLESEL,
-    WC_LISTVIEWW,
+    LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEITEM, LVM_GETITEMCOUNT, LVM_INSERTCOLUMNW,
+    LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMTEXTW, LVS_EX_DOUBLEBUFFER,
+    LVS_EX_FULLROWSELECT, LVS_NOSORTHEADER, LVS_REPORT, LVS_SINGLESEL, WC_LISTVIEWW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_SETCHECK, BN_CLICKED, BS_AUTORADIOBUTTON, BS_PUSHLIKE, CW_USEDEFAULT,
-    DefWindowProcW, DestroyWindow, GetClientRect, KillTimer, LoadCursorW,
-    IDC_ARROW, MINMAXINFO, MoveWindow, RegisterClassExW, SW_RESTORE, SW_SHOW, SendMessageW,
-    SetForegroundWindow, SetTimer, ShowWindow, WM_CLOSE, WM_COMMAND, WM_DESTROY,
-    WM_GETMINMAXINFO, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_EX_CLIENTEDGE,
-    WS_GROUP, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE,
+    BM_SETCHECK, BN_CLICKED, BS_AUTORADIOBUTTON, BS_PUSHLIKE, CW_USEDEFAULT, DefWindowProcW,
+    DestroyWindow, GetClientRect, IDC_ARROW, KillTimer, LoadCursorW, MINMAXINFO, MoveWindow,
+    RegisterClassExW, SW_RESTORE, SW_SHOW, SendMessageW, SetForegroundWindow, SetTimer, ShowWindow,
+    WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_GETMINMAXINFO, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_BORDER,
+    WS_CHILD, WS_EX_CLIENTEDGE, WS_GROUP, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE,
 };
 
 use super::{class_name, create, graph, set_text, wide};
@@ -87,7 +85,15 @@ pub fn open(shared: Arc<Shared>) {
         return;
     }
     let child = |class: &[u16], text: &str, style, id| {
-        create(0, class, text, WS_CHILD | WS_VISIBLE | style, (0, 0, 10, 10), top, id)
+        create(
+            0,
+            class,
+            text,
+            WS_CHILD | WS_VISIBLE | style,
+            (0, 0, 10, 10),
+            top,
+            id,
+        )
     };
     let static_class = class_name("STATIC");
     let button = class_name("BUTTON");
@@ -151,8 +157,22 @@ fn register() {
 }
 
 fn make_list(parent: HWND) -> HWND {
-    let style = WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_NOSORTHEADER;
-    let list = create(WS_EX_CLIENTEDGE, WC_LISTVIEW_NAME.with(|c| c.clone()).as_slice(), "", style, (0, 0, 10, 10), parent, 0);
+    let style = WS_CHILD
+        | WS_VISIBLE
+        | WS_BORDER
+        | WS_TABSTOP
+        | LVS_REPORT
+        | LVS_SINGLESEL
+        | LVS_NOSORTHEADER;
+    let list = create(
+        WS_EX_CLIENTEDGE,
+        WC_LISTVIEW_NAME.with(|c| c.clone()).as_slice(),
+        "",
+        style,
+        (0, 0, 10, 10),
+        parent,
+        0,
+    );
     // SAFETY: list view messages with structs that live for the call
     unsafe {
         let ex = (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize;
@@ -197,11 +217,18 @@ thread_local! {
 
 fn layout(hwnd: HWND) {
     let Some((totals, buttons, graph, label, list)) = WIN.with(|w| {
-        w.borrow().as_ref().map(|w| (w.totals, w.buttons, w.graph, w.label, w.list))
+        w.borrow()
+            .as_ref()
+            .map(|w| (w.totals, w.buttons, w.graph, w.label, w.list))
     }) else {
         return;
     };
-    let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    let mut rc = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
     // SAFETY: plain size query and moves of our own children
     unsafe {
         GetClientRect(hwnd, &mut rc);
@@ -223,9 +250,13 @@ fn layout(hwnd: HWND) {
 /// Fresh numbers into the window.
 fn refresh() {
     let Some((range, shared, ctl)) = WIN.with(|w| {
-        w.borrow()
-            .as_ref()
-            .map(|w| (w.range, w.shared.clone(), (w.totals, w.buttons, w.graph, w.label, w.list)))
+        w.borrow().as_ref().map(|w| {
+            (
+                w.range,
+                w.shared.clone(),
+                (w.totals, w.buttons, w.graph, w.label, w.list),
+            )
+        })
     }) else {
         return;
     };
@@ -258,7 +289,9 @@ fn totals_text(s: &GatewayStats) -> String {
 
 fn list_label(n: usize) -> String {
     match n {
-        0 => "Open connections: none right now. They show here while Kopermail is connected.".into(),
+        0 => {
+            "Open connections: none right now. They show here while Kopermail is connected.".into()
+        }
         1 => "Open connections (1)".into(),
         n => format!("Open connections ({n})"),
     }

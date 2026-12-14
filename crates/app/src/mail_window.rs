@@ -364,20 +364,6 @@ impl MailWindow {
         let page = page
             .id("win-picture")
             .cursor(gpui::CursorStyle::IBeam)
-            .when_some(self.focus.clone(), |d, f| d.track_focus(&f))
-            // ctrl+c copies the selection, ctrl+a takes all text of the mail
-            .on_key_down(cx.listener(|w, ev: &gpui::KeyDownEvent, _, cx| {
-                let k = &ev.keystroke;
-                if !k.modifiers.secondary() {
-                    return;
-                }
-                match k.key.as_str() {
-                    "c" => w.copy(cx),
-                    "a" => w.select_all(cx),
-                    _ => return,
-                }
-                cx.stop_propagation();
-            }))
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|w, ev: &gpui::MouseDownEvent, window, cx| {
@@ -737,12 +723,26 @@ impl MailWindow {
             .size_full()
             .bg(p.bg)
             .text_color(p.text)
-            // ctrl+p prints the mail of this window, not the one of the main window
+            // the focus is on the whole window, so the keys below work everywhere in it
+            .when_some(self.focus.clone(), |d, f| d.track_focus(&f))
+            // ctrl+p prints the mail of this window, not the one of the main window.
+            // ctrl+c copies the selection, ctrl+a takes all text of the mail
             .on_key_down(cx.listener(|w, ev: &gpui::KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
-                if k.modifiers.secondary() && !k.modifiers.shift && !k.modifiers.alt && k.key == "p"
-                {
-                    w.print(false, cx);
+                if k.modifiers.secondary() && !k.modifiers.shift && !k.modifiers.alt {
+                    match k.key.as_str() {
+                        "p" => w.print(false, cx),
+                        "c" => w.copy(cx),
+                        "a" => w.select_all(cx),
+                        _ => return,
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
+                // PgUp, PgDn, Home and End scroll the mail of this window, it had none
+                let m = &k.modifiers;
+                let plain = !(m.control || m.alt || m.shift || m.platform);
+                if plain && crate::views::find::page_scroll(&w.sel.scroll, k.key.as_str(), cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -759,10 +759,12 @@ impl MailWindow {
                     .id("win-scroll")
                     .flex_1()
                     .min_h_0()
-                    .track_scroll(&self.sel.scroll)
-                    .overflow_y_scrollbar()
                     .child(content)
-                    .child(crate::views::drag_scroll::follower(self, cx)),
+                    .child(crate::views::drag_scroll::follower(self, cx))
+                    // first the scrollbar, then track: the other way the handle got the
+                    // content and not the view, so PgUp/PgDn did not move (max was 0)
+                    .overflow_y_scrollbar()
+                    .track_scroll(&self.sel.scroll),
             )
     }
 }
@@ -909,10 +911,14 @@ impl Shell {
         // photos), inside the click on the list that is a double lease and a crash
         let me = cx.entity().downgrade();
         cx.defer(move |cx| {
-            let opened = gpui_kit::open_window(options, cx, move |_, cx| {
+            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+                // focused from the start, else PgUp/PgDn and ctrl+c went nowhere until
+                // a click in the mail
+                let handle = cx.focus_handle();
+                window.focus(&handle, cx);
                 let e: Entity<MailWindow> = cx.new(|cx| {
                     let mut w = w;
-                    w.focus = Some(cx.focus_handle());
+                    w.focus = Some(handle);
                     w.load(store, cx);
                     // the main window state changes (a saved file), this window shows it
                     if let Some(shell) = w.shell.upgrade() {

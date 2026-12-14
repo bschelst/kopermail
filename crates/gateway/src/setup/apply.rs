@@ -79,7 +79,10 @@ pub enum UserMode {
 
 /// Is there a user with this name?
 pub fn user_exists(paths: &Paths, name: &str) -> Result<bool> {
-    Ok(Users::load(&paths.users())?.list.iter().any(|u| u.name == name))
+    Ok(Users::load(&paths.users())?
+        .list
+        .iter()
+        .any(|u| u.name == name))
 }
 
 /// Add a user or set its password, only the hash is kept. True when it existed.
@@ -122,7 +125,10 @@ mod tests {
         let done = init(&paths, Some("127.0.0.1:9555".into()), vec![], Some(false)).unwrap();
         assert_eq!(done.cfg.allow_remote, Some(false));
         assert!(!done.made, "the certificate stays");
-        assert_eq!(Config::load(&paths.config()).unwrap().listen, "127.0.0.1:9555");
+        assert_eq!(
+            Config::load(&paths.config()).unwrap().listen,
+            "127.0.0.1:9555"
+        );
     }
 
     #[test]
@@ -133,7 +139,11 @@ mod tests {
         assert!(save_user(&paths, "anna", PW, UserMode::Passwd).is_err());
         assert!(save_user(&paths, "bart", "another long one", UserMode::Either).unwrap());
         assert!(user_exists(&paths, "bart").unwrap());
-        assert!(Users::load(&paths.users()).unwrap().verify("bart", "another long one"));
+        assert!(
+            Users::load(&paths.users())
+                .unwrap()
+                .verify("bart", "another long one")
+        );
         assert!(save_user(&paths, "x", "short", UserMode::Either).is_err());
     }
 }

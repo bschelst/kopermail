@@ -290,6 +290,7 @@ impl Shell {
             return;
         }
         let mut note = notify_rust::Notification::new();
+        crate::note_icon::apply(&mut note);
         note.appname(::settings::DISPLAY_NAME).summary(&summary).body(body);
         // no notification daemon is no reason to bother the user, the status bar has it
         if let Err(e) = note.show() {

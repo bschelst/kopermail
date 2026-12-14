@@ -1102,6 +1102,8 @@ impl Shell {
             self.push_forget(&id);
             let lost = self.drop_outbox_of(&id);
             self.drop_local_drafts_of(&id);
+            // the pictures a reader kept in memory go too
+            mail::attachments::forget_pictures();
             if lost > 0 {
                 tracing::warn!("account removed with {lost} mail(s) still in its outbox");
             }

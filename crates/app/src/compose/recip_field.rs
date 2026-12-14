@@ -555,8 +555,11 @@ impl ComposeView {
     /// the bottom has send later.
     fn big_send(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity().downgrade();
-        // only a send that runs greys it out, a save (also a hanging one) never
-        let busy = self.sending;
+        // only a send that runs greys it out, a save (also a hanging one) never.
+        // waiting for the files of the original counts as sending too: before you
+        // clicked Send and saw nothing happen for half a minute
+        let waits = self.send_waiting();
+        let busy = self.sending || waits;
         let hover = p.selected;
         let tip = SharedString::from(match self.send_at {
             Some(t) => format!("Sends at {}", crate::mailbox_ui::format_local(t)),
@@ -584,10 +587,14 @@ impl ComposeView {
                     .rounded_sm()
                     .bg(p.surface)
                     .text_sm()
-                    .when(busy, |d| d.opacity(0.5))
                     .when(!busy, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
+                    .when(busy, |d| d.text_color(p.accent))
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .child(match when {
+                        // a turning wheel while it goes, so you see it is busy
+                        _ if busy => gpui_kit::component::spinner::Spinner::new()
+                            .color(p.accent)
+                            .into_any_element(),
                         Some(w) => h_flex()
                             .gap_0p5()
                             .items_center()
@@ -600,9 +607,9 @@ impl ComposeView {
                             .child(IconName::Send)
                             .into_any_element(),
                     })
-                    .child("Send")
+                    .child(if busy { "Sending…" } else { "Send" })
                     .on_click(cx.listener(move |v, _, window, cx| {
-                        if !v.sending {
+                        if !v.sending && !v.send_waiting() {
                             v.send(window, cx);
                         }
                     })),

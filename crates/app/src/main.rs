@@ -84,6 +84,7 @@ mod sender_safety;
 mod local_rules;
 mod mailto;
 mod note_buttons;
+mod note_icon;
 mod teams_app;
 #[cfg(target_os = "linux")]
 mod note_bus;

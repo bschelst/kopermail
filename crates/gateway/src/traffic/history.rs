@@ -222,7 +222,15 @@ mod tests {
         h.record(T0, Bytes::new(5, 5));
         h.record(T0 + 3, Bytes::new(7, 7));
         let secs = h.per_second();
-        assert_eq!(&secs[SECONDS - 4..], &[Bytes::new(5, 5), Bytes::default(), Bytes::default(), Bytes::new(7, 7)]);
+        assert_eq!(
+            &secs[SECONDS - 4..],
+            &[
+                Bytes::new(5, 5),
+                Bytes::default(),
+                Bytes::default(),
+                Bytes::new(7, 7)
+            ]
+        );
         // a week asleep: the rings are just full of zeros
         h.record(T0 + 7 * 86_400, Bytes::new(1, 0));
         assert_eq!(h.per_second().len(), SECONDS);
@@ -250,9 +258,18 @@ mod tests {
         let now = T0 + 100 * 86_400;
         let today = now / 86_400;
         let saved = vec![
-            DayTotal { day: today - 40, bytes: Bytes::new(1, 1) },
-            DayTotal { day: today - 2, bytes: Bytes::new(2, 2) },
-            DayTotal { day: today + 3, bytes: Bytes::new(3, 3) },
+            DayTotal {
+                day: today - 40,
+                bytes: Bytes::new(1, 1),
+            },
+            DayTotal {
+                day: today - 2,
+                bytes: Bytes::new(2, 2),
+            },
+            DayTotal {
+                day: today + 3,
+                bytes: Bytes::new(3, 3),
+            },
         ];
         let h = History::with_days(saved, now);
         assert_eq!(h.per_day().len(), 1);
