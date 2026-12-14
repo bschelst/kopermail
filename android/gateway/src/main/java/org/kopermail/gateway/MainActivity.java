@@ -1039,7 +1039,9 @@ public final class MainActivity extends Activity {
      * lock is on, like every change of users and sessions.
      */
     static void confirmRemove(Activity a, SessionHost host, int slot, String owner, Runnable after) {
-        String who = owner == null ? "this session" : owner.replaceFirst("/", " · ");
+        String shown = owner == null ? null : host.shownName(slot, owner);
+        String who = owner == null ? "this session"
+                : shown.equals(owner) ? owner.replaceFirst("/", " · ") : shown;
         android.app.AlertDialog d = new android.app.AlertDialog.Builder(a)
                 .setTitle("Remove session " + slot + "?")
                 .setMessage("The sign-in of " + who + " is wiped from this phone and the place "

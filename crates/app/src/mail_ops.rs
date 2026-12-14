@@ -1244,22 +1244,8 @@ fn delete_question(n: usize, permanent: bool) -> (String, &'static str) {
     }
 }
 
-/// A file that can run code when it is opened: programs, scripts, installers, links.
-/// Those are only saved, never opened from a mail with one click.
-pub(crate) fn is_risky_file(name: &str) -> bool {
-    let ext = name
-        .rsplit_once('.')
-        .map(|(_, e)| e.trim().to_ascii_lowercase())
-        .unwrap_or_default();
-    const RISKY: &[&str] = &[
-        "exe", "com", "bat", "cmd", "msi", "msix", "msp", "scr", "pif", "cpl", "dll", "ps1",
-        "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "jar", "lnk", "url", "reg", "inf",
-        "sh", "bash", "zsh", "run", "bin", "appimage", "desktop", "deb", "rpm", "app", "command",
-        "pkg", "dmg", "iso", "img", "py", "pl", "rb", "docm", "xlsm", "pptm",
-    ];
-    // no extension: unknown what it does
-    ext.is_empty() || RISKY.contains(&ext.as_str())
-}
+/// in the mail crate, so the terminal app has the same list
+pub(crate) use mail::attachments::is_risky_file;
 
 /// The key of one attachment of one mail in the saved list.
 pub(crate) fn saved_key(message_id: &str, attachment_id: &str) -> String {

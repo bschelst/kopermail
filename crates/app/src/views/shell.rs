@@ -864,8 +864,6 @@ impl Shell {
             // which account the sign-in window is for
             .children(self.sign_in_banner(&p, cx))
             .child(body)
-            .children(self.status_panel(&p, cx))
-            .children(self.accounts_panel(&p, cx))
             .child(self.status_bar(&p, cx))
             .children(self.settings_overlay(&p, cx))
             .children(self.template_preview_layer(&p, cx))

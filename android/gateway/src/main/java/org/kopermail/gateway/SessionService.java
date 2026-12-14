@@ -180,6 +180,8 @@ public class SessionService extends Service {
         int slot = slotOf(this);
         // before any WebView in this process: own cookies and storage per session
         WebView.setDataDirectorySuffix("s" + slot);
+        // must stay on: the gateway talks to the page over this devtools socket. the risk
+        // (adb can read it too) is why the main screen warns while usb debugging is on
         WebView.setWebContentsDebuggingEnabled(true);
         webContext = new MutableContextWrapper(getApplicationContext());
         web = new WebView(webContext);

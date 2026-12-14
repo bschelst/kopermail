@@ -201,9 +201,11 @@ public final class GatewayService extends Service {
             if (owners[i] == null || !h.connected(i)) continue;
             n++;
             if (who.length() > 0) who.append('\n');
-            // owner is "gateway user/kopermail account"
+            // the name kopermail sent ("RackSpace on Bart-laptop") as on the sessions tab,
+            // only without one the owner: "gateway user/kopermail account"
             int from = who.length();
-            who.append(owners[i].replaceFirst("/", " · "));
+            String shown = h.shownName(i, owners[i]);
+            who.append(shown.equals(owners[i]) ? owners[i].replaceFirst("/", " · ") : shown);
             who.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), from, who.length(), 0);
             JSONObject conn = MainActivity.connOf(conns, owners[i]);
             if (conn == null) continue;

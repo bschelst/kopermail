@@ -23,6 +23,8 @@ use crate::theme::Palette;
 const MAX_LINES: usize = 50;
 /// the panel grows up to this, then it scrolls
 const PANEL_MAX_H: f32 = 260.;
+/// the messages popup: wide enough for a sync line, not the whole window
+const PANEL_W: f32 = 620.;
 /// a new message stays this long in the bar, after that only in the list
 pub(crate) const SHOW_FOR: std::time::Duration = std::time::Duration::from_secs(8);
 
@@ -172,6 +174,9 @@ impl Shell {
         if !self.status_log.lines.is_empty() {
             let open = self.status_log.open;
             out.push(
+                div()
+                    .relative()
+                    .child(
                 Button::new("status-log")
                     .icon(if open {
                         IconName::ChevronDown
@@ -189,7 +194,9 @@ impl Shell {
                         this.status_log.open = !this.status_log.open;
                         this.status_log.accounts_open = false;
                         cx.notify();
-                    }))
+                    })),
+                    )
+                    .children(self.status_panel(p, cx))
                     .into_any_element(),
             );
         }
@@ -197,7 +204,7 @@ impl Shell {
     }
 
     /// The panel right above the status bar: the messages, newest on top, with their time.
-    pub(crate) fn status_panel(
+    fn status_panel(
         &self,
         p: &Palette,
         cx: &mut Context<Self>,
@@ -206,7 +213,7 @@ impl Shell {
             return None;
         }
         let fmt = self.settings.regional.time_format;
-        let mut list = v_flex().gap_0p5().px_4().py_2();
+        let mut list = v_flex().gap_0p5().px_4().pt_1().pb_3();
         for l in self.status_log.lines.iter().rev() {
             // time, account, message in columns; a long message wraps under itself
             list = list.child(
@@ -224,7 +231,7 @@ impl Shell {
                     )
                     .child(
                         div()
-                            .w(px(150.))
+                            .w(px(110.))
                             .flex_none()
                             .truncate()
                             .text_color(p.muted)
@@ -234,55 +241,82 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .pr_8()
                             .text_color(if l.problem { p.danger } else { p.text })
                             .child(l.text.clone()),
                     ),
             );
         }
-        Some(
-            div()
-                .relative()
-                .border_t_1()
-                .border_color(p.border)
-                .bg(p.surface)
-                .child(
-                    div()
-                        .id("status-panel")
-                        .max_h(px(PANEL_MAX_H))
-                        .overflow_y_scroll()
-                        .child(list),
-                )
-                .child(close_corner("status-close", cx, |s| {
-                    s.status_log.open = false
-                }))
-                .into_any_element(),
-        )
+        let body = div()
+            .id("status-panel")
+            .w(px(PANEL_W))
+            .max_h(px(PANEL_MAX_H))
+            .overflow_y_scroll()
+            .child(list)
+            .into_any_element();
+        Some(popup_above(false, "Messages", "status-close", body, p, cx, |s| {
+            s.status_log.open = false
+        }))
     }
 }
 
 /// The arrow down in the top right corner of a panel above the status bar: closes it.
-pub(crate) fn close_corner(
-    id: &'static str,
+/// A card that floats right above the status bar, grown up from the button that opened
+/// it (`left`: its left corner at the button, else its right corner). It stays in the
+/// window and lies over the mail in stead of pushing the window content up.
+pub(crate) fn popup_above(
+    left: bool,
+    title: &'static str,
+    close_id: &'static str,
+    body: gpui::AnyElement,
+    p: &Palette,
     cx: &mut Context<Shell>,
     close: fn(&mut Shell),
 ) -> gpui::AnyElement {
-    div()
-        .absolute()
-        .top_1()
-        .right_2()
+    let card = v_flex()
+        .id(title)
+        .occlude()
+        .bg(p.surface)
+        .border_1()
+        .border_color(p.border)
+        .rounded_lg()
+        .shadow_lg()
+        .text_sm()
         .child(
-            Button::new(id)
-                .icon(IconName::ChevronDown)
-                .xsmall()
-                .ghost()
-                .tooltip("Close")
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    close(this);
-                    cx.notify();
-                })),
+            h_flex()
+                .justify_between()
+                .items_center()
+                .pl_4()
+                .pr_2()
+                .pt_2()
+                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).text_color(p.text).child(title))
+                .child(
+                    Button::new(close_id)
+                        .icon(IconName::Close)
+                        .xsmall()
+                        .ghost()
+                        .tooltip("Close")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            close(this);
+                            cx.notify();
+                        })),
+                ),
         )
-        .into_any_element()
+        .child(body);
+    let corner = if left { gpui::Anchor::BottomLeft } else { gpui::Anchor::BottomRight };
+    // a spot without size on the top corner of the button, the card hangs above it
+    let spot = div().absolute().top_0();
+    let spot = if left { spot.left_0() } else { spot.right_0() };
+    spot.child(
+        gpui::deferred(
+            gpui::anchored()
+                .anchor(corner)
+                .offset(gpui::point(px(0.), px(-6.)))
+                .snap_to_window_with_margin(px(8.))
+                .child(card),
+        )
+        .with_priority(1),
+    )
+    .into_any_element()
 }
 
 #[cfg(test)]

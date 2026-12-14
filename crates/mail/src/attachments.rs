@@ -300,6 +300,24 @@ pub fn save_to(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
     Ok(path)
 }
 
+
+/// A file that can run code when it is opened: programs, scripts, installers, links.
+/// Those are only saved, never opened from a mail with one click.
+pub fn is_risky_file(name: &str) -> bool {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    const RISKY: &[&str] = &[
+        "exe", "com", "bat", "cmd", "msi", "msix", "msp", "scr", "pif", "cpl", "dll", "ps1",
+        "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "jar", "lnk", "url", "reg", "inf",
+        "sh", "bash", "zsh", "run", "bin", "appimage", "desktop", "deb", "rpm", "app", "command",
+        "pkg", "dmg", "iso", "img", "py", "pl", "rb", "docm", "xlsm", "pptm",
+    ];
+    // no extension: unknown what it does
+    ext.is_empty() || RISKY.contains(&ext.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -90,6 +90,8 @@ impl App {
             self.status = "an attached mail or meeting, open it in the window app".into();
             return;
         }
+        // a program or script from a mail is only saved, never started from here
+        let open = open && !mail::attachments::is_risky_file(&info.name);
         let dir = if open {
             match scratch() {
                 Ok(d) => d,
@@ -122,6 +124,11 @@ impl App {
                 self.status = format!("saved as {}", path.display());
                 if open {
                     launch(&path);
+                } else if mail::attachments::is_risky_file(&path.to_string_lossy()) {
+                    self.status = format!(
+                        "saved as {}, not opened: it can run a program, open it only when you trust it",
+                        path.display()
+                    );
                 }
             }
             Err(e) => self.status = format!("not saved: {}", text::one_line(&e)),

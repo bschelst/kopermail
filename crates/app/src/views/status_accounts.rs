@@ -136,11 +136,17 @@ pub(crate) fn row_action(s: &SessionState, opening: bool) -> RowAction {
     }
 }
 
+fn same_as_name(r: &Row) -> bool {
+    r.address.eq_ignore_ascii_case(r.name.trim())
+}
+
 /// the button column, as wide on every row
 /// the name column: a long address as name plus the "open" mark fit
-const NAME_W: f32 = 300.;
-const ADDR_W: f32 = 360.;
-const STATE_W: f32 = 320.;
+const NAME_W: f32 = 260.;
+const ADDR_W: f32 = 280.;
+const STATE_W: f32 = 240.;
+/// many accounts scroll in the popup in stead of a list higher then the window
+const ACCOUNTS_MAX_H: f32 = 420.;
 /// a narrow window shrinks the columns to this, the button stays in view
 const COL_MIN: f32 = 90.;
 const ACTION_W: f32 = 84.;
@@ -262,9 +268,11 @@ impl Shell {
         let open = self.status_log.accounts_open;
         Some(
             h_flex()
+                .relative()
                 .flex_1()
                 .min_w_0()
                 .gap_2()
+                .children(self.accounts_panel(p, cx))
                 .child(dot(overall(&links), p))
                 .child(div().truncate().text_color(p.text).child(summary(&links)))
                 .child(
@@ -293,7 +301,7 @@ impl Shell {
     }
 
     /// The list right above the bar: every account with its dot and state.
-    pub(crate) fn accounts_panel(
+    fn accounts_panel(
         &self,
         p: &Palette,
         cx: &mut Context<Self>,
@@ -301,14 +309,18 @@ impl Shell {
         if !self.status_log.accounts_open || self.others.is_empty() {
             return None;
         }
-        let mut list = v_flex().gap_1().px_4().py_2().pr(px(40.));
+        let mut list = v_flex().gap_1().px_2().pt_1().pb_3();
         let rows = self.account_rows();
         // one button style: all outlined, only the first Sign in filled
         let lead = rows.iter().position(|r| r.action == RowAction::SignIn);
+        // no column of empty cells when every account has its address as name
+        let addr_col = rows.iter().any(|r| !same_as_name(r));
         for (i, r) in rows.into_iter().enumerate() {
             let action = self.row_button(i, &r, lead == Some(i), cx);
             let tip = gpui::SharedString::from(super::sign_in_banner::who_text(&r.name, &r.address));
             let addr_tip = gpui::SharedString::from(r.address.clone());
+            // the address as name too: once is enough, the cell stays empty
+            let address = if same_as_name(&r) { String::new() } else { r.address.clone() };
             let state_tip = gpui::SharedString::from(r.full.clone().unwrap_or_else(|| r.state.clone()));
             let hover = p.raised;
             // dot, name, the button, then address and state (the button at the end
@@ -351,7 +363,7 @@ impl Shell {
                     )
                     // the button right after the name, the user looks there first
                     .child(div().flex_none().w(px(ACTION_W)).child(action))
-                    .child(
+                    .when(addr_col, |row| row.child(
                         div()
                             .id(("acct-addr", i))
                             .w(px(ADDR_W))
@@ -362,8 +374,8 @@ impl Shell {
                             .tooltip(move |window, cx| {
                                 gpui_kit::component::tooltip::Tooltip::new(addr_tip.clone()).build(window, cx)
                             })
-                            .child(r.address),
-                    )
+                            .child(address),
+                    ))
                     .child(
                         div()
                             .id(("acct-state", i))
@@ -381,21 +393,17 @@ impl Shell {
                                 gpui_kit::component::tooltip::Tooltip::new(state_tip.clone()).build(window, cx)
                             }),
                     )
-                    .child(div().flex_1()),
             );
         }
-        Some(
-            div()
-                .relative()
-                .border_t_1()
-                .border_color(p.border)
-                .bg(p.surface)
-                .child(list)
-                .child(super::status_log::close_corner("accounts-close", cx, |s| {
-                    s.status_log.accounts_open = false
-                }))
-                .into_any_element(),
-        )
+        let body = div()
+            .id("accounts-panel")
+            .max_h(px(ACCOUNTS_MAX_H))
+            .overflow_y_scroll()
+            .child(list)
+            .into_any_element();
+        Some(super::status_log::popup_above(true, "Accounts", "accounts-close", body, p, cx, |s| {
+            s.status_log.accounts_open = false
+        }))
     }
 }
 
