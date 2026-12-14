@@ -75,6 +75,25 @@ impl Rewrite {
     }
 }
 
+/// The AI puts a empty line between each paragraph, in the editor every one of them is
+/// a empty paragraph: big holes in a text that had none. When the text it was for has no
+/// empty line, the answer gets none either. A text with them keeps the ones of the answer
+fn fit_spacing(answer: &str, was: &str) -> String {
+    let blank = |t: &str| {
+        let lines: Vec<&str> = t.trim().lines().collect();
+        lines.iter().any(|l| l.trim().is_empty())
+    };
+    if blank(was) {
+        return answer.to_owned();
+    }
+    answer
+        .trim()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[derive(Default)]
 pub struct ComposeAi {
     pub open: bool,
@@ -519,6 +538,7 @@ impl ComposeView {
         };
         // only the part that was selected when asking, else all text; ctrl+z undoes it
         if let Some((a, b, was)) = self.ai.target.clone() {
+            let answer = fit_spacing(&answer, &was);
             let done = self
                 .editor
                 .update(cx, |e, cx| e.replace_range(a, b, &was, &answer, cx));
@@ -542,6 +562,10 @@ impl ComposeView {
     fn ai_insert(&mut self, cx: &mut Context<Self>) {
         let Some(answer) = self.ai.answer.clone() else {
             return;
+        };
+        let answer = match &self.ai.target {
+            Some((_, _, was)) => fit_spacing(&answer, was),
+            None => answer,
         };
         self.editor.update(cx, |e, cx| e.insert_text(&answer, cx));
         self.ai.answer = None;
@@ -731,5 +755,24 @@ impl ComposeView {
                 );
         }
         Some(panel.into_any_element())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit_spacing;
+
+    #[test]
+    fn no_empty_lines_from_the_ai_when_the_text_had_none() {
+        let was = "Bedankt Yitro.\nEven ter bevestiging.\nNog iets.";
+        let answer = "Bedankt, Yitro.\n\nEven ter bevestiging.\n\n\nNog iets.\n";
+        assert_eq!(fit_spacing(answer, was), "Bedankt, Yitro.\nEven ter bevestiging.\nNog iets.");
+    }
+
+    #[test]
+    fn a_text_with_empty_lines_keeps_them() {
+        let was = "Hi,\n\nfirst part.\n\nsecond part.";
+        let answer = "Hello,\n\nthe first part.\n\nthe second.";
+        assert_eq!(fit_spacing(answer, was), answer);
     }
 }
