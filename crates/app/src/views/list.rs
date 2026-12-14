@@ -188,6 +188,10 @@ impl Shell {
 
     /// The entries of the list in order: the Other line, day groups, mails, the end.
     fn list_items(&self, columns: bool, show_to: bool) -> Vec<ListItem> {
+        // --demo --demo-open=starting: only the start screen, for screenshots of it
+        if demo_starting() {
+            return vec![ListItem::Empty];
+        }
         let list = self.visible_messages();
         let mut items = Vec::with_capacity(list.len() + 8);
         if self.other_summary.is_some() {
@@ -478,7 +482,7 @@ impl Shell {
             return div().child(self.no_account_state(p, cx));
         }
         if self.session_starting() {
-            return div().child(starting_state(p));
+            return div().child(starting_state(p, crate::docviewer::mono_font(crate::emoji_look::font_names(cx))));
         }
         let hint: SharedString = self
             .archive_hint()
@@ -530,8 +534,10 @@ impl Shell {
 
     /// the browser session is still coming up, the list can only wait
     fn session_starting(&self) -> bool {
-        !self.demo
-            && self.search_results.is_none()
+        if self.demo {
+            return demo_starting();
+        }
+        self.search_results.is_none()
             && matches!(self.session, outlook_core::SessionState::Starting)
     }
 
@@ -569,9 +575,20 @@ impl Shell {
     }
 }
 
+/// The demo shows the start screen (the snail) in stead of its mail.
+fn demo_starting() -> bool {
+    static ON: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| {
+            let args: Vec<String> = std::env::args().collect();
+            // only with --demo, a real run never hides its mail behind it
+            args.iter().any(|a| a == "--demo") && args.iter().any(|a| a == "--demo-open=starting")
+        });
+    *ON
+}
+
 /// The empty list while the session starts: a turning spinner in the middle, what goes on
 /// and that it takes a moment. A grey line at the top left was easy to miss.
-fn starting_state(p: &Palette) -> Div {
+fn starting_state(p: &Palette, mono: &'static str) -> Div {
     use gpui_kit::component::Sizable as _;
     v_flex()
         .w_full()
@@ -597,8 +614,9 @@ fn starting_state(p: &Palette) -> Div {
                 .text_sm()
                 .text_color(p.muted)
                 .text_center()
-                .child("Please wait, this can take a few seconds. Your mail shows up here."),
+                .child("Please wait, this takes a few seconds, on some company PCs up to a minute or two. Your mail shows up here."),
         )
+        .child(super::start_anim::crawling_snail(p, mono))
 }
 
 /// One entry of the virtual list.

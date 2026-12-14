@@ -418,8 +418,9 @@ impl Launched {
     }
 
     /// Wait until the browser quit (after Browser.close), killed when it takes longer
-    /// than `limit`. Its profile is free again after this.
-    pub async fn wait_exit(mut self, limit: std::time::Duration) {
+    /// than `limit`. True when it had to be killed: then its helpers can still hold the
+    /// profile for a while.
+    pub async fn wait_exit(mut self, limit: std::time::Duration) -> bool {
         if tokio::time::timeout(limit, self.child.wait())
             .await
             .is_err()
@@ -427,7 +428,9 @@ impl Launched {
             tracing::debug!("browser did not quit in time, killed");
             let _ = self.child.start_kill();
             let _ = tokio::time::timeout(limit, self.child.wait()).await;
+            return true;
         }
+        false
     }
 }
 

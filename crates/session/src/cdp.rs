@@ -7,7 +7,7 @@
 //! problem with the typed client: whole messages got dropped).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -55,6 +55,9 @@ pub struct Cdp {
     out: mpsc::UnboundedSender<String>,
     pending: Pending,
     next_id: Arc<AtomicU64>,
+    /// the reader stopped: a call after that gets no answer ever, it fails at once in
+    /// stead of waiting its whole timeout (30 s on a dead sign-in window)
+    closed: Arc<AtomicBool>,
 }
 
 impl Cdp {
@@ -82,6 +85,8 @@ impl Cdp {
         });
 
         let waiting = pending.clone();
+        let closed = Arc::new(AtomicBool::new(false));
+        let gone = closed.clone();
         std::thread::spawn(move || {
             use std::io::BufRead as _;
             let mut reader = std::io::BufReader::new(reader);
@@ -106,6 +111,7 @@ impl Cdp {
                     break;
                 }
             }
+            gone.store(true, Ordering::SeqCst);
             waiting.lock().unwrap_or_else(|e| e.into_inner()).clear();
         });
 
@@ -113,6 +119,7 @@ impl Cdp {
             out,
             pending,
             next_id: Arc::new(AtomicU64::new(1)),
+            closed,
         };
         (cdp, ev_rx)
     }
@@ -149,6 +156,8 @@ impl Cdp {
         });
 
         let waiting = pending.clone();
+        let closed = Arc::new(AtomicBool::new(false));
+        let gone = closed.clone();
         let reader = tokio::spawn(async move {
             // 64 KiB: a screenshot of many MB takes far fewer reads than with 8 KiB
             let mut reader = tokio::io::BufReader::with_capacity(64 * 1024, read);
@@ -181,6 +190,7 @@ impl Cdp {
                     break;
                 }
             }
+            gone.store(true, Ordering::SeqCst);
             waiting.lock().unwrap_or_else(|e| e.into_inner()).clear();
         });
 
@@ -188,6 +198,7 @@ impl Cdp {
             out,
             pending,
             next_id: Arc::new(AtomicU64::new(1)),
+            closed,
         };
         (cdp, ev_rx, [reader, writer])
     }
@@ -215,6 +226,12 @@ impl Cdp {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(id, tx);
+        // after the insert: the reader sets the flag before it clears the waiting calls,
+        // so a call is either cleared or sees the flag
+        if self.closed.load(Ordering::SeqCst) {
+            self.forget(id);
+            bail!("browser connection closed during {method}");
+        }
         if self.out.send(msg.to_string()).is_err() {
             self.forget(id);
             bail!("browser connection closed");
@@ -301,5 +318,25 @@ mod tests {
         let ev =
             json!({"method": "X.newThing", "params": {"brandNew": [1, 2], "kind": "notInAnyEnum"}});
         assert!(matches!(classify(ev), Incoming::Event(_)));
+    }
+
+    #[tokio::test]
+    async fn a_call_after_the_browser_went_fails_at_once() {
+        // the reader ends at once, like a pipe of a browser that is gone
+        let (cdp, _events) = Cdp::over_pipe(std::io::empty(), std::io::sink());
+        // give the reader thread its moment to see the end
+        for _ in 0..100 {
+            if cdp.closed.load(Ordering::SeqCst) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let started = std::time::Instant::now();
+        let err = cdp
+            .call("Storage.setCookies", json!({}), None)
+            .await
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("connection closed"), "{err:#}");
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

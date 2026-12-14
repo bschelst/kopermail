@@ -34,7 +34,7 @@ const MONO_FONTS: [&str; 10] = [
 
 /// The fixed width font out of the installed ones; "monospace" when none of the list
 /// is there (fontconfig may still know it).
-pub(super) fn mono_font(installed: &[String]) -> &'static str {
+pub(crate) fn mono_font(installed: &[String]) -> &'static str {
     MONO_FONTS
         .iter()
         .find(|f| installed.iter().any(|i| i.eq_ignore_ascii_case(f)))

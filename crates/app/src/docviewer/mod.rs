@@ -9,6 +9,8 @@
 mod pages;
 mod view;
 
+pub(crate) use view::mono_font;
+
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;

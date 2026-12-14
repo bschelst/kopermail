@@ -59,7 +59,11 @@ public final class MainActivity extends Activity {
 
     private TextView adbWarning;
     private TextView health;
-    private TextView connect;
+    /** dot and label in the top of the gateway card: running, paused, stopped */
+    private View statusDot;
+    private TextView statusChip;
+    private TextView addressValue;
+    private TextView certValue;
     private Button toggle;
     /** pause or resume the traffic by hand, only while the gateway runs */
     private Button pause;
@@ -234,26 +238,26 @@ public final class MainActivity extends Activity {
 
     private View gatewaySection() {
         LinearLayout s = page();
-        health = line(s, "", 15, INK);
-        connect = line(s, "", 13, MUTED);
-        connect.setTextIsSelectable(true);
-        LinearLayout copies = row();
-        copyAddress = button("Copy address", false);
-        copyAddress.setOnClickListener(v -> copy("Address", address));
-        copyFingerprint = button("Copy certificate", false);
-        copyFingerprint.setOnClickListener(v -> copy("Certificate", fingerprint));
-        copies.addView(copyAddress, gap(wrap()));
-        copies.addView(copyFingerprint, wrap());
-        copies.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        s.addView(copies, spaced(full()));
-        listenLabel = line(s, "Listen on (address:port, 0.0.0.0 = every network of the phone)", 13, MUTED);
-        listenLabel.setPadding(0, dp(8), 0, 0);
+
+        // state of the gateway with start, stop and pause, the same look as a session card
+        LinearLayout status = cardBox();
+        LinearLayout top = row();
+        statusDot = dot(MUTED);
+        top.addView(statusDot, dotParams());
+        top.addView(cardTitle("Gateway"), new LinearLayout.LayoutParams(0, -2, 1));
+        statusChip = new TextView(this);
+        top.addView(statusChip, chipParams());
+        status.addView(top, full());
+        health = line(status, "", 13, MUTED);
+        health.setPadding(dp(20), dp(2), 0, 0);
+        listenLabel = line(status, "Listen on (address:port, 0.0.0.0 = every network of the phone)", 12, MUTED);
+        listenLabel.setPadding(0, dp(12), 0, 0);
         listen = new EditText(this);
         listen.setSingleLine(true);
         listen.setTextSize(14);
         listen.setText(GatewayService.listen(this));
         listen.setHint(GatewayService.DEFAULT_LISTEN);
-        s.addView(listen, full());
+        status.addView(listen, full());
         toggle = button("Start gateway", true);
         toggle.setOnClickListener(v -> startOrStop());
         pause = button("Pause traffic", false);
@@ -263,14 +267,146 @@ public final class MainActivity extends Activity {
         });
         LinearLayout buttons = row();
         buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        buttons.setPadding(0, dp(14), 0, 0);
         buttons.addView(pause, gap(wrap()));
         buttons.addView(toggle, wrap());
-        s.addView(buttons, spaced(full()));
-        s.addView(mobileSwitch(), spaced(full()));
-        s.addView(lockSwitch(), spaced(full()));
-        s.addView(bootSwitch(), spaced(full()));
-        s.addView(batteryRow(), spaced(full()));
+        status.addView(buttons, full());
+        s.addView(status, cardGap(full()));
+
+        // what to type in kopermail, each value in its own grey box
+        LinearLayout conn = cardBox();
+        conn.addView(cardTitle("Connect Kopermail"), full());
+        line(conn, "In Kopermail: Settings > Gateway", 13, MUTED);
+        addressValue = field(conn, "Address");
+        certValue = field(conn, "Certificate");
+        LinearLayout copies = row();
+        copies.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        copies.setPadding(0, dp(14), 0, 0);
+        copyAddress = button("Copy address", false);
+        copyAddress.setOnClickListener(v -> copy("Address", address));
+        copyFingerprint = button("Copy certificate", false);
+        copyFingerprint.setOnClickListener(v -> copy("Certificate", fingerprint));
+        copies.addView(copyAddress, gap(wrap()));
+        copies.addView(copyFingerprint, wrap());
+        conn.addView(copies, full());
+        s.addView(conn, cardGap(full()));
+
+        LinearLayout opts = cardBox();
+        opts.addView(cardTitle("Options"), full());
+        opts.addView(mobileSwitch(), spaced(full()));
+        opts.addView(divider(), dividerParams());
+        opts.addView(lockSwitch(), spaced(full()));
+        opts.addView(divider(), dividerParams());
+        opts.addView(bootSwitch(), spaced(full()));
+        s.addView(opts, cardGap(full()));
+
+        LinearLayout power = cardBox();
+        power.addView(cardTitle("Battery"), full());
+        power.addView(batteryRow(), full());
+        s.addView(power, cardGap(full()));
         return s;
+    }
+
+    /** a white card as the sessions have, for one part of a page */
+    private LinearLayout cardBox() {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setPadding(dp(16), dp(14), dp(16), dp(14));
+        b.setBackground(card());
+        return b;
+    }
+
+    private LinearLayout.LayoutParams cardGap(LinearLayout.LayoutParams p) {
+        p.setMargins(0, dp(10), 0, dp(2));
+        return p;
+    }
+
+    private TextView cardTitle(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(16);
+        t.setTextColor(INK);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setMaxLines(1);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return t;
+    }
+
+    /** label small, the value under it in a grey box, selectable for a copy by hand */
+    private TextView field(LinearLayout parent, String label) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(10), dp(8), dp(10), dp(8));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.rgb(245, 247, 251));
+        g.setCornerRadius(dp(8));
+        box.setBackground(g);
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextSize(12);
+        l.setTextColor(MUTED);
+        box.addView(l, full());
+        TextView v = new TextView(this);
+        v.setTextSize(14);
+        v.setTextColor(INK);
+        v.setTypeface(Typeface.MONOSPACE);
+        v.setTextIsSelectable(true);
+        box.addView(v, full());
+        LinearLayout.LayoutParams p = full();
+        p.setMargins(0, dp(8), 0, 0);
+        parent.addView(box, p);
+        return v;
+    }
+
+    private View divider() {
+        View r = new View(this);
+        r.setBackgroundColor(LINE);
+        return r;
+    }
+
+    private LinearLayout.LayoutParams dividerParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.max(1, dp(1)));
+        lp.setMargins(0, dp(4), 0, dp(4));
+        return lp;
+    }
+
+    private View dot(int tone) {
+        View d = new View(this);
+        tint(d, tone);
+        return d;
+    }
+
+    private static void tint(View dot, int tone) {
+        GradientDrawable round = new GradientDrawable();
+        round.setShape(GradientDrawable.OVAL);
+        round.setColor(tone);
+        dot.setBackground(round);
+    }
+
+    private LinearLayout.LayoutParams dotParams() {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(10), dp(10));
+        p.setMarginEnd(dp(10));
+        return p;
+    }
+
+    /** the small label right of a card title: the tone as text, a faint tone behind */
+    private void chip(TextView chip, String text, int tone) {
+        if (!text.contentEquals(chip.getText())) chip.setText(text);
+        chip.setTextSize(12);
+        chip.setTextColor(tone);
+        chip.setTypeface(null, Typeface.BOLD);
+        chip.setPadding(dp(10), dp(3), dp(10), dp(3));
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(12));
+        pill.setColor(Color.argb(28, Color.red(tone), Color.green(tone), Color.blue(tone)));
+        chip.setBackground(pill);
+    }
+
+    private LinearLayout.LayoutParams chipParams() {
+        LinearLayout.LayoutParams cp = wrap();
+        cp.setMarginStart(dp(8));
+        return cp;
     }
 
     /**
@@ -414,7 +550,6 @@ public final class MainActivity extends Activity {
     private View userSection() {
         LinearLayout s = page();
         line(s, "Kopermail signs in to the gateway with one of these (Settings > Gateway).", 13, MUTED);
-        heading(s, "Existing users", false);
         userList = new LinearLayout(this);
         userList.setOrientation(LinearLayout.VERTICAL);
         s.addView(userList, full());
@@ -438,19 +573,51 @@ public final class MainActivity extends Activity {
             new Thread(() -> {
                 String answer = Native.setUser(dir, n, p);
                 main.post(() -> {
-                    result.setTextColor(Native.failed(answer) ? Color.rgb(176, 32, 32) : MUTED);
+                    result.setTextColor(Native.failed(answer) ? BAD : MUTED);
                     result.setText(Native.failed(answer) ? Native.why(answer) : "Saved " + n);
                     refreshUsers();
                     refresh();
                 });
             }, "gateway-user").start();
         }));
-        heading(s, "Add a user or change a password", true);
-        s.addView(name, full());
-        s.addView(pass, full());
-        s.addView(add, right(spaced(wrap())));
-        s.addView(result, full());
+        LinearLayout form = cardBox();
+        form.addView(cardTitle("Add a user or change a password"), full());
+        line(form, "The same name again sets a new password.", 13, MUTED);
+        form.addView(name, full());
+        form.addView(pass, full());
+        form.addView(add, right(spaced(wrap())));
+        form.addView(result, full());
+        s.addView(form, cardGap(full()));
         return s;
+    }
+
+    /** one user as a card: first letter in a copper circle, the name, remove */
+    private View userCard(String n, String dir) {
+        LinearLayout c = cardBox();
+        LinearLayout r = row();
+        TextView initial = new TextView(this);
+        initial.setText(n.isEmpty() ? "?" : n.substring(0, 1).toUpperCase(Locale.ROOT));
+        initial.setTextSize(15);
+        initial.setTypeface(null, Typeface.BOLD);
+        initial.setTextColor(ACCENT);
+        initial.setGravity(Gravity.CENTER);
+        GradientDrawable round = new GradientDrawable();
+        round.setShape(GradientDrawable.OVAL);
+        round.setColor(Color.argb(28, Color.red(ACCENT), Color.green(ACCENT), Color.blue(ACCENT)));
+        initial.setBackground(round);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(36), dp(36));
+        ip.setMarginEnd(dp(12));
+        r.addView(initial, ip);
+        r.addView(cardTitle(n), new LinearLayout.LayoutParams(0, -2, 1));
+        Button remove = button("Remove", false);
+        remove.setOnClickListener(v -> guarded("Remove the user " + n, () -> {
+            Native.removeUser(dir, n);
+            refreshUsers();
+            refresh();
+        }));
+        r.addView(remove, wrap());
+        c.addView(r, full());
+        return c;
     }
 
     // ---- buttons in the kopermail colour, flat with round corners ----
@@ -513,21 +680,6 @@ public final class MainActivity extends Activity {
         b.setAlpha(on ? 1f : 0.4f);
     }
 
-    /** a small title of a part of the page, with a thin line above when `rule` */
-    private void heading(LinearLayout parent, String text, boolean rule) {
-        if (rule) {
-            View r = new View(this);
-            r.setBackgroundColor(Color.rgb(214, 218, 226));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-            lp.setMargins(0, dp(16), 0, dp(4));
-            parent.addView(r, lp);
-        }
-        TextView t = line(parent, text.toUpperCase(Locale.ROOT), 12, ACCENT);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setLetterSpacing(0.06f);
-        t.setPadding(0, dp(rule ? 4 : 12), 0, dp(4));
-    }
-
     private TextView line(LinearLayout parent, String text, int size, int color) {
         TextView v = new TextView(this);
         v.setText(text);
@@ -583,6 +735,8 @@ public final class MainActivity extends Activity {
             stats = new JSONObject(Native.stats());
         } catch (Exception e) {
             health.setText("The gateway gives no status: " + e.getMessage());
+            tint(statusDot, BAD);
+            chip(statusChip, "Unknown", BAD);
             return;
         }
         boolean on = stats.optBoolean("running");
@@ -594,25 +748,27 @@ public final class MainActivity extends Activity {
         listen.setVisibility(on ? View.GONE : View.VISIBLE);
         listenLabel.setVisibility(on ? View.GONE : View.VISIBLE);
         String err = GatewayService.startError;
+        String paused = on ? TrafficPause.why(this) : null;
+        int tone = !on ? (err != null ? BAD : MUTED) : paused != null ? ACCENT : GOOD;
+        tint(statusDot, tone);
+        chip(statusChip, !on ? "Stopped" : paused != null ? "Paused" : "Running", tone);
+        String said;
         if (!on && !hasUsers) {
-            health.setText("Not running. First add a user under Users below, "
-                    + "Kopermail signs in to the gateway with it.");
+            said = "First add a user under Users, Kopermail signs in to the gateway with it.";
         } else if (!on) {
-            health.setText(err != null ? "Not running: " + err : "Not running");
+            said = err != null ? err : "Kopermail can not connect while it is stopped.";
         } else {
             String last = stats.optString("last_error", "");
-            String paused = TrafficPause.why(this);
-            health.setText((paused != null ? paused + ", Kopermail stays connected. " : "")
-                    + "Running, " + stats.optString("health")
-                    + (last.isEmpty() || "null".equals(last) ? "" : "\nLast problem: " + last));
+            said = (paused != null ? paused + ", Kopermail stays connected. " : "")
+                    + stats.optString("health")
+                    + (last.isEmpty() || "null".equals(last) ? "" : "\nLast problem: " + last);
         }
-        String text = connectText();
-        // only when it changed, else a selection in the text is gone every 2 seconds
-        if (!text.contentEquals(connect.getText())) connect.setText(text);
+        if (!said.contentEquals(health.getText())) health.setText(said);
+        showConnect();
         showSessions(stats.optJSONObject("traffic"));
     }
 
-    private String connectText() {
+    private void showConnect() {
         String port = GatewayService.listen(this);
         port = port.substring(port.lastIndexOf(':') + 1);
         String ip = wifiAddress();
@@ -621,8 +777,11 @@ public final class MainActivity extends Activity {
         fingerprint = Native.failed(fp) ? null : fp;
         enable(copyAddress, address != null);
         enable(copyFingerprint, fingerprint != null);
-        return "In Kopermail, Settings > Gateway:\nAddress  " + (address == null ? "(no Wi-Fi)" : address)
-                + "\nCertificate  " + (fingerprint == null ? Native.why(fp) : fingerprint);
+        String a = address == null ? "No Wi-Fi" : address;
+        String c = fingerprint == null ? Native.why(fp) : fingerprint;
+        // only when it changed, else a selection in the text is gone every 2 seconds
+        if (!a.contentEquals(addressValue.getText())) addressValue.setText(a);
+        if (!c.contentEquals(certValue.getText())) certValue.setText(c);
     }
 
     private void copy(String label, String value) {
@@ -724,35 +883,11 @@ public final class MainActivity extends Activity {
 
         // top: dot, name, state label on the right
         LinearLayout top = row();
-        View dot = new View(this);
-        GradientDrawable round = new GradientDrawable();
-        round.setShape(GradientDrawable.OVAL);
-        round.setColor(tone);
-        dot.setBackground(round);
-        LinearLayout.LayoutParams dp10 = new LinearLayout.LayoutParams(dp(10), dp(10));
-        dp10.setMarginEnd(dp(10));
-        top.addView(dot, dp10);
-        TextView name = new TextView(this);
-        name.setText(shown);
-        name.setTextSize(16);
-        name.setTextColor(INK);
-        name.setTypeface(null, Typeface.BOLD);
-        name.setMaxLines(1);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView chip = new TextView(this);
-        chip.setText(blocked ? "Blocked" : live ? "Connected" : "Waiting");
-        chip.setTextSize(12);
-        chip.setTextColor(tone);
-        chip.setTypeface(null, Typeface.BOLD);
-        chip.setPadding(dp(10), dp(3), dp(10), dp(3));
-        GradientDrawable pill = new GradientDrawable();
-        pill.setCornerRadius(dp(12));
-        pill.setColor(Color.argb(28, Color.red(tone), Color.green(tone), Color.blue(tone)));
-        chip.setBackground(pill);
-        LinearLayout.LayoutParams cp = wrap();
-        cp.setMarginStart(dp(8));
-        top.addView(chip, cp);
+        top.addView(dot(tone), dotParams());
+        top.addView(cardTitle(shown), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView label = new TextView(this);
+        chip(label, blocked ? "Blocked" : live ? "Connected" : "Waiting", tone);
+        top.addView(label, chipParams());
         b.addView(top, full());
 
         String peer = conn != null ? conn.optString("peer", "") : "";
@@ -942,24 +1077,13 @@ public final class MainActivity extends Activity {
         try {
             JSONArray names = new JSONArray(answer);
             hasUsers = names.length() > 0;
-            if (names.length() == 0) line(userList, "No users yet, add one below.", 14, MUTED);
+            tabCount(2, names.length());
+            if (names.length() == 0) {
+                TextView none = line(userList, "No users yet, add one below.", 13, MUTED);
+                none.setPadding(dp(2), dp(10), 0, 0);
+            }
             for (int i = 0; i < names.length(); i++) {
-                String n = names.getString(i);
-                LinearLayout row = new LinearLayout(this);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                TextView label = new TextView(this);
-                label.setText(n);
-                label.setTextSize(15);
-                label.setTextColor(INK);
-                row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-                Button remove = button("Remove", false);
-                remove.setOnClickListener(v -> guarded("Remove the user " + n, () -> {
-                    Native.removeUser(dir, n);
-                    refreshUsers();
-                    refresh();
-                }));
-                row.addView(remove, wrap());
-                userList.addView(row, full());
+                userList.addView(userCard(names.getString(i), dir), cardGap(full()));
             }
         } catch (Exception e) {
             line(userList, "Cannot read the users: " + e.getMessage(), 13, Color.rgb(176, 32, 32));

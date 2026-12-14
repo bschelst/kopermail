@@ -46,7 +46,8 @@ impl Route {
 
     fn fields(self) -> &'static str {
         match self {
-            Self::Outlook => "DisplayName,JobTitle,Department,OfficeLocation,Mail",
+            // never sent, see person()
+            Self::Outlook => "",
             Self::Graph => {
                 "id,displayName,jobTitle,department,officeLocation,mail,userPrincipalName,\
                  businessPhones,mobilePhone,companyName,city,country"
@@ -214,9 +215,11 @@ fn typed(e: anyhow::Error) -> anyhow::Error {
     }
 }
 
-async fn person(api: &impl MailApi, route: Route, base: &str, is_me: bool) -> Result<Person> {
-    // the outlook /me has no JobTitle and co, a $select on it could break it
-    let path = if is_me && route == Route::Outlook {
+async fn person(api: &impl MailApi, route: Route, base: &str) -> Result<Person> {
+    // the outlook api has no JobTitle and co on its user type, a $select with them gives
+    // http 400 ("Could not find a property named 'JobTitle'"), on /me and on /users the
+    // same. Without $select it gives what it has, parse_person takes what is there
+    let path = if route == Route::Outlook {
         base.to_owned()
     } else {
         format!("{base}?$select={}", route.fields())
@@ -307,7 +310,7 @@ async fn chain_both(api: &impl MailApi, who: Option<&str>) -> Result<(OrgView, b
 
 async fn chain_on(api: &impl MailApi, route: Route, who: Option<&str>) -> Result<OrgView> {
     let base = base_on(route, who)?;
-    let person = person(api, route, &base, who.is_none())
+    let person = person(api, route, &base)
         .await
         .map_err(typed)?;
     // directreports first: an empty list when it exists, so after this a 404 on the
@@ -409,7 +412,6 @@ mod tests {
     #[test]
     fn loops_and_depth_are_bounded() {
         let api = Routes::new(vec![
-            ("/api/beta/users/a%40x.com?", Ok(p("a", "A"))),
             (
                 "/api/beta/users/a%40x.com/directreports",
                 Ok(json!({"value": []})),
@@ -417,8 +419,12 @@ mod tests {
             ("/api/beta/users/a%40x.com/manager", Ok(p("b", "B"))),
             ("/api/beta/users/b/manager", Ok(p("a", "A again"))),
             ("/api/beta/users/b/directreports", Err(500)),
+            // last: a prefix of the two above, the first match wins
+            ("/api/beta/users/a%40x.com", Ok(p("a", "A"))),
         ]);
         let v = block_on(chain(&api, Some("a@x.com"))).unwrap();
+        // the outlook api has no JobTitle, a $select with it gave http 400
+        assert!(api.paths().iter().all(|p| !p.contains("$select")), "{:?}", api.paths());
         assert_eq!(v.managers.len(), 1);
         assert!(v.peers.is_empty());
 

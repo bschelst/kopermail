@@ -15,7 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # console and normal build may run next to each other
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.console }}
   cancel-in-progress: true
 
 env:

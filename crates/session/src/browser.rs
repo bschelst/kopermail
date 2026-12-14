@@ -91,10 +91,14 @@ impl Browser {
         Ok((Self::Local(Box::new(launched)), cdp, events))
     }
 
-    async fn wait_exit(self, limit: Duration) {
+    /// True when a local browser had to be killed.
+    async fn wait_exit(self, limit: Duration) -> bool {
         match self {
             Self::Local(l) => (*l).wait_exit(limit).await,
-            Self::Remote(r) => r.wait_exit(limit).await,
+            Self::Remote(r) => {
+                r.wait_exit(limit).await;
+                false
+            }
         }
     }
 }
@@ -611,7 +615,26 @@ async fn run_inner(
         let _ = cdp.call("Browser.close", json!({}), None).await;
         // wait till it is really gone: a new one on the same profile while the old one
         // still runs hands over to it and quits, that looked like a closed window
-        launched.wait_exit(Duration::from_secs(8)).await;
+        let killed = launched.wait_exit(Duration::from_secs(8)).await;
+        // a killed edge leaves its helpers on the profile for a while, the next start
+        // (the sign-in window) then went away twice before one held. Only after a kill:
+        // a browser that quit by itself is gone, and the tui may use the same profile
+        if killed && exe.is_some() && !crate::launch::yields_profiles() {
+            end_leftovers(&cfg.profile_dir).await;
+        }
+    }
+}
+
+/// End what is still running on our profile after our browser quit.
+async fn end_leftovers(profile: &std::path::Path) {
+    match crate::stale::end_browsers_on(profile).await {
+        Ok(0) => {}
+        Ok(n) => {
+            tracing::info!("ended {n} browser helper(s) left on the profile");
+            // the os needs a moment to let go of the profile lock
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        Err(e) => tracing::warn!("could not end the browser helpers on the profile: {e:#}"),
     }
 }
 

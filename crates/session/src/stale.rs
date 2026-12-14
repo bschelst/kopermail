@@ -16,6 +16,16 @@ fn profile_arg(profile: &Path) -> String {
     format!("--user-data-dir={}", profile.display())
 }
 
+/// `--user-data-dir=C:\x` as `--user-data-dir="C:\x"`, how edge writes it for the
+/// processes it starts itself.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn quoted_arg(arg: &str) -> String {
+    match arg.split_once('=') {
+        Some((name, value)) => format!("{name}=\"{value}\""),
+        None => arg.to_string(),
+    }
+}
+
 /// End every process that runs on `profile`. Gives how many were ended.
 pub async fn end_browsers_on(profile: &Path) -> Result<usize> {
     let arg = profile_arg(profile);
@@ -52,13 +62,16 @@ fn end_with_arg(arg: &str) -> Result<usize> {
     use std::os::windows::process::CommandExt as _;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // the argument goes by env, so no quoting of the path in the script; Contains is
-    // a plain substring check, no wildcards
-    let script = "$a=$env:KM_PROFILE_ARG; $n=0; \
-        Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($a) -and $_.ProcessId -ne $PID } | \
+    // a plain substring check, no wildcards. Edge gives its own helpers and a copy it
+    // starts the path in quotes (--user-data-dir="C:\..."), those hold the profile too
+    // the bare form must end there (space, quote or end): ...\primary may not hit ...\primary2
+    let script = "$a=[regex]::Escape($env:KM_PROFILE_ARG) + '(?=\\s|\"|$)'; $q=$env:KM_PROFILE_ARG_QUOTED; $n=0; \
+        Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and (($_.CommandLine -match $a) -or $_.CommandLine.Contains($q)) -and $_.ProcessId -ne $PID } | \
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $n++ }; $n";
     let out = std::process::Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .env("KM_PROFILE_ARG", arg)
+        .env("KM_PROFILE_ARG_QUOTED", quoted_arg(arg))
         .creation_flags(CREATE_NO_WINDOW)
         .output()?;
     if !out.status.success() {
@@ -80,6 +93,16 @@ mod tests {
     #[test]
     fn the_arg_is_as_launch_writes_it() {
         assert_eq!(profile_arg(Path::new("/d/profiles/bart/primary")), "--user-data-dir=/d/profiles/bart/primary");
+    }
+
+    #[test]
+    fn edge_its_quoted_form_is_matched_too() {
+        assert_eq!(
+            quoted_arg(r"--user-data-dir=C:\Users\b\kopermail\browser-profile"),
+            r#"--user-data-dir="C:\Users\b\kopermail\browser-profile""#
+        );
+        // a = in the path stays in the value
+        assert_eq!(quoted_arg("--user-data-dir=/a=b"), "--user-data-dir=\"/a=b\"");
     }
 
     #[cfg(target_os = "linux")]
