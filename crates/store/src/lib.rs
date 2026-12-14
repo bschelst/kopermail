@@ -28,6 +28,14 @@ pub use search_filter::LocalFilter;
 pub use stats::{BUCKET_SECS, FolderUsage, MAX_SENDERS, SenderCount};
 
 pub const MAX_PAGE: u32 = 200;
+
+/// A time window on the received time, unix seconds. `from` counts in, `until` not,
+/// None is open at that side
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReceivedRange {
+    pub from: Option<i64>,
+    pub until: Option<i64>,
+}
 /// rows one folder list can show after loading older mail a few times
 pub const MAX_LIST: u32 = 5000;
 /// the columns every message read takes, the local pin comes from local_state
@@ -963,12 +971,14 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// For agents: one page of a folder, newest first, pinned ones not on top. Skips
+    /// For agents: one page of a folder, newest first, pinned ones not on top. Only the
+    /// mails received in `range` (unix seconds, from included, until not). Skips
     /// `offset` mails and gives at most `limit` (max MAX_PAGE). The bool says there
     /// is more after this page: one extra is asked for that
     pub fn messages_page(
         &self,
         folder_id: &str,
+        range: ReceivedRange,
         offset: u32,
         limit: u32,
     ) -> Result<(Vec<MessageSummary>, bool)> {
@@ -976,9 +986,13 @@ impl Store {
         // m.id too, else mails with the same time can swap between two pages
         let mut st = self.conn.prepare(&format!(
             "{SELECT} WHERE m.folder_id = ?1 AND {VISIBLE}
+               AND (?4 IS NULL OR m.received >= ?4) AND (?5 IS NULL OR m.received < ?5)
              ORDER BY m.received DESC, m.id DESC LIMIT ?2 OFFSET ?3"
         ))?;
-        let rows = st.query_map(params![folder_id, limit + 1, offset], row_to_message)?;
+        let rows = st.query_map(
+            params![folder_id, limit + 1, offset, range.from, range.until],
+            row_to_message,
+        )?;
         let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(split_more(all, limit))
     }
@@ -988,6 +1002,7 @@ impl Store {
         &self,
         query: &str,
         folder_id: &str,
+        range: ReceivedRange,
         offset: u32,
         limit: u32,
     ) -> Result<(Vec<MessageSummary>, bool)> {
@@ -1002,9 +1017,13 @@ impl Store {
              WHERE (m.subject LIKE ?1 ESCAPE '\\' OR m.sender LIKE ?1 ESCAPE '\\'
                OR m.preview LIKE ?1 ESCAPE '\\' OR m.from_address LIKE ?1 ESCAPE '\\')
                AND m.folder_id = ?2
+               AND (?5 IS NULL OR m.received >= ?5) AND (?6 IS NULL OR m.received < ?6)
              ORDER BY m.received DESC, m.id DESC LIMIT ?3 OFFSET ?4"
         ))?;
-        let rows = st.query_map(params![pattern, folder_id, limit + 1, offset], row_to_message)?;
+        let rows = st.query_map(
+            params![pattern, folder_id, limit + 1, offset, range.from, range.until],
+            row_to_message,
+        )?;
         let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(split_more(all, limit))
     }

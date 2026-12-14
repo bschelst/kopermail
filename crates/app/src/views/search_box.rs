@@ -124,11 +124,19 @@ impl Shell {
                     .xsmall()
                     .ghost()
                     .tooltip("Where to search")
-                    .dropdown_menu(move |mut menu, _, _| {
+                    .dropdown_menu(move |menu, _, _| {
+                        // check at the right, else the icon at the left eats it
+                        let mut menu = menu.check_side(gpui_kit::component::Side::Right);
                         for (scope, label) in scopes.iter().copied().zip(&labels) {
                             let t = this.clone();
+                            let icon = match scope {
+                                SearchScope::Folder => IconName::Folder,
+                                SearchScope::Mailbox => IconName::Inbox,
+                                SearchScope::All => IconName::Mails,
+                            };
                             menu = menu.item(
                                 PopupMenuItem::new(label.clone())
+                                    .icon(icon)
                                     .checked(scope == current)
                                     .on_click(move |_, _, cx| {
                                         let _ = t.update(cx, |s, cx| s.set_search_scope(scope, cx));

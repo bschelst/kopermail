@@ -170,7 +170,8 @@ impl Shell {
                 .child(
                     div()
                         .flex_1()
-                        .min_w(gpui::px(200.))
+                        // 200 was wider then a narrow card, the text ran over its edge
+                        .min_w(gpui::px(120.))
                         .text_color(p.muted)
                         .child("Pictures from the internet are blocked to protect your privacy."),
                 )

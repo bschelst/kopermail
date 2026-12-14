@@ -33,6 +33,61 @@ fn clean_query(query: Option<&str>) -> Result<Option<&str>, McpError> {
     Ok(Some(q))
 }
 
+/// longest text of one mail an agent gets, long quote chains are cut here
+const MAX_BODY_CHARS: usize = 100_000;
+
+/// "2026-11-03" to unix seconds at 00:00 UTC. Only real days of years 1970..=9999
+fn parse_day(day: &str) -> Option<i64> {
+    let mut it = day.trim().splitn(3, '-');
+    let (y, m, d) = (it.next()?, it.next()?, it.next()?);
+    if y.len() != 4 || m.len() != 2 || d.len() != 2 {
+        return None;
+    }
+    let (y, m, d): (i64, u32, u32) = (y.parse().ok()?, m.parse().ok()?, d.parse().ok()?);
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days_in = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if !(1970..=9999).contains(&y) || d == 0 || d > days_in {
+        return None;
+    }
+    // days from civil, the known algoritm of Howard Hinnant
+    let (y, m, d) = (if m <= 2 { y - 1 } else { y }, i64::from(m), i64::from(d));
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some((era * 146_097 + doe - 719_468) * 86_400)
+}
+
+/// after and before of list_messages as a window, a bad day is refused
+fn day_range(after: Option<&str>, before: Option<&str>) -> Result<store::ReceivedRange, McpError> {
+    let one = |s: Option<&str>, name: &str| -> Result<Option<i64>, McpError> {
+        match s.map(str::trim).filter(|s| !s.is_empty()) {
+            None => Ok(None),
+            Some(s) => parse_day(s).map(Some).ok_or_else(|| {
+                McpError::invalid_params(format!("{name} must be a day like 2026-11-03"), None)
+            }),
+        }
+    };
+    Ok(store::ReceivedRange {
+        from: one(after, "after")?,
+        until: one(before, "before")?,
+    })
+}
+
+/// the text cut at a char border, and if it was cut
+fn cut_text(text: &str, max: usize) -> (&str, bool) {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => (&text[..at], true),
+        None => (text, false),
+    }
+}
+
 /// what an agent asks for, kept in 1..=200. missing or 0 means the default
 fn clamp_limit(limit: Option<u32>) -> u32 {
     match limit {
@@ -52,6 +107,33 @@ pub struct ListMessages {
     /// optional text to search in subject, sender and preview (case insensitive);
     /// searches the whole local cache of the folder, not only the newest
     pub query: Option<String>,
+    /// only mails received on or after this day, like 2026-11-01 (UTC)
+    pub after: Option<String>,
+    /// only mails received before this day, like 2026-12-01 (UTC), the day itself not
+    pub before: Option<String>,
+}
+
+/// get_message: the summary and, when it is in the cache, the text
+#[derive(serde::Serialize)]
+struct FullMessage<'a> {
+    #[serde(flatten)]
+    summary: &'a outlook_core::MessageSummary,
+    /// None when the text was never downloaded
+    body: Option<BodyOut<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    body_note: Option<&'static str>,
+}
+
+#[derive(serde::Serialize)]
+struct BodyOut<'a> {
+    from: &'a str,
+    to: &'a [String],
+    cc: &'a [String],
+    bcc: &'a [String],
+    /// plain text, also for html mails
+    text: &'a str,
+    /// the text was longer and is cut
+    truncated: bool,
 }
 
 /// one page of list_messages
@@ -190,7 +272,7 @@ impl OutlookTools {
     }
 
     #[tool(
-        description = "List messages in an allowed folder, newest first, at most 200 per call. The answer has has_more and next_offset: call again with offset = next_offset for the next page. Give query to get only the messages whose subject, sender or preview contains that text, also older ones."
+        description = "List messages in an allowed folder, newest first, at most 200 per call. The answer has has_more and next_offset: call again with offset = next_offset for the next page. Give query to get only the messages whose subject, sender or preview contains that text, also older ones. Give after and/or before (days like 2026-11-01, UTC) for only the mails received in that window. Only mails in the local cache are listed."
     )]
     async fn list_messages(
         &self,
@@ -199,6 +281,7 @@ impl OutlookTools {
         let policy = self.policy();
         let limit = clamp_limit(p.limit);
         let query = clean_query(p.query.as_deref())?;
+        let range = day_range(p.after.as_deref(), p.before.as_deref())?;
         // only the store of the one account is cloned, not all of them
         let store = self
             .accounts
@@ -216,8 +299,8 @@ impl OutlookTools {
             return Err(McpError::invalid_params("offset is too big", None));
         }
         let (messages, has_more) = match query {
-            Some(q) => store.search_page(q, &p.folder_id, offset, limit),
-            None => store.messages_page(&p.folder_id, offset, limit),
+            Some(q) => store.search_page(q, &p.folder_id, range, offset, limit),
+            None => store.messages_page(&p.folder_id, range, offset, limit),
         }
         .map_err(store_err)?;
         let next_offset = has_more.then(|| offset + messages.len() as u32);
@@ -229,13 +312,45 @@ impl OutlookTools {
         })
     }
 
-    #[tool(description = "Get one message by id, only from an allowed folder.")]
+    #[tool(
+        description = "Get one message by id, only from an allowed folder, with its full plain text (body.text, cut at 100000 chars). body is null when the text is not downloaded yet: then body_note says so."
+    )]
     async fn get_message(
         &self,
         Parameters(p): Parameters<GetMessage>,
     ) -> Result<CallToolResult, McpError> {
-        let (_, m) = self.find_message(&self.policy(), &p.message_id)?;
-        json_result(m)
+        let (a, m) = self.find_message(&self.policy(), &p.message_id)?;
+        let body = a
+            .store
+            .lock()
+            .map_err(|_| lock_err())?
+            .body(&m.id)
+            .map_err(store_err)?;
+        let out = match &body {
+            Some(b) => {
+                let (text, truncated) = cut_text(&b.text, MAX_BODY_CHARS);
+                FullMessage {
+                    summary: &m,
+                    body: Some(BodyOut {
+                        from: &b.from,
+                        to: &b.to,
+                        cc: &b.cc,
+                        bcc: &b.bcc,
+                        text,
+                        truncated,
+                    }),
+                    body_note: None,
+                }
+            }
+            None => FullMessage {
+                summary: &m,
+                body: None,
+                body_note: Some(
+                    "the text is not in the local cache yet: open the mail in Kopermail or make the folder available offline",
+                ),
+            },
+        };
+        json_result(out)
     }
 
     #[tool(
@@ -341,6 +456,8 @@ mod tests {
             limit,
             offset,
             query: query.map(Into::into),
+            after: None,
+            before: None,
         })))
     }
 
@@ -351,6 +468,8 @@ mod tests {
             limit: Some(200),
             offset: None,
             query: Some(query.into()),
+            after: None,
+            before: None,
         })))
     }
 
@@ -435,6 +554,87 @@ mod tests {
         let p = page(&list_at(&t, "inbox", None, Some(10), None).unwrap());
         assert_eq!((p["messages"].as_array().unwrap().len(), p["has_more"].as_bool()), (0, Some(false)));
         assert!(list_at(&t, "inbox", None, Some(MAX_OFFSET + 1), None).is_err());
+    }
+
+    #[test]
+    fn days_become_utc_midnight() {
+        assert_eq!(parse_day("1970-01-01"), Some(0));
+        assert_eq!(parse_day("2026-11-01"), Some(1_793_491_200));
+        assert_eq!(parse_day("2024-02-29"), Some(1_709_164_800));
+        for bad in ["2023-02-29", "2026-13-01", "2026-00-10", "2026-1-01", "x", "", "1969-12-31", "2026-11-01T00"] {
+            assert_eq!(parse_day(bad), None, "{bad}");
+        }
+    }
+
+    fn list_between(t: &OutlookTools, after: Option<&str>, before: Option<&str>) -> Result<CallToolResult, McpError> {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        rt.block_on(t.list_messages(Parameters(ListMessages {
+            folder_id: "inbox".into(),
+            limit: Some(200),
+            offset: None,
+            query: None,
+            after: after.map(Into::into),
+            before: before.map(Into::into),
+        })))
+    }
+
+    #[test]
+    fn after_and_before_keep_only_that_window() {
+        // mail i is received i days after 1 jan 1970
+        let t = tools_with(0);
+        let msgs: Vec<_> = (0..10)
+            .map(|i| outlook_core::MessageSummary {
+                id: format!("d{i}"),
+                folder_id: "inbox".into(),
+                received: i * 86_400 + 3600,
+                ..Default::default()
+            })
+            .collect();
+        t.accounts.read().unwrap()[0].store.lock().unwrap().upsert_messages(&msgs).unwrap();
+        let ids = |r: CallToolResult| -> Vec<String> {
+            page(&r)["messages"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(ids(list_between(&t, Some("1970-01-03"), Some("1970-01-05")).unwrap()), ["d3", "d2"]);
+        assert_eq!(ids(list_between(&t, Some("1970-01-09"), None).unwrap()), ["d9", "d8"]);
+        assert_eq!(list_between(&t, None, Some("1970-01-02")).map(ids).unwrap(), ["d0"]);
+        assert!(list_between(&t, Some("1970-02-30"), None).is_err());
+        assert!(list_between(&t, None, Some("last month")).is_err());
+    }
+
+    #[test]
+    fn long_text_is_cut_on_a_char() {
+        assert_eq!(cut_text("héllo", 2), ("hé", true));
+        assert_eq!(cut_text("héllo", 5), ("héllo", false));
+        assert_eq!(cut_text("", 3), ("", false));
+    }
+
+    #[test]
+    fn get_message_gives_the_text_when_it_is_cached() {
+        let t = tools_with(2);
+        let get = |id: &str| {
+            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            page(&rt.block_on(t.get_message(Parameters(GetMessage { message_id: id.into() }))).unwrap())
+        };
+        let none = get("m1");
+        assert!(none["body"].is_null());
+        assert!(none["body_note"].is_string());
+        t.accounts.read().unwrap()[0]
+            .store
+            .lock()
+            .unwrap()
+            .put_body(&outlook_core::MessageBody {
+                id: "m1".into(),
+                to: vec!["x@example.com".into()],
+                from: "Me <me@example.com>".into(),
+                text: "Hi\n\nBart\n+32 000 00 00 00".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let full = get("m1");
+        assert_eq!(full["id"], "m1");
+        assert!(full["body"]["text"].as_str().unwrap().ends_with("00 00"));
+        assert_eq!(full["body"]["truncated"], false);
+        assert!(full.get("body_note").is_none());
     }
 
     #[test]

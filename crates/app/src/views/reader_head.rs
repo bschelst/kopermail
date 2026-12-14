@@ -10,7 +10,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{Context, Div, ParentElement, SharedString, Styled, div, prelude::*};
+use gpui::{Context, Div, ParentElement, SharedString, Styled, div, prelude::*, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
@@ -423,13 +423,15 @@ impl Shell {
                     .children(unsub_addr)
             }))
             .child(
+                // narrow the date goes under To, else To: ran over the date
                 h_flex()
+                    .flex_wrap()
                     .gap_3()
                     .items_start()
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(px(120.))
                             .text_sm()
                             .text_color(p.muted)
                             .children(self.people_block(cx)),

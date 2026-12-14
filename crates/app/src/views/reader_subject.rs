@@ -65,8 +65,10 @@ impl Shell {
     /// "Show pictures" and "Always from this sender" as one group, so they wrap
     /// together in a narrow reader
     pub(super) fn picture_buttons(&self, can_trust: bool, cx: &mut Context<Self>) -> gpui::Div {
+        // wrap when even the two together dont fit, flex_none ran them out of the card
         h_flex()
-            .flex_none()
+            .flex_wrap()
+            .max_w_full()
             .ml_auto()
             .gap_1()
             .child(
