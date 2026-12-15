@@ -71,6 +71,10 @@ pub enum Op {
         parent: Option<String>,
         name: String,
     },
+    /// the master categories (the outlook and the graph path)
+    Categories,
+    /// a new master category, body with its DisplayName
+    NewCategory(serde_json::Value),
     Unknown,
 }
 
@@ -148,6 +152,13 @@ pub fn route(req: &FetchRequest) -> Op {
         (Method::Get, []) => Op::Me,
         (Method::Get, [m]) if m.eq_ignore_ascii_case("mailfolders") => Op::TopFolders,
         (Method::Get, [q]) if q.eq_ignore_ascii_case("x-quota") => Op::Quota,
+        (Method::Get, [m]) if m.eq_ignore_ascii_case("mastercategories") => Op::Categories,
+        (Method::Get, [o, m])
+            if o.eq_ignore_ascii_case("outlook") && m.eq_ignore_ascii_case("mastercategories") =>
+        {
+            Op::Categories
+        }
+        (Method::Post, [m]) if m.eq_ignore_ascii_case("mastercategories") => Op::NewCategory(body),
         (Method::Get, [m, id, c])
             if m.eq_ignore_ascii_case("mailfolders") && c.eq_ignore_ascii_case("childfolders") =>
         {
@@ -291,6 +302,8 @@ mod tests {
     fn the_paths_of_the_mail_code_are_known() {
         assert_eq!(route(&get("/api/beta/me")), Op::Me);
         assert_eq!(route(&get(mail::size::QUOTA_PATH)), Op::Quota);
+        assert_eq!(route(&get("/api/beta/me/mastercategories")), Op::Categories);
+        assert_eq!(route(&get("/api/beta/me/outlook/masterCategories")), Op::Categories);
         assert_eq!(
             route(&get("/api/beta/me/mailfolders?$top=100&$select=Id")),
             Op::TopFolders

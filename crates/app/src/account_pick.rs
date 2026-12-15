@@ -63,7 +63,9 @@ impl Shell {
     /// The accounts a page can show, the open one first: (id, label).
     pub(crate) fn accounts_for(&self, page: Page) -> Vec<(String, String)> {
         let mut out = Vec::new();
-        if page.allows(&self.kind_of(&self.active_id)) {
+        // an unused first account is no microsoft account: with only imap Org, OneDrive
+        // and To Do showed in the left bar for it, without a session behind them
+        if page.allows(&self.kind_of(&self.active_id)) && !self.hidden_account(&self.active_id) {
             let label = self
                 .account
                 .as_ref()
@@ -74,7 +76,7 @@ impl Shell {
         out.extend(
             self.others
                 .iter()
-                .filter(|o| page.allows(&o.kind))
+                .filter(|o| page.allows(&o.kind) && !self.hidden_account(&o.id))
                 .map(|o| (o.id.clone(), o.label())),
         );
         out

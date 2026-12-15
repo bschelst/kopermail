@@ -66,12 +66,18 @@ const STYLES: &[(&str, Kind)] = &[
 
 /// A stored signature as html for the start text of a new mail.
 pub(crate) fn snippet_html(text: &str) -> String {
+    // an outlook signature is its drawn picture in the editor, see sig_exact
+    if settings::is_exact_signature(text) {
+        return super::sig_exact::placeholder_html(text);
+    }
     richtext::to_html(&snippet_doc(text))
 }
 
 /// A stored signature or template as a document. Old ones were markdown, new ones html.
 pub(crate) fn snippet_doc(text: &str) -> Doc {
-    if text.trim_start().starts_with('<') {
+    if settings::is_exact_signature(text) {
+        richtext::from_html(&super::sig_exact::placeholder_html(text))
+    } else if text.trim_start().starts_with('<') {
         richtext::from_html(text)
     } else {
         richtext::from_html(&mail::format::markdown_to_html(text))
@@ -234,7 +240,7 @@ impl ComposeView {
                 Button::new("hyperlink-remove")
                     .label("Remove link")
                     .small()
-                    .danger()
+                    .danger().outline()
                     .on_click(cx.listener(|v, _, _, cx| {
                         v.with_editor(cx, |e, cx| e.set_link(None, cx));
                         v.show_hyperlink = false;

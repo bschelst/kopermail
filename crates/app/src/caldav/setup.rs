@@ -297,6 +297,8 @@ impl Shell {
             same_login: f.linked.is_some(),
             collections,
             refresh_mins: f.refresh_mins,
+            // the form is for a server, a local one is made by dav_add_local
+            local: false,
         };
         if f.linked.is_none() && !typed.is_empty() && !self.demo {
             if let Err(e) = vault::secret_set(&super::secret_name(&id), &typed) {
@@ -346,9 +348,17 @@ impl Shell {
     /// Remove an account after a question: its copies and password go too.
     pub(crate) fn dav_ask_remove(&mut self, id: String, cx: &mut Context<Self>) {
         let name = self.dav_account(&id).map(|a| a.name.clone()).unwrap_or_default();
+        let local = self.dav_account(&id).is_some_and(|a| a.local);
+        // a local one has no copy anywhere else: say that it is really gone
+        let text = if local {
+            "Every event and contact in it is deleted. There is no copy on a server, \
+             only a backup of Kopermail brings them back."
+        } else {
+            "Nothing changes on the server, only this app stops showing them."
+        };
         self.ask(
             format!("Remove the calendars and contacts of {name}?"),
-            "Nothing changes on the server, only this app stops showing them.",
+            text,
             "Remove",
             true,
             move |s, cx| {
@@ -369,6 +379,95 @@ impl Shell {
             },
             cx,
         );
+    }
+
+    /// A calendar and address book "On this computer", one at most. They show in
+    /// Calendar and People at once, new events and contacts go there.
+    pub(crate) fn dav_add_local(&mut self, cx: &mut Context<Self>) {
+        if self.settings.dav.iter().any(|a| a.local) {
+            return;
+        }
+        if self.settings.dav.len() >= settings::MAX_DAV_ACCOUNTS {
+            self.notice = Some("There are too many calendar accounts already".into());
+            cx.notify();
+            return;
+        }
+        let acct = settings::DavAccount::new_local(&new_id());
+        let id = acct.id.clone();
+        self.update_settings(move |st| st.dav.push(acct), cx);
+        // the empty copies so the views have something to show at once
+        let urls: Vec<String> = self
+            .dav_account(&id)
+            .map(|a| a.collections.iter().map(|c| c.url.clone()).collect())
+            .unwrap_or_default();
+        for u in urls {
+            self.dav.colls.entry(u).or_default();
+        }
+        self.dav.last.insert(id, super::now());
+        self.notice = Some("Calendar and contacts on this computer added".into());
+        self.dav_refresh_views(cx);
+        cx.notify();
+    }
+
+    /// The copies of the local collections, for a backup. Loaded from the store first:
+    /// the calendar may not have been opened yet.
+    pub(crate) fn dav_local_copies(&mut self) -> std::collections::BTreeMap<String, dav::CollState> {
+        self.dav_load();
+        self.settings
+            .dav
+            .iter()
+            .filter(|a| a.local)
+            .flat_map(|a| a.collections.iter().map(|c| c.url.clone()))
+            .filter_map(|u| self.dav.colls.get(&u).map(|st| (u, st.clone())))
+            .collect()
+    }
+
+    /// The local events and contacts of a backup into the local account here. What
+    /// is here already stays as it is, only the missing ones come in. Returns how many.
+    pub(crate) fn dav_restore_local(
+        &mut self,
+        targets: &[(String, String)],
+        from: &std::collections::BTreeMap<String, dav::CollState>,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        self.dav_load();
+        let mut added = 0;
+        let mut changed = Vec::new();
+        for (src, dst) in targets {
+            // only local urls, a hand made backup can not write into a server copy
+            if !src.starts_with(settings::LOCAL_SCHEME) || !dst.starts_with(settings::LOCAL_SCHEME) {
+                continue;
+            }
+            let Some(st) = from.get(src) else { continue };
+            let here = self.dav.colls.entry(dst.clone()).or_default();
+            for (href, item) in &st.items {
+                // the item under the url of here: same name, the other collection
+                let Some(name) = href.strip_prefix(src.as_str()) else { continue };
+                if name.is_empty() || name.contains('/') {
+                    continue;
+                }
+                let key = format!("{dst}{name}");
+                if !here.items.contains_key(&key) {
+                    here.items.insert(key, item.clone());
+                    added += 1;
+                }
+            }
+            changed.push(dst.clone());
+        }
+        if added > 0
+            && let Some(store) = self.dav_store()
+            && let Ok(mut s) = store.lock()
+        {
+            for u in &changed {
+                if let Some(st) = self.dav.colls.get(u)
+                    && let Err(e) = super::cache::save(&mut s, u, st, super::now())
+                {
+                    tracing::warn!("restore: the local calendar could not be kept: {e}");
+                }
+            }
+        }
+        self.dav_refresh_views(cx);
+        added
     }
 
     /// How often an account syncs by itself.

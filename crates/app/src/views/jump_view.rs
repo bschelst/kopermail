@@ -219,6 +219,10 @@ impl Shell {
                 .iter()
                 .map(|g| (g.id.clone(), g.name.clone()))
                 .collect(),
+            hidden_sections: crate::views::jump::all_sections()
+                .into_iter()
+                .filter(|sec| !self.section_applies(*sec))
+                .collect(),
         }
     }
 

@@ -132,6 +132,12 @@ pub(crate) fn run(s: &mut Shell, open: &str, cx: &mut gpui::Context<Shell>) -> b
             cx.notify();
             true
         }
+        // the calendar page with a calendar on this computer next to the dav one
+        "calendar-local" => {
+            s.settings.dav.push(DavAccount::new_local("demolocal"));
+            cx.notify();
+            true
+        }
         // these need the window, see with_window
         "dav-setup" | "dav-people" | "people" => true,
         _ => false,
@@ -154,7 +160,7 @@ pub(crate) fn with_window(shell: &gpui::Entity<Shell>, open: &str, cx: &mut gpui
                 // all contacts: the made-up stress set and the dav book
                 s.open_people(window, cx);
             } else if open == "dav-setup" {
-                s.open_section(crate::settings::Section::Calendar, window, cx);
+                s.open_section(crate::settings::Section::DavAccounts, window, cx);
                 s.open_dav_form(None, window, cx);
                 if let Some(f) = s.dav.form.as_ref() {
                     let (server, email) = (f.server.clone(), f.email.clone());

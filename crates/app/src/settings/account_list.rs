@@ -158,7 +158,7 @@ impl Shell {
                 Button::new("acct-remove-open")
                     .label("Remove")
                     .small()
-                    .danger()
+                    .danger().outline()
                     .w(px(REMOVE_W))
                     .tooltip("Remove this account and its cache from this computer")
                     .on_click(cx.listener(|this, _, _, cx| this.ask_remove_active(cx))),
@@ -169,7 +169,7 @@ impl Shell {
                     Button::new("acct-sign-out-open")
                         .label("Sign out")
                         .small()
-                        .danger()
+                        .danger().outline()
                         .w(px(SIGN_W))
                         .tooltip("Sign out: the sign-in of this account goes from this computer")
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -231,7 +231,7 @@ impl Shell {
                                     .w(px(SIGN_W))
                                     .label(if signed_in { "Sign out" } else { "Sign in" })
                                     .small()
-                                    .when(signed_in, |b| b.danger())
+                                    .when(signed_in, |b| b.danger().outline())
                                     .when(!signed_in, |b| b.outline())
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if signed_in {
@@ -249,7 +249,7 @@ impl Shell {
                             .label("Remove")
                             .small()
                             .w(px(REMOVE_W))
-                            .danger()
+                            .danger().outline()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = rm.clone();
                                 // waiting mail goes with its cache, the question says so
@@ -324,7 +324,7 @@ impl Shell {
                     Button::new("acct-add")
                         .child(logo_label("Add Microsoft 365 account"))
                         .small()
-                        .primary()
+                        .outline()
                         .tooltip(
                             "Sign in with another Microsoft 365 account, in a window of its own",
                         )

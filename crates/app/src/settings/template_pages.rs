@@ -116,13 +116,7 @@ impl Shell {
         };
         v_flex()
             .gap_2()
-            .child(
-                div()
-                    .pt_4()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .child("Your quotes"),
-            )
+            .child(ui::section_title("Your quotes", p))
             .child(ui::caption(
                 "One quote per line, up to 200. {{KM_Cookie}} in a template or signature \
                  puts a random one of them in.",

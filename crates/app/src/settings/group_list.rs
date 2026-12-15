@@ -193,7 +193,7 @@ impl Shell {
                 Button::new(("group-delete", k))
                     .label("Delete")
                     .small()
-                    .danger()
+                    .danger().outline()
                     .tooltip("Delete the group, its accounts stay")
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.ask_delete_group(d_id.clone(), cx)),

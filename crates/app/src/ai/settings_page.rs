@@ -483,7 +483,7 @@ impl Shell {
                         Button::new(("ai-del", i))
                             .label("Delete")
                             .small()
-                            .danger()
+                            .danger().outline()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = del_id.clone();
                                 vault::secret_delete(&super::key_name(&id));

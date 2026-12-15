@@ -240,6 +240,10 @@ impl Shell {
             self.dav_refresh_views(cx);
             return;
         }
+        if self.dav_account(&r.acct).is_some_and(|a| a.local) {
+            self.dav_write_local(&r, w, note, cx);
+            return;
+        }
         let Some(login) = self.dav_account(&r.acct).and_then(|a| self.dav_login(a)) else {
             self.notice = Some("No password for that calendar in the keyring".into());
             return;
@@ -290,6 +294,50 @@ impl Shell {
             });
         })
         .detach();
+    }
+
+    /// "On this computer": the copy is the only place, the write goes in it and is kept
+    /// in the encrypted store at once. A failed save says so, the change is then only on
+    /// the screen until the app closes.
+    fn dav_write_local(&mut self, r: &ItemRef, w: Write, note: &'static str, cx: &mut Context<Self>) {
+        // the item is new or changed: an etag of the time, there is no server to give one
+        let st = self.dav.colls.entry(r.coll.clone()).or_default();
+        match w {
+            Write::Put { body, .. } => {
+                st.items.insert(r.href.clone(), dav::Item { etag: format!("\"local-{}\"", now()), data: body });
+            }
+            Write::Delete { .. } => {
+                st.items.remove(&r.href);
+            }
+        }
+        let kept = match (self.dav_store(), self.dav.colls.get(&r.coll)) {
+            (Some(store), Some(st)) => match store.lock() {
+                Ok(mut s) => super::cache::save(&mut s, &r.coll, st, now()),
+                Err(_) => Err("the store is locked".to_owned()),
+            },
+            _ => Err("the local store could not be opened".to_owned()),
+        };
+        match kept {
+            Ok(()) => {
+                self.cal.form = None;
+                self.people.form = None;
+                self.notice = Some(note.into());
+            }
+            Err(e) => {
+                tracing::warn!("dav: local save failed: {e}");
+                let msg = format!("Saving on this computer failed: {e}");
+                if let Some(f) = self.cal.form.as_mut() {
+                    f.busy = false;
+                    f.error = Some(msg.clone());
+                }
+                if let Some(f) = self.people.form.as_mut() {
+                    f.error = Some(msg.clone());
+                }
+                self.notice = Some(msg);
+            }
+        }
+        self.dav_refresh_views(cx);
+        cx.notify();
     }
 
     /// The demo has no server: the write goes straight into the copy.

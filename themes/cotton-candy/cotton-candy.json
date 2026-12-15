@@ -1,0 +1,43 @@
+{
+  "name": "Cotton Candy",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#fff7fb",
+    "surface": "#ffffff",
+    "border": "#f6d3e4",
+    "text": "#3a1f2e",
+    "muted": "#7a5468",
+    "accent": "#c72a74",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#ffeef6",
+      "image": "cotton-candy-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#ffe7f2"
+    },
+    "ribbon": {
+      "background": "#fff7fb"
+    },
+    "folders": {
+      "background": "#ffeff6",
+      "selected": "#fbd4e6",
+      "image": "cotton-candy-folders.jpg",
+      "veil": 0.62
+    },
+    "list": {
+      "background": "#fffcfd",
+      "selected": "#fde3ef"
+    },
+    "reader": {
+      "background": "#fff7fb",
+      "card": "#ffffff",
+      "image": "cotton-candy-reader.jpg",
+      "veil": 0.65
+    }
+  }
+}

@@ -9,6 +9,9 @@ publish.workspace = true
 [dependencies]
 # pure rust pdf renderer, no system library (Apache-2.0 OR MIT)
 hayro = "0.9"
+# docx and odt are zip files with xml in it, for the text preview
+zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = "0.41"
 tracing.workspace = true
 
 [target.'cfg(unix)'.dependencies]

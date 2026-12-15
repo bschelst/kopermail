@@ -11,6 +11,7 @@ use mail::MoveTarget;
 use mail::mailbox::Rule;
 use outlook_core::MessageSummary;
 
+use crate::accounts::Feature;
 use crate::app::App;
 use crate::jobs::{Out, Reload, shown};
 use crate::text;
@@ -75,6 +76,9 @@ impl App {
 
     /// B: a rule sends all mail of this sender to Junk, and this mail goes there now.
     pub fn block_sender(&mut self) {
+        if !self.allowed(Feature::BlockSender) {
+            return;
+        }
         let Some(m) = self.current_mail() else {
             self.status = "select a mail first".into();
             return;

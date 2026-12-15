@@ -1,0 +1,43 @@
+{
+  "name": "Football Pitch",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#0f2417",
+    "surface": "#143020",
+    "border": "#2a5640",
+    "text": "#eefaf1",
+    "muted": "#a0d0b2",
+    "accent": "#f5d547",
+    "on_accent": "#2a2200"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#12291b",
+      "image": "football-pitch-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#0a1b10"
+    },
+    "ribbon": {
+      "background": "#112a1b"
+    },
+    "folders": {
+      "background": "#0d2014",
+      "selected": "#285a3c",
+      "image": "football-pitch-folders.jpg",
+      "veil": 0.78
+    },
+    "list": {
+      "background": "#0f2417",
+      "selected": "#285a3c"
+    },
+    "reader": {
+      "background": "#0d2014",
+      "card": "#143020",
+      "image": "football-pitch-reader.jpg",
+      "veil": 0.86
+    }
+  }
+}

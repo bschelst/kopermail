@@ -356,8 +356,16 @@ impl Shell {
                     .on_click(cx.listener(|this, _, _, cx| this.start_sync(Duration::ZERO, cx))),
             );
         }
-        if !self.demo {
-            let action = if running { "Go offline" } else { "Sign in" };
+        // no button on the empty first account: there is nothing to sign in to, the
+        // welcome popup asks wich account to add
+        if !self.demo && !self.hidden_account(&self.active_id) {
+            // an imap or pop account connects to its server, it has no sign-in page
+            let offline = if self.kind_of(&self.active_id).is_mail_server() {
+                "Connect"
+            } else {
+                "Sign in"
+            };
+            let action = if running { "Go offline" } else { offline };
             bar = bar.child(
                 Button::new("session-toggle")
                     .label(action)

@@ -1178,6 +1178,26 @@ pub(crate) fn fits(text: &str) -> bool {
     text.len() <= MAX_SNIPPET_BYTES
 }
 
+/// The first thing in the text of a signature that was imported from outlook: its html
+/// is kept as it is, with the pictures in it, and goes out like that.
+pub const EXACT_SIGNATURE_MARK: &str = "<!--kopermail:exact-->";
+/// an imported signature holds its pictures, so it may be bigger than a typed one
+pub const MAX_EXACT_SIGNATURE_BYTES: usize = 1024 * 1024;
+
+/// A signature imported from outlook, see EXACT_SIGNATURE_MARK.
+pub fn is_exact_signature(text: &str) -> bool {
+    text.starts_with(EXACT_SIGNATURE_MARK)
+}
+
+/// The text of a signature is not too big to keep.
+pub fn signature_fits(text: &str) -> bool {
+    if is_exact_signature(text) {
+        text.len() <= MAX_EXACT_SIGNATURE_BYTES
+    } else {
+        fits(text)
+    }
+}
+
 impl Mail {
     fn sanitized(self) -> Self {
         let mut signatures: Vec<Signature> = self
@@ -1188,7 +1208,7 @@ impl Mail {
                 accounts: clean_accounts(s.accounts),
                 ..s
             })
-            .filter(|s| !s.name.is_empty() && fits(&s.text))
+            .filter(|s| !s.name.is_empty() && signature_fits(&s.text))
             .collect();
         signatures.dedup_by(|a, b| a.name == b.name);
         signatures.truncate(MAX_SNIPPETS);

@@ -343,7 +343,7 @@ impl Shell {
                     .px_3()
                     .text_xs()
                     .text_color(p.muted)
-                    .child("No folders yet, + makes one"),
+                    .child("No folders yet. Use + to add one"),
             );
         }
         for (i, f) in self.people.folders.iter().enumerate().take(50) {

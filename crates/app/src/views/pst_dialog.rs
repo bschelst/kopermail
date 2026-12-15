@@ -148,7 +148,7 @@ impl Shell {
             .bg(p.raised)
             .border_t_1()
             .border_color(p.border)
-            .when(running, |f| f.child(div().flex_1().text_xs().text_color(p.muted).child("Stop throws the half file away")))
+            .when(running, |f| f.child(div().flex_1().text_xs().text_color(p.muted).child("Stop deletes the unfinished file")))
             .child(
                 Button::new("pst-cancel")
                     .outline()
@@ -183,7 +183,7 @@ impl Shell {
                     .pt_5()
                     .pb_4()
                     .child(div().text_lg().font_weight(gpui::FontWeight::SEMIBOLD).child(SharedString::from(title)))
-                    .child(div().text_sm().text_color(p.muted).child(SharedString::from(about))),
+                    .child(div().text_sm().line_height(gpui::relative(1.5)).text_color(p.muted).child(SharedString::from(about))),
             )
             .child(body)
             .child(footer);

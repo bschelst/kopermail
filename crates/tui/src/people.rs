@@ -13,6 +13,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph, Wrap};
 
+use crate::accounts::Feature;
 use crate::app::{App, EditJob, Overlay, Then, View};
 use crate::jobs::{Out, Reload, shown};
 use crate::text;
@@ -60,6 +61,9 @@ impl People {
 
 impl App {
     pub fn open_people(&mut self) {
+        if !self.allowed(Feature::Contacts) {
+            return;
+        }
         self.view = View::People;
         if !self.people.loaded {
             self.load_contacts();

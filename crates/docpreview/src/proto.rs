@@ -112,6 +112,7 @@ fn put_failure(out: &mut Vec<u8>, f: &Failure) {
         Failure::Gone => (7, 0),
         Failure::Binary => (8, 0),
         Failure::TextTooBig(n) => (9, *n as u64),
+        Failure::NotDocument => (10, 0),
     };
     out.push(code);
     out.extend_from_slice(&n.to_le_bytes());
@@ -130,6 +131,7 @@ fn get_failure(c: &mut Cursor<'_>) -> io::Result<Failure> {
         7 => Failure::Gone,
         8 => Failure::Binary,
         9 => Failure::TextTooBig(n),
+        10 => Failure::NotDocument,
         _ => return Err(bad("unknown failure")),
     })
 }

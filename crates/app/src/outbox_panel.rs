@@ -13,6 +13,7 @@ use gpui::{
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 
 use crate::outbox::Queued;
@@ -497,13 +498,24 @@ pub(crate) fn panel_frame(
                 .shadow_lg()
                 .child(head)
                 .child(
+                    // a scrollbar and a line above the footer: the half row at the bottom
+                    // alone did not tell there was more
                     div()
                         .id(ids.1)
                         .max_h(px(PANEL_MAX_H))
-                        .overflow_y_scroll()
+                        .overflow_y_scrollbar()
                         .children(rows),
                 )
-                .child(div().px_3().py_2().text_xs().text_color(p.muted).child(footer)),
+                .child(
+                    div()
+                        .px_3()
+                        .py_2()
+                        .border_t_1()
+                        .border_color(p.border)
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child(footer),
+                ),
         )
         .into_any_element()
 }

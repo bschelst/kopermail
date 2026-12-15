@@ -18,6 +18,8 @@ pub struct Flags {
     pub answered: bool,
     /// $Forwarded: I forwarded it
     pub forwarded: bool,
+    /// the categories, from the keywords (see keywords.rs)
+    pub categories: Vec<String>,
 }
 
 const MAX_PREVIEW: usize = 255;
@@ -138,7 +140,7 @@ pub fn summary(
         "Importance": if high_importance(m) { "high" } else { "normal" },
         // Other for mails with bulk signs, the app makes known people Focused again
         "InferenceClassification": if bulk(m, from.and_then(|f| f.address()).unwrap_or_default()) { "other" } else { "focused" },
-        "Categories": [],
+        "Categories": flags.categories,
         "SenderAuth": sender_auth(m),
     })
 }
@@ -343,7 +345,9 @@ Shall we go   to the\r\nnew place?\r\n";
             answered: true,
             ..Flags::default()
         };
+        let flags = Flags { categories: vec!["Red".into(), "To Do".into()], ..flags };
         let v = summary("m.1", "f.1", MAIL, &flags, 0, Some(1234));
+        assert_eq!(v["Categories"], json!(["Red", "To Do"]));
         let list = mail::parse_messages(&json!({"value": [v]}), "f.1").unwrap();
         let s = &list[0];
         assert_eq!(s.subject, "Lunch?");

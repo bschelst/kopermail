@@ -224,8 +224,8 @@ pub(crate) fn setup(s: &mut Shell, open: &str) {
 pub(crate) fn with_window(s: &mut Shell, open: &str, window: &mut Window, cx: &mut Context<Shell>) {
     let section = match open {
         "quotes" => Section::Signatures,
-        "many-smime" => Section::Smime,
-        "many-pgp" => Section::Pgp,
+        "many-smime" => Section::Encryption,
+        "many-pgp" => Section::Encryption,
         _ => Section::Account,
     };
     if open == "many-calendar" {

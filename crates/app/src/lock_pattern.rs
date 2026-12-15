@@ -319,7 +319,7 @@ impl Shell {
                             Button::new("pattern-remove")
                                 .label("Remove pattern")
                                 .small()
-                                .danger()
+                                .danger().outline()
                                 .on_click(cx.listener(|this, _, _, cx| this.remove_pattern(cx))),
                         )
                     })

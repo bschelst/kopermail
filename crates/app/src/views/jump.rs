@@ -190,6 +190,9 @@ pub(crate) struct Sources {
     pub now: i64,
     /// account groups (id, name), empty without groups
     pub groups: Vec<(String, String)>,
+    /// settings pages that do not apply to the accounts there are (no gateway page
+    /// without a browser account), left out of the hits
+    pub hidden_sections: Vec<Section>,
 }
 
 /// All words of the query are somewhere in the text, any case.
@@ -326,13 +329,13 @@ fn events(s: &Sources, q: &str, when: &dyn Fn(i64) -> String) -> Vec<Item> {
         .collect()
 }
 
-fn settings(q: &str) -> Vec<Item> {
+fn settings(q: &str, hidden: &[Section]) -> Vec<Item> {
     if q.is_empty() {
         return Vec::new();
     }
     SECTIONS
         .iter()
-        .filter(|s| s.matches(q))
+        .filter(|s| s.matches(q) && !hidden.contains(s))
         .map(|s| item(Group::Settings, s.label(), "Settings", Look::Icon(s.icon()), Target::Settings(*s)))
         .collect()
 }
@@ -359,17 +362,22 @@ fn group_commands(groups: &[(String, String)], q: &str) -> Vec<Item> {
         .collect()
 }
 
-const SECTIONS: [Section; 25] = [
+pub(crate) fn all_sections() -> Vec<Section> {
+    SECTIONS.to_vec()
+}
+
+const SECTIONS: [Section; 27] = [
     Section::General,
     Section::Notifications,
     Section::Appearance,
     Section::Mail,
+    Section::Compose,
+    Section::SyncTranslate,
     Section::Signatures,
     Section::AutoReplies,
     Section::Rules,
     Section::Privacy,
-    Section::Pgp,
-    Section::Smime,
+    Section::Encryption,
     Section::Storage,
     Section::StorageOffline,
     Section::StorageCleanup,
@@ -381,6 +389,7 @@ const SECTIONS: [Section; 25] = [
     Section::Agents,
     Section::Mcp,
     Section::Account,
+    Section::DavAccounts,
     Section::Gateway,
     Section::Developer,
     Section::Help,
@@ -409,7 +418,7 @@ pub(crate) fn build(s: &Sources, q: &str, can_offline: bool, when: &dyn Fn(i64) 
         people(s, q),
         mails(s, when),
         events(s, q, when),
-        settings(q),
+        settings(q, &s.hidden_sections),
         [group_commands(&s.groups, q), commands(q, can_offline)].concat(),
     ];
     for part in parts {
@@ -490,6 +499,7 @@ mod tests {
                 ("e2".into(), "Far away".into(), 1000 + 60 * 86_400, String::new()),
             ],
             recent: Vec::new(),
+            hidden_sections: Vec::new(),
             now: 1000,
             groups: Vec::new(),
         }

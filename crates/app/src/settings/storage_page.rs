@@ -37,25 +37,7 @@ pub(crate) fn human_size(bytes: u64) -> String {
 
 /// a block of a storage page: its title and one line what it is for
 fn block(title: &str, explain: &str, p: &Palette) -> Div {
-    v_flex()
-        .pt_8()
-        .pb_2()
-        .gap_0p5()
-        .border_b_1()
-        .border_color(p.border)
-        .child(
-            div()
-                .text_base()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text)
-                .child(title.to_owned()),
-        )
-        .child(
-            div()
-                .text_sm()
-                .text_color(p.muted)
-                .child(explain.to_owned()),
-        )
+    ui::section_title_with(title.to_owned(), explain.to_owned(), p)
 }
 
 /// the share of `part` in `whole` as a width
@@ -186,7 +168,8 @@ impl Shell {
         let info = &self.cache_info;
         let protection = div()
             .text_sm()
-            .text_color(if info.key_in_file || !info.encrypted {
+            // the demo has no file at all, that is no warning
+            .text_color(if !self.demo && (info.key_in_file || !info.encrypted) {
                 p.danger
             } else {
                 p.muted
@@ -291,7 +274,9 @@ impl Shell {
             .child(ui::row(
                 "Full texts kept",
                 Some(&format!(
-                    "The newest win, {MIN_CACHED_BODIES} to {MAX_CACHED_BODIES}"
+                    "The newest win, {} to {}",
+                    crate::views::stats_card::group(u64::from(MIN_CACHED_BODIES)),
+                    crate::views::stats_card::group(u64::from(MAX_CACHED_BODIES))
                 )),
                 bodies,
                 p,
@@ -336,7 +321,7 @@ impl Shell {
                 Button::new("cleanup-now")
                     .label("Clean up now")
                     .small()
-                    .danger()
+                    .danger().outline()
                     .on_click(cx.listener(|this, _, _, cx| this.cleanup_now(cx))),
             )
             .child(
@@ -350,7 +335,7 @@ impl Shell {
         let clear = Button::new("clear-cache")
             .label("Clear cache")
             .small()
-            .danger()
+            .danger().outline()
             .on_click(cx.listener(|this, _, _, cx| this.ask_clear_cache(cx)));
         div()
             .flex()

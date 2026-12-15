@@ -44,7 +44,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     app.areas.events.clear();
     app.areas.box_keys.clear();
     status(f, app, top);
-    let hints = if app.gateways.is_some() {
+    // the mail keys without the ones the open account does not have
+    let mail_keys: Vec<Hint> = MAIL_KEYS.iter().copied().filter(|h| key_feature(h.0).is_none_or(|x| app.can(x))).collect();
+    let hints: &[Hint] = if app.gateways.is_some() {
         gateway_screen(f, app, middle);
         GATEWAY_KEYS
     } else if app.view != View::Mail {
@@ -105,7 +107,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         } else if app.overlay.is_some() {
             &[]
         } else {
-            MAIL_KEYS
+            &mail_keys
         }
     };
     if app.hint_view != Some(app.view) {
@@ -185,6 +187,17 @@ const MAIL_KEYS: &[Hint] = &[
     ("?", "all keys", Some(KeyCode::Char('?'))),
     ("q", "quit", Some(KeyCode::Char('q'))),
 ];
+/// The part of the account a key at the bottom needs, none: every account has it.
+pub(crate) fn key_feature(key: &str) -> Option<crate::accounts::Feature> {
+    use crate::accounts::Feature;
+    match key {
+        "K" => Some(Feature::Calendar),
+        "P" => Some(Feature::Contacts),
+        "T" => Some(Feature::Tasks),
+        _ => None,
+    }
+}
+
 /// the key that shows the next part of the keys at the bottom
 pub(crate) const MORE: KeyCode = KeyCode::Char('.');
 const CONFIRM_KEYS: &[Hint] = &[
@@ -605,4 +618,25 @@ fn split_pages(hints: &[Hint], width: usize, more: usize) -> Vec<Vec<Hint>> {
         }
     }
     pages
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts::Feature;
+
+    #[test]
+    fn only_the_outlook_pages_have_a_feature() {
+        assert_eq!(key_feature("K"), Some(Feature::Calendar));
+        assert_eq!(key_feature("P"), Some(Feature::Contacts));
+        assert_eq!(key_feature("T"), Some(Feature::Tasks));
+        // mail keys work on every account
+        for k in ["r", "c", "d", "/", "v", "*", "s", "b"] {
+            assert_eq!(key_feature(k), None, "{k}");
+        }
+        // every key with a feature is in the list, else the filter does nothing
+        for k in ["K", "P", "T"] {
+            assert!(MAIL_KEYS.iter().any(|h| h.0 == k), "{k}");
+        }
+    }
 }

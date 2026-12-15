@@ -676,14 +676,14 @@ impl Shell {
             .child(ui::heading("Gateways", p))
             .child(div().text_sm().text_color(p.muted).pb_4().child(
                 "For a mail server that only lets a browser on a certain system in: \
-                         kopermail-gateway runs on that system (a Windows vm, say) and the \
+                         kopermail-gateway runs on that system (a Windows VM, say) and the \
                          browser of the accounts below runs there. Start it with \
                          \"kopermail-gateway init\" and \"user add\", then fill this in. \
                          You can have up to five gateways, each account picks one.",
             ))
             .child(div().text_sm().text_color(p.muted).pb_4().child(
                 "Note: when an account must sign in again, its sign-in window opens on \
-                     the gateway machine, not here. Sign in there (in the vm).",
+                     the gateway machine, not here. Sign in there (in the VM).",
             ));
         if let Some(f) = &self.gateway_form {
             for (i, sec) in f.sections.iter().enumerate() {

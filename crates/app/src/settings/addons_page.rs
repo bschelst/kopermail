@@ -236,7 +236,7 @@ impl Shell {
             .label("Open folder")
             .icon(IconName::FolderOpen)
             .small()
-            .ghost()
+            .outline()
             .on_click(cx.listener(|s, _, _, cx| s.open_themes_folder(cx)));
         let head = h_flex()
             .items_center()

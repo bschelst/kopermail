@@ -409,9 +409,8 @@ impl Shell {
                         ),
                     )
                 });
-            // a mail wider than the pane scrolls sideways: a scrollbar that stays in
-            // view says so, and each mail opens at its left edge
-            let wide = d.mail.width > d.asked;
+            // a mail wider than the pane scrolls sideways, each mail opens at its left
+            // edge. The bar for it is at the bottom of the pane, see reader_body
             {
                 let mut seen = self.mail_x_key.borrow_mut();
                 if seen.as_deref() != Some(d.key.0.as_str()) {
@@ -433,16 +432,7 @@ impl Shell {
                             .restrict_scroll_to_axis()
                             .track_scroll(&self.mail_x)
                             .child(page),
-                    )
-                    .when(wide, |d| {
-                        d.child(
-                            div().absolute().inset_0().child(
-                                gpui_kit::component::scroll::Scrollbar::horizontal(&self.mail_x)
-                                    .mode(gpui_kit::component::scroll::ScrollbarMode::Always)
-                                    .viewport_from_layout(),
-                            ),
-                        )
-                    }),
+                    ),
             );
             if view.quote != crate::mail_view::Quote::None {
                 let folded = view.quote == crate::mail_view::Quote::Folded;
@@ -619,7 +609,7 @@ impl Shell {
                 div()
                     .text_xs()
                     .text_color(p.muted)
-                    .child(format!("CONVERSATION ({} messages)", self.thread.len())),
+                    .child(format!("Conversation ({} messages)", self.thread.len())),
             );
         for (i, m) in self.thread.iter().enumerate() {
             let id = m.id.clone();
@@ -846,7 +836,7 @@ impl Shell {
                                 Button::new(("discard", id as usize))
                                     .label("Discard")
                                     .small()
-                                    .danger()
+                                    .danger().outline()
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.discard_draft(id);
                                         cx.notify();
@@ -926,10 +916,14 @@ impl Shell {
             }))
             .child(
             div()
-                .id("reader")
+                .relative()
                 .w_full()
                 .flex_1()
                 .min_h_0()
+                .child(
+            div()
+                .id("reader")
+                .size_full()
                 // a click anywhere in the mail, also next to the picture or on the
                 // subject, gives PgUp/PgDn to the mail and not to the list anymore
                 .on_mouse_down(
@@ -945,6 +939,18 @@ impl Shell {
                 .child(page).child(super::drag_scroll::follower(self, cx))
                 .overflow_y_scrollbar()
                 .track_scroll(&self.find.scroll),
+                )
+                // a wide mail: the sideways bar at the bottom of the pane, always in
+                // view. At the end of the mail it was below the screen, nobody saw it
+                .when(self.mail_x.max_offset().x > gpui::px(0.5), |d| {
+                    d.child(
+                        div().absolute().left_0().right(gpui::px(12.)).bottom_0().h(gpui::px(12.)).child(
+                            gpui_kit::component::scroll::Scrollbar::horizontal(&self.mail_x)
+                                .mode(gpui_kit::component::scroll::ScrollbarMode::Always)
+                                .viewport_from_layout(),
+                        ),
+                    )
+                }),
         )
     }
 }

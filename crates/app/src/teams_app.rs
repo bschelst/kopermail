@@ -213,13 +213,13 @@ pub(crate) fn status(how: TeamsOpen) -> &'static str {
              Which Rusty Teams account (--account) a mail account uses: Account > Edit."
         }
         (TeamsOpen::RustyTeams, false) => {
-            "Rusty Teams is not installed here, meetings open in the browser."
+            "Rusty Teams is not installed here, meetings open in the browser"
         }
-        (TeamsOpen::TeamsApp, true) => "Joins in the Microsoft Teams app.",
+        (TeamsOpen::TeamsApp, true) => "Joins in the Microsoft Teams app",
         (TeamsOpen::TeamsApp, false) => {
-            "No Teams app is set up for meeting links here, meetings open in the browser."
+            "No Teams app is set up for meeting links here, meetings open in the browser"
         }
-        (TeamsOpen::Browser, _) => "Opens the meeting page in your browser.",
+        (TeamsOpen::Browser, _) => "Opens the meeting page in your browser",
     }
 }
 
@@ -354,7 +354,7 @@ mod tests {
     #[test]
     fn the_browser_is_always_there() {
         assert!(found(TeamsOpen::Browser));
-        assert_eq!(status(TeamsOpen::Browser), "Opens the meeting page in your browser.");
+        assert_eq!(status(TeamsOpen::Browser), "Opens the meeting page in your browser");
     }
 
     #[test]

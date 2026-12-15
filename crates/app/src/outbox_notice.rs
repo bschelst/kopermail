@@ -80,7 +80,7 @@ impl Shell {
             crate::bell::BellItem {
                 when: chrono::Utc::now().timestamp(),
                 title: crate::outbox::refused_title(&why),
-                text: format!("From {}, it waits in the Local outbox", self.notice_address(&account)),
+                text: crate::outbox::refused_text(&self.notice_address(&account), &why),
                 target: crate::bell::BellTarget::Outbox(account),
                 mention: false,
                 from_address: None,

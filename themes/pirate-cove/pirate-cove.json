@@ -1,0 +1,43 @@
+{
+  "name": "Pirate Cove",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#f8f1e2",
+    "surface": "#fffaf0",
+    "border": "#e3d3b0",
+    "text": "#2b2114",
+    "muted": "#66553a",
+    "accent": "#1c6a85",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#f3e6cb",
+      "image": "pirate-cove-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#efe2c6"
+    },
+    "ribbon": {
+      "background": "#f8f1e2"
+    },
+    "folders": {
+      "background": "#f4e8cf",
+      "selected": "#e5d2a8",
+      "image": "pirate-cove-folders.jpg",
+      "veil": 0.78
+    },
+    "list": {
+      "background": "#fffbf3",
+      "selected": "#efe2c4"
+    },
+    "reader": {
+      "background": "#f8f1e2",
+      "card": "#fffaf0",
+      "image": "pirate-cove-reader.jpg",
+      "veil": 0.65
+    }
+  }
+}

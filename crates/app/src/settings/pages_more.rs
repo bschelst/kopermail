@@ -17,22 +17,28 @@ impl Shell {
             .child(ui::heading("Local server (MCP)", p))
             .child(div().text_color(p.muted).pb_4().child("A local server for coding agents. Only on 127.0.0.1, only with a token, only the folders you allow. Agents can propose replies but never send."))
             .child(self.toggle("mcp-on", "Enable MCP server", None, m.enabled, |s| s.mcp.enabled = !s.mcp.enabled, p, cx))
-            .child(self.toggle("mcp-drafts", "Allow reply proposals", Some("They show up above the message, you discard or use them"), m.allow_draft_proposals, |s| s.mcp.allow_draft_proposals = !s.mcp.allow_draft_proposals, p, cx));
+            // dimmed while the server is off: then it does nothing, it only keeps the choise
+            .child(
+                div()
+                    .when(!m.enabled, |d| d.opacity(0.5))
+                    .child(self.toggle("mcp-drafts", "Allow reply proposals", Some("They show up above the message, you discard or use them"), m.allow_draft_proposals, |s| s.mcp.allow_draft_proposals = !s.mcp.allow_draft_proposals, p, cx)),
+            );
         let address = match &self.mcp {
             Some(h) => h.url(),
             None if m.enabled => "starting (or the port is in use)".into(),
-            None => "off".into(),
+            None => "Off".into(),
         };
+        let addr_color = if self.mcp.is_some() { p.text } else { p.muted };
         page = page
             .child(ui::row(
                 "Server address",
                 Some("Agents connect here, with a token"),
-                div().text_color(p.text).child(address),
+                div().text_color(addr_color).child(address),
                 p,
             ))
             .child(ui::row(
                 "Port",
-                Some("When an other program uses it, pick another; agent configs need the new address then"),
+                Some("When another program uses it, pick another; agent configs need the new address then"),
                 div()
                     .flex()
                     .items_center()
@@ -64,10 +70,11 @@ impl Shell {
                 p,
             ));
         page =
-            page.child(div().pt_6().pb_2().child(ui::caption("Access tokens", p)))
-                .child(div().text_sm().text_color(p.muted).pb_2().child(
-                    "One per agent, with a name, so you can take one away without the others.",
-                ));
+            page.child(ui::section_title_with(
+                "Access tokens",
+                "One per agent, with a name, so you can take one away without the others",
+                p,
+            ));
         let url = self.mcp.as_ref().map(|h| h.url());
         for (i, t) in self.mcp_tokens.iter().enumerate() {
             let made = if t.created > 0 {
@@ -158,19 +165,11 @@ impl Shell {
             )),
         ));
         page = page
-            .child(
-                div()
-                    .pt_6()
-                    .pb_2()
-                    .child(ui::caption("Folders agents may read", p)),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .pb_2()
-                    .child("Per account. An account without allowed folders stays out of sight."),
-            );
+            .child(ui::section_title_with(
+                "Folders agents may read",
+                "Per account. An account without allowed folders stays out of sight",
+                p,
+            ));
         for (acct, label, folders) in self.mcp_account_folders() {
             page = page.child(self.mcp_folder_list(&acct, &label, &folders, p, cx));
         }
@@ -302,55 +301,70 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Account", p))
+            .child(ui::heading("Accounts", p))
             .child(self.accounts_list(p, cx))
+            .child(self.groups_section(p, cx))
+            // with one account there is nothing to combine, the rows only confused
+            .when(self.has_accounts_to_combine(), |d| {
+                d.child(self.toggle(
+                    "combined-inbox",
+                    "Combined inbox",
+                    Some("All inboxes in the folder pane, the mail of every account in one list"),
+                    self.settings.general.combined_inbox,
+                    |s| s.general.combined_inbox = !s.general.combined_inbox,
+                    p,
+                    cx,
+                ))
+                // the setting itself lives on the calendar page, here only the way to it
+                .child(ui::row(
+                    "Combined calendar",
+                    Some("The meetings of all accounts in one calendar"),
+                    gpui_kit::component::button::Button::new("goto-calendar-settings")
+                        .label("Calendar settings")
+                        .link()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_section(super::Section::Calendar, window, cx);
+                            cx.notify();
+                        })),
+                    p,
+                ))
+            })
+            // what goes per account sits together below one picker, the page was
+            // a long mix of all-accounts and one-account rows before
+            .child(ui::section_title("Settings per account", p))
+            .child(self.account_picker_row(super::Section::Account, false, p, cx))
             .child(self.send_from_section(p, cx))
             .child(self.auto_copies_section(p, cx))
             .child(self.hidden_folders_section(p, cx))
-            .child(self.groups_section(p, cx))
-            .child(self.toggle(
-                "combined-inbox",
-                "Combined inbox",
-                Some("With more accounts: All inboxes in the folder pane, the mail of every account in one list"),
-                self.settings.general.combined_inbox,
-                |s| s.general.combined_inbox = !s.general.combined_inbox,
-                p,
-                cx,
-            ))
-            // the setting itself lives on the calendar page, here only the way to it
-            .child(ui::row(
-                "Combined calendar",
-                Some("The meetings of all accounts in one calendar"),
-                gpui_kit::component::button::Button::new("goto-calendar-settings")
-                    .label("Calendar settings")
-                    .link()
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_section(super::Section::Calendar, window, cx);
-                        cx.notify();
-                    })),
-                p,
-            ))
             .child(self.google_section_view(p, cx))
-            // a real sub heading, the small caption looked like a lost description
-            .child(ui::section_title("This account", p))
-            .child(ui::row(
-                "Browser profile",
-                Some("Cookies of the sign-in live here, tokens are only kept in memory"),
-                // a long path squeezed the label to a word per line, now cut in the middle
-                ui::path_text("profile-path", &self.paths.profile.display().to_string(), 44, p),
-                p,
-            ))
-            .child(ui::row(
-                "Sign out",
-                Some("Stops the session and removes the browser profile, it asks first"),
-                ui::danger_button("sign-out", "Sign out", p).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.sign_out();
-                        cx.notify();
-                    },
-                )),
-                p,
-            ))
+            // the profile is the one of the first account, say so in stead of "This
+            // account" wich was not clear with more accounts open
+            // without the first (microsoft) account there is no profile to show
+            .when(!self.primary_unused(), |d| {
+                d.child(ui::section_title(
+                    format!("Browser of {}", self.account_name(crate::accounts::PRIMARY)),
+                    p,
+                ))
+                .child(ui::row(
+                    "Browser profile",
+                    Some("Cookies of the sign-in live here, tokens are only kept in memory"),
+                    // a long path squeezed the label to a word per line, now cut in the middle
+                    ui::path_text("profile-path", &self.profile_path_shown(), 44, p),
+                    p,
+                ))
+            })
+        // the Sign out row that stood here is gone: the account list above has the
+        // same button for every account
+    }
+
+    /// The path of the browser profile, in the demo a made up one: screenshots of the
+    /// demo showed the real home folder.
+    fn profile_path_shown(&self) -> String {
+        if self.demo {
+            "~/.local/share/kopermail/profile".to_owned()
+        } else {
+            self.paths.profile.display().to_string()
+        }
     }
 
     /// What the web client calls. Ids are redacted, used to build the mail client.

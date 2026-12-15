@@ -384,7 +384,7 @@ fn end_text(
             )
         }
         Ok(Err(e)) if pstmail::is_cancelled(&e) => {
-            (format!(".mbox export stopped after {written} mails, the half file was removed"), true)
+            (format!(".mbox export stopped after {written} mails, the unfinished file was removed"), true)
         }
         Ok(Err(e)) => (format!(".mbox export failed: {e:#}"), true),
         Err(e) => (format!(".mbox export crashed: {e}"), true),

@@ -6,6 +6,7 @@
 //! N one at the top, e rename, x delete (asks y). And the typed line these use, which
 //! the task list uses too.
 
+use crate::accounts::Feature;
 use crate::app::{App, InputFor, Overlay, Then};
 use crate::jobs::{Out, Reload, shown};
 
@@ -34,11 +35,17 @@ impl App {
 
     /// n (under the selected folder) or N (at the top)
     pub fn new_folder(&mut self, top: bool) {
+        if !self.allowed(Feature::NewFolder) {
+            return;
+        }
         let parent = if top { None } else { self.selected_folder().map(|f| f.id) };
         self.ask_line(InputFor::NewFolder(parent), String::new(), "name of the new folder");
     }
 
     pub fn rename_folder(&mut self) {
+        if !self.allowed(Feature::EditFolders) {
+            return;
+        }
         let Some(f) = self.selected_folder() else { return };
         if fixed(&f.name) {
             self.status = format!("{} is a folder of the server, it keeps its name", f.name);
@@ -48,6 +55,9 @@ impl App {
     }
 
     pub fn ask_delete_folder(&mut self) {
+        if !self.allowed(Feature::EditFolders) {
+            return;
+        }
         let Some(f) = self.selected_folder() else { return };
         if fixed(&f.name) {
             self.status = format!("{} is a folder of the server, it cannot go", f.name);

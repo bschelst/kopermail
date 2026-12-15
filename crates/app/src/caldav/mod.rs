@@ -237,6 +237,12 @@ impl Shell {
         }
         self.dav_load();
         let Some(acct) = self.dav_account(id).cloned() else { return };
+        // on this computer only: nothing to sync, the local copy is all there is
+        if acct.local {
+            self.dav.errors.remove(id);
+            self.dav.last.insert(id.to_owned(), now());
+            return;
+        }
         let Some(login) = self.dav_login(&acct) else {
             self.dav.errors.insert(id.to_owned(), "No password in the keyring, edit the account and type it again".into());
             return;

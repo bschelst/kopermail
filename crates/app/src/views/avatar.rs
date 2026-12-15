@@ -245,10 +245,16 @@ pub fn color(name: &str) -> gpui::Hsla {
 pub fn avatar(name: &str, photo: Option<Arc<Pic>>, size: f32, scale: f32) -> AnyElement {
     let device = (size * scale.max(1.)).round() as u32;
     match photo.and_then(|p| p.at(device)) {
-        Some(img) => gpui::img(img)
+        // a thin grey ring: a photo with a light background had no edge on a light row
+        // and looked like it was glued to the line above
+        Some(img) => div()
             .size(px(size))
             .flex_none()
             .rounded_full()
+            .overflow_hidden()
+            .border_1()
+            .border_color(gpui::hsla(0., 0., 0.5, 0.35))
+            .child(gpui::img(img).size_full().rounded_full())
             .into_any_element(),
         None => div()
             .size(px(size))

@@ -1,0 +1,43 @@
+{
+  "name": "Mermaid Lagoon",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#0f2a33",
+    "surface": "#14343f",
+    "border": "#28535f",
+    "text": "#e8f8f8",
+    "muted": "#9fc7cc",
+    "accent": "#ff8fc8",
+    "on_accent": "#3a0a24"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#10303a",
+      "image": "mermaid-lagoon-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#0b2229"
+    },
+    "ribbon": {
+      "background": "#11303a"
+    },
+    "folders": {
+      "background": "#0d262e",
+      "selected": "#24505c",
+      "image": "mermaid-lagoon-folders.jpg",
+      "veil": 0.62
+    },
+    "list": {
+      "background": "#0f2a33",
+      "selected": "#24505c"
+    },
+    "reader": {
+      "background": "#0d262e",
+      "card": "#133540",
+      "image": "mermaid-lagoon-reader.jpg",
+      "veil": 0.86
+    }
+  }
+}

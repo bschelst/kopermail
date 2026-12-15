@@ -86,7 +86,7 @@ impl App {
         self.overlay = Some(Overlay::Book(Book::default()));
         self.status = "type a name or address".into();
         // for the card next to the list
-        if !self.people.loaded && !self.people.loading {
+        if !self.people.loaded && !self.people.loading && self.can(crate::accounts::Feature::Contacts) {
             self.load_contacts();
         }
     }

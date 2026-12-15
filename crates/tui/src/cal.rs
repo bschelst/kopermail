@@ -15,6 +15,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 
+use crate::accounts::Feature;
 use crate::app::{App, EditJob, Overlay, Then, View};
 use crate::jobs::{Out, Reload, shown};
 use crate::doc::{self, Piece, Row};
@@ -80,6 +81,9 @@ pub(crate) fn local(ts: i64) -> NaiveDateTime {
 impl App {
     /// K: to the calendar, the week of today the first time.
     pub fn open_calendar(&mut self) {
+        if !self.allowed(Feature::Calendar) {
+            return;
+        }
         self.view = View::Calendar;
         if self.cal.start == 0 {
             self.go_today();

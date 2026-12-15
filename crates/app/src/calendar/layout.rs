@@ -8,7 +8,8 @@
 //! Pure, minutes and pixels in, places out, no ui here.
 
 /// an event narrower than this gets no column of its own, it goes in the "+N"
-pub const MIN_BLOCK: f32 = 48.;
+/// (72 px is about ten letters of the title, under that it was only "Cu…")
+pub const MIN_BLOCK: f32 = 72.;
 /// from this long (minutes) an event is a strip on the left
 pub const LONG_MIN: f32 = 8. * 60.;
 /// room of one strip lane: 6 px strip and a gap

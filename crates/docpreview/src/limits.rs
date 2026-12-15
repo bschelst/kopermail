@@ -39,6 +39,8 @@ pub enum Failure {
     Gone,
     Binary,
     TextTooBig(usize),
+    /// no docx or odt we can read
+    NotDocument,
 }
 
 impl fmt::Display for Failure {
@@ -57,6 +59,7 @@ impl fmt::Display for Failure {
             Self::TooSlow => f.write_str("This PDF takes too long to show here"),
             Self::Gone => f.write_str("The preview stopped"),
             Self::Binary => f.write_str("This file is no plain text"),
+            Self::NotDocument => f.write_str("This document can't be shown here, open it with its program"),
             Self::TextTooBig(n) => write!(
                 f,
                 "This file is too big to show here ({} MB, the limit is {} MB)",

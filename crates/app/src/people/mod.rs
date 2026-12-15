@@ -440,6 +440,16 @@ impl Shell {
             self.people.error = None;
             return;
         }
+        // only imap or pop: there is nothing to sign in to, say where contacts can live
+        if handle.is_none() && self.accounts_for(Page::People).is_empty() {
+            self.people.loaded = true;
+            self.people.error = Some(
+                "IMAP and POP accounts have no contacts on the server. In Settings > Calendar: \
+                 add an address book on this computer, or a CardDAV account"
+                    .into(),
+            );
+            return;
+        }
         let Some((acct, _)) = handle else {
             self.people.error = Some(
                 match self.shown_account(Page::People, self.people.account.as_deref()) {

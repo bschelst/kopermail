@@ -64,13 +64,26 @@ impl Shell {
     /// The first account was never used: no browser profile and no address saved.
     pub(crate) fn primary_unused(&self) -> bool {
         !self.demo
-            && !self.paths.profile.exists()
+            && !self.primary_profile().exists()
             && self
                 .settings
                 .general
                 .account
                 .as_deref()
                 .is_none_or(str::is_empty)
+    }
+
+    /// The browser profile of the first account. paths.profile is the one of the open
+    /// account, with an other one open it pointed at that profile and the first
+    /// account was seen as used (or unused) by mistake.
+    fn primary_profile(&self) -> &std::path::Path {
+        if self.active_id == crate::accounts::PRIMARY {
+            return &self.paths.profile;
+        }
+        self.others
+            .iter()
+            .find(|o| o.id == crate::accounts::PRIMARY)
+            .map_or(self.paths.profile.as_path(), |o| o.profile.as_path())
     }
 
     /// An unused first account stays out of the lists once another account is there,

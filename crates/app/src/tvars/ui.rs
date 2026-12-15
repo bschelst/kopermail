@@ -156,8 +156,13 @@ pub(crate) fn layer(ui: &VarUi) -> Option<gpui::AnyElement> {
         .or(ui.auto.as_ref())
         .map(|(p, _)| p.clone())?;
     // painted last, so the text under the editor does not draw over the list
+    // anchored + snap: in a low window it moves up in stead of falling of the bottom
+    let list = gpui::anchored()
+        .anchor(gpui::Anchor::TopRight)
+        .snap_to_window_with_margin(px(8.))
+        .child(pk);
     Some(
-        gpui::deferred(div().absolute().top(px(8.)).right(px(8.)).child(pk))
+        gpui::deferred(div().absolute().top(px(8.)).right(px(8.)).child(list))
             .with_priority(1)
             .into_any_element(),
     )

@@ -46,6 +46,15 @@ pub(crate) enum AiDot {
 }
 
 /// busy wins, then an error, then an answer. Idle with nothing: no dot.
+/// what the dot means, for the tooltip next to it
+pub(crate) fn dot_words(d: AiDot) -> &'static str {
+    match d {
+        AiDot::Busy => "Working on an answer",
+        AiDot::Answer => "An answer is ready",
+        AiDot::Error => "The last question failed",
+    }
+}
+
 pub(crate) fn ai_dot(busy: bool, answer: bool, error: bool) -> Option<AiDot> {
     if busy {
         Some(AiDot::Busy)
@@ -206,13 +215,19 @@ impl Shell {
             );
         }
         let big = self.ai_panel_big();
+        // the dot alone says nothing, the tip says it in words
+        let what = if big { "Make the AI panel small" } else { "Open the AI panel" };
+        let tip = match ai_dot(self.ai.busy, self.ai.answer.is_some(), self.ai.error.is_some()) {
+            Some(d) => format!("{what}\n{}", dot_words(d)),
+            None => what.to_owned(),
+        };
         Some(
             Button::new("status-ai")
                 .icon(IconName::Sparkles)
                 .label("AI")
                 .xsmall()
                 .ghost()
-                .tooltip(if big { "Make the AI panel small" } else { "Open the AI panel" })
+                .tooltip(tip)
                 .children(self.ai_state_dot(p))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if big {

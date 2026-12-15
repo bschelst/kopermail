@@ -163,15 +163,7 @@ impl Shell {
             .child(div().pt_4().pb_2().text_sm().text_color(p.text).child(used_line))
             .child(bar(u, p))
             .child(legend(u, p))
-            .child(div().mt_6().border_t_1().border_color(p.border))
-            .child(
-                div()
-                    .pt_6()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text)
-                    .child("Manage storage"),
-            )
+            .child(ui::section_title("Manage storage", p))
             .child(
                 div()
                     .pt_2()

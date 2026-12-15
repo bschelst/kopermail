@@ -226,8 +226,9 @@ impl Shell {
         } else {
             format!("Client id {}", self.settings.google.client_id)
         };
-        // the same row as Combined inbox above: name, the text a step in, button right
-        let desc = format!("{state}\n{HELP}");
+        // one short line in the row, the 4 lines of steps only show once the form is
+        // open, there they are needed
+        let desc = format!("{state}. Needs an OAuth client of your own");
         let control = div().when(self.google_form.is_none(), |d| {
             d.child(
                 Button::new("google-setup")
@@ -243,7 +244,9 @@ impl Shell {
             .gap_2()
             .child(crate::ui::row("Google sign-in (Gmail)", Some(&desc), control, p));
         if let Some(f) = &self.google_form {
-            col = col.child(self.google_form_view(f, p, cx));
+            col = col
+                .child(crate::ui::caption(HELP, p))
+                .child(self.google_form_view(f, p, cx));
         }
         col
     }

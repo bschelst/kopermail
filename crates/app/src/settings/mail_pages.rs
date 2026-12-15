@@ -57,6 +57,16 @@ impl Shell {
                             })),
                     )
                     .child(
+                        gpui_kit::component::button::Button::new("import-sig")
+                            .outline()
+                            .label("Import signature...")
+                            .small()
+                            .tooltip("A signature of Outlook (.htm), with its pictures and layout")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.import_signature(window, cx)
+                            })),
+                    )
+                    .child(
                         gpui_kit::component::button::Button::new("new-tpl")
                             .outline()
                             .label("New template")
@@ -67,13 +77,7 @@ impl Shell {
                     ),
             )
             .children(self.snippet_editor(p, cx));
-        page = page.child(
-            div()
-                .pt_4()
-                .text_sm()
-                .text_color(p.muted)
-                .child("Signatures"),
-        );
+        page = page.child(ui::section_title("Signatures", p));
         if m.signatures.is_empty() {
             page = page.child(ui::caption("None yet.", p));
         }
@@ -157,10 +161,23 @@ impl Shell {
         let mut page = v_flex()
             .gap_3()
             .child(ui::heading("Automatic replies", p))
+            .child(self.account_picker_row(super::Section::AutoReplies, false, p, cx))
             .child(ui::caption(
                 "Out of office. Stored on the server, so it works with this app closed.",
                 p,
             ));
+        // imap and pop have no out-of-office on the server: it stood on "Loading..."
+        // or "Sign in" for ever, now it says why
+        if !self.demo && self.is_local_account(&self.active_id) {
+            return page.child(ui::caption(
+                format!(
+                    "Not available for {}: IMAP and POP servers have no automatic replies. \
+                     Set them in the webmail of your provider.",
+                    self.account_name(&self.active_id)
+                ),
+                p,
+            ));
+        }
         let Some(f) = &self.forms.auto else {
             return page.child(ui::caption("Loading...", p));
         };
@@ -229,10 +246,10 @@ impl Shell {
                 ))
             })
             // a row like Outside under it, the two titles looked different before
-            .child(ui::row("Inside your organization", None, div(), p))
+            .child(ui::row("Inside your organisation", None, div(), p))
             .child(Textarea::new(&f.internal))
             .child(ui::row(
-                "Outside your organization",
+                "Outside your organisation",
                 None,
                 h_flex()
                     .gap_1()
@@ -253,6 +270,7 @@ impl Shell {
                 h_flex().justify_end().gap_2().child(
                     Button::new("ar-save")
                         .label(if f.busy { "Saving..." } else { "Save" })
+                        .small()
                         .primary()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.save_auto_replies(cx);
@@ -268,6 +286,7 @@ impl Shell {
         let mut page = v_flex()
             .gap_2()
             .child(ui::heading("Rules", p))
+            .child(self.account_picker_row(super::Section::Rules, false, p, cx))
             .child(ui::caption(
                 if local {
                     "These rules run in Kopermail, only while it is open. They sort new mail in the Inbox, in this order."
@@ -621,7 +640,7 @@ impl Shell {
             .gap_1()
             .p_4()
             .border_1()
-            .border_color(p.accent)
+            .border_color(p.border)
             .child(
                 div()
                     .font_weight(gpui::FontWeight::SEMIBOLD)

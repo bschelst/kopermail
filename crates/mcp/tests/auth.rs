@@ -42,6 +42,7 @@ async fn rejects_missing_or_wrong_token() {
         tokens.clone(),
         accounts,
         Arc::new(RwLock::new(Policy::default())),
+        None,
     )
     .await
     .unwrap();

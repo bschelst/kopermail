@@ -11,7 +11,7 @@ mod crypt;
 mod guard;
 mod ui;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use settings::{AccountKind, ExtraAccount, MAX_ACCOUNTS, MailAuth, Settings};
@@ -34,6 +34,11 @@ pub(crate) struct Backup {
     /// the passwords and tokens, locked; absent in a backup without them
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secrets: Option<Sealed>,
+    /// the calendar and contacts "On this computer", by collection url. They have no
+    /// server, so the backup is the only other place they are. An older Kopermail
+    /// skips the field.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub local_dav: BTreeMap<String, dav::CollState>,
 }
 
 /// One keyring secret of the app in a backup. The value is wiped from memory when
@@ -103,7 +108,32 @@ pub(crate) fn secret_names(s: &Settings) -> Vec<String> {
 pub(crate) fn make(s: &Settings, created: &str, secrets: Option<Sealed>) -> Backup {
     let mut settings = s.clone();
     settings.lock = Default::default();
-    Backup { kind: KIND.into(), version: VERSION, created: created.chars().take(40).collect(), settings, secrets }
+    Backup {
+        kind: KIND.into(),
+        version: VERSION,
+        created: created.chars().take(40).collect(),
+        settings,
+        secrets,
+        local_dav: BTreeMap::new(),
+    }
+}
+
+/// Where each local collection of a backup goes: (url in the backup, url here). The
+/// same account when it came in with the restore, else the local account that was
+/// here already (one of the same kind), so a restore never makes a second one.
+pub(crate) fn local_targets(merged: &Settings, from: &Settings) -> Vec<(String, String)> {
+    let here_local = merged.dav.iter().find(|a| a.local);
+    let mut out = Vec::new();
+    for a in from.dav.iter().filter(|a| a.local) {
+        let same = merged.dav.iter().find(|m| m.local && m.id == a.id);
+        let Some(target) = same.or(here_local) else { continue };
+        for c in &a.collections {
+            if let Some(t) = target.collections.iter().find(|t| t.kind == c.kind) {
+                out.push((c.url.clone(), t.url.clone()));
+            }
+        }
+    }
+    out
 }
 
 pub(crate) fn to_bytes(b: &Backup) -> Result<Vec<u8>, String> {
@@ -192,8 +222,13 @@ pub(crate) fn merge(here: &Settings, from: &Settings, taken: &HashSet<String>) -
     }
     out.accounts = accounts;
     let mut dav = here.dav.clone();
+    let local_here = here.dav.iter().any(|x| x.local);
     for d in &from.dav {
         if dav.iter().any(|x| x.id == d.id) {
+            continue;
+        }
+        // one local account at most: its events and contacts go into the one here
+        if d.local && local_here {
             continue;
         }
         if secret_here(&d.id, taken) {

@@ -13,6 +13,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 
+use crate::accounts::Feature;
 use crate::app::{App, InputFor, Overlay, Then, View};
 use crate::jobs::{Out, Reload, shown};
 use crate::text;
@@ -43,6 +44,9 @@ impl Tasks {
 
 impl App {
     pub fn open_tasks(&mut self) {
+        if !self.allowed(Feature::Tasks) {
+            return;
+        }
         self.view = View::Tasks;
         if !self.tasks.loaded {
             self.load_tasks();

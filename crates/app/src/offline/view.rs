@@ -110,7 +110,7 @@ impl Shell {
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("None yet. Right click a folder and pick \"Available offline\"."),
+                    .child("None yet. Right-click a folder and pick \"Available offline\"."),
             );
         }
         for (i, f) in list.into_iter().enumerate() {

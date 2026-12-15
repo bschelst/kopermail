@@ -245,7 +245,7 @@ impl Shell {
     fn ask_org_person(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         self.ask_text(
             "Find a person",
-            "A name or an address of your organization.",
+            "A name or an address of your organisation.",
             "Name",
             "Show",
             |s, q, cx| {

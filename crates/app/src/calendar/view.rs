@@ -17,7 +17,7 @@ use gpui_kit::component::date_picker::DatePicker;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::select::Select;
-use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, h_flex, v_flex};
 use mail::calendar::{Event, Response, ShowAs};
 
 use super::{CalMode, all_day_on, fit, local_midnight};
@@ -1444,31 +1444,40 @@ impl Shell {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let when = if e.all_day {
-            chrono::DateTime::from_timestamp(e.start, 0)
-                .map(|t| t.format("%A %-d %B %Y, all day").to_string())
-                .unwrap_or_default()
-        } else {
+        // the day on one line, the hours under it: in one line it broke at a random place
+        let (when, hours) = if e.all_day {
             let day = chrono::DateTime::from_timestamp(e.start, 0)
-                .map(|t| t.with_timezone(&Local).format("%A %-d %B %Y").to_string())
+                .map(|t| t.format("%A %-d %B %Y").to_string())
                 .unwrap_or_default();
-            format!("{day}, {} – {}", time_label(e.start), time_label(e.end))
+            (day, "All day".to_owned())
+        } else {
+            let local = |ts: i64| chrono::DateTime::from_timestamp(ts, 0).map(|t| t.with_timezone(&Local));
+            let day = local(e.start)
+                .map(|t| t.format("%A %-d %B %Y").to_string())
+                .unwrap_or_default();
+            // over midnight: the end day too, else 23:00 – 01:00 reads like a mistake
+            let other_day = match (local(e.start), local(e.end)) {
+                (Some(a), Some(b)) => a.date_naive() != b.date_naive(),
+                _ => false,
+            };
+            let end = match local(e.end) {
+                Some(b) if other_day => format!("{} {}", b.format("%a %-d %b"), time_label(e.end)),
+                _ => time_label(e.end),
+            };
+            (day, format!("{} – {end}", time_label(e.start)))
         };
-        // with a icon like Edit and Remove, so all buttons of the panel are one size
+        // the given answer is selected like a segment, not filled in the accent: Join is
+        // the one accent button of the panel. Only the chosen one has a check, so the
+        // three fit on one line in the narrow panel
         let answer = |label: &'static str, r: Response, cx: &mut Context<Self>| {
             let ev = e.clone();
             let on = e.response == r;
-            let icon = match r {
-                Response::Accepted => IconName::Check,
-                Response::TentativelyAccepted => IconName::CircleQuestionMark,
-                _ => IconName::Close,
-            };
             Button::new(SharedString::from(format!("answer-{label}")))
-                .icon(icon)
+                .when(on, |b| b.icon(IconName::Check))
                 .label(label)
                 .small()
-                .when(on, |b| b.primary())
-                .when(!on, |b| b.outline())
+                .outline()
+                .selected(on)
                 .on_click(cx.listener(move |this, _, _, cx| this.cal_answer(&ev, r, cx)))
         };
         // a meeting of another account goes trough that account its session
@@ -1485,7 +1494,7 @@ impl Shell {
                 .icon(IconName::Trash)
                 .label(del_label)
                 .small()
-                .danger()
+                .danger().outline()
                 .on_click(cx.listener(move |this, _, _, cx| this.cal_delete(&del_ev, cx)))
         };
         let attendees = e
@@ -1572,6 +1581,7 @@ impl Shell {
                 IconName::Clock,
                 v_flex()
                     .child(div().text_sm().child(sel_text("cal-ev-when", &when)))
+                    .child(div().text_sm().child(sel_text("cal-ev-hours", &hours)))
                     .when(e.is_recurring, |d| {
                         d.child(div().text_xs().text_color(p.muted).child("Recurring"))
                     }),

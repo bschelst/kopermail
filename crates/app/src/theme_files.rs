@@ -228,6 +228,15 @@ async fn download(name: &str, max: usize) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// A file of one theme: in its own folder (themes/<id>/), the flat place of the
+/// gallery before 0.4.112 as fallback. The id is a clean name, parse_index checked it.
+async fn download_of(id: &str, name: &str, max: usize) -> Result<Vec<u8>, String> {
+    match download(&format!("{id}/{name}"), max).await {
+        Ok(b) => Ok(b),
+        Err(e) => download(name, max).await.map_err(|_| e),
+    }
+}
+
 /// All files of one gallery theme, each checked on its sha256 from the index.
 async fn download_theme(t: GalleryTheme) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut out = Vec::new();
@@ -237,7 +246,7 @@ async fn download_theme(t: GalleryTheme) -> Result<Vec<(String, Vec<u8>)>, Strin
         } else {
             MAX_PICTURE_DOWNLOAD
         };
-        let bytes = download(&f.name, max).await?;
+        let bytes = download_of(&t.id, &f.name, max).await?;
         if hex(&Sha256::digest(&bytes)) != f.sha256 {
             return Err(format!("{} is not the file the list names (checksum differs)", f.name));
         }
@@ -343,7 +352,7 @@ async fn fetch_previews(list: Vec<GalleryTheme>, dir: PathBuf) -> Vec<String> {
         if std::fs::symlink_metadata(preview_path(&dir, &t.id)).is_ok_and(|m| m.is_file()) {
             continue;
         }
-        let Ok(bytes) = download(&p.name, MAX_PREVIEW_DOWNLOAD).await else { continue };
+        let Ok(bytes) = download_of(&t.id, &p.name, MAX_PREVIEW_DOWNLOAD).await else { continue };
         if hex(&Sha256::digest(&bytes)) != p.sha256 {
             tracing::warn!("theme preview {} skipped: checksum differs", p.name);
             continue;
@@ -774,10 +783,11 @@ mod tests {
         for t in &list {
             assert!(t.preview.is_some(), "{} has no good preview", t.id);
             for f in t.files.iter().chain(t.preview.iter()) {
-                let data = std::fs::read(dir.join(&f.name)).unwrap();
+                // every theme in its own folder, the app gets it from there
+                let data = std::fs::read(dir.join(&t.id).join(&f.name)).unwrap();
                 assert_eq!(hex(&Sha256::digest(&data)), f.sha256, "{}", f.name);
             }
-            let text = std::fs::read_to_string(dir.join(format!("{}.json", t.id))).unwrap();
+            let text = std::fs::read_to_string(dir.join(&t.id).join(format!("{}.json", t.id))).unwrap();
             let theme = settings::parse_theme(&t.id, &text).unwrap();
             for a in ThemeArea::ALL {
                 if let Some(name) = &theme.area(a).image {

@@ -93,8 +93,8 @@ pub fn chip(
         .child(label.into())
 }
 
-/// One option of a one-of-N choice: a bordered box, the picked one filled with the
-/// accent. Looks like a control, not like the tabs `chip` makes.
+/// One option of a one-of-N choice: a bordered box, the picked one gets the accent
+/// border on the selected colour. Looks like a control, not like the tabs `chip` makes.
 pub fn segment(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -102,14 +102,19 @@ pub fn segment(
     selected: bool,
 ) -> Stateful<Div> {
     let raised = p.raised;
+    // a full accent block on every choice made a page of orange blocks, now only the
+    // border says wich one is picked
     div()
         .id(id)
+        .min_w(px(56.))
+        .flex()
+        .justify_center()
         .px_3()
         .py_1()
         .border_1()
         .border_color(if selected { p.accent } else { p.border })
-        .bg(if selected { p.accent } else { p.surface })
-        .text_color(if selected { p.on_accent } else { p.text })
+        .bg(if selected { p.selected } else { p.surface })
+        .text_color(p.text)
         .cursor_pointer()
         .when(!selected, |d| d.hover(move |s| s.bg(raised)))
         .active(|s| s.opacity(0.8))
@@ -179,9 +184,6 @@ pub fn switch(on: bool, p: &Palette) -> Div {
 
 /// the label column of a settings row keeps at least this, a wider control goes under it
 const ROW_LABEL_MIN: f32 = 220.;
-/// the tile with the icon in front of a settings row, and the icon in it
-const ROW_TILE: f32 = 32.;
-const ROW_ICON: f32 = 16.;
 
 /// label + description on the left, control on the right. In a narrow window the
 /// control wraps under the label (right aligned) instead of running off the edge.
@@ -192,7 +194,6 @@ pub fn row(
     p: &Palette,
 ) -> Div {
     let label: SharedString = label.into();
-    let icon = crate::row_icons::icon_of(&label);
     let mut left = div()
         .flex()
         .flex_col()
@@ -203,8 +204,6 @@ pub fn row(
     if let Some(d) = desc {
         left = left.child(
             div()
-                // the explanation a step in under its name, the icon does that already
-                .when(icon.is_none(), |d| d.pl_3())
                 .text_sm()
                 .text_color(p.muted)
                 .child(SharedString::from(d.to_owned())),
@@ -220,27 +219,9 @@ pub fn row(
         .py_3()
         .border_b_1()
         .border_color(p.border)
-        .child(
-            div()
-                .flex()
-                .flex_1()
-                .min_w(px(ROW_LABEL_MIN))
-                .items_center()
-                .gap_4()
-                .children(icon.map(|i| {
-                    div()
-                        .flex()
-                        .flex_none()
-                        .size(px(ROW_TILE))
-                        .items_center()
-                        .justify_center()
-                        .rounded_md()
-                        .bg(p.accent.opacity(0.12))
-                        .text_color(p.accent)
-                        .child(gpui_kit::component::Icon::new(i).size(px(ROW_ICON)))
-                }))
-                .child(left),
-        )
+        // no icon tile in front any more: a tinted tile on every row was noise, and rows
+        // without one started on an other edge. Name and text now share one left edge
+        .child(div().flex().flex_1().min_w(px(ROW_LABEL_MIN)).child(left))
         // flex_none pushed the row wider then the dialog at 1024 px, the toggles behind
         // a long browser path were not reachable anymore
         .child(
@@ -334,16 +315,46 @@ pub fn title_row(title: impl Into<SharedString>, control: impl IntoElement) -> D
 pub fn section_title(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .pt_8()
-        .pb_1()
+        .pb_2()
         .border_b_1()
         .border_color(p.border)
-        .text_sm()
+        .text_base()
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(p.muted)
+        .text_color(p.text)
         .child(text.into())
 }
 
+/// A section title with one grey line under it what the section is for. Same look as
+/// `section_title`, every page had his own version of this before
+pub fn section_title_with(
+    text: impl Into<SharedString>,
+    explain: impl Into<SharedString>,
+    p: &Palette,
+) -> Div {
+    gpui_kit::component::v_flex()
+        .pt_8()
+        .pb_2()
+        .gap_0p5()
+        .border_b_1()
+        .border_color(p.border)
+        .child(
+            div()
+                .text_base()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .child(text.into()),
+        )
+        .child(div().text_sm().text_color(p.muted).child(explain.into()))
+}
+
+/// Helper text under or between rows: the same size as the text of a row, else two
+/// sizes of grey text stood on one page
 pub fn caption(text: impl Into<SharedString>, p: &Palette) -> Div {
+    div().text_sm().text_color(p.muted).child(text.into())
+}
+
+/// Small meta text, like a page number or "Always shown", smaller then a caption.
+pub fn meta(text: impl Into<SharedString>, p: &Palette) -> Div {
     div().text_xs().text_color(p.muted).child(text.into())
 }
 

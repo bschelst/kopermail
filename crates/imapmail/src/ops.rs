@@ -14,6 +14,7 @@ use crate::auth::Auth;
 use crate::conn::{Account, Session, connect};
 use crate::convert::{self, Flags};
 use crate::ids::{self, MsgRef};
+use crate::keywords;
 
 /// the header a saved draft carries, so the next save finds and replaces it
 pub const DRAFT_HEADER: &str = "X-Kopermail-Draft";
@@ -343,15 +344,7 @@ impl Imap {
             .iter()
             .filter_map(|f| {
                 let uid = f.uid?;
-                let flags: Vec<String> = f.flags().map(|x| format!("{x:?}")).collect();
-                let has = |n: &str| flags.iter().any(|x| x == n);
-                let fl = Flags {
-                    seen: has("Seen"),
-                    flagged: has("Flagged"),
-                    draft: has("Draft"),
-                    answered: has("Answered"),
-                    forwarded: flags.iter().any(|x| x.contains("$Forwarded")),
-                };
+                let fl = flags_of(f);
                 let ts = f.internal_date().map(|d| d.timestamp()).unwrap_or(0);
                 let mut raw = f.header().unwrap_or_default().to_vec();
                 raw.extend_from_slice(f.text().unwrap_or_default());
@@ -369,13 +362,22 @@ impl Imap {
 
     /// Select the mailbox of a mail and check the uid still means the same mail.
     async fn open(&mut self, id: &str) -> Result<(MsgRef, &mut Session)> {
+        let (r, _, s) = self.open_mailbox(id).await?;
+        Ok((r, s))
+    }
+
+    /// Like open, with what SELECT told of the mailbox (its PERMANENTFLAGS).
+    async fn open_mailbox(
+        &mut self,
+        id: &str,
+    ) -> Result<(MsgRef, async_imap::types::Mailbox, &mut Session)> {
         let r = ids::parse_message_id(id).context("not a mail of this account")?;
         let s = self.session().await?;
         let mb = s.select(&r.mailbox).await?;
         if mb.uid_validity.unwrap_or(0) != r.validity {
             bail!("the folder changed on the server, sync again");
         }
-        Ok((r, s))
+        Ok((r, mb, s))
     }
 
     /// The whole mail as it is on the server.
@@ -600,15 +602,20 @@ impl Imap {
     pub async fn message(&mut self, id: &str) -> Result<Value> {
         let (r, s) = self.open(id).await?;
         let fetched: Vec<_> = s
-            .uid_fetch(r.uid.to_string(), "(UID BODY.PEEK[])")
+            .uid_fetch(r.uid.to_string(), "(UID FLAGS BODY.PEEK[])")
             .await?
             .try_collect()
             .await?;
-        let raw = fetched
+        let f = fetched
             .iter()
-            .find_map(|f| f.body())
+            .find(|f| f.body().is_some())
             .context("the mail is not on the server anymore")?;
-        convert::full(id, raw).context("the mail could not be read")
+        let mut v = convert::full(id, f.body().unwrap_or_default())
+            .context("the mail could not be read")?;
+        if let Some(m) = v.as_object_mut() {
+            m.insert("Categories".into(), json!(flags_of(f).categories));
+        }
+        Ok(v)
     }
 
     pub async fn patch(&mut self, id: &str, body: &Value) -> Result<()> {
@@ -626,11 +633,35 @@ impl Imap {
                 if on { "+" } else { "-" }
             ));
         }
-        if changes.is_empty() {
-            // categories, focused...: imap has no such thing, nothing to do
+        // checked before anything goes to the server
+        let wanted = keywords::wanted(body)?;
+        if changes.is_empty() && wanted.is_none() {
+            // focused...: imap has no such thing, nothing to do
             return Ok(());
         }
-        let (r, s) = self.open(id).await?;
+        let (r, mb, s) = self.open_mailbox(id).await?;
+        if let Some(wanted) = wanted {
+            let fetched: Vec<_> = s
+                .uid_fetch(r.uid.to_string(), "(UID FLAGS)")
+                .await?
+                .try_collect()
+                .await?;
+            let f = fetched
+                .iter()
+                .find(|f| f.uid == Some(r.uid))
+                .context("the mail is not on the server anymore")?;
+            let (add, remove) = keywords::diff(&keywords::custom_flags(f.flags()), &wanted);
+            if !add.is_empty() && !keywords::can_keep(&mb.permanent_flags, &add) {
+                return Err(keywords::cant_keep());
+            }
+            // keywords are atoms only (keywords.rs), so they go in the command as they are
+            if !add.is_empty() {
+                changes.push(format!("+FLAGS.SILENT ({})", add.join(" ")));
+            }
+            if !remove.is_empty() {
+                changes.push(format!("-FLAGS.SILENT ({})", remove.join(" ")));
+            }
+        }
         for c in changes {
             let _: Vec<_> = s
                 .uid_store(r.uid.to_string(), c)
@@ -639,6 +670,16 @@ impl Imap {
                 .await?;
         }
         Ok(())
+    }
+
+    /// The categories the server knows: the keywords in the FLAGS of the inbox (dovecot
+    /// and most others list every keyword used in that mailbox there).
+    pub async fn categories_in_use(&mut self) -> Result<Vec<String>> {
+        let inbox = self.mailbox("inbox").await?;
+        let s = self.session().await?;
+        let mb = s.examine(&inbox).await?;
+        let custom = keywords::custom_flags(mb.flags.into_iter());
+        Ok(custom.iter().filter_map(|k| keywords::name_of(k)).take(200).collect())
     }
 
     pub async fn move_to(&mut self, id: &str, dest: &str) -> Result<()> {
@@ -734,14 +775,7 @@ impl Imap {
             .iter()
             .filter_map(|f| {
                 let uid = f.uid?;
-                let flags: Vec<String> = f.flags().map(|x| format!("{x:?}")).collect();
-                let fl = Flags {
-                    seen: flags.iter().any(|x| x == "Seen"),
-                    flagged: flags.iter().any(|x| x == "Flagged"),
-                    draft: flags.iter().any(|x| x == "Draft"),
-                    answered: flags.iter().any(|x| x == "Answered"),
-                    forwarded: flags.iter().any(|x| x.contains("$Forwarded")),
-                };
+                let fl = flags_of(f);
                 let ts = f.internal_date().map(|d| d.timestamp()).unwrap_or(0);
                 let mut raw = f.header().unwrap_or_default().to_vec();
                 raw.extend_from_slice(f.text().unwrap_or_default());
@@ -754,6 +788,21 @@ impl Imap {
             })
             .collect();
         Ok(json!({ "value": value }))
+    }
+}
+
+/// The flags of a fetched mail for the list, with its categories out of the keywords.
+fn flags_of(f: &async_imap::types::Fetch) -> Flags {
+    use async_imap::types::Flag;
+    let has = |want: Flag<'_>| f.flags().any(|x| x == want);
+    let custom = keywords::custom_flags(f.flags());
+    Flags {
+        seen: has(Flag::Seen),
+        flagged: has(Flag::Flagged),
+        draft: has(Flag::Draft),
+        answered: has(Flag::Answered),
+        forwarded: custom.iter().any(|k| k.eq_ignore_ascii_case("$Forwarded")),
+        categories: keywords::categories(custom.iter().map(String::as_str)),
     }
 }
 

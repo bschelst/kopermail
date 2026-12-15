@@ -16,7 +16,7 @@ use gpui::{
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 
 use super::charts::{self, BarRow};
 use super::pie::{self, Donut, Slice};
@@ -309,7 +309,7 @@ impl Shell {
                             .pt_6()
                             .pb(px(64.))
                             .gap_8()
-                            .child(self.stats_header(p, cx))
+                            .child(self.stats_header(p))
                             .child(content),
                     )
                     // a real scrollbar to see and drag, the page had none
@@ -317,7 +317,7 @@ impl Shell {
             )
     }
 
-    fn stats_header(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn stats_header(&self, p: &Palette) -> Div {
         let when = self
             .stats
             .data
@@ -353,39 +353,6 @@ impl Shell {
             .when(self.stats.loading && self.stats.data.is_some(), |d| {
                 d.child(crate::ui::busy("Counting...", p))
             })
-            .child(
-                Button::new("stats-print-top")
-                    .icon(IconName::Printer)
-                    .label("Print")
-                    .small()
-                    .ghost()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.print_stats(cx);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("stats-pdf-top")
-                    .icon(IconName::Download)
-                    .label("Save as PDF...")
-                    .small()
-                    .ghost()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.save_stats_pdf(cx);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("stats-refresh-top")
-                    .icon(IconName::RefreshCw)
-                    .label("Refresh")
-                    .small()
-                    .ghost()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.refresh_stats(cx);
-                        cx.notify();
-                    })),
-            )
     }
 
     fn stats_no_account(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -406,7 +373,7 @@ impl Shell {
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("Add an account, its numbers show here after the first sync."),
+                    .child("Add an account, its numbers show here after the first sync"),
             )
             .child(
                 Button::new("stats-add-account")
@@ -426,19 +393,22 @@ impl Shell {
         let accts = &d.accounts;
         // nothing synced at all: no big 0 and a row of zeros, they look like real counts
         if accts.iter().all(AccountStats::is_empty) {
+            // the same look as "No account yet": a title and a line, not a huge grey word
             return v_flex()
-                .gap_1()
+                .py_6()
+                .gap_2()
                 .child(
                     div()
-                        .text_size(px(HERO_PX * 0.6))
-                        .text_color(p.muted)
+                        .text_xl()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
                         .child("Nothing synced yet"),
                 )
                 .child(
                     div()
                         .text_sm()
                         .text_color(p.muted)
-                        .child("The numbers come after the first sync."),
+                        .child("The numbers come after the first sync"),
                 );
         }
         let folders: usize = accts.iter().map(|a| a.folders.len()).sum();

@@ -116,6 +116,7 @@ pub async fn serve(
     tokens: TokenSet,
     accounts: Accounts,
     policy: Arc<RwLock<Policy>>,
+    pictures: Option<crate::pictures::PictureSource>,
 ) -> Result<McpHandle> {
     let cancel = CancellationToken::new();
     // small cap, tool calls are tiny json bodies
@@ -123,7 +124,7 @@ pub async fn serve(
         .with_cancellation_token(cancel.child_token())
         .with_max_request_body_bytes(256 * 1024);
     let service = StreamableHttpService::new(
-        move || Ok(OutlookTools::new(accounts.clone(), policy.clone())),
+        move || Ok(OutlookTools::new(accounts.clone(), policy.clone()).with_pictures(pictures.clone())),
         Arc::new(LocalSessionManager::default()),
         config,
     );

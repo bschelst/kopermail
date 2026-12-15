@@ -138,6 +138,7 @@ fn row_json(r: &Row) -> Value {
         draft: r.folder == "drafts",
         answered: r.answered,
         forwarded: false,
+        categories: r.categories.clone(),
     };
     convert::summary(&mail_id(r.id), &ids::folder_id(&r.folder), &r.head, &fl, r.received, Some(r.size))
 }
@@ -223,6 +224,7 @@ impl Backend for Pop {
         if let (Some(m), Ok(r)) = (v.as_object_mut(), self.row(id)) {
             m.insert("ParentFolderId".into(), json!(ids::folder_id(&r.folder)));
             m.insert("IsRead".into(), json!(r.seen));
+            m.insert("Categories".into(), json!(r.categories));
         }
         Ok(v)
     }
@@ -290,9 +292,14 @@ impl Backend for Pop {
     async fn search(&mut self, text: &str, top: u32, operators: bool) -> Result<Value> {
         let mut folder = None;
         let mut words = Vec::new();
-        for w in text.split_whitespace().take(20) {
-            let w: String = w.chars().filter(|c| !c.is_control() && *c != '"').collect();
+        let mut cats = Vec::new();
+        for w in search_tokens(text).into_iter().take(20) {
             if operators && let Some((k, v)) = w.split_once(':') {
+                // -category:x is a NOT, the leading minus is no part of the name
+                let (k, not) = match k.strip_prefix('-') {
+                    Some(k) => (k, true),
+                    None => (k, false),
+                };
                 if k.eq_ignore_ascii_case("in") {
                     folder = Some(match v.to_ascii_lowercase().as_str() {
                         "sent" => "sentitems",
@@ -301,6 +308,13 @@ impl Backend for Pop {
                         "drafts" => "drafts",
                         _ => "inbox",
                     });
+                }
+                // a category is no word of the text, it is in its own column
+                if k.eq_ignore_ascii_case("category") {
+                    if !v.is_empty() {
+                        cats.push((v.to_owned(), !not));
+                    }
+                    continue;
                 }
                 // other operators: the word after it is still a good search word
                 if !v.is_empty() && !k.eq_ignore_ascii_case("in") && !k.eq_ignore_ascii_case("is") {
@@ -312,7 +326,7 @@ impl Backend for Pop {
                 words.push(w.to_lowercase());
             }
         }
-        let rows = self.local.search(folder, &words, top)?;
+        let rows = self.local.search(folder, &words, &cats, top)?;
         Ok(json!({"value": rows.iter().map(row_json).collect::<Vec<_>>()}))
     }
     async fn patch(&mut self, id: &str, body: &Value) -> Result<()> {
@@ -321,7 +335,17 @@ impl Backend for Pop {
             .pointer("/Flag/FlagStatus")
             .and_then(Value::as_str)
             .map(|s| s.eq_ignore_ascii_case("flagged"));
-        self.local.set_flags(local_id(id)?, seen, flagged, None)
+        let id = local_id(id)?;
+        // checked before anything changes
+        let cats = crate::keywords::wanted(body)?;
+        self.local.set_flags(id, seen, flagged, None)?;
+        if let Some(cats) = cats {
+            self.local.set_categories(id, &cats)?;
+        }
+        Ok(())
+    }
+    async fn categories_in_use(&mut self) -> Result<Vec<String>> {
+        self.local.categories_in_use()
     }
     async fn move_to(&mut self, id: &str, dest: &str) -> Result<()> {
         self.local.move_to(local_id(id)?, role_of(dest)?)
@@ -372,4 +396,39 @@ pub async fn run(
         }
     }
     crate::serve(&mut pop, commands).await
+}
+
+/// the words of a search, a "quoted part" stays one word so category:"To Do" works.
+/// control chars and the quotes themself are dropped
+fn search_tokens(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    for c in text.chars() {
+        if c == '"' {
+            quoted = !quoted;
+        } else if c.is_whitespace() && !quoted {
+            if !cur.is_empty() {
+                out.push(std::mem::take(&mut cur));
+            }
+        } else if !c.is_control() {
+            cur.push(c);
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::search_tokens;
+
+    #[test]
+    fn quotes_keep_a_name_together() {
+        assert_eq!(search_tokens(r#"hi category:"To Do"  -category:red"#), ["hi", "category:To Do", "-category:red"]);
+        assert_eq!(search_tokens("a\u{7}b \"open"), ["ab", "open"]);
+        assert!(search_tokens("   ").is_empty());
+    }
 }

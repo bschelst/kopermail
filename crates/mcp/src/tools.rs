@@ -35,6 +35,8 @@ fn clean_query(query: Option<&str>) -> Result<Option<&str>, McpError> {
 
 /// longest text of one mail an agent gets, long quote chains are cut here
 const MAX_BODY_CHARS: usize = 100_000;
+/// longest html, signatures with styles make it long but not this long
+const MAX_HTML_CHARS: usize = 500_000;
 
 /// "2026-11-03" to unix seconds at 00:00 UTC. Only real days of years 1970..=9999
 fn parse_day(day: &str) -> Option<i64> {
@@ -134,6 +136,17 @@ struct BodyOut<'a> {
     text: &'a str,
     /// the text was longer and is cut
     truncated: bool,
+    /// only with with_html: the html as the sender made it, never run by us
+    #[serde(skip_serializing_if = "Option::is_none")]
+    html: Option<&'a str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    html_truncated: bool,
+    /// only with with_html: the pictures of the text (src="cid:..."), get_picture
+    /// gives one. None when the app never kept the attachment list
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pictures: Option<Vec<crate::pictures::PictureOut>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pictures_note: Option<&'static str>,
 }
 
 /// one page of list_messages
@@ -150,6 +163,15 @@ struct Page {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct GetMessage {
     pub message_id: String,
+    /// also the html and the list of pictures in the text (logos, photos)
+    pub with_html: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct GetPicture {
+    pub message_id: String,
+    /// content_id of a picture from get_message with_html
+    pub content_id: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -175,6 +197,8 @@ pub type Accounts = Arc<RwLock<Vec<McpAccount>>>;
 pub struct OutlookTools {
     accounts: Accounts,
     policy: Arc<RwLock<Policy>>,
+    /// pictures of mails the app showed lately, None in tests
+    pictures: Option<crate::pictures::PictureSource>,
     tool_router: ToolRouter<Self>,
 }
 
@@ -202,8 +226,15 @@ impl OutlookTools {
         Self {
             accounts,
             policy,
+            pictures: None,
             tool_router: Self::tool_router(),
         }
+    }
+
+    /// The same, with the pictures the app holds in memory.
+    pub fn with_pictures(mut self, pictures: Option<crate::pictures::PictureSource>) -> Self {
+        self.pictures = pictures;
+        self
     }
 
     fn policy(&self) -> Policy {
@@ -313,22 +344,31 @@ impl OutlookTools {
     }
 
     #[tool(
-        description = "Get one message by id, only from an allowed folder, with its full plain text (body.text, cut at 100000 chars). body is null when the text is not downloaded yet: then body_note says so."
+        description = "Get one message by id, only from an allowed folder, with its full plain text (body.text, cut at 100000 chars). body is null when the text is not downloaded yet: then body_note says so. with_html: true also gives body.html and body.pictures, the pictures in the text (logos, photos of a signature): get one with get_picture."
     )]
     async fn get_message(
         &self,
         Parameters(p): Parameters<GetMessage>,
     ) -> Result<CallToolResult, McpError> {
         let (a, m) = self.find_message(&self.policy(), &p.message_id)?;
-        let body = a
-            .store
-            .lock()
-            .map_err(|_| lock_err())?
-            .body(&m.id)
-            .map_err(store_err)?;
+        let with_html = p.with_html.unwrap_or(false);
+        let (body, pictures) = {
+            let st = a.store.lock().map_err(|_| lock_err())?;
+            let body = st.body(&m.id).map_err(store_err)?;
+            let pictures = if with_html {
+                crate::pictures::list(&st, &m.id, self.pictures.as_ref()).map_err(store_err)?
+            } else {
+                None
+            };
+            (body, pictures)
+        };
         let out = match &body {
             Some(b) => {
                 let (text, truncated) = cut_text(&b.text, MAX_BODY_CHARS);
+                let html = b.html.as_deref().filter(|_| with_html).map(|h| cut_text(h, MAX_HTML_CHARS));
+                let pictures_note = (with_html && pictures.is_none()).then_some(
+                    "the pictures are not in the local cache: open the mail in Kopermail first, or make the folder available offline",
+                );
                 FullMessage {
                     summary: &m,
                     body: Some(BodyOut {
@@ -338,6 +378,10 @@ impl OutlookTools {
                         bcc: &b.bcc,
                         text,
                         truncated,
+                        html: html.map(|h| h.0),
+                        html_truncated: html.is_some_and(|h| h.1),
+                        pictures,
+                        pictures_note,
                     }),
                     body_note: None,
                 }
@@ -351,6 +395,24 @@ impl OutlookTools {
             },
         };
         json_result(out)
+    }
+
+    #[tool(
+        description = "Get one picture of the text of a message (a logo or photo, src=\"cid:...\" in the html), by the content_id from get_message with_html. Only png, jpeg, gif and webp from the local cache."
+    )]
+    async fn get_picture(
+        &self,
+        Parameters(p): Parameters<GetPicture>,
+    ) -> Result<CallToolResult, McpError> {
+        let (a, m) = self.find_message(&self.policy(), &p.message_id)?;
+        let got = {
+            let st = a.store.lock().map_err(|_| lock_err())?;
+            crate::pictures::get(&st, &m.id, &p.content_id, self.pictures.as_ref()).map_err(store_err)?
+        };
+        match got {
+            Ok((b64, mime)) => Ok(CallToolResult::success(vec![ContentBlock::image(b64, mime)])),
+            Err(no) => Err(McpError::invalid_params(no.text(), None)),
+        }
     }
 
     #[tool(
@@ -613,7 +675,7 @@ mod tests {
         let t = tools_with(2);
         let get = |id: &str| {
             let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-            page(&rt.block_on(t.get_message(Parameters(GetMessage { message_id: id.into() }))).unwrap())
+            page(&rt.block_on(t.get_message(Parameters(GetMessage { message_id: id.into(), with_html: None }))).unwrap())
         };
         let none = get("m1");
         assert!(none["body"].is_null());
@@ -635,6 +697,43 @@ mod tests {
         assert!(full["body"]["text"].as_str().unwrap().ends_with("00 00"));
         assert_eq!(full["body"]["truncated"], false);
         assert!(full.get("body_note").is_none());
+    }
+
+    #[test]
+    fn with_html_gives_the_html_and_the_pictures() {
+        let t = tools_with(1);
+        let a = t.accounts.read().unwrap()[0].clone();
+        {
+            let mut st = a.store.lock().unwrap();
+            st.put_body(&outlook_core::MessageBody {
+                id: "m0".into(),
+                text: "Bart".into(),
+                html: Some("<p>Bart</p><img src=\"cid:logo@x\">".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        }
+        let get = |html: Option<bool>| {
+            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            page(&rt.block_on(t.get_message(Parameters(GetMessage { message_id: "m0".into(), with_html: html }))).unwrap())
+        };
+        // without the flag nothing extra, the answer stays small
+        let plain = get(None);
+        assert!(plain["body"].get("html").is_none() && plain["body"].get("pictures").is_none());
+        // no kept list yet: the html and a note
+        let full = get(Some(true));
+        assert!(full["body"]["html"].as_str().unwrap().contains("cid:logo@x"));
+        assert!(full["body"]["pictures_note"].is_string());
+        let list = serde_json::json!([{"id": "a1", "name": "logo.png", "content_type": "image/png",
+            "size": 10, "inline": true, "is_item": false, "content_id": "logo@x", "link": null}]);
+        a.store.lock().unwrap().put_att_list("m0", &list.to_string()).unwrap();
+        let full = get(Some(true));
+        assert_eq!(full["body"]["pictures"][0]["content_id"], "logo@x");
+        assert_eq!(full["body"]["pictures"][0]["cached"], false);
+        // a picture of a folder that is not allowed is not found
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let r = rt.block_on(t.get_picture(Parameters(GetPicture { message_id: "m0".into(), content_id: "logo@x".into() })));
+        assert!(r.is_err(), "not cached yet");
     }
 
     #[test]

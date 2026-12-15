@@ -1,0 +1,43 @@
+{
+  "name": "Race Day",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#17181c",
+    "surface": "#202227",
+    "border": "#3a3d46",
+    "text": "#f1f2f4",
+    "muted": "#a6aab4",
+    "accent": "#ff5a4e",
+    "on_accent": "#1a0402"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#1b1c21",
+      "image": "race-day-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#111215"
+    },
+    "ribbon": {
+      "background": "#1a1b20"
+    },
+    "folders": {
+      "background": "#141519",
+      "selected": "#3a2d30",
+      "image": "race-day-folders.jpg",
+      "veil": 0.78
+    },
+    "list": {
+      "background": "#17181c",
+      "selected": "#3a2d30"
+    },
+    "reader": {
+      "background": "#141519",
+      "card": "#1f2126",
+      "image": "race-day-reader.jpg",
+      "veil": 0.86
+    }
+  }
+}

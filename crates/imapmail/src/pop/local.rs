@@ -58,6 +58,8 @@ pub struct Row {
     pub flagged: bool,
     pub answered: bool,
     pub head: Vec<u8>,
+    /// the categories, kept only here (pop has no flags on the server)
+    pub categories: Vec<String>,
 }
 
 /// A uidl we have, and when it came in.
@@ -111,6 +113,15 @@ fn search_of(raw: &[u8]) -> String {
     s.to_lowercase()
 }
 
+/// the categories column (names with a line break between) as a list
+fn split_categories(s: &str) -> Vec<String> {
+    s.split('\n')
+        .filter(|c| !c.is_empty())
+        .take(crate::keywords::MAX_CATEGORIES)
+        .map(str::to_owned)
+        .collect()
+}
+
 impl Local {
     /// The encrypted mailbox (sqlcipher, raw 32 byte key as 64 hex). Unlike the cache a
     /// file that does not open is never removed: it holds the only copy of the mails.
@@ -137,6 +148,15 @@ impl Local {
     fn init(conn: Connection) -> Result<Self> {
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;")?;
         conn.execute_batch(SCHEMA)?;
+        // a mailbox of a older version has no categories column yet
+        let has: i64 = conn.query_row(
+            "SELECT count(*) FROM pragma_table_info('mails') WHERE name = 'categories'",
+            [],
+            |r| r.get(0),
+        )?;
+        if has == 0 {
+            conn.execute_batch("ALTER TABLE mails ADD COLUMN categories TEXT NOT NULL DEFAULT ''")?;
+        }
         Ok(Self { conn })
     }
 
@@ -237,10 +257,11 @@ impl Local {
             flagged: r.get(5)?,
             answered: r.get(6)?,
             head: r.get(7)?,
+            categories: split_categories(&r.get::<_, String>(8)?),
         })
     }
 
-    const COLS: &'static str = "id, folder, received, size, seen, flagged, answered, head";
+    const COLS: &'static str = "id, folder, received, size, seen, flagged, answered, head, categories";
 
     /// The newest mails of a folder, newest first.
     pub fn list(&self, folder: &str, top: u32, skip: u32) -> Result<Vec<Row>> {
@@ -253,12 +274,29 @@ impl Local {
     }
 
     /// Mails with all these words (case blind), in one folder or all, newest first.
-    pub fn search(&self, folder: Option<&str>, words: &[String], top: u32) -> Result<Vec<Row>> {
+    /// `cats` are categories the mail must have (case blind, ascii).
+    /// `cats` are (name, wanted): false means the mail may NOT have it (-category:x)
+    pub fn search(
+        &self,
+        folder: Option<&str>,
+        words: &[String],
+        cats: &[(String, bool)],
+        top: u32,
+    ) -> Result<Vec<Row>> {
         let mut sql = format!("SELECT {} FROM mails WHERE (?1 IS NULL OR folder = ?1)", Self::COLS);
         let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(folder.map(str::to_owned))];
         for w in words.iter().take(10) {
             args.push(Box::new(format!("%{}%", w.replace(['%', '_', '\\'], ""))));
             sql.push_str(&format!(" AND search LIKE ?{}", args.len()));
+        }
+        for (c, wanted) in cats.iter().take(10) {
+            // the column is the names with a line break between, so a whole name is matched
+            args.push(Box::new(format!("\n{c}\n")));
+            sql.push_str(&format!(
+                " AND instr(lower(char(10) || categories || char(10)), lower(?{})) {}",
+                args.len(),
+                if *wanted { "> 0" } else { "= 0" }
+            ));
         }
         args.push(Box::new(top));
         sql.push_str(&format!(" ORDER BY received DESC LIMIT ?{}", args.len()));
@@ -308,6 +346,35 @@ impl Local {
             params![id, seen, flagged, answered],
         )?;
         Ok(())
+    }
+
+    /// The categories of a mail, the list replaces the old one. The caller checks the names.
+    pub fn set_categories(&mut self, id: i64, cats: &[String]) -> Result<()> {
+        let n = self.conn.execute(
+            "UPDATE mails SET categories = ?2 WHERE id = ?1",
+            params![id, cats.join("\n")],
+        )?;
+        if n == 0 {
+            bail!("that mail is not here anymore");
+        }
+        Ok(())
+    }
+
+    /// Every category on a mail here, no doubles (case blind), at most 200.
+    pub fn categories_in_use(&self) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare(
+            "SELECT DISTINCT categories FROM mails WHERE categories != '' LIMIT 2000",
+        )?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+        let mut out: Vec<String> = Vec::new();
+        for row in rows {
+            for c in split_categories(&row?) {
+                if out.len() < 200 && !out.iter().any(|x| x.eq_ignore_ascii_case(&c)) {
+                    out.push(c);
+                }
+            }
+        }
+        Ok(out)
     }
 
     pub fn move_to(&mut self, id: i64, folder: &str) -> Result<()> {
@@ -365,9 +432,9 @@ mod tests {
         assert!(rows[0].head.starts_with(b"From: Ann"));
         l.set_flags(id, Some(true), Some(true), None).unwrap();
         assert_eq!(l.counts("inbox").unwrap(), (0, 1));
-        assert_eq!(l.search(None, &["boats".into(), "hello".into()], 10).unwrap().len(), 1);
-        assert!(l.search(Some("sentitems"), &["boats".into()], 10).unwrap().is_empty());
-        assert!(l.search(None, &["%".into(), "nope".into()], 10).unwrap().is_empty());
+        assert_eq!(l.search(None, &["boats".into(), "hello".into()], &[], 10).unwrap().len(), 1);
+        assert!(l.search(Some("sentitems"), &["boats".into()], &[], 10).unwrap().is_empty());
+        assert!(l.search(None, &["%".into(), "nope".into()], &[], 10).unwrap().is_empty());
         l.move_to(id, "deleteditems").unwrap();
         assert!(l.move_to(id, "nowhere").is_err());
         assert!(!l.known("u1").unwrap().unwrap().gone);
@@ -376,6 +443,44 @@ mod tests {
         assert!(k.gone && k.mail == Some(id));
         l.forget_uidls(&["u1".into()]).unwrap();
         assert!(l.known("u1").unwrap().is_none());
+    }
+
+    #[test]
+    fn categories_are_kept_and_found() {
+        let mut l = Local::in_memory().unwrap();
+        let a = l.add("inbox", MAIL, 5, false).unwrap();
+        let b = l.add("inbox", MAIL, 6, false).unwrap();
+        assert!(l.get(a).unwrap().unwrap().categories.is_empty());
+        l.set_categories(a, &["Red".into(), "To Do".into()]).unwrap();
+        l.set_categories(b, &["red".into()]).unwrap();
+        assert_eq!(l.get(a).unwrap().unwrap().categories, ["Red", "To Do"]);
+        assert_eq!(l.categories_in_use().unwrap().len(), 2);
+        let hits = |c: &str| l.search(None, &[], &[(c.to_owned(), true)], 10).unwrap().len();
+        let without = |c: &str| l.search(None, &[], &[(c.to_owned(), false)], 10).unwrap().len();
+        assert_eq!(hits("RED"), 2);
+        assert_eq!(without("to do"), 1);
+        assert_eq!(hits("to do"), 1);
+        // a whole name only
+        assert_eq!(hits("To"), 0);
+        l.set_categories(a, &[]).unwrap();
+        assert!(l.get(a).unwrap().unwrap().categories.is_empty());
+        assert!(l.set_categories(9999, &[]).is_err());
+    }
+
+    #[test]
+    fn an_old_mailbox_gets_the_categories_column() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE mails (id INTEGER PRIMARY KEY AUTOINCREMENT, folder TEXT NOT NULL,
+             received INTEGER NOT NULL, size INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0,
+             flagged INTEGER NOT NULL DEFAULT 0, answered INTEGER NOT NULL DEFAULT 0,
+             draft_token TEXT, head BLOB NOT NULL, search TEXT NOT NULL, raw BLOB NOT NULL);
+             INSERT INTO mails (folder, received, size, head, search, raw)
+             VALUES ('inbox', 1, 1, x'00', '', x'00');",
+        )
+        .unwrap();
+        let l = Local::init(conn).unwrap();
+        assert!(l.list("inbox", 10, 0).unwrap()[0].categories.is_empty());
     }
 
     #[test]

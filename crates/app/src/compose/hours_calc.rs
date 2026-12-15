@@ -186,10 +186,10 @@ pub(crate) fn suggest(list: &[WorkHours], now: DateTime<Utc>) -> Option<DateTime
         .find(|t| most_inside(list, *t))
 }
 
-/// "Thu, Dec 03 at 8:00 AM" in the local time of this computer, like outlook.
+/// "Thu 3 Dec at 08:00" in the local time of this computer, the same way the rest of the app shows dates
 pub(crate) fn label(at: DateTime<Utc>) -> String {
     let l = at.with_timezone(&chrono::Local);
-    l.format("%a, %b %d at %-I:%M %p").to_string()
+    l.format("%a %-d %b at %H:%M").to_string()
 }
 
 /// How long a known answer counts.

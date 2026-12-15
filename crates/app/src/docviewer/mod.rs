@@ -132,8 +132,26 @@ impl DocViewer {
                 cx.notify();
             }
             Some(Kind::Pdf) => self.open_pdf(bytes, cx),
+            Some(Kind::Document) => self.open_document(bytes, cx),
             None => self.content = Content::Failed("This file can't be shown here".into()),
         }
+    }
+
+    /// a docx or odt: the text, unpacked on a background thread (a big one takes a while)
+    fn open_document(&mut self, bytes: Arc<Vec<u8>>, cx: &mut Context<Self>) {
+        let job = cx.background_executor().spawn(async move { docpreview::office::preview(&bytes) });
+        cx.spawn(async move |this, cx| {
+            let got = job.await;
+            this.update(cx, |v, cx| {
+                v.content = match got {
+                    Ok(t) => Content::Text(t),
+                    Err(e) => Content::Failed(e.to_string()),
+                };
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn open_pdf(&mut self, bytes: Arc<Vec<u8>>, cx: &mut Context<Self>) {
@@ -306,6 +324,8 @@ fn too_big(kind: Option<Kind>, size: u64) -> Option<Failure> {
     match kind {
         Some(Kind::Pdf) if n > limits::MAX_PDF_BYTES => Some(Failure::TooBig(n)),
         Some(Kind::Text) if n > limits::MAX_TEXT_FILE => Some(Failure::TextTooBig(n)),
+        // a zip packs well, the pdf limit is plenty for a document
+        Some(Kind::Document) if n > limits::MAX_PDF_BYTES => Some(Failure::TooBig(n)),
         _ => None,
     }
 }

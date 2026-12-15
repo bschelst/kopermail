@@ -1,0 +1,43 @@
+{
+  "name": "Unicorn Dream",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#fbf6ff",
+    "surface": "#ffffff",
+    "border": "#e6d6f5",
+    "text": "#2a1f3d",
+    "muted": "#6c5a85",
+    "accent": "#8e36bd",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#f6ecff",
+      "image": "unicorn-dream-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#f1e5fc"
+    },
+    "ribbon": {
+      "background": "#fbf6ff"
+    },
+    "folders": {
+      "background": "#f6edff",
+      "selected": "#e5d2fa",
+      "image": "unicorn-dream-folders.jpg",
+      "veil": 0.62
+    },
+    "list": {
+      "background": "#fffcff",
+      "selected": "#efe2fc"
+    },
+    "reader": {
+      "background": "#fbf6ff",
+      "card": "#ffffff",
+      "image": "unicorn-dream-reader.jpg",
+      "veil": 0.65
+    }
+  }
+}

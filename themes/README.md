@@ -5,7 +5,7 @@ the window. It is one JSON file plus, if you want them, a few pictures. A theme
 holds no code. Kopermail checks every colour and redraws every picture before it
 shows anything.
 
-The themes in this folder are the gallery you see in Settings > Add-ons > From
+The themes in this folder, each in its own folder named after the theme id, are the gallery you see in Settings > Add-ons > From
 Kopermail. To try your own theme, use Add theme file… on that page and pick your
 `.json` file. Its pictures have to sit in the same folder.
 
@@ -73,7 +73,8 @@ reason. These are the minimum contrast ratios (WCAG):
 
 ## Adding a theme to the gallery
 
-Put the JSON file and its pictures in this folder, and add an entry to
+Put the JSON file and its pictures in a folder with the theme id as its name
+(`harbour-night/harbour-night.json`), and add an entry to
 `index.json` with the SHA-256 of every file:
 
 ```json
@@ -90,7 +91,8 @@ Put the JSON file and its pictures in this folder, and add an entry to
 }
 ```
 
-`sha256sum harbour-night.json` gives the hash. `preview` is a screenshot for the
+`sha256sum harbour-night/harbour-night.json` gives the hash. The names in the
+entry are the plain file names, without the folder. `preview` is a screenshot for the
 card in Settings, at most 2 MB. Kopermail scales it down and checks it like any
 other picture. Without one, the card shows the Kopermail logo.
 
@@ -110,3 +112,15 @@ All photos in the themes below are CC0, so free to use.
 - Highland Plaid: [tartan](https://www.rawpixel.com/image/5943421/free-public-domain-cc0-photo), [Highland Cow](https://stocksnap.io/photo/highland-cow-BAXQWUHVKB)
 - Royal Berry: [berries](https://www.rawpixel.com/image/432315/free-photo-image-fruit-agriculture-berry), [blueberry close up](https://www.rawpixel.com/image/6040639/photo-image-public-domain-blue-food)
 - Happy Tails: [golden retriever](https://www.rawpixel.com/image/5905273/photo-image-public-domain-golden-dog), [dog in the leaves](https://www.rawpixel.com/image/5921251/photo-image-background-public-domain-dog), [autumn path](https://stocksnap.io/photo/autumn-path-SBPB82MIOJ)
+- Unicorn Dream: [Crescent moon pastel sky](https://www.rawpixel.com/image/3298804/free-photo-image-universe-sky-coast)
+- Cotton Candy: [Homeward bound. Pink clouds way](https://www.rawpixel.com/image/5975830/photo-image-cloud-public-domain-nature)
+- Butterfly Garden: [Butterfly Flower](https://stocksnap.io/photo/butterfly-flower-D8MNA9WM5N), [Butterfly Flower](https://stocksnap.io/photo/butterfly-flower-GTIZFZN5KS)
+- Ballet Rose: [Free pink rose petals image](https://www.rawpixel.com/image/5915390/image-background-flower-public-domain)
+- Mermaid Lagoon: [Underwater Ocean](https://stocksnap.io/photo/underwater-ocean-TJA9LBH4WS)
+- Dino Park: [Jungle Trail](https://stocksnap.io/photo/jungle-trail-YIEPQCSO8P), [Dinosaur skeleton](https://www.rawpixel.com/image/6039042/dinosaur-skeleton-free-public-domain-cc0-image)
+- Rocket Launch: [Colorful photo galaxy stars night](https://www.rawpixel.com/image/3284284/free-photo-image-space-sky-starry)
+- Race Day: [Free race car flag](https://www.rawpixel.com/image/5922587/free-race-car-flag-public-domain-cc0-photo), [Colorful vintage racing car](https://www.rawpixel.com/image/564010/red-race-car)
+- Football Pitch: [Soccer Ball](https://stocksnap.io/photo/soccer-ball-1Q2U0J72YG), [Soccer Ball](https://stocksnap.io/photo/soccer-ball-FN9W4V6TK5)
+- Pirate Cove: [Hakone Pirate Ship](https://commons.wikimedia.org/w/index.php?curid=51099128)
+
+The top bar pictures of these ten themes are drawn for Kopermail.

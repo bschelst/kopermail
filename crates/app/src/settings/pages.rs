@@ -2,7 +2,7 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-use gpui::{Context, Div, ParentElement, SharedString, Stateful, Styled, div, prelude::*};
+use gpui::{Context, Div, ParentElement, Stateful, Styled, div, prelude::*};
 use settings::{
     DateStyle, MAX_FONT_SIZE, MAX_MARK_READ_SECS, MIN_FONT_SIZE, ReadingPane, Settings, Shade,
     TeamsOpen, TimeFormat, WeekStart,
@@ -69,13 +69,19 @@ impl Shell {
             .flex()
             .flex_col()
             .child(ui::heading("General", p))
-            .child(self.browser_row(p, cx))
-            .child(self.toggle("headless", "Hidden browser", Some("Only show the browser window when Microsoft asks you to sign in"), g.headless, |s| s.general.headless = !s.general.headless, p, cx))
+            // the browser only runs for microsoft 365 and outlook.com, with only imap or
+            // pop accounts these two rows did nothing
+            .when(self.has_browser_account(), |d| {
+                d.child(self.browser_row(p, cx))
+                    .child(self.toggle("headless", "Hidden browser", Some("Only show the browser window when Microsoft asks you to sign in"), g.headless, |s| s.general.headless = !s.general.headless, p, cx))
+            })
             .child(self.autostart_row(p, cx))
             .child(self.toggle("start-min", "Start minimized", None, g.start_minimized, |s| s.general.start_minimized = !s.general.start_minimized, p, cx))
             .child(self.toggle("close-tray", "Close to tray", Some("The close button keeps Kopermail running in the system tray, Quit is in the tray menu"), g.close_to_tray, |s| s.general.close_to_tray = !s.general.close_to_tray, p, cx))
             .child(self.toggle("statistics", "Statistics page", Some("Statistics of your accounts and the cached mail, in the left bar. Off: no item and no counting"), g.statistics, |s| s.general.statistics = !s.general.statistics, p, cx))
-            .child(self.toggle("presence", "Teams presence", Some("A coloured dot with the Teams status of colleagues and of yourself, only for work accounts"), g.show_presence, |s| s.general.show_presence = !s.general.show_presence, p, cx))
+            .when(self.has_m365(), |d| {
+                d.child(self.toggle("presence", "Teams presence", Some("A coloured dot with the Teams status of colleagues and of yourself"), g.show_presence, |s| s.general.show_presence = !s.general.show_presence, p, cx))
+            })
             .child(self.toggle("photos", "Photos of people", Some("The profile photo of senders and colleagues, else their initials. Kept encrypted in the cache so they show at once after a start"), g.show_photos, |s| s.general.show_photos = !s.general.show_photos, p, cx))
             .child(ui::row(
                 "Saved photos",
@@ -373,7 +379,7 @@ impl Shell {
             .when(picture.is_some(), |d| {
                 d.child(
                     gpui_kit::component::button::Button::new("bg-remove")
-                        .danger()
+                        .danger().outline()
                         .label("Remove")
                         .small()
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -438,7 +444,7 @@ impl Shell {
                 p,
             ))
             .child(ui::row("Theme", locked_note.as_deref(), shades, p))
-            .child(ui::row("Color scheme", locked_note.as_deref(), schemes, p))
+            .child(ui::row("Colour scheme", locked_note.as_deref(), schemes, p))
             .child(ui::row(
                 "Background picture",
                 Some(&picture.unwrap_or_else(|| {
@@ -516,20 +522,10 @@ impl Shell {
                 ),
             );
         }
-        let mut receipts = div().flex().flex_wrap().gap_1();
-        for (i, v) in settings::ReceiptAnswer::ALL.into_iter().enumerate() {
-            receipts = receipts.child(
-                ui::segment(("receipts", i), v.label(), p, v == m.send_receipts).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.update_settings(|s| s.mail.send_receipts = v, cx)
-                    }),
-                ),
-            );
-        }
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Mail", p))
+            .child(ui::heading("Reading & layout", p))
             .child(ui::row("Reading pane", None, panes, p))
             .child(ui::row(
                 "Mark as read",
@@ -556,60 +552,28 @@ impl Shell {
                 cx,
             ))
             .children(self.local_focus_rows(p, cx))
+            .child(
+                ui::toggle_row(
+                    "fold-quotes",
+                    "Fold the old mail under a reply",
+                    Some("A button with three dots shows it again"),
+                    m.fold_quotes,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.update_settings(|s| s.mail.fold_quotes = !s.mail.fold_quotes, cx);
+                    this.redraw_mail(cx);
+                })),
+            )
             .child(self.toggle(
-                "compose-html",
-                "Write new mail as HTML",
-                Some("Bold, lists and links in new mail. Off sends plain text"),
-                m.compose_html,
-                |s| s.mail.compose_html = !s.mail.compose_html,
+                "new-drawing",
+                "New drawing engine (experimental)",
+                Some("Shows mail faster and with less memory. Turn it off if a mail does not look right"),
+                m.new_drawing,
+                |s| s.mail.new_drawing = !s.mail.new_drawing,
                 p,
                 cx,
             ))
-            .child(self.toggle(
-                "ask-receipt",
-                "Ask a read receipt on every mail",
-                Some("New mail starts with Request a read receipt on, you can still turn it off per mail"),
-                m.ask_read_receipt,
-                |s| s.mail.ask_read_receipt = !s.mail.ask_read_receipt,
-                p,
-                cx,
-            ))
-            .child(ui::row(
-                "Read receipts asked by others",
-                Some("Never sent for mail in Junk or from an unverified sender"),
-                receipts,
-                p,
-            ))
-            .child(ui::row(
-                "Undo send",
-                Some("Sent mail waits this long so you can take it back"),
-                self.choices(
-                    "undo",
-                    &[0, 5, 10, 30],
-                    m.undo_send_secs,
-                    "s",
-                    |s, v| s.mail.undo_send_secs = v,
-                    p,
-                    cx,
-                ),
-                p,
-            ))
-            .child(ui::row(
-                "Sync by itself",
-                Some("Minutes between syncs while signed in"),
-                self.choices(
-                    "sync-every",
-                    &[0, 5, 15, 30, 60],
-                    m.sync_every_mins,
-                    "min",
-                    |s, v| s.mail.sync_every_mins = v,
-                    p,
-                    cx,
-                ),
-                p,
-            ))
-            .children(self.sync_extra_rows(p, cx))
-            .children(self.translate_rows(p, cx))
             .child(ui::row(
                 "Save attachments in",
                 None,
@@ -641,6 +605,47 @@ impl Shell {
                     ),
                 p,
             ))
+    }
+
+    /// Writing and answering mail: html, receipts asked, undo send, spelling
+    pub(super) fn page_compose(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let m = &self.settings.mail;
+        div()
+            .flex()
+            .flex_col()
+            .child(ui::heading("Compose & reply", p))
+            .child(self.toggle(
+                "compose-html",
+                "Write new mail as HTML",
+                Some("Bold, lists and links in new mail. Off sends plain text"),
+                m.compose_html,
+                |s| s.mail.compose_html = !s.mail.compose_html,
+                p,
+                cx,
+            ))
+            .child(self.toggle(
+                "ask-receipt",
+                "Ask a read receipt on every mail",
+                Some("New mail starts with Request a read receipt on, you can still turn it off per mail"),
+                m.ask_read_receipt,
+                |s| s.mail.ask_read_receipt = !s.mail.ask_read_receipt,
+                p,
+                cx,
+            ))
+            .child(ui::row(
+                "Undo send",
+                Some("Sent mail waits this long so you can take it back"),
+                self.choices(
+                    "undo",
+                    &[0, 5, 10, 30],
+                    m.undo_send_secs,
+                    "s",
+                    |s, v| s.mail.undo_send_secs = v,
+                    p,
+                    cx,
+                ),
+                p,
+            ))
             .child(self.toggle(
                 "spell-check",
                 "Check spelling",
@@ -667,6 +672,51 @@ impl Shell {
                 p,
                 cx,
             ))
+    }
+
+    /// How often and how mail syncs, and the translate service
+    pub(super) fn page_sync_translate(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let m = &self.settings.mail;
+        div()
+            .flex()
+            .flex_col()
+            .child(ui::heading("Sync & translate", p))
+            .child(ui::row(
+                "Sync by itself",
+                Some("Minutes between syncs while signed in"),
+                self.choices(
+                    "sync-every",
+                    &[0, 5, 15, 30, 60],
+                    m.sync_every_mins,
+                    "min",
+                    |s, v| s.mail.sync_every_mins = v,
+                    p,
+                    cx,
+                ),
+                p,
+            ))
+            .children(self.sync_extra_rows(p, cx))
+            .children(self.translate_rows(p, cx))
+    }
+
+    /// The mail rows that are about privacy, under the privacy page: pictures from the
+    /// internet, the trusted senders and the read receipts others ask
+    pub(super) fn mail_privacy_rows(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let m = &self.settings.mail;
+        let mut receipts = div().flex().flex_wrap().gap_1();
+        for (i, v) in settings::ReceiptAnswer::ALL.into_iter().enumerate() {
+            receipts = receipts.child(
+                ui::segment(("receipts", i), v.label(), p, v == m.send_receipts).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.update_settings(|s| s.mail.send_receipts = v, cx)
+                    }),
+                ),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .child(ui::section_title("Mail", p))
             .child(self.toggle(
                 "remote-img",
                 "Always load pictures from the internet",
@@ -676,27 +726,11 @@ impl Shell {
                 p,
                 cx,
             ))
-            .child(
-                ui::toggle_row(
-                    "fold-quotes",
-                    "Fold the old mail under a reply",
-                    Some("A button with three dots shows it again"),
-                    m.fold_quotes,
-                    p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.update_settings(|s| s.mail.fold_quotes = !s.mail.fold_quotes, cx);
-                    this.redraw_mail(cx);
-                })),
-            )
-            .child(self.toggle(
-                "new-drawing",
-                "New drawing engine (experimental)",
-                Some("Shows mail faster and with less memory. Turn it off if a mail does not look right"),
-                m.new_drawing,
-                |s| s.mail.new_drawing = !s.mail.new_drawing,
+            .child(ui::row(
+                "Read receipts asked by others",
+                Some("Never sent for mail in Junk or from an unverified sender"),
+                receipts,
                 p,
-                cx,
             ))
             .when(!m.trusted_senders.is_empty(), |page| {
                 let mut list = div().flex().flex_col().gap_1();
@@ -808,7 +842,7 @@ impl Shell {
                 p,
                 cx,
             ))
-            .child(div().pt_6().child(ui::heading("Smart lists", p)))
+            .child(ui::section_title("Smart lists", p))
             .child(self.toggle(
                 "todo-smart-important",
                 "Important",
@@ -838,17 +872,27 @@ impl Shell {
             .flex_col()
             .child(ui::heading("Calendar", p))
             .child(self.work_hours_rows(p, cx))
-            .child(self.toggle(
-                "combined-calendar",
-                "All accounts in one calendar",
-                Some("The meetings of every account together, each in its own color"),
-                g.combined_calendar,
-                |s| s.general.combined_calendar = !s.general.combined_calendar,
-                p,
-                cx,
-            ))
+            .when(self.has_accounts_to_combine(), |d| {
+                d.child(self.toggle(
+                    "combined-calendar",
+                    "All accounts in one calendar",
+                    Some("The meetings of every account together, each in its own colour"),
+                    g.combined_calendar,
+                    |s| s.general.combined_calendar = !s.general.combined_calendar,
+                    p,
+                    cx,
+                ))
+            })
             .child(self.teams_row(p, cx))
-            // the caldav / carddav accounts, used to be on the Account page
+    }
+
+    /// The caldav / carddav accounts and the one on this computer: accounts, so in the
+    /// Accounts group now and not at the bottom of the calendar page
+    pub(super) fn page_dav_accounts(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .child(ui::heading("Calendar & contacts", p))
             .child(self.dav_section(p, cx))
     }
 
@@ -927,15 +971,12 @@ impl Shell {
             .child(ui::row("Time format", None, time, p))
             .child(ui::row(
                 "Date format",
-                Some("Month names or numbers, in the reading pane"),
+                Some("Month names or numbers. Used in the mail list, the reading pane and the calendar"),
                 date,
                 p,
             ))
             .child(ui::row("Week starts on", None, week, p))
-            .child(div().pt_4().child(ui::caption(
-                SharedString::from("Used in the mail list, the reading pane and the calendar."),
-                p,
-            )))
+
     }
 }
 

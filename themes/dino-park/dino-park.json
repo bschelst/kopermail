@@ -1,0 +1,43 @@
+{
+  "name": "Dino Park",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#f6f8ef",
+    "surface": "#ffffff",
+    "border": "#d7dfc2",
+    "text": "#1f2a17",
+    "muted": "#56624a",
+    "accent": "#2d7330",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#eaf2dc",
+      "image": "dino-park-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#e6eed6"
+    },
+    "ribbon": {
+      "background": "#f6f8ef"
+    },
+    "folders": {
+      "background": "#edf3e1",
+      "selected": "#d4e5bd",
+      "image": "dino-park-folders.jpg",
+      "veil": 0.78
+    },
+    "list": {
+      "background": "#fcfdf8",
+      "selected": "#e4eed4"
+    },
+    "reader": {
+      "background": "#f6f8ef",
+      "card": "#ffffff",
+      "image": "dino-park-reader.jpg",
+      "veil": 0.65
+    }
+  }
+}

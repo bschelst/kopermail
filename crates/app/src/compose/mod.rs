@@ -38,6 +38,8 @@ mod page_scroll;
 mod picture_bar;
 mod quick_bar;
 mod quote_web;
+pub(crate) mod sig_exact;
+pub(crate) mod sig_import;
 pub(crate) mod recip_field;
 pub(crate) mod recips;
 mod ribbon;
@@ -599,10 +601,16 @@ fn picture_of(a: &Attachment) -> Option<crate::editor::layout::Picture> {
     };
     // the size after the exif turn, gpui draws it turned too
     let (w, h) = crate::editor::picfx::oriented_size(&a.bytes)?;
+    // a drawn outlook signature is drawn at twice its size
+    let div = if a.inline_id.as_deref().is_some_and(sig_exact::is_sig_cid) {
+        sig_exact::SCALE
+    } else {
+        1.
+    };
     Some(crate::editor::layout::Picture {
         image: Arc::new(gpui::Image::from_bytes(format, a.bytes.clone())),
-        width: w as f32,
-        height: h as f32,
+        width: w as f32 / div,
+        height: h as f32 / div,
     })
 }
 
@@ -753,6 +761,10 @@ impl ComposeView {
             t.elapsed().as_millis(),
             draft.body.len()
         );
+        // an imported outlook signature shows as its drawn picture
+        if draft.html {
+            sig_exact::adopt_body(&draft.body, &mut draft.attachments, &init.signatures);
+        }
         let pictures = pictures_of(&draft.attachments);
         let editor = cx.new(|cx| {
             let mut e = crate::editor::RichEditor::new(cx);
@@ -821,6 +833,8 @@ impl ComposeView {
             this.follow_vars(cx);
             // an @ at a word start: the people list
             this.follow_mention(cx);
+            // a signature from outlook that came in (template, other From): its picture
+            this.adopt_signatures(cx);
         }));
         // "Language: ..." in the right click menu of a word
         subs.push(cx.subscribe(
@@ -1395,11 +1409,12 @@ impl ComposeView {
             return Task::ready((d, 0));
         }
         let (doc, pictures, avail) = self.editor.read(cx).bake_input();
+        let sigs = self.signatures.clone();
         cx.background_executor().spawn(async move {
             let baked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 crate::editor::bake_doc(&doc, &pictures, avail)
             }));
-            match baked {
+            let (d, failed) = match baked {
                 Ok(b) => {
                     let failed = b.failed;
                     (with_baked(d, b), failed)
@@ -1409,7 +1424,10 @@ impl ComposeView {
                     tracing::warn!("drawing the picture effects crashed, sending without");
                     (d, 1)
                 }
-            }
+            };
+            // the drawn outlook signature goes out as its real html
+            let (body, attachments) = sig_exact::expand(d.body, d.attachments, &sigs);
+            (Draft { body, attachments, ..d }, failed)
         })
     }
 

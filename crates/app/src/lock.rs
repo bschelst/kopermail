@@ -268,7 +268,7 @@ impl Shell {
                                 Button::new("pin-remove")
                                     .label("Remove PIN")
                                     .small()
-                                    .danger()
+                                    .danger().outline()
                                     .on_click(cx.listener(|this, _, _, cx| this.remove_pin(cx))),
                             )
                         })

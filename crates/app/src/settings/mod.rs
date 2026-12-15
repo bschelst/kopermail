@@ -4,6 +4,8 @@
 
 //! Settings dialog: a nav on the left, one page per section.
 
+mod account_picker;
+mod applies;
 mod browser;
 mod gateway_client;
 mod gateway_page;
@@ -59,13 +61,14 @@ pub enum Section {
     Appearance,
     Addons,
     Mail,
+    Compose,
+    SyncTranslate,
     Signatures,
     AutoReplies,
     Rules,
     ColourRules,
     Privacy,
-    Pgp,
-    Smime,
+    Encryption,
     Storage,
     MailboxStorage,
     StorageOffline,
@@ -78,6 +81,7 @@ pub enum Section {
     Agents,
     Mcp,
     Account,
+    DavAccounts,
     Gateway,
     Developer,
     Help,
@@ -94,13 +98,14 @@ impl Section {
             Self::Appearance => I::Paintbrush,
             Self::Addons => I::Palette,
             Self::Mail => I::Mail,
-            Self::Signatures => I::SquarePen,
+            Self::Compose => I::SquarePen,
+            Self::SyncTranslate => I::RefreshCw,
+            Self::Signatures => I::FileText,
             Self::AutoReplies => I::Reply,
             Self::Rules => I::List,
             Self::ColourRules => I::Paintbrush,
             Self::Privacy => I::ShieldBan,
-            Self::Pgp => I::ShieldAlert,
-            Self::Smime => I::ShieldCheck,
+            Self::Encryption => I::ShieldCheck,
             Self::Storage => I::Archive,
             Self::MailboxStorage => I::Server,
             Self::StorageOffline => I::CloudDownload,
@@ -113,8 +118,9 @@ impl Section {
             Self::Agents => I::Sparkles,
             Self::Mcp => I::Network,
             Self::Account => I::User,
+            Self::DavAccounts => I::BookUser,
             Self::Gateway => I::Network,
-            Self::Developer => I::FileText,
+            Self::Developer => I::SquareTerminal,
             Self::Help => I::CircleQuestionMark,
             Self::About => I::Info,
         }
@@ -124,14 +130,20 @@ impl Section {
     fn keywords(self) -> &'static str {
         match self {
             Self::General => {
-                "browser hidden start tray close holidays combined inbox calendar statistics stats presence teams status online dot photo photos picture avatar clear login sign in autostart startup boot proxy socks socks5 network"
+                "browser hidden start tray close holidays statistics stats presence teams status online dot photo photos picture avatar clear login sign in autostart startup boot proxy socks socks5 network settings file reset"
             }
             Self::Notifications => "sound bell popup desktop preview quiet mute",
             Self::Appearance => {
                 "theme dark light colour color scheme font size zoom compact ribbon picture header name title"
             }
             Self::Mail => {
-                "reading pane conversation focused preview read images remote undo send spelling spell favorites translate deepl libretranslate idle push"
+                "reading pane layout conversation focused other preview mark read fold quotes drawing engine attachments download folder save"
+            }
+            Self::Compose => {
+                "compose write reply html plain text receipt undo send spelling spell dictionary languages emoji emoticons contact groups distribution list"
+            }
+            Self::SyncTranslate => {
+                "sync minutes push idle imap translate translation deepl libretranslate language"
             }
             Self::Addons => "addons add-ons add on themes theme gallery github colours colors pictures background extension",
             Self::Signatures => "signature template snippet quotes cookie",
@@ -141,10 +153,11 @@ impl Section {
                 "colour color rules conditional formatting highlight message list sender subject"
             }
             Self::Privacy => {
-                "privacy security tracker trackers tracking pixel spy links utm clean block phishing look-alike lookalike external sender warning"
+                "privacy security tracker trackers tracking pixel spy links utm clean block phishing look-alike lookalike external sender warning pictures images remote internet trusted senders read receipts"
             }
-            Self::Pgp => "encrypt sign key gpg openpgp",
-            Self::Smime => "encrypt sign certificate smime s/mime p12 pfx x509",
+            Self::Encryption => {
+                "encrypt encryption sign key gpg openpgp pgp certificate smime s/mime p12 pfx x509"
+            }
             Self::Storage => "storage disk usage space size cache location account local file backup export restore",
             Self::MailboxStorage => {
                 "storage mailbox server quota full space size folder empty deleted items"
@@ -157,7 +170,7 @@ impl Section {
             }
             Self::Regional => "time zone format 24 hour week start date month names numbers",
             Self::Calendar => {
-                "calendar working hours work days work week all accounts combined teams meetings join rusty teams browser caldav carddav dav contacts address books nextcloud radicale baikal sogo icloud fastmail"
+                "calendar working hours work days work week all accounts combined teams meetings join rusty teams browser"
             }
             Self::Todo => "to do tasks delete confirm starred important planned smart lists",
             Self::Shortcuts => "keyboard shortcuts keys hotkeys keymap bindings",
@@ -165,11 +178,14 @@ impl Section {
             Self::Agents => "ai assistant claude codex prompt instructions summarize translate",
             Self::Mcp => "token port agents server folders",
             Self::Account => {
-                "account sign in sign out add remove imap outlook.com gmail colour hide hidden folders cc bcc copies"
+                "account sign in sign out add remove imap pop outlook.com gmail google client id colour hide hidden folders cc bcc copies combined inbox browser profile groups"
+            }
+            Self::DavAccounts => {
+                "caldav carddav dav calendar contacts address books on this computer local nextcloud radicale baikal sogo icloud fastmail"
             }
             Self::Gateway => "gateway gateways vm windows remote browser edge chrome other machine",
             Self::Developer => "log debug endpoints",
-            Self::Help => "help shortcuts keys",
+            Self::Help => "help faq problems settings file",
             Self::About => "version licence license update updates",
         }
     }
@@ -192,14 +208,15 @@ impl Section {
             Self::Notifications => "Notifications",
             Self::Appearance => "Appearance",
             Self::Addons => "Add-ons",
-            Self::Mail => "Mail",
+            Self::Mail => "Reading & layout",
+            Self::Compose => "Compose & reply",
+            Self::SyncTranslate => "Sync & translate",
             Self::Signatures => "Signatures & templates",
             Self::AutoReplies => "Automatic replies",
             Self::Rules => "Rules",
             Self::ColourRules => "Colour rules",
             Self::Privacy => "Privacy & security",
-            Self::Pgp => "Encryption (PGP)",
-            Self::Smime => "Encryption (S/MIME)",
+            Self::Encryption => "Encryption",
             Self::Storage => "Disk usage",
             Self::MailboxStorage => "Mailbox on the server",
             Self::StorageOffline => "Kept offline",
@@ -211,7 +228,8 @@ impl Section {
             Self::Shortcuts => "Keyboard shortcuts",
             Self::Agents => "Agents",
             Self::Mcp => "Local server (MCP)",
-            Self::Account => "Account",
+            Self::Account => "Accounts",
+            Self::DavAccounts => "Calendar & contacts",
             Self::Gateway => "Gateways",
             Self::Developer => "Developer",
             Self::Help => "Help",
@@ -227,8 +245,11 @@ const PAGE_MAX_W: f32 = 960.;
 const NAV_FADE: f32 = 32.;
 
 /// The settings menu in groups, in this order.
-const GROUPS: [(&str, &[Section]); 7] = [
-    ("Accounts", &[Section::Account, Section::Gateway]),
+const GROUPS: [(&str, &[Section]); 8] = [
+    (
+        "Accounts",
+        &[Section::Account, Section::DavAccounts, Section::Gateway],
+    ),
     (
         "General",
         &[
@@ -237,9 +258,7 @@ const GROUPS: [(&str, &[Section]); 7] = [
             Section::Addons,
             Section::Notifications,
             Section::Regional,
-            Section::Lock,
             Section::Shortcuts,
-            Section::Todo,
         ],
     ),
     (
@@ -255,27 +274,34 @@ const GROUPS: [(&str, &[Section]); 7] = [
         "Mail",
         &[
             Section::Mail,
+            Section::Compose,
+            Section::SyncTranslate,
             Section::Signatures,
             Section::AutoReplies,
             Section::Rules,
             Section::ColourRules,
-            Section::Privacy,
-            Section::Pgp,
-            Section::Smime,
         ],
     ),
-    ("Calendar", &[Section::Calendar]),
+    ("Calendar & tasks", &[Section::Calendar, Section::Todo]),
+    (
+        "Privacy & security",
+        &[Section::Privacy, Section::Lock, Section::Encryption],
+    ),
     ("AI and tools", &[Section::Agents, Section::Mcp]),
     ("Help", &[Section::Help, Section::Developer, Section::About]),
 ];
 
 impl Shell {
     pub fn render_settings(&self, section: Section, p: &Palette, cx: &mut Context<Self>) -> Div {
+        // the menu is the scroll itself, so the page you are on can be scrolled in view
         let mut nav = div()
+            .id("settings-nav")
             .flex()
             .flex_col()
             .w(px(230.))
-            .min_h_full()
+            .h_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.settings_nav_scroll)
             .py_6()
             .border_r_1()
             .border_color(p.border)
@@ -297,6 +323,9 @@ impl Shell {
                         .cleanable(true),
                 )
             }));
+        // index of the rows in the menu: title, search, then the rows below
+        let mut ix = 1 + usize::from(self.settings_search.is_some());
+        let mut sel_ix = None;
         // a search: the pages it finds, without the groups
         let q = self
             .settings_search
@@ -310,6 +339,7 @@ impl Shell {
                 .filter(|s| s.matches(&q))
                 .collect();
             if found.is_empty() {
+                ix += 1;
                 nav = nav.child(
                     div()
                         .px_4()
@@ -319,14 +349,18 @@ impl Shell {
                         .child("Nothing found"),
                 );
             }
-            for s in found {
+            for s in found.into_iter().filter(|s| self.section_applies(*s)) {
                 let selected = s == section;
+                if selected {
+                    sel_ix = Some(ix);
+                }
+                ix += 1;
                 let raised = p.raised;
                 nav = nav.child(
                     div()
                         .id(("settings-found", s as usize))
                         .px_4()
-                        .py_1p5()
+                        .py_1()
                         .border_l_2()
                         .border_color(if selected {
                             p.accent
@@ -354,26 +388,31 @@ impl Shell {
         // groups like the settings of outlook, small groups so no folding, always open
         for (g, (title, items)) in GROUPS.iter().enumerate().filter(|_| q.trim().is_empty()) {
             let title_s: &'static str = title;
+            ix += 1;
             nav = nav.child(
                 div()
                     .id(("settings-group", g))
                     .px_4()
-                    .pt_4()
+                    .pt_3()
                     .pb_1()
                     .text_sm()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(p.muted)
                     .child(title_s),
             );
-            for s in items.iter().copied() {
+            for s in items.iter().copied().filter(|s| self.section_applies(*s)) {
                 let selected = s == section;
+                if selected {
+                    sel_ix = Some(ix);
+                }
+                ix += 1;
                 let raised = p.raised;
                 nav = nav.child(
                     div()
                         .id(("settings-nav", s as usize))
                         .pl_4()
                         .pr_4()
-                        .py_1p5()
+                        .py_1()
                         .border_l_2()
                         .border_color(if selected {
                             p.accent
@@ -403,16 +442,24 @@ impl Shell {
             Section::Notifications => self.page_notifications(p, cx),
             Section::Appearance => self.page_appearance(p, cx),
             Section::Addons => self.page_addons(p, cx),
-            Section::Mail => self
-                .page_mail(p, cx)
+            Section::Mail => self.page_mail(p, cx),
+            Section::Compose => self
+                .page_compose(p, cx)
                 .child(self.contact_groups_section(p, cx)),
+            Section::SyncTranslate => self.page_sync_translate(p, cx),
             Section::Signatures => self.page_signatures(p, cx),
             Section::AutoReplies => self.page_auto_replies(p, cx),
             Section::Rules => self.page_rules(p, cx),
             Section::ColourRules => self.page_colour_rules(p, cx),
-            Section::Privacy => self.page_privacy(p, cx),
-            Section::Pgp => self.page_pgp(p, cx),
-            Section::Smime => self.page_smime(p, cx),
+            Section::Privacy => self
+                .page_privacy(p, cx)
+                .child(self.mail_privacy_rows(p, cx)),
+            Section::Encryption => div()
+                .flex()
+                .flex_col()
+                .child(ui::heading("Encryption", p))
+                .child(self.page_smime(p, cx))
+                .child(self.page_pgp(p, cx)),
             Section::Regional => self.page_regional(p, cx),
             Section::Todo => self.page_todo(p, cx),
             Section::Calendar => self.page_calendar(p, cx),
@@ -425,6 +472,7 @@ impl Shell {
             Section::StorageOffline => self.page_storage_offline(p, cx),
             Section::StorageCleanup => self.page_storage_cleanup(p, cx),
             Section::Account => self.page_account(p, cx),
+            Section::DavAccounts => self.page_dav_accounts(p, cx),
             Section::Gateway => self.page_gateway(p, cx),
             Section::Help => self.page_help(p, cx),
             Section::About => self.page_about(p, cx),
@@ -433,13 +481,26 @@ impl Shell {
         // the menu scrolls on its own too, a low window cut off the last sections
         // its own width: the scroll wrapper takes the size of what it wraps, without one it
         // took the whole width and the page was gone
-        let nav = div()
-            .id("settings-nav")
-            .flex_none()
-            .w(px(230.))
-            .h_full()
-            .overflow_y_scrollbar()
-            .child(nav);
+        // once per page: else the menu jumps back when you scroll it yourself
+        if self.settings_nav_seen.get() != Some(section) {
+            match sel_ix {
+                Some(i) => {
+                    self.settings_nav_scroll.scroll_to_item(i);
+                    // the first frame has no places of the rows yet, gpui scrolls only
+                    // once it has them, so ask one frame more in stead of waiting on the mouse
+                    if self.settings_nav_scroll.bounds_for_item(i).is_some() {
+                        self.settings_nav_seen.set(Some(section));
+                    } else {
+                        cx.notify();
+                    }
+                }
+                None => self.settings_nav_seen.set(Some(section)),
+            }
+        }
+        let bar = div().absolute().inset_0().child(
+            gpui_kit::component::scroll::Scrollbar::vertical(&self.settings_nav_scroll)
+                .viewport_from_layout(),
+        );
         // a fade at the bottom says there is more under it in a low window
         let fade = div()
             .absolute()
@@ -452,7 +513,14 @@ impl Shell {
                 gpui::linear_color_stop(p.surface.opacity(0.), 0.),
                 gpui::linear_color_stop(p.surface, 1.),
             ));
-        let nav = div().relative().flex_none().h_full().child(nav).child(fade);
+        let nav = div()
+            .relative()
+            .flex_none()
+            .w(px(230.))
+            .h_full()
+            .child(nav)
+            .child(fade)
+            .child(bar);
         // min_w_0: the card is a flex row, without it the widest row of a page set the
         // width and the right side fell outside the card at 1024 px
         div().flex().flex_1().min_h_0().min_w_0().child(nav).child(
@@ -580,9 +648,9 @@ impl Shell {
             Section::Agents => self.open_ai_settings(window, cx),
             Section::Rules => self.open_rules(cx),
             Section::ColourRules => self.open_colour_rules(cx),
-            Section::Pgp => self.open_pgp_settings(window, cx),
+            Section::Encryption => self.open_pgp_settings(window, cx),
             Section::Signatures => self.open_quotes(window, cx),
-            Section::Mail => self.open_contact_groups(window, cx),
+            Section::Compose => self.open_contact_groups(window, cx),
             Section::Account => {
                 self.open_send_from(window, cx);
                 self.open_auto_copies(window, cx);
@@ -666,13 +734,16 @@ mod search_tests {
         );
         assert!(Section::Signatures.matches("Signature"));
         assert!(Section::Appearance.matches("dark"));
-        assert!(!Section::Pgp.matches("dark"));
-        assert!(Section::Calendar.matches("caldav"));
-        assert!(Section::Calendar.matches("CardDAV"));
+        assert!(!Section::Encryption.matches("dark"));
+        assert!(Section::DavAccounts.matches("caldav"));
+        assert!(Section::DavAccounts.matches("CardDAV"));
+        assert!(Section::Encryption.matches("pgp") && Section::Encryption.matches("s/mime"));
+        assert!(Section::Compose.matches("spelling"));
+        assert!(Section::SyncTranslate.matches("deepl"));
         assert!(Section::Calendar.matches("teams meetings"));
         assert!(!Section::Calendar.matches("teams pizza"));
         assert!(!Section::Account.matches("caldav"));
-        assert!(Section::Pgp.matches(""), "an empty search finds all");
+        assert!(Section::Encryption.matches(""), "an empty search finds all");
     }
 
     #[test]

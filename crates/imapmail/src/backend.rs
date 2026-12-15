@@ -51,6 +51,8 @@ pub(crate) trait Backend {
     async fn patch(&mut self, id: &str, body: &Value) -> Result<()>;
     async fn move_to(&mut self, id: &str, dest: &str) -> Result<()>;
     async fn delete(&mut self, id: &str) -> Result<()>;
+    /// the category names found on the mails, for the master list (it has none itself)
+    async fn categories_in_use(&mut self) -> Result<Vec<String>>;
 }
 
 impl Backend for Imap {
@@ -122,5 +124,8 @@ impl Backend for Imap {
     }
     async fn delete(&mut self, id: &str) -> Result<()> {
         Imap::delete(self, id).await
+    }
+    async fn categories_in_use(&mut self) -> Result<Vec<String>> {
+        Imap::categories_in_use(self).await
     }
 }

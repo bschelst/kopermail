@@ -97,7 +97,7 @@ impl Shell {
                         Button::new("dev-clear")
                             .label("Clear logs")
                             .small()
-                            .danger()
+                            .danger().outline()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let dir = clear_dir.clone();
                                 this.ask(
@@ -118,7 +118,7 @@ impl Shell {
                     ),
                 p,
             ))
-            .child(div().pt_6().pb_2().font_weight(gpui::FontWeight::SEMIBOLD).child("Last sent mail"))
+            .child(crate::ui::section_title("Last sent mail", p))
             .when(sent.is_empty(), |d| {
                 d.child(div().text_sm().text_color(p.muted).child("Nothing in the sent log yet"))
             })
@@ -133,10 +133,10 @@ impl Shell {
                     .child(line)
             }))
             // what the web client of the session calls, for building the mail client
-            .child(div().pt_6().pb_2().child(crate::ui::caption(
-                format!("ENDPOINTS SEEN ({})", self.endpoints.len()),
+            .child(crate::ui::section_title(
+                format!("Endpoints seen ({})", self.endpoints.len()),
                 p,
-            )))
+            ))
             .child(self.endpoint_list(p, cx))
     }
 }

@@ -48,8 +48,10 @@ fn key(t: &Term) -> Option<String> {
         Filter::On(d) => format!("ON {}", d.imap()),
         Filter::Larger(n) => format!("LARGER {}", (*n).min(u64::from(u32::MAX))),
         Filter::Smaller(n) => format!("SMALLER {}", (*n).min(u64::from(u32::MAX))),
-        // a folder is the mailbox we select, pins and categories are ours
-        Filter::In(_) | Filter::Pinned | Filter::Category(_) => return None,
+        // a category is a keyword (keywords.rs), always an atom so it goes as it is
+        Filter::Category(c) => format!("KEYWORD {}", crate::keywords::keyword_of(c)?),
+        // a folder is the mailbox we select, pins are ours
+        Filter::In(_) | Filter::Pinned => return None,
     };
     Some(if t.negated { format!("NOT {k}") } else { k })
 }
@@ -112,7 +114,7 @@ mod tests {
 
     #[test]
     fn folder_and_local_terms() {
-        let x = c("in:Archive is:pinned category:red");
+        let x = c("in:Archive is:pinned");
         assert_eq!(x.folder.as_deref(), Some("Archive"));
         assert_eq!(x.keys, "ALL");
         assert_eq!(c("-in:spam").folder, None);
@@ -132,6 +134,16 @@ mod tests {
     fn non_ascii_asks_utf8() {
         assert_eq!(c("from:josé").keys, "CHARSET UTF-8 FROM \"josé\"");
         assert!(!c("from:jose").keys.starts_with("CHARSET"));
+    }
+
+    #[test]
+    fn category_is_a_keyword() {
+        assert_eq!(c("category:red").keys, "KEYWORD red");
+        assert_eq!(c("category:important").keys, "KEYWORD $label1");
+        assert_eq!(c("-category:Work").keys, "NOT KEYWORD $label2");
+        assert_eq!(c("category:privé").keys, "KEYWORD priv#C3#A9");
+        // a name that can be no category: checked on the hits
+        assert_eq!(c("category:a;b").keys, "ALL");
     }
 
     #[test]

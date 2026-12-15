@@ -124,4 +124,18 @@ mod tests {
         assert_eq!(load(&s, "https://x/c/").map(|s| s.items.len()), Some(0));
         assert!(load(&s, "https://other/").is_none());
     }
+
+    #[test]
+    fn a_local_calendar_is_kept_under_its_own_url() {
+        // the urls of settings::DavAccount::new_local, they never go on the network
+        let acct = settings::DavAccount::new_local("loc1");
+        let (cal, card) = (&acct.collections[0].url, &acct.collections[1].url);
+        let mut s = Store::open_in_memory().unwrap();
+        let mut st = CollState::default();
+        st.items.insert(format!("{cal}e1.ics"), Item { etag: "\"local-1\"".into(), data: "BEGIN:VCALENDAR".into() });
+        save(&mut s, cal, &st, 1).unwrap();
+        assert_eq!(load(&s, cal), Some(st));
+        // the address book next to it stays empty, the two do not mix
+        assert!(load(&s, card).is_none());
+    }
 }

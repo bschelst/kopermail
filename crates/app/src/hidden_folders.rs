@@ -244,7 +244,7 @@ impl Shell {
             let id = (SharedString::from("hidden-folder"), i);
             if is_protected(&f.id, &self.folder_ranks) {
                 // no switch: it looks like it can be turned off and it can not
-                col = col.child(ui::row(label, None, ui::caption("Always shown", p), p));
+                col = col.child(ui::row(label, None, ui::meta("Always shown", p), p));
                 continue;
             }
             // a switch here would say "shown" while the folder is gone with its parent
@@ -273,7 +273,7 @@ impl Shell {
                     .items_center()
                     .gap_2()
                     .py_2()
-                    .child(ui::caption(format!("Page {} of {pages}", page_no + 1), p))
+                    .child(ui::meta(format!("Page {} of {pages}", page_no + 1), p))
                     .child(
                         ui::button(("hidden-folders-prev", 0usize), "Previous", p, false).on_click(
                             cx.listener(move |this, _, _, cx| {

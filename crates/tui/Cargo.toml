@@ -23,6 +23,7 @@ mail.workspace = true
 session.workspace = true
 settings.workspace = true
 vault.workspace = true
+imapmail.workspace = true
 agents.workspace = true
 ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
 ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }

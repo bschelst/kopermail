@@ -313,6 +313,25 @@ impl App {
         self.accounts.get(self.active)
     }
 
+    /// the open account is a imap or pop3 server (no browser, no outlook pages)
+    pub fn mail_server(&self) -> bool {
+        self.account().is_some_and(|a| a.kind.is_mail_server())
+    }
+
+    /// Can the open account do `f`? The demo has all.
+    pub fn can(&self, f: accounts::Feature) -> bool {
+        self.demo || self.account().is_none_or(|a| a.has(f))
+    }
+
+    /// [`App::can`], and when not the status line says why.
+    pub fn allowed(&mut self, f: accounts::Feature) -> bool {
+        if self.can(f) {
+            return true;
+        }
+        self.status = f.needs().into();
+        false
+    }
+
     /// Goes to a other account: the old session stops, the new one starts, the list
     /// comes at once from its cache.
     pub fn switch(&mut self, index: usize) {
@@ -371,13 +390,12 @@ impl App {
                 return;
             }
         };
-        let engine = Engine::start(
-            self.rt.clone(),
-            &acc,
-            self.browser.clone(),
-            store.clone(),
-            self.tx.clone(),
-        );
+        // the keyring is asked here, not on the runtime
+        // a missing secret does not stop here: when the window app has this account
+        // open its session is used, else the own one fails with the reason
+        let own = crate::server::prepare(&acc, self.browser.clone(), &self.key)
+            .unwrap_or_else(crate::server::Own::Missing);
+        let engine = Engine::start(self.rt.clone(), &acc, own, store.clone(), self.tx.clone());
         self.store = Some(store);
         self.engine = Some(engine);
         self.status = "starting the session".into();
@@ -591,6 +609,9 @@ impl App {
 
     fn on_session(&mut self, state: SessionState) {
         self.status = match &state {
+            SessionState::NeedsSignIn if self.mail_server() => {
+                "sign in again: Edit the account in the Kopermail app".into()
+            }
             SessionState::NeedsSignIn => {
                 "sign in first: in the Kopermail app, or with Open page on the gateway".into()
             }

@@ -27,6 +27,7 @@ mod marks;
 mod ops;
 mod overlay;
 mod people;
+mod server;
 mod setup;
 mod tasks;
 mod text;

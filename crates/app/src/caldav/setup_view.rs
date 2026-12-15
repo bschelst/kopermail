@@ -46,8 +46,21 @@ impl Shell {
     /// The whole section on the Calendar page.
     pub(crate) fn dav_section(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         // a row like the ones above it: name, the text a step in, the add button right
-        let add = div().when(self.dav.form.is_none(), |d| {
-            d.child(
+        let has_local = self.settings.dav.iter().any(|a| a.local);
+        let add = h_flex().gap_2().when(self.dav.form.is_none(), |d| {
+            // without a server: a calendar and address book that only live here
+            d.when(!has_local, |d| {
+                d.child(
+                    Button::new("dav-add-local")
+                        .icon(IconName::HardDrive)
+                        .label("On this computer")
+                        .small()
+                        .outline()
+                        .tooltip("A calendar and an address book without a server, kept encrypted on this computer")
+                        .on_click(cx.listener(|this, _, _, cx| this.dav_add_local(cx))),
+                )
+            })
+            .child(
                 Button::new("dav-add")
                     .icon(IconName::CalendarPlus)
                     .label("Add calendar & contacts")
@@ -58,7 +71,7 @@ impl Shell {
             )
         });
         let mut col = v_flex().gap_2().child(ui::row(
-            "Calendars & contacts (CalDAV / CardDAV)",
+            "Accounts (CalDAV / CardDAV)",
             Some(
                 "Calendars and address books of Nextcloud, Radicale, Baikal, SOGo, iCloud, Fastmail and other \
                  servers. They show next to the Outlook ones in Calendar and People.",
@@ -69,7 +82,9 @@ impl Shell {
         let now = super::now();
         for (i, a) in self.settings.dav.iter().enumerate() {
             let on = a.collections.iter().filter(|c| c.enabled).count();
-            let state = if self.dav.busy.contains(&a.id) {
+            let state = if a.local {
+                "Only on this computer, no server".to_owned()
+            } else if self.dav.busy.contains(&a.id) {
                 "Syncing...".to_owned()
             } else if let Some(e) = self.dav.errors.get(&a.id) {
                 e.chars().take(200).collect()
@@ -95,12 +110,16 @@ impl Shell {
                             .flex_1()
                             .min_w_0()
                             .child(div().truncate().font_weight(gpui::FontWeight::SEMIBOLD).child(a.name.clone()))
-                            .child(div().text_xs().text_color(p.muted).truncate().child(format!(
-                                "{on} of {} shown · {}{}",
-                                a.collections.len(),
-                                refresh_label(a.refresh_mins).to_lowercase(),
-                                if a.same_login { " · login of the mail account" } else { "" }
-                            )))
+                            .child(div().text_xs().text_color(p.muted).truncate().child(if a.local {
+                                "Calendar and contacts, kept encrypted".to_owned()
+                            } else {
+                                format!(
+                                    "{on} of {} shown · {}{}",
+                                    a.collections.len(),
+                                    refresh_label(a.refresh_mins).to_lowercase(),
+                                    if a.same_login { " · login of the mail account" } else { "" }
+                                )
+                            }))
                             .child(
                                 div()
                                     .text_xs()
@@ -109,7 +128,8 @@ impl Shell {
                                     .child(state),
                             ),
                     )
-                    .child(
+                    // nothing to sync or to set for a local one, only remove
+                    .when(!a.local, |row| row.child(
                         Button::new(("dav-sync", i))
                             .icon(IconName::RefreshCw)
                             .xsmall()
@@ -126,7 +146,7 @@ impl Shell {
                             .xsmall()
                             .outline()
                             .on_click(cx.listener(move |this, _, window, cx| this.open_dav_form(Some(eid.clone()), window, cx))),
-                    )
+                    ))
                     .child(
                         Button::new(("dav-remove", i))
                             .icon(IconName::Trash)

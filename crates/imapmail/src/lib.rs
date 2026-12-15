@@ -15,6 +15,7 @@ mod criteria;
 mod draft;
 pub mod idle;
 mod ids;
+mod keywords;
 pub mod oauth;
 mod ops;
 pub mod pop;
@@ -235,6 +236,19 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
         }
         Op::CreateFolder { parent, name } => Some(imap.create_folder(parent.as_deref(), &name).await?),
         Op::Me => Some(imap.me()),
+        Op::Categories => {
+            // no list on the server: a failure only leaves the found ones out
+            let in_use = match imap.categories_in_use().await {
+                Ok(l) => l,
+                Err(e) => {
+                    tracing::debug!("imap: no keywords of the inbox: {e:#}");
+                    imap.reset();
+                    Vec::new()
+                }
+            };
+            Some(keywords::master_list(&in_use))
+        }
+        Op::NewCategory(body) => Some(keywords::new_category(&body)?),
         Op::Quota => Some(imap.quota().await?),
         Op::TopFolders => Some(imap.folders(None).await?),
         Op::Children(id) => Some(imap.folders(Some(&id)).await?),
@@ -361,6 +375,11 @@ pub(crate) async fn serve<B: Backend>(imap: &mut B, mut commands: CommandReceive
         };
         let resp = match result {
             Ok(Ok(v)) => ok(v),
+            // a no for good (a bad category, a server that keeps none): no retry, the
+            // connection is fine
+            Ok(Err(e)) if e.downcast_ref::<keywords::Refused>().is_some() => {
+                failed(400, &format!("{e:#}"))
+            }
             Ok(Err(e)) => {
                 // a broken connection is made again at the next request
                 imap.reset();

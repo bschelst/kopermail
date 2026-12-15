@@ -296,6 +296,11 @@ final class SessionHost {
 
     /** A app may not open a screen from the background: a notification to tap. */
     private void askSignIn(int slot, String key) {
+        postSignIn(app, slot, key);
+    }
+
+    /** Also from the session process, when its page lands on a login by itself. */
+    static void postSignIn(Context app, int slot, String key) {
         Intent show = new Intent(app, SessionActivity.activityFor(slot))
                 .putExtra(SessionActivity.EXTRA_TITLE, key)
                 .putExtra(SessionActivity.EXTRA_SIGN_IN, true)
@@ -365,6 +370,13 @@ final class SessionHost {
         if (name == null || name.isEmpty()) e.remove("name" + slot);
         else e.putString("name" + slot, name);
         e.apply();
+    }
+
+    /** The name kopermail sent for a place, read from a other process (the session). */
+    static String savedName(Context c, int slot) {
+        String name = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString("name" + slot, null);
+        return name == null || name.isEmpty() ? "session " + slot : name;
     }
 
     /** For the screen: the name kopermail sent, else {@code owner} (user/account id). */

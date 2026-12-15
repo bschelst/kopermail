@@ -117,7 +117,6 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(div().pt_4().child(ui::heading("Working hours", p)))
             .child(ui::row(
                 "Working hours",
                 Some("The calendar shades the time outside them"),

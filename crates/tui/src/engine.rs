@@ -8,7 +8,6 @@
 //! else the tui starts its own, local browser or gateway. All of it runs on the
 //! runtime, the screen only gets a [`Msg`] back, so it never waits on the network.
 
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -17,13 +16,14 @@ use mail::link::{AppState, LinkApi};
 use mail::{ComposeKind, Draft, MailApi, SyncLimits};
 use outlook_core::{MessageBody, SessionState};
 use serde_json::Value;
-use session::{FetchRequest, SessionEvent, SessionHandle, TokenCache};
+use session::{FetchRequest, SessionEvent, SessionHandle};
 use store::Store;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio::task::JoinHandle;
 
 use crate::accounts::Account;
+use crate::server::Own;
 
 /// What comes back from the background, always tagged with the account: a answer of a
 /// account the user already left is dropped by the screen.
@@ -188,14 +188,15 @@ fn text(e: &anyhow::Error) -> String {
 }
 
 impl Engine {
+    /// `cfg` is the session started when the window app does not have the account:
+    /// browser, gateway, imap or pop3 (server.rs).
     pub fn start(
         rt: Handle,
         acc: &Account,
-        browser: Option<PathBuf>,
+        cfg: Own,
         store: Arc<Mutex<Store>>,
         tx: UnboundedSender<Msg>,
     ) -> Self {
-        let cfg = acc.session_config(browser);
         let (handle, commands) = session::handle();
         let account = acc.id.clone();
         let api = Arc::new(RwLock::new(Api::Own(handle.clone())));
@@ -203,7 +204,7 @@ impl Engine {
         let (task_api, task_tx, id) = (api.clone(), tx.clone(), account.clone());
         // a account with a gateway always goes through its gateway, never through the
         // window app: only a local browser profile can not be used by both at once
-        let may_use_app = cfg.gateway.is_none();
+        let may_use_app = !cfg.via_gateway();
         let task = rt.spawn(async move {
             let send = |m: Msg| task_tx.send(m).is_ok();
             if !may_use_app {
@@ -424,10 +425,10 @@ async fn app_back(id: &str) {
     }
 }
 
-/// Our own session (local browser or gateway) with its events to the screen, until it
-/// ends or the account is left (the task is stopped then).
+/// Our own session (local browser, gateway, imap or pop3) with its events to the
+/// screen, until it ends or the account is left (the task is stopped then).
 async fn own_session(
-    cfg: session::SessionConfig,
+    cfg: Own,
     commands: session::CommandReceiver,
     id: &str,
     tx: &UnboundedSender<Msg>,
@@ -448,7 +449,7 @@ async fn own_session(
         }
     };
     let run = async {
-        if let Err(e) = session::run(cfg, TokenCache::default(), ev_tx, commands).await {
+        if let Err(e) = cfg.run(ev_tx, commands).await {
             tracing::warn!("session ended: {e:#}");
             let _ = tx.send(Msg::Session {
                 account: id.to_owned(),

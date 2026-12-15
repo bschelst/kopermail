@@ -94,6 +94,10 @@ impl App {
         if self.demo {
             return self.demo_face(&k);
         }
+        // a imap or pop server has no photos or teams, nothing to ask
+        if !self.can(crate::accounts::Feature::Faces) {
+            return;
+        }
         if !self.faces.photos.contains_key(&k) && self.faces.picker.is_some() {
             let who = k.clone();
             if self.run(move |api| async move {

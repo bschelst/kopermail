@@ -448,7 +448,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap_3()
-            .child(crate::ui::heading("Encryption (PGP)", p))
+            .child(crate::ui::section_title("PGP", p))
             .child(div().text_sm().text_color(p.muted).child(
                 "Sign and encrypt mail with OpenPGP, readable in Thunderbird, GnuPG, Proton and \
                  other PGP mail programs. Every account has its own key, the secret key stays \
@@ -505,10 +505,12 @@ impl Shell {
                             .child(short_fp(&c.fingerprint)),
                     )
                     .child(
+                        // a row in a list: a quiet bin like the colour rules, not a red button per row
                         Button::new(("pgp-contact-remove", i))
-                            .label("Remove")
+                            .icon(IconName::Trash)
+                            .ghost()
                             .xsmall()
-                            .danger()
+                            .tooltip("Remove")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let a = addr.clone();
                                 this.update_settings(

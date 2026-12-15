@@ -196,6 +196,9 @@ pub struct Shell {
     /// the scroll of the tab strip, and the (active tab, count) it was last scrolled for
     pub mail_tab_scroll: gpui::ScrollHandle,
     pub mail_tab_seen: std::cell::Cell<Option<(usize, usize)>>,
+    /// the settings menu: its scroll and the page it was last scrolled to
+    pub settings_nav_scroll: gpui::ScrollHandle,
+    pub settings_nav_seen: std::cell::Cell<Option<crate::settings::Section>>,
     pub categories: Vec<mail::mailbox::Category>,
     pub pending_send: Option<PendingSend>,
     /// a spelling dictionary being downloaded (its code)
@@ -493,6 +496,29 @@ pub struct Shell {
     pub(crate) pump: Option<Task<()>>,
 }
 
+/// For the mcp server: the pictures of the text of a mail the reader showed lately,
+/// out of memory (only the last few mails, gone with a lock or a account removed).
+/// The server checks the folder is allowed before it asks
+fn mcp_pictures() -> mcp::PictureSource {
+    std::sync::Arc::new(|id: &str| {
+        let (list, pics) = mail::attachments::recall_pictures(id)?;
+        let bare = |c: &str| c.trim().trim_start_matches('<').trim_end_matches('>').to_owned();
+        Some(
+            pics.into_iter()
+                .map(|(cid, bytes)| {
+                    let info = list.iter().find(|a| a.content_id.as_deref().map(bare).as_deref() == Some(bare(&cid).as_str()));
+                    mcp::MemPicture {
+                        name: info.map(|a| a.name.clone()).unwrap_or_default(),
+                        content_type: info.map(|a| a.content_type.clone()).unwrap_or_default(),
+                        content_id: cid,
+                        bytes,
+                    }
+                })
+                .collect(),
+        )
+    })
+}
+
 impl Shell {
     // everything the window needs at start, a struct for it would only move the list
     #[allow(clippy::too_many_arguments)]
@@ -659,6 +685,8 @@ impl Shell {
             mail_tabs: Default::default(),
             mail_tab_scroll: gpui::ScrollHandle::new(),
             mail_tab_seen: std::cell::Cell::new(None),
+            settings_nav_scroll: gpui::ScrollHandle::new(),
+            settings_nav_seen: std::cell::Cell::new(None),
             categories: Vec::new(),
             pending_send: None,
             dict_busy: None,
@@ -1324,6 +1352,16 @@ impl Shell {
             cx.notify();
             return;
         }
+        // imap and pop log in to their own server, not trough the microsoft browser.
+        // "Sign in" in the status bar opened a microsoft login for them and the
+        // account never came back
+        if self.kind_of(&self.active_id).is_mail_server() {
+            let id = self.active_id.clone();
+            self.notice = Some("Connecting to the mail server again".into());
+            self.reconnect_account(&id, cx);
+            cx.notify();
+            return;
+        }
         self.stop_session();
         let cfg = SessionConfig {
             start_url: None,
@@ -1572,7 +1610,8 @@ impl Shell {
                 .unwrap_or_else(|| self.active_id.clone()),
             store: self.store.clone(),
         }];
-        list.extend(self.others.iter().map(|o| mcp::McpAccount {
+        // the unused first account is an empty mailbox, agents should not see it
+        list.extend(self.others.iter().filter(|o| !self.hidden_account(&o.id)).map(|o| mcp::McpAccount {
             id: o.id.clone(),
             label: o.label(),
             store: o.store.clone(),
@@ -1611,7 +1650,7 @@ impl Shell {
         );
         let task = self
             .rt
-            .spawn(async move { mcp::serve(port, tokens, accounts, policy).await });
+            .spawn(async move { mcp::serve(port, tokens, accounts, policy, Some(mcp_pictures())).await });
         cx.spawn(async move |this, cx| {
             let result = task.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = this.update(cx, |shell, cx| {

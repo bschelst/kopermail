@@ -327,7 +327,7 @@ impl Shell {
                     .icon(IconName::Trash)
                     .label("Remove")
                     .small()
-                    .danger()
+                    .danger().outline()
                     .on_click(cx.listener(move |this, _, _, cx| this.pgp_remove_mine(r.clone(), cx))),
             )
     }

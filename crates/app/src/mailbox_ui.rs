@@ -292,8 +292,8 @@ impl Shell {
             self.forms.auto = Some(AutoForm {
                 status: AutoReplyStatus::Disabled,
                 audience: Audience::All,
-                internal: area(window, cx, "Reply to people in your organization"),
-                external: area(window, cx, "Reply to people outside your organization"),
+                internal: area(window, cx, "Reply to people in your organisation"),
+                external: area(window, cx, "Reply to people outside your organisation"),
                 start: line(window, cx, "2026-12-01 08:00", String::new()),
                 end: line(window, cx, "2026-12-05 17:00", String::new()),
                 loaded: false,

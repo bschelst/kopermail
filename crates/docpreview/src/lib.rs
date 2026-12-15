@@ -9,6 +9,7 @@
 
 mod child;
 pub mod limits;
+pub mod office;
 mod proto;
 mod render;
 pub mod sample;
@@ -24,6 +25,8 @@ pub use worker::{Bitmap, DocInfo, Worker, worker_command};
 pub enum Kind {
     Pdf,
     Text,
+    /// a word or odt document, shown as its text
+    Document,
 }
 
 pub fn kind_of(name: &str, content_type: &str) -> Option<Kind> {
@@ -31,6 +34,7 @@ pub fn kind_of(name: &str, content_type: &str) -> Option<Kind> {
     match ext.as_deref() {
         Some("pdf") => return Some(Kind::Pdf),
         Some(e) if text::is_text_ext(e) => return Some(Kind::Text),
+        Some(e) if office::is_document_ext(e) => return Some(Kind::Document),
         Some(_) | None => {}
     }
     let ct = content_type.to_ascii_lowercase();
@@ -38,6 +42,8 @@ pub fn kind_of(name: &str, content_type: &str) -> Option<Kind> {
         Some(Kind::Pdf)
     } else if ct.starts_with("text/plain") || ct.starts_with("text/csv") {
         Some(Kind::Text)
+    } else if office::is_document_type(&ct) {
+        Some(Kind::Document)
     } else {
         None
     }
@@ -50,6 +56,10 @@ mod tests {
     #[test]
     fn kinds_by_name_then_type() {
         assert_eq!(kind_of("Report.PDF", ""), Some(Kind::Pdf));
+        assert_eq!(kind_of("AD0504 - Modify.docx", ""), Some(Kind::Document));
+        assert_eq!(kind_of("notes.odt", ""), Some(Kind::Document));
+        assert_eq!(kind_of("x", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), Some(Kind::Document));
+        assert_eq!(kind_of("sheet.xlsx", ""), None);
         assert_eq!(kind_of("build.log", ""), Some(Kind::Text));
         assert_eq!(kind_of("data.csv", ""), Some(Kind::Text));
         assert_eq!(kind_of("noname", "application/pdf"), Some(Kind::Pdf));

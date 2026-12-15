@@ -79,14 +79,19 @@ fn safe_value(v: &str) -> bool {
         && !v.chars().any(char::is_control)
 }
 
-fn clean_style(style: &str) -> String {
+fn clean_style(style: &str, extra: &[&str]) -> String {
     style
         .split(';')
         .filter_map(|decl| {
             let (k, v) = decl.split_once(':')?;
             let (k, v) = (k.trim().to_ascii_lowercase(), v.trim());
+            // "Aptos",sans-serif from outlook: the same with single quotes, a double one
+            // can not be in the attribute
+            let v = if k == "font-family" { v.replace('"', "'") } else { v.to_owned() };
+            let v = v.as_str();
             let display_ok = k != "display" || matches!(v, "block" | "inline-block" | "inline");
-            (STYLES.contains(&k.as_str()) && safe_value(v) && display_ok)
+            let known = STYLES.contains(&k.as_str()) || extra.contains(&k.as_str());
+            (known && safe_value(v) && display_ok)
                 .then(|| format!("{k}:{v}"))
         })
         .collect::<Vec<_>>()
@@ -100,28 +105,67 @@ fn clean_simple(v: &str) -> Option<String> {
         .then(|| v.to_owned())
 }
 
+/// more css a signature made in outlook needs: the lines of its cells, padding on every
+/// side, row heights. Still no url(), see safe_value
+const SIG_STYLES: &[&str] = &[
+    "border-top",
+    "border-bottom",
+    "border-left",
+    "border-right",
+    "border-width",
+    "border-style",
+    "border-color",
+    "padding-top",
+    "padding-right",
+    "padding-bottom",
+    "height",
+    "min-width",
+    "max-width",
+    "background",
+    "letter-spacing",
+    "text-transform",
+    "text-indent",
+];
+
+/// layout attributes a signature table uses on top of GENERIC_ATTRS
+const SIG_ATTRS: &[&str] = &["height", "bgcolor", "border", "nowrap"];
+
 /// A cleaner set up with our whitelist. Built per call, compose rendering is no hot loop.
-fn cleaner() -> Builder<'static> {
+/// `sig` is the wider one for an imported signature, see `sanitize_signature`.
+fn cleaner(sig: bool) -> Builder<'static> {
+    let img: &[&str] = if sig {
+        &["src", "alt", "title", "width", "height", "border"]
+    } else {
+        &["src", "alt", "title"]
+    };
     let tag_attributes: HashMap<&str, HashSet<&str>> = HashMap::from([
         ("a", HashSet::from(["href", "title"])),
-        ("img", HashSet::from(["src", "alt", "title"])),
+        ("img", img.iter().copied().collect()),
         ("input", HashSet::from(["type", "disabled", "checked"])),
     ]);
+    let extra: &'static [&'static str] = if sig { SIG_STYLES } else { &[] };
+    let mut generic: HashSet<&str> = GENERIC_ATTRS.iter().copied().collect();
+    if sig {
+        generic.extend(SIG_ATTRS.iter().copied());
+    }
     let mut b = Builder::default();
     b.tags(TAGS.iter().copied().collect())
         .clean_content_tags(DROP_WITH_CONTENT.iter().copied().collect())
-        .generic_attributes(GENERIC_ATTRS.iter().copied().collect())
+        .generic_attributes(generic)
         .tag_attributes(tag_attributes)
         // links get no rel added, pictures and links keep only safe schemes
         .link_rel(None)
         .url_schemes(["http", "https", "mailto", "cid"].into_iter().collect())
-        .attribute_filter(|_element, attribute, value| match attribute {
+        .attribute_filter(move |_element, attribute, value| match attribute {
             "style" => {
-                let c = clean_style(value);
+                let c = clean_style(value, extra);
                 (!c.is_empty()).then_some(Cow::Owned(c))
             }
             "colspan" | "rowspan" | "align" | "valign" | "width" | "cellpadding"
-            | "cellspacing" => clean_simple(value).map(Cow::Owned),
+            | "cellspacing" | "height" | "border" | "nowrap" => {
+                clean_simple(value).map(Cow::Owned)
+            }
+            "bgcolor" => clean_color(value).map(Cow::Owned),
             // href, src, alt, title and the input flags: kept as is, urls are checked by
             // url_schemes here and by format::strip_bad_* after
             _ => Some(Cow::Borrowed(value)),
@@ -131,7 +175,23 @@ fn cleaner() -> Builder<'static> {
 
 /// Raw html from the editor, safe to put in a mail.
 pub fn sanitize(raw: &str) -> String {
-    cleaner().clean(raw).to_string()
+    cleaner(false).clean(raw).to_string()
+}
+
+/// An outlook signature, safe to put in a mail but with its table lines, padding and
+/// picture sizes kept. Pictures must be cid: or web ones by now, data: goes.
+pub fn sanitize_signature(raw: &str) -> String {
+    cleaner(true).clean(raw).to_string()
+}
+
+/// a colour attribute: #abc, #aabbcc or a plain name
+fn clean_color(v: &str) -> Option<String> {
+    let v = v.trim();
+    let hex = v.strip_prefix('#').is_some_and(|h| {
+        matches!(h.len(), 3 | 6) && h.chars().all(|c| c.is_ascii_hexdigit())
+    });
+    let name = !v.is_empty() && v.len() <= 20 && v.chars().all(|c| c.is_ascii_alphabetic());
+    (hex || name).then(|| v.to_owned())
 }
 
 #[cfg(test)]
@@ -154,6 +214,26 @@ mod tests {
             sanitize("<table><tr><td colspan=2 width=\"50%\">a</td></tr></table>")
                 .contains("<td colspan=\"2\" width=\"50%\">a</td>")
         );
+    }
+
+    #[test]
+    fn a_signature_keeps_its_lines_and_picture_size_but_nothing_that_runs() {
+        let raw = "<td bgcolor=\"#ffffff\" height=\"20\" style=\"border-bottom:solid #EB0000 2.25pt;\
+                   padding-top:10pt;background:url(https://t/p.gif)\" onclick=\"x()\">\
+                   <img src=\"cid:a\" width=\"103\" height=\"34\" border=\"0\" onerror=\"x()\"></td>";
+        let wide = sanitize_signature(&format!("<table><tr>{raw}</tr></table>"));
+        assert!(wide.contains("border-bottom:solid #EB0000 2.25pt"), "{wide}");
+        assert!(wide.contains("padding-top:10pt"));
+        assert!(wide.contains("width=\"103\"") && wide.contains("height=\"34\""), "{wide}");
+        assert!(wide.contains("bgcolor=\"#ffffff\""));
+        let font = sanitize_signature("<p style=\"font-family:&quot;Aptos&quot;,sans-serif\">x</p>");
+        assert!(font.contains("font-family:'Aptos',sans-serif"), "{font}");
+        for bad in ["url(", "onclick", "onerror"] {
+            assert!(!wide.contains(bad), "{bad} in {wide}");
+        }
+        // the normal cleaner stays as strict as it was
+        let normal = sanitize(&format!("<table><tr>{raw}</tr></table>"));
+        assert!(!normal.contains("border-bottom") && !normal.contains("height="), "{normal}");
     }
 
     #[test]

@@ -31,6 +31,34 @@ pub struct DavAccount {
     pub collections: Vec<DavCollection>,
     /// minutes, 0 only by hand
     pub refresh_mins: u32,
+    /// "On this computer": no server, the calendar and address book live only in the
+    /// local encrypted copy. For people with only imap or pop accounts.
+    pub local: bool,
+}
+
+/// The url scheme of a local collection, it never goes on the network.
+pub const LOCAL_SCHEME: &str = "local:";
+
+impl DavAccount {
+    /// A new local account with one calendar and one address book.
+    pub fn new_local(id: &str) -> Self {
+        let coll = |kind: &str, name: &str| DavCollection {
+            url: format!("{LOCAL_SCHEME}{id}/{kind}/"),
+            kind: kind.to_owned(),
+            name: name.to_owned(),
+            color: String::new(),
+            enabled: true,
+            can_write: true,
+            tokens: false,
+        };
+        DavAccount {
+            id: id.to_owned(),
+            name: "On this computer".to_owned(),
+            local: true,
+            collections: vec![coll("cal", "Calendar"), coll("card", "Contacts")],
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -85,6 +113,9 @@ pub fn clean_dav(list: Vec<DavAccount>) -> Vec<DavAccount> {
                 .collections
                 .into_iter()
                 .filter(|c| (c.kind == "cal" || c.kind == "card") && !clean_url(&c.url).is_empty())
+                // a local account keeps only local collections and the other way round,
+                // a hand edit can not make the app send a local copy to a server
+                .filter(|c| c.url.starts_with(LOCAL_SCHEME) == a.local)
                 .take(MAX_DAV_COLLECTIONS)
                 .map(|c| DavCollection {
                     name: clean_text(&c.name, 200),
@@ -129,5 +160,28 @@ mod tests {
         assert_eq!(out[0].refresh_mins, MAX_DAV_REFRESH);
         assert_eq!(out[0].collections.len(), 1);
         assert_eq!(out[0].collections[0].color, "");
+    }
+
+    #[test]
+    fn a_local_account_keeps_only_local_collections() {
+        let mut local = DavAccount::new_local("loc1");
+        assert!(local.collections.iter().all(|c| c.url.starts_with(LOCAL_SCHEME) && c.can_write));
+        // a server url in a local account and a local url in a server account both go
+        local.collections.push(DavCollection { url: "https://x/c/".into(), kind: "cal".into(), ..Default::default() });
+        let server = DavAccount {
+            id: "srv1".into(),
+            collections: vec![DavCollection { url: "local:srv1/cal/".into(), kind: "cal".into(), ..Default::default() }],
+            ..Default::default()
+        };
+        let out = clean_dav(vec![local, server]);
+        assert_eq!(out[0].collections.len(), 2);
+        assert!(out[0].local);
+        assert!(out[1].collections.is_empty());
+    }
+
+    #[test]
+    fn an_old_settings_file_has_no_local_accounts() {
+        let a: DavAccount = serde_json::from_str(r#"{"id":"a1","server":"https://x"}"#).unwrap();
+        assert!(!a.local);
     }
 }

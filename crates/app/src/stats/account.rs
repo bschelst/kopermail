@@ -150,12 +150,13 @@ impl Shell {
                     .flex_none()
                     .px_1p5()
                     .border_1()
-                    .border_color(p.accent)
+                    // a label, no action: grey, the accent is for what you can click
+                    .border_color(p.border)
                     .rounded_sm()
                     .text_xs()
-                    .text_color(p.accent)
+                    .text_color(p.muted)
                     .whitespace_nowrap()
-                    .child(a.kind.to_uppercase()),
+                    .child(a.kind),
             )
             .when(!a.address.is_empty() && a.address != a.label, |d| {
                 d.child(

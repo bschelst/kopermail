@@ -56,6 +56,9 @@ pub struct SnippetEdit {
     pub(crate) vars: crate::tvars::ui::VarUi,
     /// the big preview popup of a template, None when closed
     pub(crate) big: Option<super::template_preview::BigPreview>,
+    /// a signature imported from outlook: its text, kept as it is while its drawn
+    /// picture is in the editor
+    pub(crate) exact: Option<String>,
 }
 
 impl Shell {
@@ -129,6 +132,11 @@ impl Shell {
             e.set_show_vars(kind == SnippetKind::Template, cx);
             e
         });
+        let exact = (kind == SnippetKind::Signature && settings::is_exact_signature(&body))
+            .then_some(body);
+        if let Some(t) = &exact {
+            show_exact(&editor, t, cx);
+        }
         name_in.update(cx, |s, cx| s.focus(window, cx));
         let keys = cx.subscribe(&editor, |s, _, ev: &crate::editor::PopupKey, cx| {
             crate::tvars::ui::auto_key(s, ev.0, cx);
@@ -155,8 +163,71 @@ impl Shell {
             vars: Default::default(),
             big: None,
             _keys: keys,
+            exact,
         });
         cx.notify();
+    }
+
+    /// A signature file of outlook picked and read: the editor opens with it, saving
+    /// makes it a signature.
+    pub(super) fn import_signature(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pick = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import signature".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = pick.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let read = cx
+                .background_executor()
+                .spawn(async move {
+                    let (name, text) = crate::compose::sig_import::import_file(&path)?;
+                    // drawn here once, off the screen thread; it is kept for the editor
+                    crate::compose::sig_exact::drawn(&text)
+                        .ok_or_else(|| anyhow::anyhow!("that signature could not be drawn"))?;
+                    anyhow::Ok((name, text))
+                })
+                .await;
+            let _ = this.update_in(cx, |s, window, cx| {
+                match read {
+                    Ok((name, text)) => s.edit_imported_signature(name, text, window, cx),
+                    Err(e) => {
+                        tracing::warn!("signature import: {e:#}");
+                        s.notice = Some(format!("Could not import the signature: {e}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn edit_imported_signature(
+        &mut self,
+        name: String,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit_snippet(SnippetKind::Signature, None, window, cx);
+        let Some(e) = self.snippet_edit.as_mut() else {
+            return;
+        };
+        // a name that is free, the file name most often
+        let taken = |n: &str| self.settings.mail.signatures.iter().any(|s| s.name == n);
+        let free = (1..100)
+            .map(|i| if i == 1 { name.clone() } else { format!("{name} {i}") })
+            .find(|n| !taken(n))
+            .unwrap_or(name);
+        e.name.update(cx, |s, cx| s.set_value(free, window, cx));
+        show_exact(&e.editor, &text, cx);
+        e.exact = Some(text);
     }
 
     pub fn save_snippet(&mut self, cx: &mut Context<Self>) {
@@ -165,11 +236,23 @@ impl Shell {
         };
         let name = e.name.read(cx).value().trim().to_owned();
         let subject = e.subject.read(cx).value().trim().to_owned();
-        let html = e.editor.read(cx).html();
+        // an outlook signature stays as it came while its picture is still there
+        let kept = e.exact.as_ref().filter(|t| {
+            let cid = crate::compose::sig_exact::cid_of(t);
+            e.editor.read(cx).picture_ids().contains(&cid)
+        });
+        let html = match kept {
+            Some(t) => t.clone(),
+            None => e.editor.read(cx).html(),
+        };
         let err = if name.is_empty() {
             Some("Give it a name")
-        } else if html.len() > settings::MAX_SNIPPET_BYTES {
-            Some("That text is too long (64 KB at most)")
+        } else if !settings::signature_fits(&html) {
+            Some(if kept.is_some() {
+                "That signature is too big (1 MB at most)"
+            } else {
+                "That text is too long (64 KB at most)"
+            })
         } else {
             let taken = match e.kind {
                 SnippetKind::Signature => {
@@ -272,7 +355,7 @@ impl Shell {
                 .gap_2()
                 .p_4()
                 .border_1()
-                .border_color(p.accent)
+                .border_color(p.border)
                 .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
                 .child(Input::new(&e.name).small())
                 .children((e.kind == SnippetKind::Template).then(|| Input::new(&e.subject).small()))
@@ -537,6 +620,19 @@ enum BarLevel {
 
 /// The settings window is at most 1280 wide with its 230 px side list, so the bar gets
 /// what the window width leaves. Before the first frame (width 0): the small one.
+/// The drawn picture of an outlook signature in the editor, it can not be changed
+/// there, only removed.
+fn show_exact(editor: &Entity<RichEditor>, text: &str, cx: &mut Context<Shell>) {
+    let pic = crate::compose::sig_exact::picture(text);
+    editor.update(cx, |e, cx| {
+        e.set_doc(crate::compose::snippet_doc(text), cx);
+        if let Some((cid, p)) = pic {
+            e.add_picture(&cid, p);
+        }
+        cx.notify();
+    });
+}
+
 fn bar_level(window_w: f32) -> BarLevel {
     if window_w >= 1700. {
         BarLevel::Full

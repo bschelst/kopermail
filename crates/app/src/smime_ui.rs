@@ -229,7 +229,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap_3()
-            .child(crate::ui::heading("Encryption (S/MIME)", p))
+            .child(crate::ui::section_title("S/MIME", p))
             .child(div().text_sm().text_color(p.muted).child(
                 "Sign and encrypt mail with an S/MIME certificate, the way Outlook, Apple Mail and \
                  Thunderbird do it. Your certificate comes as a .p12 or .pfx file from your company \
@@ -278,7 +278,7 @@ impl Shell {
                             .icon(IconName::Trash)
                             .label("Remove")
                             .small()
-                            .danger()
+                            .danger().outline()
                             .on_click(cx.listener(move |this, _, _, cx| this.smime_remove_mine(r.clone(), cx))),
                     );
                 mine.child(crate::ui::title_row("Your certificate", buttons))
@@ -381,10 +381,12 @@ impl Shell {
                     .child(div().text_xs().text_color(p.muted).child(if c.learned { "from a signed mail" } else { "imported" }))
                     .child(div().text_xs().text_color(color).child(state))
                     .child(
+                        // a row in a list: a quiet bin like the colour rules, not a red button per row
                         Button::new(("smime-contact-remove", i))
-                            .label("Remove")
+                            .icon(IconName::Trash)
+                            .ghost()
                             .xsmall()
-                            .danger()
+                            .tooltip("Remove")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let a = addr.clone();
                                 this.update_settings(move |s| s.smime.forget(&a), cx);

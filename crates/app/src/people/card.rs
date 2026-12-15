@@ -128,7 +128,7 @@ impl Shell {
                     .child(div().text_sm().child(crate::ai::answer_view("contact-details", &contact)))
             })
             .when(!org.is_empty(), |d| {
-                d.child(section("Organization"))
+                d.child(section("Organisation"))
                     .child(div().text_sm().child(crate::ai::answer_view("contact-org", &org)))
             })
             .children(self.card_recent(c, p, cx).map(|list| {

@@ -298,7 +298,12 @@ impl Shell {
         let local_id = id.clone();
         let local_this = this.clone();
         // inbox, sent and the other well-known ones: no rename, move or delete, like outlook
-        let fixed = !local.2;
+        // imap and pop can not rename, move or delete a folder yet: the server answered
+        // "not available" and the user only saw an error, now the items are greyed
+        let server_account = this
+            .upgrade()
+            .is_some_and(|s| s.read(cx).kind_of(&account).is_mail_server());
+        let fixed = !local.2 || server_account;
         let (look_id, look_this, look_acct) = (id.clone(), this.clone(), account.clone());
         let item =
             |label: &'static str,

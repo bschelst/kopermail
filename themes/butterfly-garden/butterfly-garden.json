@@ -1,0 +1,43 @@
+{
+  "name": "Butterfly Garden",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#fcfaf4",
+    "surface": "#ffffff",
+    "border": "#e8e2d0",
+    "text": "#2a2a1f",
+    "muted": "#625e4c",
+    "accent": "#b8336d",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#fbf3ea",
+      "image": "butterfly-garden-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#f6efe2"
+    },
+    "ribbon": {
+      "background": "#fcfaf4"
+    },
+    "folders": {
+      "background": "#fbf4ec",
+      "selected": "#f4dbe2",
+      "image": "butterfly-garden-folders.jpg",
+      "veil": 0.78
+    },
+    "list": {
+      "background": "#fffefb",
+      "selected": "#f9e7ec"
+    },
+    "reader": {
+      "background": "#fcfaf4",
+      "card": "#ffffff",
+      "image": "butterfly-garden-reader.jpg",
+      "veil": 0.65
+    }
+  }
+}

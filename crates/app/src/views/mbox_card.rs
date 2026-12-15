@@ -47,7 +47,14 @@ impl Shell {
             .border_color(p.border)
             .rounded_md()
             .shadow_md()
-            .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).truncate().child(SharedString::from(job.title.clone())))
+            // after the end the title said still "Exporting ...", now it says how it ended
+            .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).truncate().child(SharedString::from(
+                match (running, failed) {
+                    (true, _) => job.title.clone(),
+                    (false, false) => "Finished".to_owned(),
+                    (false, true) => "Not finished".to_owned(),
+                },
+            )))
             .child(bar)
             .child(
                 h_flex()
@@ -69,7 +76,7 @@ impl Shell {
                             .on_click(cx.listener(|s, _, _, cx| s.mbox_stop_or_close(cx))),
                     ),
             )
-            .when(running, |d| d.child(div().text_xs().text_color(p.muted).child("Stop throws the half file away")));
+            .when(running, |d| d.child(div().text_xs().text_color(p.muted).child("Stop deletes the unfinished file")));
         Some(
             div()
                 .absolute()

@@ -32,7 +32,10 @@ impl Shell {
             .map(|(k, g)| self.group_sync_row(k, &g.id, &g.name, g.sync_every_mins, p, cx))
             .collect();
         rows.push(self.inbox_check_row(p, cx));
-        rows.push(self.push_row(p, cx));
+        // idle is imap only, without an imap account the switch did nothing
+        if self.has_imap() {
+            rows.push(self.push_row(p, cx));
+        }
         rows
     }
 

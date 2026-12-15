@@ -149,8 +149,42 @@ public class SessionService extends Service {
     private static void pageChanged(String url) {
         // back on outlook: signed in, a old passkey question is over
         if (showsMail(url)) passkeyAsked = false;
+        lastUrl = url;
         SessionActivity page = visible;
         if (page != null) page.show(url);
+        else if (isLogin(url)) noticeLater();
+    }
+
+    // ---- a login nobody asked for ----
+    // The login came by itself (expired sign-in, teams reloaded). Kopermail asks a window
+    // only from its sign in button, so no notification came and the status one opened
+    // the main screen. The page tells it now itself.
+
+    /** a normal load passes the login and comes back at once, that is no sign-in */
+    private static final long LOGIN_STAYS_MS = 8_000;
+    /** a page that keeps reloading gives no notification every few seconds */
+    private static final long NOTICE_GAP_MS = 5 * 60_000;
+    private static volatile String lastUrl;
+    private static long lastNotice;
+    private static Context appContext;
+    private static int ownSlot = 1;
+    private static final Handler later = new Handler(Looper.getMainLooper());
+
+    private static boolean isLogin(String url) {
+        String host = url == null ? null : android.net.Uri.parse(url).getHost();
+        return host != null && (host.equals("login.microsoftonline.com")
+                || host.equals("login.live.com") || host.equals("login.microsoft.com"));
+    }
+
+    private static void noticeLater() {
+        later.removeCallbacksAndMessages(null);
+        later.postDelayed(() -> {
+            if (visible != null || !isLogin(lastUrl) || appContext == null) return;
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (lastNotice != 0 && now - lastNotice < NOTICE_GAP_MS) return;
+            lastNotice = now;
+            SessionHost.postSignIn(appContext, ownSlot, SessionHost.savedName(appContext, ownSlot));
+        }, LOGIN_STAYS_MS);
     }
     static MutableContextWrapper webContext;
     /** the traffic pause of kopermail, the webview is in onPause then (main thread) */
@@ -178,6 +212,8 @@ public class SessionService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         int slot = slotOf(this);
+        ownSlot = slot;
+        appContext = getApplicationContext();
         // before any WebView in this process: own cookies and storage per session
         WebView.setDataDirectorySuffix("s" + slot);
         // must stay on: the gateway talks to the page over this devtools socket. the risk

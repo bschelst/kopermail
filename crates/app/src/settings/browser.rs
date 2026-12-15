@@ -48,9 +48,15 @@ impl Shell {
     /// The dropdown with Automatic, the browsers found, and a file of your own.
     pub(super) fn browser_picker(&self, cx: &mut Context<Self>) -> Div {
         let g = &self.settings.general;
-        let full = match (&g.browser, session::find_browser(g.browser.as_deref())) {
+        let found = session::find_browser(g.browser.as_deref());
+        let tip = found.as_ref().map(|f| f.display().to_string());
+        let full = match (&g.browser, found) {
             (Some(path), _) => path.display().to_string(),
-            (None, Some(found)) => format!("Automatic ({})", found.display()),
+            // only the name of the program, the whole path is in the tooltip
+            (None, Some(found)) => format!(
+                "Automatic ({})",
+                found.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            ),
             (None, None) => "Automatic (none found)".to_string(),
         };
         // a long path made the row wider than the dialog, cut in the middle + tooltip
@@ -58,7 +64,7 @@ impl Shell {
         let this = cx.entity().downgrade();
         let pick = Button::new("browser-pick")
             .label(shown)
-            .tooltip(full)
+            .tooltip(tip.unwrap_or(full))
             .small()
             .outline()
             .dropdown_caret(true)

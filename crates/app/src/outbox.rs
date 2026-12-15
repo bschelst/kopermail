@@ -268,10 +268,43 @@ pub(crate) fn remove_account_text(waiting: usize, local_drafts: usize) -> String
     text
 }
 
-/// The bell line of a refused mail.
+/// The bell line of a refused mail. A known server code gets plain words, the code
+/// self goes to the detail line (see refused_text)
 pub(crate) fn refused_title(why: &str) -> String {
-    let short: String = why.chars().take(120).collect();
-    format!("1 mail not sent: {short}")
+    match plain_reason(why) {
+        Some(plain) => format!("1 mail not sent: {plain}"),
+        None => format!("1 mail not sent: {}", short_why(why)),
+    }
+}
+
+/// The detail line under refused_title: where the mail waits, and the raw answer of
+/// the server when the title shows the plain words in stead
+pub(crate) fn refused_text(from: &str, why: &str) -> String {
+    match plain_reason(why) {
+        Some(_) => format!("From {from}, it waits in the Local outbox. Server: {}", short_why(why)),
+        None => format!("From {from}, it waits in the Local outbox"),
+    }
+}
+
+fn short_why(why: &str) -> String {
+    why.chars().take(120).collect()
+}
+
+/// Plain words for the answers a user sees most, None for the rest
+fn plain_reason(why: &str) -> Option<&'static str> {
+    let w = why.to_ascii_lowercase();
+    let has = |k: &[&str]| k.iter().any(|k| w.contains(k));
+    if has(&["http 403", "accessdenied", "access denied"]) {
+        Some("the server refused access")
+    } else if has(&["http 401", "unauthorized", "authentication failed"]) {
+        Some("sign in again")
+    } else if has(&["quota", "mailbox full", "552 "]) {
+        Some("the mailbox is full")
+    } else if has(&["timed out", "timeout"]) {
+        Some("the server did not answer in time")
+    } else {
+        None
+    }
 }
 
 /// The queued mails of `account` (they go now) and the rest (they keep waiting, in
@@ -1071,7 +1104,7 @@ impl Shell {
         let item = crate::bell::BellItem {
             when: chrono::Utc::now().timestamp(),
             title: refused_title(why),
-            text: format!("From {from}, it waits in the Local outbox"),
+            text: refused_text(&from, why),
             target: crate::bell::BellTarget::Outbox(account.to_owned()),
             mention: false,
             from_address: None,
@@ -1377,6 +1410,11 @@ mod tests {
         assert_eq!(mine[0].refused.as_deref(), Some("bad address"));
         assert_eq!(rest.len(), 1);
         assert_eq!(refused_title("bad address"), "1 mail not sent: bad address");
+        assert_eq!(
+            refused_title("createreply gave http 403: ErrorAccessDenied"),
+            "1 mail not sent: the server refused access"
+        );
+        assert!(refused_text("me@x.org", "http 403: ErrorAccessDenied").ends_with("Server: http 403: ErrorAccessDenied"));
     }
 
     #[test]

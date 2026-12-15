@@ -1,0 +1,43 @@
+{
+  "name": "Ballet Rose",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#fcf5f4",
+    "surface": "#ffffff",
+    "border": "#efd6d3",
+    "text": "#3b2326",
+    "muted": "#7a5a5d",
+    "accent": "#a8324f",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#f9e8e7",
+      "image": "ballet-rose-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#f6e3e2"
+    },
+    "ribbon": {
+      "background": "#fcf5f4"
+    },
+    "folders": {
+      "background": "#f9eaea",
+      "selected": "#f0cdd2",
+      "image": "ballet-rose-folders.jpg",
+      "veil": 0.62
+    },
+    "list": {
+      "background": "#fffbfb",
+      "selected": "#f7e0e3"
+    },
+    "reader": {
+      "background": "#fcf5f4",
+      "card": "#ffffff",
+      "image": "ballet-rose-reader.jpg",
+      "veil": 0.65
+    }
+  }
+}

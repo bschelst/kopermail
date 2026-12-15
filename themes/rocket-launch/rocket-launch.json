@@ -1,0 +1,43 @@
+{
+  "name": "Rocket Launch",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#0b1026",
+    "surface": "#121a38",
+    "border": "#283468",
+    "text": "#eef1ff",
+    "muted": "#9ea8d8",
+    "accent": "#ffb347",
+    "on_accent": "#2a1600"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#0e1430",
+      "image": "rocket-launch-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#080c1e"
+    },
+    "ribbon": {
+      "background": "#0e142e"
+    },
+    "folders": {
+      "background": "#0a0f24",
+      "selected": "#243063",
+      "image": "rocket-launch-folders.jpg",
+      "veil": 0.62
+    },
+    "list": {
+      "background": "#0b1026",
+      "selected": "#243063"
+    },
+    "reader": {
+      "background": "#0a0f24",
+      "card": "#121a38",
+      "image": "rocket-launch-reader.jpg",
+      "veil": 0.86
+    }
+  }
+}

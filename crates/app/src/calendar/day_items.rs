@@ -175,6 +175,7 @@ impl Shell {
         };
         let is_open = self.cal.more.as_ref() == Some(&open);
         let accent = p.accent;
+        let text = p.text;
         let tip = SharedString::from(if n == 1 {
             "1 more event".to_owned()
         } else {
@@ -202,10 +203,11 @@ impl Shell {
                     .rounded_sm()
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text)
+                    // quiet until you point at it, it is not an event itself
+                    .text_color(if is_open { text } else { p.muted })
                     .whitespace_nowrap()
                     .cursor_pointer()
-                    .hover(move |s| s.border_color(accent))
+                    .hover(move |s| s.border_color(accent).text_color(text))
                     // no tip while its list is open, it sat on top of the list
                     .when(!is_open, |d| {
                         d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))

@@ -425,6 +425,7 @@ pub(crate) fn field(icon: IconName, label: &str, value: &str, link: bool, p: &Pa
         .child(div().mt_1().text_color(p.muted).child(icon))
         .child(
             v_flex()
+                .flex_1()
                 .min_w_0()
                 .child(
                     div()
@@ -435,7 +436,8 @@ pub(crate) fn field(icon: IconName, label: &str, value: &str, link: bool, p: &Pa
                 .child(
                     div()
                         .text_sm()
-                        .when(link, |d| d.text_color(p.accent))
+                        // a address broke in the middle of a word, cut it off at the end
+                        .when(link, |d| d.text_color(p.accent).truncate())
                         .child(SharedString::from(value.to_owned())),
                 ),
         )

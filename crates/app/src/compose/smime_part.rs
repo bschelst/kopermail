@@ -295,7 +295,7 @@ impl ComposeView {
                     Button::new("smime-send-plain")
                         .label(if signs { "Send signed only" } else { "Send unencrypted" })
                         .small()
-                        .danger()
+                        .danger().outline()
                         .on_click(cx.listener(|v, _, window, cx| v.send_signed_only(window, cx))),
                 )
                 .child(

@@ -299,6 +299,8 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .gap_0p5()
+                    // who first and bright, what under it in grey: the other way the
+                    // subject was cut off after a few words and the name stood under it
                     .child(
                         h_flex()
                             .gap_2()
@@ -307,9 +309,8 @@ impl Shell {
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .text_sm()
-                                    .text_color(p.muted)
-                                    .child(subject),
+                                    .text_color(p.text)
+                                    .child(who),
                             )
                             .child(
                                 div()
@@ -319,7 +320,14 @@ impl Shell {
                                     .child(crate::bell::age(it.when, now)),
                             ),
                     )
-                    .child(div().text_color(p.text).child(who)),
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(p.muted)
+                            .line_clamp(2)
+                            .text_ellipsis()
+                            .child(subject),
+                    ),
             )
     }
 }

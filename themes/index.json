@@ -455,6 +455,286 @@
         "name": "happy-tails-preview.png",
         "sha256": "fb1412f9f8fa083d02b6b8cc3fde21cc879eb483db9070cc037269e83c3f5032"
       }
+    },
+    {
+      "id": "unicorn-dream",
+      "name": "Unicorn Dream",
+      "author": "Kopermail",
+      "description": "Pastel rainbows, clouds and stars, soft lilac all over.",
+      "files": [
+        {
+          "name": "unicorn-dream.json",
+          "sha256": "740680a305f683bf7f709f45631a08611c654d8a7521485b8fb2e8f1f15d6aed"
+        },
+        {
+          "name": "unicorn-dream-top.jpg",
+          "sha256": "a800a5913b89bad0fae1582ccccadc188e62a422e974f87eda7217bc199d7dd9"
+        },
+        {
+          "name": "unicorn-dream-folders.jpg",
+          "sha256": "94a8e669cac33e66870aab833308f0ec5d32e7a19f41624eba5e9f5914d6d0fd"
+        },
+        {
+          "name": "unicorn-dream-reader.jpg",
+          "sha256": "8510693d821909ad13c7bcd5f0b2a264c561edb414ee3ff346720aa54335ebe7"
+        }
+      ],
+      "preview": {
+        "name": "unicorn-dream-preview.png",
+        "sha256": "f0ed5b284c7176fbac36ac1b23f23114af5870cb98250cc4faf5ed444e06ed82"
+      }
+    },
+    {
+      "id": "cotton-candy",
+      "name": "Cotton Candy",
+      "author": "Kopermail",
+      "description": "Pink and mint like the sweets at the fair, with polka dots.",
+      "files": [
+        {
+          "name": "cotton-candy.json",
+          "sha256": "2d5578695c5e87f074cca810b84b95167bb018b140f442a9e4eb2afa44e15186"
+        },
+        {
+          "name": "cotton-candy-top.jpg",
+          "sha256": "57d2532b753cd4a35582c395f508226fd7b41d970585335f633e43d53ed4e47a"
+        },
+        {
+          "name": "cotton-candy-folders.jpg",
+          "sha256": "d50f7536da98e263a01be0c1b49d25239c79a8c100bef9d01bdf6a6f61427bf5"
+        },
+        {
+          "name": "cotton-candy-reader.jpg",
+          "sha256": "6bcf2dfd2ba86db42d545d115d9614017b477393aadcd23b177273d55c3b5e58"
+        }
+      ],
+      "preview": {
+        "name": "cotton-candy-preview.png",
+        "sha256": "573d11045220be670f31f8eb5bd14ddfd9da75046c5dc58a1af8e7538c19be24"
+      }
+    },
+    {
+      "id": "butterfly-garden",
+      "name": "Butterfly Garden",
+      "author": "Kopermail",
+      "description": "Butterflies and little flowers in a soft spring garden.",
+      "files": [
+        {
+          "name": "butterfly-garden.json",
+          "sha256": "8106f09b4774746afc2e7395ec32dd47d90f0633a020add1aeb53f33e2a2946f"
+        },
+        {
+          "name": "butterfly-garden-top.jpg",
+          "sha256": "6cd73658d3b50a40a750e6df5129d4116c3ffb04fd80635ad8dd3fc3094b4ee3"
+        },
+        {
+          "name": "butterfly-garden-folders.jpg",
+          "sha256": "fa2c7a9fabafbff842653f4de9be6438921bc3c06919ed51ba22a2ea1057a0a8"
+        },
+        {
+          "name": "butterfly-garden-reader.jpg",
+          "sha256": "a4a605fdb91651b5dfe18cd4ac00989a2295efe9c6734f4d4aee7e2233c0a1b0"
+        }
+      ],
+      "preview": {
+        "name": "butterfly-garden-preview.png",
+        "sha256": "cf464368474efb4bb3e83543084d92274b73bd25ca0aae8c1a92e8a2f85b36d7"
+      }
+    },
+    {
+      "id": "ballet-rose",
+      "name": "Ballet Rose",
+      "author": "Kopermail",
+      "description": "Dusty rose with little hearts and satin bows.",
+      "files": [
+        {
+          "name": "ballet-rose.json",
+          "sha256": "8c9aae2c388aba0779d4b1253d31be84ac3dd00f4740de902f77c51b95c7cf1a"
+        },
+        {
+          "name": "ballet-rose-top.jpg",
+          "sha256": "e420e1f3a9e17591926fd1dedab1c8e1d13ede5892b7c5754afcc98f3c969979"
+        },
+        {
+          "name": "ballet-rose-folders.jpg",
+          "sha256": "07bef056f4673669d56a80bcbfc132c95ef85924b002e5148f40a07a654a45a0"
+        },
+        {
+          "name": "ballet-rose-reader.jpg",
+          "sha256": "64ced7d40890c90daace2bd5e4622422bbc618f1806e6c29b14efab94e556c08"
+        }
+      ],
+      "preview": {
+        "name": "ballet-rose-preview.png",
+        "sha256": "b019db277e3586fe384802ee09990ff6883b131b8a8ab56c9161afe6f1a43105"
+      }
+    },
+    {
+      "id": "mermaid-lagoon",
+      "name": "Mermaid Lagoon",
+      "author": "Kopermail",
+      "description": "Shimmering teal and purple scales with bubbles, for the dark.",
+      "files": [
+        {
+          "name": "mermaid-lagoon.json",
+          "sha256": "e7d48308a4396cdef998a6251133e465a61278ead24b11c6ac982d0b0596077c"
+        },
+        {
+          "name": "mermaid-lagoon-top.jpg",
+          "sha256": "7132d42e074a20f243efa85cffbc1c587842f7a26c9133b267782e7183b30721"
+        },
+        {
+          "name": "mermaid-lagoon-folders.jpg",
+          "sha256": "8990883cccbacc94f8eb9c6d1a339eaebd804b9ce235f1674b59a5c577ed75a9"
+        },
+        {
+          "name": "mermaid-lagoon-reader.jpg",
+          "sha256": "e84036d587f54b5d6b93b11bddadd866135b175bde7d078f553b71819b199a4e"
+        }
+      ],
+      "preview": {
+        "name": "mermaid-lagoon-preview.png",
+        "sha256": "83f18bf2f837a78281bc2bece24994c695ba2ac59f312dbb6a5d3abd5c2e8989"
+      }
+    },
+    {
+      "id": "dino-park",
+      "name": "Dino Park",
+      "author": "Kopermail",
+      "description": "Long necks between the jungle leaves, footprints in the mud.",
+      "files": [
+        {
+          "name": "dino-park.json",
+          "sha256": "37ebb7e386c3d055da4ed1fa3d1edb87378a988aa3b15e7addb2053c88b280af"
+        },
+        {
+          "name": "dino-park-top.jpg",
+          "sha256": "e2e3ef7d6c6e88b930dad0ad981ffc9cc25755d3c61010094ac3752eca8788f5"
+        },
+        {
+          "name": "dino-park-folders.jpg",
+          "sha256": "da9dc93b20aca9117f2d9d591bc4e0f656d798fea60fc93f6095ecd6f56d24e2"
+        },
+        {
+          "name": "dino-park-reader.jpg",
+          "sha256": "bdc9150e9aab74ea0e7806cb7663a73c65c92e70564fb522bac6266b49a6e87d"
+        }
+      ],
+      "preview": {
+        "name": "dino-park-preview.png",
+        "sha256": "913f92c81e01875ec9217de33e2e65275bb4a8a3febe73545f42ce8ee26e5c5a"
+      }
+    },
+    {
+      "id": "rocket-launch",
+      "name": "Rocket Launch",
+      "author": "Kopermail",
+      "description": "Deep space with planets, stars and a rocket on its way.",
+      "files": [
+        {
+          "name": "rocket-launch.json",
+          "sha256": "51ed2fc2d9c40cae838363dd875d9d2125d5ead143991b194b410845b47983fc"
+        },
+        {
+          "name": "rocket-launch-top.jpg",
+          "sha256": "3aaba35cbbbad15a733f7da8fbb7336975e72b973845fedb5fb6c2ebdf6a4040"
+        },
+        {
+          "name": "rocket-launch-folders.jpg",
+          "sha256": "77bb69b849622186090e609b96b26b1320c0ea4fd9345e4171b4a654d2ad590c"
+        },
+        {
+          "name": "rocket-launch-reader.jpg",
+          "sha256": "6314023d75e396e727fcf050f19764bbbd9fa1108bb69a3969641b918f69971f"
+        }
+      ],
+      "preview": {
+        "name": "rocket-launch-preview.png",
+        "sha256": "4331dfc494abbc20d694de148c5f6a4af008fba19218ca6f402311c61ccba7ca"
+      }
+    },
+    {
+      "id": "race-day",
+      "name": "Race Day",
+      "author": "Kopermail",
+      "description": "Asphalt, racing stripes and the chequered flag.",
+      "files": [
+        {
+          "name": "race-day.json",
+          "sha256": "129ce6be18557fdc35398d1706cae94caf4429e041e0e2c25df153c8262573b5"
+        },
+        {
+          "name": "race-day-top.jpg",
+          "sha256": "3e51a469c8b3587f9bfaac7c44a8bf1bbd0e79b3512ad9ef83be5384583d964c"
+        },
+        {
+          "name": "race-day-folders.jpg",
+          "sha256": "cd0e0f977c33d7d60e8f158d4145a98086ee54ba2c4c524519f1e05fc15a55b9"
+        },
+        {
+          "name": "race-day-reader.jpg",
+          "sha256": "461ddcb4df79852a4cf3f88edf38a1088ebf79a1fe2fa74e26664c6e409819d6"
+        }
+      ],
+      "preview": {
+        "name": "race-day-preview.png",
+        "sha256": "cc552e4dc96f95963abb22ef4049362b2b281d540a95ab889d06e0801bb86af8"
+      }
+    },
+    {
+      "id": "football-pitch",
+      "name": "Football Pitch",
+      "author": "Kopermail",
+      "description": "Fresh mown stripes, white lines and a ball or two.",
+      "files": [
+        {
+          "name": "football-pitch.json",
+          "sha256": "467e15cc854028675d30a64b5a6b40dc69e26cee1eaadf4222c5b24dd837b005"
+        },
+        {
+          "name": "football-pitch-top.jpg",
+          "sha256": "1cfc584b5b8e2b8dceebeed2c8f8b32c739558570f4f3b610e17d755c68dee1a"
+        },
+        {
+          "name": "football-pitch-folders.jpg",
+          "sha256": "80cb3fbdf7bf36bfe70d3c9535d4574c4df44210f13c559e71bfdf24d0d78cfe"
+        },
+        {
+          "name": "football-pitch-reader.jpg",
+          "sha256": "6f41f0efbfc2c96b3c59934755ece7fd9d96b3d4de343af568897066339d061b"
+        }
+      ],
+      "preview": {
+        "name": "football-pitch-preview.png",
+        "sha256": "936748f3c0de4f20aaefd6b1145b1ddfecba013d8d7c57bf4d6488076aad80e3"
+      }
+    },
+    {
+      "id": "pirate-cove",
+      "name": "Pirate Cove",
+      "author": "Kopermail",
+      "description": "An old treasure map with the sea, a compass and the X.",
+      "files": [
+        {
+          "name": "pirate-cove.json",
+          "sha256": "a286630d6eb73e53cd5cddeec15fd32460aff296adb375df96c560a9df64339a"
+        },
+        {
+          "name": "pirate-cove-top.jpg",
+          "sha256": "b3f99d557b4982992386755effa97345cb00aa64cec7f4083b4fb3d5e1ff1dee"
+        },
+        {
+          "name": "pirate-cove-folders.jpg",
+          "sha256": "f92e4cbeca2599e4b8704573f6305bcef1f1ffc954682bfaf652c18cecb9dc27"
+        },
+        {
+          "name": "pirate-cove-reader.jpg",
+          "sha256": "82e8f5102dc0cb39a6331b8dd8a91cb9e327213f936d8cd8a035b73f8efe0478"
+        }
+      ],
+      "preview": {
+        "name": "pirate-cove-preview.png",
+        "sha256": "333af1330148a76d0bc521f988abbb2ea087efb42aec133d74cab02b93857803"
+      }
     }
   ]
 }

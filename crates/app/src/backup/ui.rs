@@ -19,6 +19,9 @@ use zeroize::{Zeroize as _, Zeroizing};
 
 use super::{Backup, EXT, MAX_FILE, Secret, crypt};
 use crate::state::Shell;
+
+/// the local calendar and contacts of a backup, by collection url
+type LocalDav = std::collections::BTreeMap<String, dav::CollState>;
 use crate::theme::Palette;
 use crate::ui;
 
@@ -65,6 +68,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 fn build_and_write(
     settings: &Settings,
     pass: Option<Zeroizing<String>>,
+    local_dav: std::collections::BTreeMap<String, dav::CollState>,
     path: &Path,
 ) -> Result<String, String> {
     let date = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
@@ -84,7 +88,17 @@ fn build_and_write(
         }
         None => (None, 0),
     };
-    let bytes = super::to_bytes(&super::make(settings, &date, sealed))?;
+    let mut backup = super::make(settings, &date, sealed);
+    let items: usize = local_dav.values().map(|c| c.items.len()).sum();
+    backup.local_dav = local_dav;
+    let mut bytes = super::to_bytes(&backup)?;
+    // too big to read back: then the settings alone, and the user hears it
+    let mut too_big = false;
+    if bytes.len() as u64 > MAX_FILE && !backup.local_dav.is_empty() {
+        backup.local_dav.clear();
+        bytes = super::to_bytes(&backup)?;
+        too_big = true;
+    }
     write_private(path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut text = format!(
         "Backup saved to {} ({} accounts",
@@ -94,7 +108,16 @@ fn build_and_write(
     if kept > 0 {
         text.push_str(&format!(", {kept} passwords locked with the passphrase"));
     }
+    if items > 0 && !too_big {
+        text.push_str(&format!(", {items} events and contacts on this computer"));
+    }
     text.push(')');
+    if too_big {
+        text.push_str(&format!(
+            ". The calendar and contacts on this computer are bigger than {} MB and are not in it",
+            MAX_FILE >> 20
+        ));
+    }
     Ok(text)
 }
 
@@ -235,6 +258,7 @@ impl Shell {
 
     fn save_backup(&mut self, pass: Option<Zeroizing<String>>, cx: &mut Context<Self>) {
         let settings = self.settings.clone();
+        let local_dav = self.dav_local_copies();
         let name = format!(
             "kopermail-backup-{}.{EXT}",
             chrono::Local::now().format("%Y-%m-%d")
@@ -246,7 +270,7 @@ impl Shell {
                 return;
             };
             let out = rt
-                .spawn_blocking(move || build_and_write(&settings, pass, &path))
+                .spawn_blocking(move || build_and_write(&settings, pass, local_dav, &path))
                 .await;
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match out {
@@ -298,7 +322,7 @@ impl Shell {
 
     fn restore_loaded(&mut self, b: Backup, cx: &mut Context<Self>) {
         if b.secrets.is_none() {
-            return self.confirm_restore(b.settings, Vec::new(), cx);
+            return self.confirm_restore(b.settings, b.local_dav, Vec::new(), cx);
         }
         self.ask_choice(
             "This backup has passwords",
@@ -311,7 +335,7 @@ impl Shell {
                 if with {
                     s.ask_secret_later("Passphrase of the backup".into(), String::new(), "Open", move |s, pass, cx| s.unlock_then_confirm(b, pass, cx), cx);
                 } else {
-                    s.confirm_restore(b.settings, Vec::new(), cx);
+                    s.confirm_restore(b.settings, b.local_dav, Vec::new(), cx);
                 }
             },
             cx,
@@ -331,7 +355,7 @@ impl Shell {
                 .map_err(|e| e.to_string())
                 .and_then(|r| r);
             let _ = this.update(cx, |s, cx| match got {
-                Ok(secrets) => s.confirm_restore(b.settings, secrets, cx),
+                Ok(secrets) => s.confirm_restore(b.settings, b.local_dav, secrets, cx),
                 Err(e) => {
                     s.notice = Some(format!("Not restored: {e}"));
                     cx.notify();
@@ -343,7 +367,7 @@ impl Shell {
 
     /// first look which keyring names of incoming gateways, assistants, accounts and
     /// servers are taken here (off the ui thread), those never come in
-    fn confirm_restore(&mut self, from: Settings, secrets: Vec<Secret>, cx: &mut Context<Self>) {
+    fn confirm_restore(&mut self, from: Settings, local: LocalDav, secrets: Vec<Secret>, cx: &mut Context<Self>) {
         let names = super::guarded_names(&self.settings, &from);
         let rt = self.rt.clone();
         cx.spawn(async move |this, cx| {
@@ -356,7 +380,7 @@ impl Shell {
                 })
                 .await;
             let _ = this.update(cx, |s, cx| match taken {
-                Ok(taken) => s.confirm_with(from, secrets, taken, cx),
+                Ok(taken) => s.confirm_with(from, local, secrets, taken, cx),
                 // without the look in the keyring no restore, else a gateway could come in
                 Err(e) => {
                     s.notice = Some(format!("Not restored: {e}"));
@@ -370,6 +394,7 @@ impl Shell {
     fn confirm_with(
         &mut self,
         from: Settings,
+        local: LocalDav,
         secrets: Vec<Secret>,
         taken: HashSet<String>,
         cx: &mut Context<Self>,
@@ -395,7 +420,7 @@ impl Shell {
             text,
             "Restore",
             false,
-            move |s, cx| s.apply_restore(from, secrets, taken, cx),
+            move |s, cx| s.apply_restore(from, local, secrets, taken, cx),
             cx,
         );
     }
@@ -403,6 +428,7 @@ impl Shell {
     fn apply_restore(
         &mut self,
         from: Settings,
+        local: LocalDav,
         secrets: Vec<Secret>,
         taken: HashSet<String>,
         cx: &mut Context<Self>,
@@ -433,8 +459,14 @@ impl Shell {
                 }
                 let (merged, plan) = super::merge(&s.settings, &from, &taken);
                 let need = super::still_needed(&merged, &plan, &stored);
+                let targets = super::local_targets(&merged, &from);
                 s.update_settings(move |st| *st = merged, cx);
+                // the events and contacts on this computer, into the local account here
+                let added = s.dav_restore_local(&targets, &local, cx);
                 let mut text = format!("Backup restored, {} new account(s)", plan.new.len());
+                if added > 0 {
+                    text.push_str(&format!(", {added} events and contacts on this computer"));
+                }
                 if let Ok(copy) = &kept {
                     text.push_str(&format!(". Your settings before it are in {}", copy.display()));
                 }

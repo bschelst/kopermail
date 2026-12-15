@@ -145,7 +145,6 @@ mod stats;
 mod offline;
 mod storage;
 mod sync;
-mod row_icons;
 mod theme;
 mod theme_files;
 mod colour_rules;
@@ -265,7 +264,9 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
             s.open_message(id.into(), cx);
         }
         // through open_section below, it makes the search box of the settings too
-        "settings" | "addons" | "colour-rules" | "storage" | "mailbox-storage" | "storage-kept" | "storage-cleanup" | "about" => {}
+        "settings" | "addons" | "colour-rules" | "storage" | "mailbox-storage" | "storage-kept" | "storage-cleanup" | "about"
+        | "general-settings" | "calendar-settings" | "account-settings" => {}
+        o if o.starts_with("section-") => {}
         "compose-rich" | "compose-preview" => {
             let body = "<h1>Sprint plan</h1><div>Hi team,</div><div><br></div>\
                 <div>Here is the <span style=\"color:#c50f1f\"><b>updated</b></span> plan, see the \
@@ -588,6 +589,10 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
     crate::demo_local::with_window(shell, &open, cx);
     let section = match open.as_str() {
         "settings" => settings::Section::Appearance,
+        "general-settings" => settings::Section::General,
+        "calendar-settings" => settings::Section::Calendar,
+        "calendar-local" | "section-dav" => settings::Section::DavAccounts,
+        "account-settings" => settings::Section::Account,
         "storage" => settings::Section::Storage,
         "mailbox-storage" => settings::Section::MailboxStorage,
         "addons" => settings::Section::Addons,
@@ -600,9 +605,22 @@ fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
         "send-from" => settings::Section::Account,
         "autoreplies" => settings::Section::AutoReplies,
         "signatures" => settings::Section::Signatures,
-        "mail-settings" | "dict-picker" => settings::Section::Mail,
+        "mail-settings" => settings::Section::Mail,
+        "dict-picker" | "section-compose" => settings::Section::Compose,
+        "section-sync" => settings::Section::SyncTranslate,
         "agents" | "agents-off" | "agents-langs" => settings::Section::Agents,
-        "smime-settings" => settings::Section::Smime,
+        "smime-settings" => settings::Section::Encryption,
+        // the rest of the pages, so a visual check can see every page
+        "section-notifications" => settings::Section::Notifications,
+        "section-pgp" => settings::Section::Encryption,
+        "section-regional" => settings::Section::Regional,
+        "section-lock" => settings::Section::Lock,
+        "section-shortcuts" => settings::Section::Shortcuts,
+        "section-todo" => settings::Section::Todo,
+        "section-mcp" => settings::Section::Mcp,
+        "section-gateway" => settings::Section::Gateway,
+        "section-developer" => settings::Section::Developer,
+        "section-help" => settings::Section::Help,
         _ => return,
     };
     let handle = shell.read(cx).main_window;

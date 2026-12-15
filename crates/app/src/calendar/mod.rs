@@ -337,7 +337,11 @@ impl Shell {
             self.cal.mode_restored = true;
             self.cal.mode = CalMode::from_name(&self.settings.general.calendar_view);
         }
-        if self.cal.calendars.is_empty() && self.handle.is_some() {
+        // imap and pop have no calendars on the server, asking gave a "not available" error
+        if self.cal.calendars.is_empty()
+            && self.handle.is_some()
+            && !self.kind_of(&self.active_id).is_mail_server()
+        {
             self.server(
                 "Loading the calendars",
                 |h| async move { mail::calendar::calendars(&h).await },
@@ -482,6 +486,16 @@ impl Shell {
             self.cal.error = None;
             return;
         }
+        // an imap or pop account: no calendar of its own, only caldav and the other
+        // accounts. Without those it says where a calendar comes from
+        let mail_server = self.kind_of(&self.active_id).is_mail_server();
+        if mail_server && other_accounts.is_empty() {
+            self.cal.loaded = Some((start, end));
+            self.cal.error = self.dav_calendars().is_empty().then(|| {
+                "IMAP and POP accounts have no calendar. In Settings > Calendar: add one on this computer, or a CalDAV account".into()
+            });
+            return;
+        }
         if self.handle.is_none() {
             self.cal.error = Some(if cached {
                 "Not signed in, this is the calendar of the last time".into()
@@ -492,7 +506,8 @@ impl Shell {
         }
         // not signed in (yet): its own calendar is skipped, a request would only wait
         // for a token; the other accounts still show
-        let own_ready = matches!(self.session, outlook_core::SessionState::Ready { .. });
+        let own_ready =
+            matches!(self.session, outlook_core::SessionState::Ready { .. }) && !mail_server;
         self.cal.loading = true;
         self.cal.error = None;
         self.server(

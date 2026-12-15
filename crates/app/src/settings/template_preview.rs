@@ -11,7 +11,7 @@ use gpui::{
     Context, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use settings::{Template, TemplateKind};
 
@@ -217,7 +217,7 @@ impl Shell {
                 Button::new("tpl-preview-close")
                     .label("Close")
                     .small()
-                    .primary()
+                    .outline()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.close_template_preview(cx);
                     })),
@@ -232,6 +232,9 @@ impl Shell {
             .text_color(p.text)
             .border_1()
             .border_color(p.border)
+            // the same frame as the other dialogs
+            .rounded_lg()
+            .shadow_xl()
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(head)
             .child(scroll)

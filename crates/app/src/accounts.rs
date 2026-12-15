@@ -228,8 +228,13 @@ impl Shell {
 
     /// Every account id in the order of the settings (up and down): the ones in the
     /// order list first, then the rest as they were added (the first account first).
+    /// An unused first account is left out once there are others (only imap or pop,
+    /// no microsoft): it showed up as an empty Microsoft 365 account in pickers, the
+    /// accounts popup and the mcp list.
     pub(crate) fn ordered_accounts(&self) -> Vec<String> {
+        let skip_primary = !self.settings.accounts.is_empty() && self.hidden_account(PRIMARY);
         let all: Vec<String> = std::iter::once(PRIMARY.to_owned())
+            .filter(|_| !skip_primary)
             .chain(self.settings.accounts.iter().map(|a| a.id.clone()))
             .collect();
         let mut out: Vec<String> = Vec::new();
@@ -441,12 +446,13 @@ impl Shell {
     /// (imap or outlook.com have no shared mailboxes).
     pub(crate) fn shared_owner(&self) -> Option<String> {
         let m365 = |k: &settings::AccountKind| matches!(k, settings::AccountKind::Microsoft);
-        if m365(&self.kind_of(&self.active_id)) {
+        // an unused first account has no session, it can open nothing
+        if m365(&self.kind_of(&self.active_id)) && !self.hidden_account(&self.active_id) {
             return Some(self.active_id.clone());
         }
         self.others
             .iter()
-            .find(|o| m365(&o.kind))
+            .find(|o| m365(&o.kind) && !self.hidden_account(&o.id))
             .map(|o| o.id.clone())
     }
 
@@ -982,6 +988,9 @@ impl Shell {
         // the mail tabs are of the old account, they go
         self.mail_tabs.clear();
         self.dir_cards = Default::default();
+        // categories are per mailbox (an imap one has its own list), the first sync of
+        // the new one loads them again
+        self.categories.clear();
         // a mail in the undo send window keeps waiting: it knows its own account and
         // goes out trough that one, also after the switch
         let mut next = self.others.remove(i);
@@ -1089,7 +1098,14 @@ impl Shell {
             return;
         }
         if id == self.active_id {
-            self.switch_account(PRIMARY, cx);
+            // the next account that is in use, not always the first: with only imap
+            // accounts that one is the hidden empty microsoft one
+            let next = self
+                .ordered_accounts()
+                .into_iter()
+                .find(|a| *a != id)
+                .unwrap_or_else(|| PRIMARY.to_owned());
+            self.switch_account(&next, cx);
         }
         if let Some(i) = self.others.iter().position(|o| o.id == id)
             && let Some(o) = self.others.get_mut(i)
@@ -1240,7 +1256,7 @@ impl Shell {
             Button::new("cancel-account")
                 .label("Remove this account")
                 .small()
-                .danger()
+                .danger().outline()
                 .tooltip("Stop the sign-in and remove this account again")
                 .on_click(cx.listener(|this, _, _, cx| this.ask_remove_active(cx)))
         })
