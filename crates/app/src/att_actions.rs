@@ -60,6 +60,12 @@ impl Shell {
             cx.defer(|cx| done(Err("Open this file from the .pst with Open".into()), cx));
             return;
         }
+        // a file of an .eml comes out of the .eml itself
+        if crate::eml_open::is_eml(&mid) {
+            let r = self.eml_part(&mid, &info.id).map(|(_, b)| b);
+            cx.defer(move |cx| done(r, cx));
+            return;
+        }
         let Some(h) = self.handle.clone().filter(|_| !self.demo) else {
             cx.defer(|cx| done(Err("Sign in first, the file is not on this computer".into()), cx));
             return;

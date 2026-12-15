@@ -268,6 +268,13 @@ pub struct Shell {
     pub others: Vec<crate::accounts::AccountRt>,
     /// in the combined inbox: which account a mail is from
     pub mail_owner: std::collections::HashMap<String, String>,
+    /// .eml files open in a mail window, for their attachments (eml_open.rs)
+    pub emls: Vec<(String, std::sync::Arc<Vec<u8>>)>,
+    pub eml_seq: u64,
+    /// an .eml that came while the app was locked
+    pub eml_waits: Option<std::path::PathBuf>,
+    /// is kopermail the program for .eml files, None: not asked yet
+    pub eml_default: Option<bool>,
     /// mail id to its meeting and sender check, asked once per mail, see invite.rs
     pub invites: std::collections::HashMap<String, mail::extras::MailExtras>,
     /// mails whose read receipt was answered (sent or not), see receipt.rs
@@ -725,6 +732,10 @@ impl Shell {
             active_id: crate::accounts::PRIMARY.to_owned(),
             others: Vec::new(),
             mail_owner: Default::default(),
+            emls: Vec::new(),
+            eml_seq: 0,
+            eml_waits: None,
+            eml_default: None,
             invites: Default::default(),
             receipts_done: Default::default(),
             compose_tabs: Vec::new(),

@@ -78,6 +78,8 @@ pub struct MailWindow {
     files_open: bool,
     /// the picture viewer and where the pictures of the mail are
     pics: pics::Pics,
+    /// an .eml: its pictures in the text as (cid, data url), from the file not a server
+    eml_inline: Vec<(String, String)>,
 }
 
 #[derive(Default)]
@@ -197,11 +199,13 @@ impl MailWindow {
         let (cell, browser, handle) = (
             self.renderer.clone(),
             self.browser.clone(),
-            self.handle.clone(),
+            // an .eml is on no server, its pictures are in eml_inline
+            self.handle.clone().filter(|_| !crate::eml_open::is_eml(&self.msg.id)),
         );
+        let eml_inline = self.eml_inline.clone();
         let task = self.rt.spawn(async move {
             let html = body.html.as_deref();
-            let mut inline = Vec::new();
+            let mut inline = eml_inline;
             if let (Some(h), Some(api)) = (html, handle.as_ref())
                 && h.to_ascii_lowercase().contains("cid:")
             {
@@ -259,6 +263,11 @@ impl MailWindow {
         close: bool,
     ) -> gpui::AnyElement {
         let mid = self.msg.id.clone();
+        // a mail from an .eml file is on no server: reply, move, delete have nothing to work on
+        if crate::eml_open::is_eml(&mid) {
+            use gpui_kit::component::Disableable as _;
+            return ribbon::button(id, icon, label).disabled(true).into_any_element();
+        }
         ribbon::button(id, icon, label)
             .on_click(cx.listener(move |w, _, window, cx| {
                 let mid = mid.clone();
@@ -861,6 +870,17 @@ impl Shell {
         if msg.is_draft {
             return self.open_draft(id, cx);
         }
+        self.show_mail_window(msg, None, cx);
+    }
+
+    /// The window for one mail. `preset` is a mail that is not on a server (an .eml
+    /// file): its body and files are given, nothing is fetched.
+    pub(crate) fn show_mail_window(
+        &mut self,
+        msg: MessageSummary,
+        preset: Option<crate::eml_open::Preset>,
+        cx: &mut Context<Self>,
+    ) {
         let title: SharedString = if msg.subject.is_empty() {
             "(no subject)".into()
         } else {
@@ -895,6 +915,7 @@ impl Shell {
             people_fit: Default::default(),
             files_open: false,
             pics: Default::default(),
+            eml_inline: Vec::new(),
         };
         let bounds = Bounds::centered(None, size(px(980.), px(820.)), cx);
         // our own title bar like the main window and the compose window
@@ -919,7 +940,21 @@ impl Shell {
                 let e: Entity<MailWindow> = cx.new(|cx| {
                     let mut w = w;
                     w.focus = Some(handle);
-                    w.load(store, cx);
+                    match preset {
+                        Some(pre) => {
+                            w.attachments = pre.files.into_iter().filter(|a| !a.inline).collect();
+                            w.body = Some(pre.body);
+                            w.eml_inline = pre.inline;
+                            // the bytes of the .eml stay as long as this window is open
+                            let id = w.msg.id.clone();
+                            cx.on_release(move |w: &mut MailWindow, cx| {
+                                let _ = w.shell.update(cx, |s, _| s.emls.retain(|(i, _)| *i != id));
+                            })
+                            .detach();
+                            w.draw(cx);
+                        }
+                        None => w.load(store, cx),
+                    }
                     // the main window state changes (a saved file), this window shows it
                     if let Some(shell) = w.shell.upgrade() {
                         w._watch = Some(cx.observe(&shell, |_, _, cx| cx.notify()));

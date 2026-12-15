@@ -35,6 +35,22 @@ use backend::Backend;
 pub use conn::{Account, valid_host};
 pub use draft::mime_from_fields;
 
+/// An .eml file for the reader of the app: (list row, the whole mail, its attachments),
+/// shaped like the web api gives them. None when the bytes are no mail.
+pub fn read_eml(id: &str, raw: &[u8]) -> Option<(serde_json::Value, serde_json::Value, serde_json::Value)> {
+    let full = convert::full(id, raw)?;
+    let ts = convert::mail_date(raw).unwrap_or(0);
+    let flags = convert::Flags { seen: true, ..Default::default() };
+    let size = u32::try_from(raw.len()).ok();
+    let row = convert::summary(id, "eml", raw, &flags, ts, size);
+    Some((row, full, convert::attachment_list(raw)))
+}
+
+/// One attachment of an .eml with its bytes (base64 in ContentBytes).
+pub fn eml_attachment(raw: &[u8], aid: &str) -> Option<serde_json::Value> {
+    convert::attachment_one(raw, aid)
+}
+
 /// A whole mime mail as the json the mail code reads for an opened mail (to show a PGP
 /// mail after it was opened).
 pub fn message_json(id: &str, raw: &[u8]) -> Option<Value> {

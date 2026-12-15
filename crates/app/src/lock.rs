@@ -403,6 +403,9 @@ impl Shell {
         };
         tracing::info!("unlocked");
         self.open_waiting_mailto(cx);
+        if let Some(path) = self.eml_waits.take() {
+            self.open_eml_path(path, cx);
+        }
         cx.refresh_windows();
         cx.notify();
     }

@@ -120,8 +120,15 @@ impl Shell {
         for (i, view) in self.compose_tabs.iter().enumerate() {
             let title = view.read(cx).tab_title(cx);
             let close = view.clone();
+            let target = view.downgrade();
+            let lit = p.selected;
             bar = bar.child(
                 tab(("compose-tab", i), self.compose_active == Some(i), p)
+                    // a mail dragged on the tab is attached to that mail, like outlook
+                    .drag_over::<crate::views::drag::DraggedMails>(move |s, _, _, _| s.bg(lit))
+                    .on_drop(cx.listener(move |this, d: &crate::views::drag::DraggedMails, _, cx| {
+                        this.attach_mails(&d.ids, target.clone(), cx);
+                    }))
                     .child(div().flex_none().child(IconName::SquarePen))
                     .child(div().truncate().child(SharedString::from(title)))
                     .child(

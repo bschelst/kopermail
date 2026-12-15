@@ -1618,6 +1618,22 @@ impl ComposeView {
         self.start_uploads(paths, cx);
     }
 
+    /// Files made somewhere else (dragged mails as .eml), same checks as picked ones.
+    pub(crate) fn attach_paths(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        self.add_files(paths, cx);
+    }
+
+    /// Mails dragged on this mail: the shell gets them and gives them back as files.
+    pub(crate) fn drop_mails(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        let Some(shell) = self.shell.upgrade() else {
+            return;
+        };
+        let me = cx.entity().downgrade();
+        let ids = ids.to_vec();
+        // later, never inside a update of this view (the shell may read it)
+        cx.defer(move |cx| shell.update(cx, |s, cx| s.attach_mails(&ids, me, cx)));
+    }
+
     /// Files on the server draft that are not one of our local files.
     fn existing_attachments(&self) -> impl Iterator<Item = &mail::UploadedAttachment> {
         let local: Vec<(String, u64)> = self
@@ -2330,6 +2346,13 @@ impl ComposeView {
             .drag_over::<gpui::ExternalPaths>(|s, _, _, cx| s.bg(theme::palette(cx).selected))
             .on_drop(cx.listener(|v, paths: &gpui::ExternalPaths, _, cx| {
                 v.add_files(paths.paths().to_vec(), cx);
+            }))
+            // mails from the list come in as .eml, the shell fetches them
+            .drag_over::<crate::views::drag::DraggedMails>(|s, _, _, cx| {
+                s.bg(theme::palette(cx).selected)
+            })
+            .on_drop(cx.listener(|v, d: &crate::views::drag::DraggedMails, _, cx| {
+                v.drop_mails(&d.ids, cx);
             }))
             // a window of its own: the quick buttons and the title on top, like outlook
             .children(strip)

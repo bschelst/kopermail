@@ -549,6 +549,10 @@ impl Shell {
             self.pst_attachment(mid, info.id, false, cx);
             return;
         }
+        if crate::eml_open::is_eml(&mid) {
+            self.eml_attachment(mid, info, false, cx);
+            return;
+        }
         let dir = self.download_dir();
         let name = info.name.clone();
         let key = saved_key(&mid, &info.id);
@@ -587,6 +591,10 @@ impl Shell {
         info: AttachmentInfo,
         cx: &mut Context<Self>,
     ) {
+        if crate::eml_open::is_eml(&mid) {
+            self.eml_attachment(mid, info, true, cx);
+            return;
+        }
         // an attached mail has no file name with an extension, it is no program:
         // it is fetched as a .eml and opened like that
         if info.is_item && !mid.starts_with(pstmail::FOLDER_PREFIX) {
@@ -635,29 +643,18 @@ impl Shell {
         );
     }
 
-    /// An attached mail: its MIME from the server, written as "<subject>.eml" in the
-    /// cache folder and opened with the mail program of the system.
+    /// An attached mail: its MIME from the server, shown in a mail window of Kopermail
+    /// (no outside program needed, there was none for .eml on some systems).
     fn open_attached_item(&mut self, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
-        let dir = match settings::project_dirs() {
-            Ok(d) => d.cache_dir().join("attachments"),
-            Err(e) => {
-                self.notice = Some(format!("Cannot open: {e}"));
-                return;
-            }
-        };
-        let name = crate::compose::eml_file_name(&info.name);
         self.notice = Some(format!("Opening {}...", info.name));
         cx.notify();
+        let name = crate::compose::eml_file_name(&info.name);
         self.server(
             "Opening the attached mail",
-            move |h| async move {
-                let mime = mail::attachments::item_mime(&h, &mid, &info).await?;
-                tokio::task::spawn_blocking(move || mail::attachments::save_to(&dir, &name, mime.as_bytes()))
-                    .await?
-            },
-            |shell, path: PathBuf, cx| {
+            move |h| async move { mail::attachments::item_mime(&h, &mid, &info).await },
+            move |shell, mime: String, cx| {
                 shell.notice = None;
-                cx.open_with_system(&path);
+                shell.open_eml_bytes(name, mime.into_bytes(), cx);
             },
             cx,
         );

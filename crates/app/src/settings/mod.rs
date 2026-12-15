@@ -6,6 +6,7 @@
 
 mod account_picker;
 mod applies;
+mod eml_row;
 mod browser;
 mod gateway_client;
 mod gateway_page;
@@ -657,6 +658,7 @@ impl Shell {
             }
             Section::Shortcuts => self.open_shortcuts(window, cx),
             Section::Gateway => self.open_gateway_settings(window, cx),
+            Section::General => self.check_eml_default(cx),
             _ => {}
         }
     }

@@ -45,6 +45,11 @@ fn s(v: &Value, k: &str) -> String {
         .collect()
 }
 
+/// The list in the shape of the web api, also from an .eml (imapmail::read_eml).
+pub fn parse_attachment_list(v: &Value) -> Vec<AttachmentInfo> {
+    parse_list(v)
+}
+
 pub(crate) fn parse_list(v: &Value) -> Vec<AttachmentInfo> {
     let Some(items) = field(v, "value").and_then(Value::as_array) else {
         return Vec::new();

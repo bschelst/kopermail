@@ -83,6 +83,7 @@ mod ignore_conversation;
 mod imap_push;
 mod sender_safety;
 mod local_rules;
+mod eml_open;
 mod mailto;
 mod note_buttons;
 mod note_icon;
@@ -94,6 +95,7 @@ mod rules_run;
 mod link;
 mod lock;
 mod lock_pattern;
+mod mail_attach;
 mod mail_ops;
 mod folder_look;
 mod mailbox_storage;
@@ -777,7 +779,10 @@ fn listen_mailto(shell: &gpui::Entity<Shell>, cx: &mut App) {
         while let Some(link) = links.recv().await {
             cx.update(|cx| {
                 show_main_window(&shell, cx);
-                shell.update(cx, |s, cx| s.open_mailto(&link, cx));
+                shell.update(cx, |s, cx| match eml_open::path_of_link(&link) {
+                    Some(path) => s.open_eml_path(path, cx),
+                    None => s.open_mailto(&link, cx),
+                });
             });
         }
     })
@@ -856,6 +861,13 @@ fn main() -> Result<()> {
     let mailto = mailto::from_args(std::env::args());
     if let Some(link) = mailto.as_deref().filter(|_| !demo)
         && mailto::hand_over(link)
+    {
+        return Ok(());
+    }
+    // an .eml from the file manager: the same way to a running copy
+    let eml = eml_open::from_args(std::env::args());
+    if let Some(path) = eml.as_deref().filter(|_| !demo)
+        && mailto::hand_over(&eml_open::link_of(path))
     {
         return Ok(());
     }
@@ -1041,6 +1053,9 @@ fn main() -> Result<()> {
             }
             if let Some(link) = mailto.clone() {
                 shell.update(cx, |s, cx| s.open_mailto(&link, cx));
+            }
+            if let Some(path) = eml.clone() {
+                shell.update(cx, |s, cx| s.open_eml_path(path, cx));
             }
             cx.on_window_closed(|cx, _| {
                 // closed to the tray: the app goes on, Quit is in the tray menu

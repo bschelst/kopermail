@@ -213,7 +213,10 @@ fn read_link(s: &mut std::os::unix::net::UnixStream) -> Option<String> {
     s.set_write_timeout(Some(WAIT)).ok()?;
     let mut text = String::new();
     s.take(MAX_LINK as u64 + 1).read_to_string(&mut text).ok()?;
-    parse(&text)?;
+    // a mailto link, or an .eml file the desktop gave to a second copy
+    if parse(&text).is_none() && crate::eml_open::path_of_link(&text).is_none() {
+        return None;
+    }
     s.write_all(b"ok").ok()?;
     Some(text)
 }

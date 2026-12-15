@@ -246,8 +246,15 @@ impl Shell {
                 None => mine.push(c),
             }
         }
+        let had_others = !others.is_empty();
         for (owner, list) in others {
             self.send_changes_for(owner, what, list, |_, _, _| {}, cx);
+        }
+        // all for other accounts: the caller still gets its call back (next mail
+        // selected and the like), else it waited for nothing
+        if mine.is_empty() && had_others {
+            then(self, Sent::default(), cx);
+            return;
         }
         let account = self.active_id.clone();
         self.send_changes_for(account, what, mine, then, cx);

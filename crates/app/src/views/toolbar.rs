@@ -221,6 +221,11 @@ impl Shell {
                 })
                 .separator()
                 .item(
+                    PopupMenuItem::new("Open saved mail (.eml)...")
+                        .icon(IconName::Mail)
+                        .on_click(act(|s, cx| s.pick_eml(cx))),
+                )
+                .item(
                     PopupMenuItem::new("Open Outlook data file (.pst)...")
                         .icon(IconName::FolderOpen)
                         .on_click(act(|s, cx| s.open_pst_dialog(cx))),
