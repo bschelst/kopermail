@@ -125,7 +125,7 @@ fn defaults_are_the_keys_of_before() {
         .iter()
         .filter(|c| c.masked_in_popup)
         .flat_map(|c| keys::keys_of(&none, c))
-        .filter(|k| k != "ctrl-k")
+        .filter(|k| *k != secondary("k"))
         .collect();
     assert_eq!(muted, POPUP_BEFORE.iter().map(|k| canon(k)).collect());
 }
@@ -212,8 +212,8 @@ fn conflicts_in_the_same_context_only() {
     let none = Shortcuts::new();
     let ids = |v: Vec<&super::registry::Command>| v.iter().map(|c| c.id).collect::<Vec<_>>();
     assert_eq!(ids(keys::conflicts(&none, "mail.archive", "ctrl-r")), vec!["mail.reply"]);
-    // secondary-c is ctrl-c here
-    assert_eq!(ids(keys::conflicts(&none, "mail.print", "ctrl-c")), vec!["mail.copy_text"]);
+    // secondary-c is ctrl-c, on a mac cmd-c
+    assert_eq!(ids(keys::conflicts(&none, "mail.print", &secondary("c"))), vec!["mail.copy_text"]);
     // the editor has ctrl-b, the mail list not: no clash
     assert!(keys::conflicts(&none, "mail.reply", "ctrl-b").is_empty());
     // its own key is no clash
@@ -251,4 +251,10 @@ fn keycaps_read_well() {
         super::with_hint("Mark as read", &Shortcuts::new(), "mail.toggle_read"),
         "Mark as read (Ctrl+Q)"
     );
+}
+
+/// the key with "secondary": cmd on a mac, ctrl on the others (like gpui does)
+fn secondary(key: &str) -> String {
+    let m = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+    format!("{m}-{key}")
 }

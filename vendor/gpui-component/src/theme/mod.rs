@@ -327,8 +327,16 @@ impl Theme {
         let fonts_changed =
             (&theme.font_family, &theme.mono_font_family) != (&fonts_before.0, &fonts_before.1);
         if mode_changed || reload_mode || fonts_changed {
-            system_font::resolve_default_font(cx);
-            mono_font::resolve_default_mono_font(cx);
+            // the probes need the names of all fonts, and the scan of the system fonts
+            // runs on a own thread at start: after this update, so the start (the
+            // window opening) does not wait on it. Till then gpui draws the system
+            // font through its fallback, the same family the probe names
+            cx.defer(|cx| {
+                system_font::resolve_default_font(cx);
+                mono_font::resolve_default_mono_font(cx);
+                Self::sync_base(cx);
+                cx.refresh_windows();
+            });
         }
         Self::sync_base(cx);
         cx.refresh_windows();

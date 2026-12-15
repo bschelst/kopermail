@@ -591,10 +591,9 @@ impl ComposeView {
                     .when(busy, |d| d.text_color(p.accent))
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .child(match when {
-                        // a turning wheel while it goes, so you see it is busy
-                        _ if busy => gpui_kit::component::spinner::Spinner::new()
-                            .color(p.accent)
-                            .into_any_element(),
+                        // the same plane as always, it breathes while it goes: a wheel of
+                        // a other size made the button jump and looked out of place
+                        _ if busy => sending_plane(),
                         Some(w) => h_flex()
                             .gap_0p5()
                             .items_center()
@@ -607,14 +606,15 @@ impl ComposeView {
                             .child(IconName::Send)
                             .into_any_element(),
                     })
-                    .child(if busy { "Sending…" } else { "Send" })
+                    // "Sending…" did not fit in the 60 px
+                    .child(if busy { "Sending" } else { "Send" })
                     .on_click(cx.listener(move |v, _, window, cx| {
                         if !v.sending && !v.send_waiting() {
                             v.send(window, cx);
                         }
                     })),
             )
-            .child(
+            .when(!busy, |d| d.child(
                 div().absolute().bottom(px(1.)).right(px(1.)).child(
                     Button::new("send-later")
                         .icon(IconName::ChevronDown)
@@ -628,7 +628,7 @@ impl ComposeView {
                             super::bar::send_later_menu(menu, &this, later)
                         }),
                 ),
-            )
+            ))
             .into_any_element()
     }
 
@@ -721,6 +721,24 @@ impl ComposeView {
                     }),
             )
     }
+}
+
+
+/// The send icon that fades in and out while the mail goes out.
+fn sending_plane() -> AnyElement {
+    use gpui::{Animation, AnimationExt as _};
+    div()
+        .text_size(px(20.))
+        .child(IconName::Send)
+        .with_animation(
+            "send-busy",
+            Animation::new(std::time::Duration::from_millis(1200))
+                .repeat()
+                .with_easing(gpui::pulsating_between(0.35, 1.0))
+                .with_max_fps(30.),
+            |d, a| d.opacity(a),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]

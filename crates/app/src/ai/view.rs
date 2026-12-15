@@ -11,6 +11,7 @@ use gpui::{
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, h_flex, v_flex};
 
 use super::AiTask;
@@ -637,11 +638,17 @@ impl Shell {
                 // only this part scrolls: the header (title, close, the handle to move a
                 // floating card) stays in view with a long answer
                 .child(
-                    v_flex()
-                        .id("ai-body")
+                    // the bar shows there is more under the edge
+                    div()
+                        .relative()
                         .flex_1()
                         .min_h_0()
+                        .child(
+                    v_flex()
+                        .id("ai-body")
+                        .size_full()
                         .overflow_y_scroll()
+                        .track_scroll(&self.ai.scroll)
                         .gap_3()
                 .child(if on_calendar {
                     h_flex()
@@ -839,6 +846,8 @@ impl Shell {
                                 }),
                         )
                 }))
+                )
+                .vertical_scrollbar(&self.ai.scroll),
                 )
                 .into_any_element(),
         )

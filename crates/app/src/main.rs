@@ -991,6 +991,7 @@ fn main() -> Result<()> {
 
     let mut boot = Some((settings, paths, store, cache_info, rt));
     let application = Application::with_platform(gpui_kit::platform::current_platform(false));
+    perf::step("platform");
     // macOS gives files and mail links of Finder or other programs as a event, not
     // as arguments; also at the start. They wait here till the window is there
     let (os_tx, os_rx) = tokio::sync::mpsc::channel::<String>(16);
@@ -1015,7 +1016,9 @@ fn main() -> Result<()> {
             let Some((settings, paths, store, cache_info, rt)) = boot.take() else {
                 return;
             };
+            perf::step("run");
             gpui_kit::init(cx);
+            perf::step("kit");
             // the kit follows "hide scroll bars automaticaly" of windows 11 (on by default):
             // then a bar only came while scrolling, a long page looked like it had no more.
             // On hover, as on linux, on every system
@@ -1023,17 +1026,24 @@ fn main() -> Result<()> {
                 gpui_kit::component::scroll::ScrollbarMode::Hover,
                 cx,
             );
-            emoji_look::apply_at_start(settings.appearance.emoji, cx);
             // every key is timed to the frame that shows it, bound keys too
             cx.intercept_keystrokes(|_, _, _| perf::mark("key")).detach();
             // all own keys, after the kit made its ones
             keymap::init(&settings.shortcuts, cx);
+            perf::step("keys");
             let options = main_window_options(cx, settings.appearance.system_title_bar);
             perf::step("app up");
             let opened = gpui_kit::open_window(options, cx, move |window, cx| {
                 perf::step("window up");
+                // the emoji font, before any text is laid out. Not earlier: it needs the
+                // names of all fonts, the scan of those runs while the window opens
+                emoji_look::apply_at_start(settings.appearance.emoji, cx);
+                perf::step("emoji");
                 theme::apply(&settings.appearance, window.appearance(), cx);
-                cx.new(|cx| Shell::new(settings, paths, store, cache_info, rt, demo, window, cx))
+                perf::step("theme");
+                let shell = cx.new(|cx| Shell::new(settings, paths, store, cache_info, rt, demo, window, cx));
+                perf::step("shell made");
+                shell
             });
             perf::step("window made");
             let shell = match opened {

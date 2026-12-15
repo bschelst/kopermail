@@ -12,16 +12,87 @@ use gpui::{
 };
 
 use itertools::Itertools;
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use smallvec::SmallVec;
-use std::{borrow::Cow, ops::Range, sync::Arc};
+use std::{
+    borrow::Cow,
+    ops::Range,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 use swash::{
     scale::{Render, ScaleContext, Source, StrikeWith},
     zeno::{Format, Vector},
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-pub struct CosmicTextSystem(RwLock<CosmicTextSystemState>);
+pub struct CosmicTextSystem(Fonts);
+
+/// The state plus the scan of the system fonts, that runs on a own thread from the start.
+/// Reading 2000+ font files (and fc-match) took 100 ms and more on the main thread before
+/// the window was even there. Now the first text waits for it, the window opens meanwhile
+struct Fonts {
+    state: RwLock<CosmicTextSystemState>,
+    scan: Mutex<Option<Scan>>,
+    /// the scan is taken in: after that no lock on every glyph call
+    done: AtomicBool,
+}
+
+/// a scan that is not taken in yet
+struct Scan {
+    thread: Option<std::thread::JoinHandle<(FontSystem, String)>>,
+    /// the ui font when the desktop one is not there, also for a scan that failed
+    fixed: String,
+    /// fonts of the app that came before the scan, they go in after it (order counts:
+    /// add_fonts drops installed faces of the same family)
+    fonts: Vec<Cow<'static, [u8]>>,
+}
+
+impl Fonts {
+    /// takes the scan in when it is still out, waits for it when needed
+    fn ready(&self) {
+        if self.done.load(Ordering::Acquire) {
+            return;
+        }
+        let mut scan = self.scan.lock();
+        let Some(Scan { thread, fixed, fonts }) = scan.take() else {
+            return;
+        };
+        let (font_system, fallback) = thread
+            .and_then(|t| t.join().ok())
+            .unwrap_or_else(|| scan_system_fonts(&fixed));
+        let mut state = self.state.write();
+        state.font_system = font_system;
+        state.system_font_fallback = fallback;
+        if !fonts.is_empty()
+            && let Err(err) = state.add_fonts(fonts)
+        {
+            log::error!("fonts of the app not loaded: {err:#}");
+        }
+        drop(state);
+        // still under the scan lock: a add_fonts that waits sees None after this
+        self.done.store(true, Ordering::Release);
+    }
+
+    fn read(&self) -> RwLockReadGuard<'_, CosmicTextSystemState> {
+        self.ready();
+        self.state.read()
+    }
+
+    fn write(&self) -> RwLockWriteGuard<'_, CosmicTextSystemState> {
+        self.ready();
+        self.state.write()
+    }
+}
+
+/// all fonts of the system and the ui font of the desktop, the slow part of the start
+fn scan_system_fonts(fixed: &str) -> (FontSystem, String) {
+    let font_system = FontSystem::new();
+    let fallback = desktop_family(font_system.db(), fixed);
+    (font_system, fallback)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct FontKey {
@@ -131,10 +202,18 @@ impl CosmicTextSystem {
     }
 
     pub fn new(system_font_fallback: &str) -> Self {
-        let font_system = FontSystem::new();
-        let system_font_fallback = desktop_family(font_system.db(), system_font_fallback);
-
-        Self(RwLock::new(CosmicTextSystemState {
+        let fixed = system_font_fallback.to_owned();
+        let thread = std::thread::Builder::new()
+            .name("font scan".into())
+            .spawn({
+                let fixed = fixed.clone();
+                move || scan_system_fonts(&fixed)
+            })
+            .ok();
+        // empty till the scan is taken in, at the first text
+        let font_system =
+            FontSystem::new_with_locale_and_db("en-US".into(), cosmic_text::fontdb::Database::new());
+        let state = CosmicTextSystemState {
             font_system,
             scratch: ShapeBuffer::default(),
             swash_scale_context: ScaleContext::new(),
@@ -142,10 +221,15 @@ impl CosmicTextSystem {
             loaded_fonts: Vec::new(),
             loaded_font_ids_by_key: HashMap::default(),
             font_ids_by_family_cache: HashMap::default(),
-            system_font_fallback,
+            system_font_fallback: fixed.clone(),
             missing_glyph_sink: None,
             emoji_font: None,
-        }))
+        };
+        Self(Fonts {
+            state: RwLock::new(state),
+            scan: Mutex::new(Some(Scan { thread, fixed, fonts: Vec::new() })),
+            done: AtomicBool::new(false),
+        })
     }
 
     pub fn new_without_system_fonts(system_font_fallback: &str) -> Self {
@@ -154,7 +238,7 @@ impl CosmicTextSystem {
             cosmic_text::fontdb::Database::new(),
         );
 
-        Self(RwLock::new(CosmicTextSystemState {
+        let state = CosmicTextSystemState {
             font_system,
             scratch: ShapeBuffer::default(),
             swash_scale_context: ScaleContext::new(),
@@ -165,7 +249,12 @@ impl CosmicTextSystem {
             system_font_fallback: system_font_fallback.to_string(),
             missing_glyph_sink: None,
             emoji_font: None,
-        }))
+        };
+        Self(Fonts {
+            state: RwLock::new(state),
+            scan: Mutex::new(None),
+            done: AtomicBool::new(true),
+        })
     }
 }
 
@@ -222,11 +311,17 @@ mod desktop_family_tests {
 
 impl PlatformTextSystem for CosmicTextSystem {
     fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
-        self.0.write().add_fonts(fonts)
+        // the scan still runs: wait in line, do not hold the start up for it
+        if let Some(scan) = self.0.scan.lock().as_mut() {
+            scan.fonts.extend(fonts);
+            return Ok(());
+        }
+        self.0.state.write().add_fonts(fonts)
     }
 
     fn set_missing_glyph_sink(&self, sink: Option<Arc<dyn MissingGlyphSink>>) {
-        self.0.write().missing_glyph_sink = sink;
+        // needs no fonts, so no waiting for the scan
+        self.0.state.write().missing_glyph_sink = sink;
     }
 
     fn all_font_names(&self) -> Vec<String> {

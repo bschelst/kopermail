@@ -22,6 +22,8 @@ thread_local! {
     /// the input waiting for its frame: what it was and when
     static PENDING: RefCell<Option<(String, Instant)>> = const { RefCell::new(None) };
     static FIRST_DONE: RefCell<bool> = const { RefCell::new(false) };
+    /// the start steps that are logged already, each only the first time
+    static ONCE: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Called first thing in main, the start time of the first frame.
@@ -33,6 +35,21 @@ pub fn start() {
 pub fn step(what: &str) {
     if let Some(s) = START.get() {
         tracing::info!(target: "perf", "start: {what} at {} ms", s.elapsed().as_millis());
+    }
+}
+
+/// A step that comes every frame, logged only the first time (the first render).
+pub fn once(what: &'static str) {
+    let new = ONCE.with(|o| {
+        let mut o = o.borrow_mut();
+        let new = !o.contains(&what);
+        if new {
+            o.push(what);
+        }
+        new
+    });
+    if new {
+        step(what);
     }
 }
 
@@ -76,7 +93,7 @@ fn log(what: &str, ms: u128) {
 
 /// An empty element put last in a window: its paint is the end of the frame.
 pub fn probe() -> impl IntoElement {
-    canvas(|_, _, _| (), |_, _, _, _| frame_done(Instant::now()))
+    canvas(|_, _, _| once("layout done"), |_, _, _, _| frame_done(Instant::now()))
         .absolute()
         .size_0()
 }

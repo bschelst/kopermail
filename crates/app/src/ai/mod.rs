@@ -132,6 +132,8 @@ pub struct AiState {
     pub lang_note: Option<String>,
     /// the "Other language..." popup in the panel
     pub lang_pick: Option<(Entity<crate::langs::picker::LangPicker>, gpui::Subscription)>,
+    /// the body of the panel scrolls, for its bar
+    pub scroll: gpui::ScrollHandle,
 }
 
 pub use agents::assist::{MAX_MAIL_CHARS, key_name, mail_prompt};

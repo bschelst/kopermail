@@ -12,6 +12,7 @@ use gpui::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 
 use super::ComposeView;
@@ -111,6 +112,8 @@ pub struct ComposeAi {
     pub layout: Option<LayoutJob>,
     /// the "Other language..." popup
     pub lang_pick: Option<(gpui::Entity<crate::langs::picker::LangPicker>, gpui::Subscription)>,
+    /// the panel scrolls, for its bar
+    scroll: gpui::ScrollHandle,
 }
 
 pub struct LayoutJob {
@@ -584,15 +587,11 @@ impl ComposeView {
         let busy = self.ai.busy;
         let mut panel = v_flex()
             .id("compose-ai")
-            .w(px(300.))
-            .flex_none()
-            .h_full()
+            .size_full()
             .overflow_y_scroll()
+            .track_scroll(&self.ai.scroll)
             .p_3()
             .gap_3()
-            .bg(p.surface)
-            .border_l_1()
-            .border_color(p.border)
             .child(
                 h_flex()
                     .items_center()
@@ -754,7 +753,20 @@ impl ComposeView {
                         .child("Check the text before you send it."),
                 );
         }
-        Some(panel.into_any_element())
+        // a long answer goes under the edge, the bar shows there is more
+        Some(
+            div()
+                .relative()
+                .w(px(300.))
+                .flex_none()
+                .h_full()
+                .bg(p.surface)
+                .border_l_1()
+                .border_color(p.border)
+                .child(panel)
+                .vertical_scrollbar(&self.ai.scroll)
+                .into_any_element(),
+        )
     }
 }
 

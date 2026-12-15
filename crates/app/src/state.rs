@@ -862,7 +862,9 @@ impl Shell {
         };
         shell.photos.set_off(!shell.settings.general.show_photos);
         shell.header_image = settings_header_image(&shell.settings);
+        crate::perf::step("shell fields");
         shell.reload_from_store();
+        crate::perf::step("reload from store");
         // keyboard shortcuts work from the start, without a click first
         window.focus(&shell.focus, cx);
         if shell.settings.mcp.enabled {
@@ -871,6 +873,7 @@ impl Shell {
         shell.start_renderer_upkeep();
         shell.start_image_sweep(cx);
         shell.start_link();
+        crate::perf::step("shell side jobs");
         shell
     }
 

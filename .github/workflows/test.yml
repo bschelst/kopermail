@@ -115,7 +115,9 @@ jobs:
 
       # a look at the real thing without a mac: the demo starts (no account, no real
       # settings), it must stay up, and a screenshot shows the window and the menu bar
+      # also when a test failed: the picture is the only look at a mac we have
       - name: Start the demo and take a screenshot
+        if: success() || failure()
         run: |
           cargo build -p app
           ./target/debug/kopermail --demo > mac-demo.log 2>&1 &

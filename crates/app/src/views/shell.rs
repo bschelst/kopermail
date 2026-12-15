@@ -1105,6 +1105,7 @@ pub(crate) fn account_page(kind: &settings::AccountKind) -> Option<&'static str>
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::perf::once("render start");
         // a search line of the AI waits for the window to go in the box
         self.apply_search_ai(window, cx);
         if self.lock.locked {
@@ -1130,7 +1131,11 @@ impl Render for Shell {
             .on_key_down(cx.listener(|this, _: &gpui::KeyDownEvent, _, _| this.touch()))
             // timed from the key or click to the frame that shows it
             .capture_any_mouse_down(|_, _, _| crate::perf::mark("click"))
-            .child(self.render_main(window, cx))
+            .child({
+                let main = self.render_main(window, cx);
+                crate::perf::once("render built");
+                main
+            })
             .child(self.pane_drag_layer(cx))
             .child(crate::perf::probe())
             .into_any_element()

@@ -345,7 +345,13 @@ mod tests {
         assert!(eml_path_ok(&f));
         assert!(!eml_path_ok(Path::new("relative.eml")));
         assert!(!eml_path_ok(&dir.path().join("missing.eml")));
-        let uri = format!("file://{}", f.display().to_string().replace(' ', "%20"));
+        let shown = f.display().to_string().replace(' ', "%20");
+        // windows: file:///C:/Users/..., the others file:///tmp/...
+        let uri = if cfg!(windows) {
+            format!("file:///{}", shown.replace('\\', "/"))
+        } else {
+            format!("file://{shown}")
+        };
         assert_eq!(from_args(["kopermail".into(), "--demo".into(), uri].into_iter()), Some(f.clone()));
         assert_eq!(path_of_link(&link_of(&f)), Some(f));
         assert_eq!(path_of_link("mailto:x@example.com"), None);

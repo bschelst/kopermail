@@ -17,3 +17,4 @@ Upstream: crates.io `gpui-component 0.7.1`. Wired in via `[patch.crates-io]` in 
 | `src/message_scroller.rs` | `wheel_mask(bool)` builder, default on; off skips the `ScrollableMask` child | the mask scrolls the list in the capture phase, so an editor inside a row (channel thread reply) never got the wheel |
 | `src/message_scroller.rs` | `MessageScrollerState::item_bounds(index)` | the typing bubble sits right under the last row and sticks above the composer once that row scrolls away |
 | `src/title_bar.rs` | no `TITLE_BAR_LEFT_PADDING` in fullscreen on macOS | macOS hides the traffic lights in fullscreen, the 80px inset left an empty gap before the title bar content |
+| `src/theme/mod.rs` | `Theme::change` runs the default font probes (`resolve_default_font`, `resolve_default_mono_font`) in a `cx.defer` | they need all font names, which wait for the system font scan (own thread in gpui-pre-wgpu); at init that held the start up before the window opened |
