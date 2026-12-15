@@ -105,10 +105,9 @@ fn ov(pairs: &[(&str, &[&str])]) -> Shortcuts {
 
 #[test]
 fn defaults_are_the_keys_of_before() {
-    let none = Shortcuts::new();
     let now: BTreeSet<(String, &str, &str)> = COMMANDS
         .iter()
-        .flat_map(|c| keys::keys_of(&none, c).into_iter().map(move |k| (k, c.context, c.id)))
+        .flat_map(|c| c.defaults.iter().map(move |k| (canon(k), c.context, c.id)))
         // f1, the ctrl+k ones and the mail tab keys are new, the rest must stay
         .filter(|(_, _, id)| {
             *id != "app.shortcuts"
@@ -120,11 +119,11 @@ fn defaults_are_the_keys_of_before() {
     let before: BTreeSet<(String, &str, &str)> =
         BEFORE.iter().map(|(k, ctx, id)| (canon(k), *ctx, *id)).collect();
     assert_eq!(now, before);
-    assert_eq!(keys::keys_of(&none, find("app.shortcuts").expect("f1")), vec!["f1"]);
+    assert_eq!(find("app.shortcuts").expect("f1").defaults, ["f1"]);
     let muted: BTreeSet<String> = COMMANDS
         .iter()
         .filter(|c| c.masked_in_popup)
-        .flat_map(|c| keys::keys_of(&none, c))
+        .flat_map(|c| c.defaults.iter().map(|k| canon(k)))
         .filter(|k| *k != secondary("k"))
         .collect();
     assert_eq!(muted, POPUP_BEFORE.iter().map(|k| canon(k)).collect());
@@ -136,7 +135,7 @@ fn ids_are_unique_and_sane_and_defaults_pass_the_rules() {
     assert_eq!(ids.len(), COMMANDS.len());
     for c in COMMANDS {
         assert!(settings::sane_id(c.id), "{}", c.id);
-        for k in c.defaults {
+        for k in c.defaults.iter().chain(c.mac.unwrap_or_default()) {
             assert!(keys::parse(k).is_ok(), "{k}");
             if !c.fixed {
                 assert!(keys::check(c, k).is_ok(), "{} {k}", c.id);
@@ -211,18 +210,19 @@ fn delete_for_good_needs_a_modifier() {
 fn conflicts_in_the_same_context_only() {
     let none = Shortcuts::new();
     let ids = |v: Vec<&super::registry::Command>| v.iter().map(|c| c.id).collect::<Vec<_>>();
-    assert_eq!(ids(keys::conflicts(&none, "mail.archive", "ctrl-r")), vec!["mail.reply"]);
+    let r = pc_or_mac("ctrl-r", "cmd-r");
+    assert_eq!(ids(keys::conflicts(&none, "mail.archive", r)), vec!["mail.reply"]);
     // secondary-c is ctrl-c, on a mac cmd-c
     assert_eq!(ids(keys::conflicts(&none, "mail.print", &secondary("c"))), vec!["mail.copy_text"]);
     // the editor has ctrl-b, the mail list not: no clash
-    assert!(keys::conflicts(&none, "mail.reply", "ctrl-b").is_empty());
+    assert!(keys::conflicts(&none, "mail.reply", &secondary("b")).is_empty());
     // its own key is no clash
-    assert!(keys::conflicts(&none, "mail.reply", "ctrl-r").is_empty());
+    assert!(keys::conflicts(&none, "mail.reply", r).is_empty());
     // a chord that starts with a key in use clashes
-    assert_eq!(ids(keys::conflicts(&none, "mail.archive", "ctrl-r x")), vec!["mail.reply"]);
+    assert_eq!(ids(keys::conflicts(&none, "mail.archive", &format!("{r} x"))), vec!["mail.reply"]);
     // a key moved away is free
     let o = ov(&[("mail.reply", &["ctrl-shift-y"])]);
-    assert!(keys::conflicts(&o, "mail.archive", "ctrl-r").is_empty());
+    assert!(keys::conflicts(&o, "mail.archive", r).is_empty());
 }
 
 #[test]
@@ -230,13 +230,14 @@ fn take_over_and_reset() {
     let none = Shortcuts::new();
     let archive = find("mail.archive").expect("c");
     let reply = find("mail.reply").expect("c");
-    let o = keys::take_over(&none, archive, "ctrl-r", &[reply]);
-    assert_eq!(keys::keys_of(&o, archive), vec!["ctrl-r"]);
+    let r = pc_or_mac("ctrl-r", "cmd-r");
+    let o = keys::take_over(&none, archive, r, &[reply]);
+    assert_eq!(keys::keys_of(&o, archive), vec![canon(r)]);
     assert!(keys::keys_of(&o, reply).is_empty());
     assert!(keys::is_changed(&o, reply));
     // back to the defaults: the entry goes
-    let o = keys::with_keys(&o, reply, vec!["ctrl-r".into()]);
-    let o = keys::with_keys(&o, archive, vec!["backspace".into()]);
+    let o = keys::with_keys(&o, reply, vec![canon(r)]);
+    let o = keys::with_keys(&o, archive, vec![canon(pc_or_mac("backspace", "ctrl-cmd-a"))]);
     assert!(o.is_empty());
 }
 
@@ -249,7 +250,7 @@ fn keycaps_read_well() {
     assert_eq!(super::with_hint("Mark as read", &o, "mail.toggle_read"), "Mark as read");
     assert_eq!(
         super::with_hint("Mark as read", &Shortcuts::new(), "mail.toggle_read"),
-        "Mark as read (Ctrl+Q)"
+        pc_or_mac("Mark as read (Ctrl+Q)", "Mark as read (Cmd+T)")
     );
 }
 
@@ -257,4 +258,52 @@ fn keycaps_read_well() {
 fn secondary(key: &str) -> String {
     let m = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
     format!("{m}-{key}")
+}
+
+/// the pc key, or the one of the mac table on a mac
+fn pc_or_mac<'a>(pc: &'a str, mac: &'a str) -> &'a str {
+    if cfg!(target_os = "macos") { mac } else { pc }
+}
+
+/// The mac table, checked on every os: no key macos keeps, no two commands with
+/// the same key in one context, and the pc keys that make no sense there are gone.
+#[test]
+fn the_mac_keys_fit_a_mac() {
+    use std::collections::BTreeMap;
+    let mut seen: BTreeMap<(&str, String), &str> = BTreeMap::new();
+    for c in COMMANDS {
+        for k in c.keys_for(true) {
+            let strokes = keys::parse(k).expect("parses");
+            assert!(!keys::is_mac_reserved(&strokes), "{} {k}", c.id);
+            if !c.fixed {
+                assert!(keys::check(c, k).is_ok(), "{} {k}", c.id);
+            }
+            if let Some(other) = seen.insert((c.context, canon(k)), c.id) {
+                panic!("{k} on {other} and {}", c.id);
+            }
+            // ctrl-left/right switch the desktop, insert is not on the keyboard
+            assert!(!k.starts_with("ctrl-left") && !k.starts_with("ctrl-right"), "{} {k}", c.id);
+            assert_ne!(*k, "insert", "{}", c.id);
+        }
+    }
+    let mac = |id: &str| find(id).expect("c").keys_for(true);
+    // the delete key of a mac sends backspace: it deletes, it does not archive
+    assert!(mac("mail.delete").contains(&"backspace"));
+    assert!(!mac("mail.archive").contains(&"backspace"));
+    assert_eq!(mac("mail.reply"), ["cmd-r"]);
+    assert_eq!(mac("go.mail"), ["cmd-1"]);
+    // and the pc table is not touched by it
+    assert_eq!(find("mail.reply").expect("c").keys_for(false), ["ctrl-r"]);
+    assert_eq!(find("editor.copy").expect("c").keys_for(true), ["secondary-c"]);
+}
+
+#[test]
+fn keys_macos_keeps_are_spotted() {
+    let r = |k: &str| keys::is_mac_reserved(&keys::parse(k).expect("parses"));
+    for k in ["cmd-q", "cmd-h", "cmd-tab", "cmd-shift-4", "cmd-space"] {
+        assert!(r(k), "{k}");
+    }
+    for k in ["cmd-r", "cmd-shift-q", "ctrl-q", "f1"] {
+        assert!(!r(k), "{k}");
+    }
 }

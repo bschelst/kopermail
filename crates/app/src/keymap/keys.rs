@@ -24,6 +24,8 @@ pub enum KeyError {
     NeedsModifier,
     /// a modifier alone is no shortcut
     ModifierOnly,
+    /// macos keeps it for itself (quit, hide, app switch, screenshots...)
+    Reserved,
 }
 
 impl KeyError {
@@ -36,8 +38,42 @@ impl KeyError {
             }
             KeyError::NeedsModifier => "This command can not be undone, it needs Ctrl, Alt or Shift",
             KeyError::ModifierOnly => "Press a key with the modifier",
+            KeyError::Reserved => "macOS uses this key itself",
         }
     }
+}
+
+/// Keys of macos and of the app menu (app_menu.rs): never on a command there.
+const MAC_RESERVED: &[&str] = &[
+    "cmd-q",
+    "cmd-h",
+    "cmd-alt-h",
+    "cmd-m",
+    "cmd-,",
+    "cmd-tab",
+    "cmd-shift-tab",
+    "cmd-space",
+    "cmd-`",
+    "cmd-shift-3",
+    "cmd-shift-4",
+    "cmd-shift-5",
+    "ctrl-cmd-q",
+    "ctrl-cmd-f",
+    "ctrl-cmd-space",
+];
+
+/// The first stroke is a key macos keeps. Also for the tests on linux, the check
+/// itself only runs on a mac.
+pub fn is_mac_reserved(strokes: &[Keystroke]) -> bool {
+    let Some(first) = strokes.first() else {
+        return false;
+    };
+    let first = canonical(std::slice::from_ref(first));
+    MAC_RESERVED.iter().any(|r| {
+        parse(r)
+            .map(|s| canonical(&s) == first)
+            .unwrap_or(false)
+    })
 }
 
 /// a text field can have the focus in these contexts, so plain letters are off limits
@@ -99,6 +135,9 @@ pub fn check(cmd: &Command, key: &str) -> Result<String, KeyError> {
     if cmd.destructive && !has_any_modifier(first) {
         return Err(KeyError::NeedsModifier);
     }
+    if cfg!(target_os = "macos") && is_mac_reserved(&strokes) {
+        return Err(KeyError::Reserved);
+    }
     Ok(canonical(&strokes))
 }
 
@@ -116,7 +155,7 @@ pub fn keys_of(overrides: &Shortcuts, cmd: &Command) -> Vec<String> {
             out
         }
         None => cmd
-            .defaults
+            .default_keys()
             .iter()
             .filter_map(|k| parse(k).ok())
             .map(|s| canonical(&s))
