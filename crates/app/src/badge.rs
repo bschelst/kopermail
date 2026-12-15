@@ -5,7 +5,8 @@
 //! The unread count on the icon in the task bar or dock. Linux: the launcher signal of
 //! Unity, that KDE Plasma, the Ubuntu dock and Dash to Dock listen to. On a desktop that
 //! does not know it nothing happens. The count goes away by itself when we are gone from
-//! the session bus.
+//! the session bus. macos: the badge of the dock tile. windows: a overlay icon on the
+//! task bar button (badge_win.rs).
 
 use gpui::{App, Entity};
 
@@ -49,9 +50,58 @@ pub(crate) fn start(shell: &Entity<Shell>, cx: &mut App) {
     cx.observe(shell, move |shell, cx| tell(count(shell.read(cx)))).detach();
 }
 
-#[cfg(not(target_os = "linux"))]
+/// macos: the red number on the dock icon. The observe runs on the main thread, where
+/// appkit wants it.
+#[cfg(target_os = "macos")]
+pub(crate) fn start(shell: &Entity<Shell>, cx: &mut App) {
+    let mut last = None;
+    let mut tell = move |n: u32| {
+        if last != Some(n) {
+            last = Some(n);
+            set_dock_badge(n);
+        }
+    };
+    tell(count(shell.read(cx)));
+    cx.observe(shell, move |shell, cx| tell(count(shell.read(cx)))).detach();
+}
+
+#[cfg(target_os = "macos")]
+fn set_dock_badge(n: u32) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::NSString;
+    let Some(mtm) = MainThreadMarker::new() else {
+        tracing::debug!("dock badge: not on the main thread");
+        return;
+    };
+    let tile = NSApplication::sharedApplication(mtm).dockTile();
+    let label = badge_text(n).map(|t| NSString::from_str(&t));
+    tile.setBadgeLabel(label.as_deref());
+}
+
+#[cfg(windows)]
+pub(crate) fn start(shell: &Entity<Shell>, cx: &mut App) {
+    // set_overlay keeps track itself what is on the button and when, it is cheap to call
+    let tell = |n: u32| {
+        crate::badge_win::set_overlay(n);
+    };
+    tell(count(shell.read(cx)));
+    cx.observe(shell, move |shell, cx| tell(count(shell.read(cx)))).detach();
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub(crate) fn start(_: &Entity<Shell>, _: &mut App) {
     let _ = count;
+}
+
+/// What the icon shows: nothing for 0, a big count gets cut like outlook does.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) fn badge_text(n: u32) -> Option<String> {
+    match n {
+        0 => None,
+        1..=99 => Some(n.to_string()),
+        _ => Some("99+".into()),
+    }
 }
 
 /// The desktop file of this app, as the task bar knows it.

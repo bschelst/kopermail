@@ -187,7 +187,7 @@ fn no_plain_typing_keys_in_text_contexts() {
         assert_eq!(keys::check(reply, k), Err(KeyError::TypingKey), "{k}");
         assert_eq!(keys::check(bold, k), Err(KeyError::TypingKey), "{k}");
     }
-    for k in ["ctrl-a", "alt-1", "f5", "ctrl-space", "ctrl-g i", "pagedown", "super-r"] {
+    for k in ["ctrl-a", "alt-1", "f5", "ctrl-y", "ctrl-g i", "pagedown", "super-r"] {
         assert!(keys::check(reply, k).is_ok(), "{k}");
     }
     assert_eq!(keys::check(reply, "shift"), Err(KeyError::ModifierOnly));
@@ -300,7 +300,7 @@ fn the_mac_keys_fit_a_mac() {
 #[test]
 fn keys_macos_keeps_are_spotted() {
     let r = |k: &str| keys::is_mac_reserved(&keys::parse(k).expect("parses"));
-    for k in ["cmd-q", "cmd-h", "cmd-tab", "cmd-shift-4", "cmd-space"] {
+    for k in ["cmd-q", "cmd-h", "cmd-tab", "cmd-shift-4", "cmd-space", "cmd-alt-escape", "ctrl-space"] {
         assert!(r(k), "{k}");
     }
     for k in ["cmd-r", "cmd-shift-q", "ctrl-q", "f1"] {

@@ -657,16 +657,59 @@ pub fn coming_meetings(list: &[mail::calendar::Event], now: i64) -> Vec<&mail::c
     out
 }
 
-/// Plays a sound of the sound theme once, for the preview in the settings. Only where
-/// canberra-gtk-play is there (most linux desktops), else quiet: the notifications
-/// themselves play it through the desktop.
+/// Plays a sound of the sound theme once, for the preview in the settings, the same one
+/// the notification plays. Linux: canberra-gtk-play where it is there (most desktops),
+/// macos: afplay with the system sound, windows: the sound event of the toast.
 pub(crate) fn play_sound(name: &str) {
-    if !cfg!(target_os = "linux") || !settings::SOUND_CHOICES.iter().any(|(n, _)| *n == name) {
+    if !settings::SOUND_CHOICES.iter().any(|(n, _)| *n == name) {
         return;
     }
-    let spawned = std::process::Command::new("canberra-gtk-play")
-        .arg("--id")
-        .arg(name)
+    #[cfg(windows)]
+    {
+        play_windows_event(settings::sound_for_os(name));
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some((program, args)) = sound_command(name) {
+            spawn_quiet(program, &args);
+        }
+    }
+}
+
+/// The program and its args that play `name` here, None where there is none.
+#[cfg_attr(windows, allow(dead_code))]
+fn sound_command(name: &str) -> Option<(&'static str, Vec<String>)> {
+    if cfg!(target_os = "linux") {
+        Some(("canberra-gtk-play", vec!["--id".into(), name.into()]))
+    } else if cfg!(target_os = "macos") {
+        let file = format!("/System/Library/Sounds/{}.aiff", settings::sound_for_os(name));
+        Some(("/usr/bin/afplay", vec![file]))
+    } else {
+        None
+    }
+}
+
+/// The toast sounds are events of the sound scheme ("Notification.Mail"), played async.
+#[cfg(windows)]
+fn play_windows_event(name: &str) {
+    use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
+    let alias: Vec<u16> = format!("Notification.{name}")
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: a nul ended utf-16 string that lives during the call, no module
+    let ok = unsafe {
+        PlaySoundW(alias.as_ptr(), std::ptr::null_mut(), SND_ALIAS | SND_ASYNC | SND_NODEFAULT)
+    };
+    if ok == 0 {
+        tracing::debug!("sound preview: no sound event Notification.{name}");
+    }
+}
+
+#[cfg(not(windows))]
+fn spawn_quiet(program: &str, args: &[String]) {
+    let spawned = std::process::Command::new(program)
+        .args(args)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();
@@ -695,6 +738,19 @@ fn one_line(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn the_preview_plays_the_sound_of_the_notification() {
+        let (program, args) = sound_command("message-new-email").expect("a player");
+        if cfg!(target_os = "macos") {
+            assert_eq!(program, "/usr/bin/afplay");
+            assert_eq!(args, vec!["/System/Library/Sounds/Glass.aiff"]);
+        } else {
+            assert_eq!(program, "canberra-gtk-play");
+            assert_eq!(args, vec!["--id", "message-new-email"]);
+        }
+    }
 
     #[test]
     fn the_card_text_is_one_line() {

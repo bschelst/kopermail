@@ -80,10 +80,54 @@ fn end_with_arg(arg: &str) -> Result<usize> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(0))
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+/// macos has no /proc: ps gives every process with its whole command line
+#[cfg(target_os = "macos")]
+fn end_with_arg(arg: &str) -> Result<usize> {
+    let out = std::process::Command::new("/bin/ps")
+        .args(["-axww", "-o", "pid=,command="])
+        .output()?;
+    if !out.status.success() {
+        anyhow::bail!("ps: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    let me = std::process::id() as i32;
+    let mut ended = 0;
+    for pid in pids_with_arg(&String::from_utf8_lossy(&out.stdout), arg, me) {
+        // SAFETY: kill with a pid from ps, worst case it is gone already
+        if unsafe { libc::kill(pid, libc::SIGKILL) } == 0 {
+            ended += 1;
+        }
+    }
+    Ok(ended)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn end_with_arg(_arg: &str) -> Result<usize> {
-    // macos: no left-over browsers seen there yet
     Ok(0)
+}
+
+/// The pids in `ps -o pid=,command=` output that run with `arg`. ps joins the args
+/// with spaces and the mac profile path has one ("Application Support"), so the
+/// arg must be followed by a space or the end: .../primary may not hit .../primary2
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn pids_with_arg(ps: &str, arg: &str, me: i32) -> Vec<i32> {
+    // a empty arg is in every line, that would kill all
+    if arg.trim().is_empty() {
+        return Vec::new();
+    }
+    ps.lines()
+        .filter_map(|line| {
+            let line = line.trim_start();
+            let (pid, command) = line.split_once(' ')?;
+            let pid: i32 = pid.parse().ok()?;
+            let hit = command.match_indices(arg).any(|(at, _)| {
+                // the arg starts a word too, not in the middle of an other one
+                let before_ok = at == 0 || command[..at].ends_with(' ');
+                let after = &command[at + arg.len()..];
+                before_ok && (after.is_empty() || after.starts_with(' '))
+            });
+            (hit && pid != me && pid > 0).then_some(pid)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -103,6 +147,21 @@ mod tests {
         );
         // a = in the path stays in the value
         assert_eq!(quoted_arg("--user-data-dir=/a=b"), "--user-data-dir=\"/a=b\"");
+    }
+
+    #[test]
+    fn ps_lines_are_matched_on_the_whole_arg() {
+        let arg = "--user-data-dir=/Users/b/Library/Application Support/kopermail/primary";
+        let ps = "  101 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/Users/b/Library/Application Support/kopermail/primary --remote-debugging-port=0\n\
+                    102 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/Users/b/Library/Application Support/kopermail/primary2\n\
+                    103 helper --type=renderer --user-data-dir=/Users/b/Library/Application Support/kopermail/primary\n\
+                    104 /bin/zsh\n\
+                    105 grep x--user-data-dir=/Users/b/Library/Application Support/kopermail/primary\n\
+                    garbage line\n\
+                    106 kopermail --user-data-dir=/Users/b/Library/Application Support/kopermail/primary";
+        assert_eq!(pids_with_arg(ps, arg, 106), vec![101, 103]);
+        assert!(pids_with_arg(ps, "", 106).is_empty());
+        assert!(pids_with_arg(ps, " ", 106).is_empty());
     }
 
     #[cfg(target_os = "linux")]

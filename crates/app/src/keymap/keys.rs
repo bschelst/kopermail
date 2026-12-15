@@ -60,6 +60,9 @@ const MAC_RESERVED: &[&str] = &[
     "ctrl-cmd-q",
     "ctrl-cmd-f",
     "ctrl-cmd-space",
+    // force quit and the next input source
+    "cmd-alt-escape",
+    "ctrl-space",
 ];
 
 /// The first stroke is a key macos keeps. Also for the tests on linux, the check

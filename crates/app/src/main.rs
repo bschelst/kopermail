@@ -96,6 +96,7 @@ mod teams_app;
 #[cfg(target_os = "linux")]
 mod note_bus;
 mod badge;
+mod badge_win;
 mod rules_run;
 mod link;
 mod lock;

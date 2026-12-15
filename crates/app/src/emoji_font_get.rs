@@ -5,7 +5,7 @@
 //! "Install" next to the black and white emoji style: Noto Emoji (SIL Open Font
 //! License) from the google fonts repository, pinned on one commit and checked on
 //! its sha256, into the own font folder of the user. No root, no package manager.
-//! Only on linux: windows has Segoe UI Symbol for that style already.
+//! Linux and macos: windows has Segoe UI Symbol for that style already.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -36,17 +36,33 @@ pub(crate) fn done() -> bool {
     STATE.load(Ordering::Relaxed) == DONE
 }
 
-/// ~/.local/share/fonts (or $XDG_DATA_HOME/fonts): fontconfig and so the app read it
+/// The font folder of the user here: ~/.local/share/fonts (or $XDG_DATA_HOME/fonts),
+/// fontconfig and so the app read it. macos: ~/Library/Fonts, core text reads it.
 fn font_dir() -> Option<std::path::PathBuf> {
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .filter(|v| !v.is_empty())
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")))?;
+    font_dir_for(
+        cfg!(target_os = "macos"),
+        std::env::var_os("HOME").filter(|v| !v.is_empty()),
+        std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()),
+    )
+}
+
+fn font_dir_for(
+    mac: bool,
+    home: Option<std::ffi::OsString>,
+    xdg_data: Option<std::ffi::OsString>,
+) -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    if mac {
+        return home.map(|h| PathBuf::from(h).join("Library").join("Fonts"));
+    }
+    let data = xdg_data
+        .map(PathBuf::from)
+        .or_else(|| home.map(|h| PathBuf::from(h).join(".local/share")))?;
     Some(data.join("fonts"))
 }
 
 pub(crate) fn can_install() -> bool {
-    cfg!(target_os = "linux") && font_dir().is_some()
+    cfg!(any(target_os = "linux", target_os = "macos")) && font_dir().is_some()
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -145,5 +161,15 @@ mod tests {
         assert_eq!(hex(&[0x0f, 0xa0]), "0fa0");
         assert_eq!(SHA256.len(), 64);
         assert!(URL.starts_with("https://") && URL.contains("b979dba4"));
+    }
+
+    #[test]
+    fn the_font_goes_where_the_os_looks() {
+        use std::path::PathBuf;
+        let home = || Some("/Users/b".into());
+        assert_eq!(font_dir_for(true, home(), Some("/x".into())), Some(PathBuf::from("/Users/b/Library/Fonts")));
+        assert_eq!(font_dir_for(false, home(), None), Some(PathBuf::from("/Users/b/.local/share/fonts")));
+        assert_eq!(font_dir_for(false, home(), Some("/d".into())), Some(PathBuf::from("/d/fonts")));
+        assert_eq!(font_dir_for(true, None, None), None);
     }
 }

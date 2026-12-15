@@ -22,6 +22,9 @@ pub(crate) fn check_browser(path: &Path) -> Result<PathBuf, String> {
     if !path.is_absolute() {
         return Err("Pick the full path of the browser".into());
     }
+    // a mac app is a folder: the program is inside it
+    let program = app_bundle_program(path);
+    let path = program.as_deref().unwrap_or(path);
     let meta = std::fs::metadata(path).map_err(|_| format!("{} does not exist", path.display()))?;
     if !meta.is_file() {
         return Err(format!("{} is not a file", path.display()));
@@ -30,6 +33,31 @@ pub(crate) fn check_browser(path: &Path) -> Result<PathBuf, String> {
         return Err(format!("{} is not a program", path.display()));
     }
     Ok(path.to_path_buf())
+}
+
+/// "Google Chrome.app" picked on a mac: its program in Contents/MacOS, the one with
+/// the name of the app, else the only file there. None for anything else.
+fn app_bundle_program(path: &Path) -> Option<PathBuf> {
+    let is_app = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("app"));
+    if !is_app || !path.is_dir() {
+        return None;
+    }
+    let macos = path.join("Contents").join("MacOS");
+    if let Some(stem) = path.file_stem() {
+        let named = macos.join(stem);
+        if named.is_file() {
+            return Some(named);
+        }
+    }
+    let mut files = std::fs::read_dir(&macos)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file());
+    let only = files.next()?;
+    files.next().is_none().then_some(only)
 }
 
 #[cfg(unix)]
@@ -155,6 +183,30 @@ mod tests {
             .join("browser-xyz");
         let e = check_browser(&path).unwrap_err();
         assert!(e.contains("does not exist"), "{e}");
+    }
+
+    #[test]
+    fn a_mac_app_gives_its_program() {
+        let root = std::env::temp_dir().join(format!("kopermail-app-{}", std::process::id()));
+        let named = root.join("Google Chrome.app");
+        let macos = named.join("Contents").join("MacOS");
+        std::fs::create_dir_all(&macos).unwrap();
+        std::fs::write(macos.join("Google Chrome"), b"x").unwrap();
+        std::fs::write(macos.join("helper"), b"x").unwrap();
+        assert_eq!(app_bundle_program(&named), Some(macos.join("Google Chrome")));
+        // an other name inside: the only file there
+        let other = root.join("Brave.app");
+        let om = other.join("Contents").join("MacOS");
+        std::fs::create_dir_all(&om).unwrap();
+        std::fs::write(om.join("Brave Browser"), b"x").unwrap();
+        assert_eq!(app_bundle_program(&other), Some(om.join("Brave Browser")));
+        // two files and none with the name: no guess
+        std::fs::write(om.join("crashpad"), b"x").unwrap();
+        assert_eq!(app_bundle_program(&other), None);
+        // no .app, or a file: nothing
+        assert_eq!(app_bundle_program(&root), None);
+        assert_eq!(app_bundle_program(&macos.join("helper")), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

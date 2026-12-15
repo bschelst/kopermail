@@ -108,7 +108,25 @@ pub(crate) fn free_space(path: &Path) -> Option<u64> {
     Some((st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
 }
 
-#[cfg(not(unix))]
+/// windows: the bytes free for this user (quota counted) on the disk of the folder
+#[cfg(windows)]
+pub(crate) fn free_space(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    // a nul in the path would cut it off, then it asks a other folder
+    if wide[..wide.len() - 1].contains(&0) {
+        return None;
+    }
+    let mut free: u64 = 0;
+    // SAFETY: wide is a nul ended utf-16 path, free a u64 it writes, the totals may be null
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut())
+    };
+    (ok != 0).then_some(free)
+}
+
+#[cfg(not(any(unix, windows)))]
 pub(crate) fn free_space(_path: &Path) -> Option<u64> {
     None
 }
@@ -276,6 +294,13 @@ mod tests {
     fn counts_are_named_when_there_is_no_server_size() {
         let e = estimate(None, &[(1_500, None)]);
         assert!(confirm_text("Work", &e, Some(u64::MAX)).contains("1,500 mails"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn free_space_on_windows() {
+        assert!(free_space(&std::env::temp_dir()).is_some_and(|n| n > 0));
+        assert!(free_space(Path::new(r"Q:\no\such\folder\here")).is_none());
     }
 
     #[cfg(unix)]
