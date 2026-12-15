@@ -122,6 +122,12 @@ pub(crate) struct ParkClock {
     /// the last reload for new tokens, per browser: one static for all accounts let
     /// the renew of one account wait on the other
     renewed: Option<Instant>,
+    /// when outlook last loaded fresh (start, wake or a reload): only while it loads
+    /// it asks graph, so a graph token can come until a while after this
+    loaded: Instant,
+    /// the last load just for a graph token: behind the defender proxy it comes some
+    /// times never, then not every 90 s a reload of the mail tab for nothing
+    graph_renewed: Option<Instant>,
     /// the last reload of a page that hung: a own clock, a token reload just before
     /// may not stop it (then every waiting request hung its 90 s again)
     unstuck: Option<Instant>,
@@ -147,6 +153,8 @@ impl ParkClock {
             awake_since: now,
             told: false,
             renewed: None,
+            loaded: now,
+            graph_renewed: None,
             unstuck: None,
             parked_fetch_broken: false,
             thawed: None,
@@ -171,6 +179,24 @@ impl ParkClock {
         self.unstuck = Some(now);
         // the reload gives new tokens too
         self.renewed = Some(now);
+        self.loaded = now;
+        true
+    }
+
+    /// Outlook loaded fresh less than `within` ago.
+    pub(crate) fn loaded_within(&self, now: Instant, within: Duration) -> bool {
+        now.saturating_duration_since(self.loaded) < within
+    }
+
+    /// True when outlook may load again for a graph token, and counts it.
+    pub(crate) fn graph_renew_due(&mut self, now: Instant, every: Duration) -> bool {
+        if self
+            .graph_renewed
+            .is_some_and(|t| now.saturating_duration_since(t) < every)
+        {
+            return false;
+        }
+        self.graph_renewed = Some(now);
         true
     }
 
@@ -192,6 +218,7 @@ impl ParkClock {
             return false;
         }
         self.renewed = Some(now);
+        self.loaded = now;
         true
     }
 
@@ -332,6 +359,7 @@ impl ParkClock {
         self.parked = false;
         self.last_use = now;
         self.awake_since = now;
+        self.loaded = now;
         self.told = false;
     }
 }
@@ -448,6 +476,14 @@ impl Parker {
     /// A reload for new tokens may go now (one per RENEW_EVERY, for this browser).
     pub(crate) fn renew_due(&self, every: Duration) -> bool {
         self.with_clock(|c| c.renew_due(Instant::now(), every))
+    }
+
+    pub(crate) fn loaded_within(&self, within: Duration) -> bool {
+        self.with_clock(|c| c.loaded_within(Instant::now(), within))
+    }
+
+    pub(crate) fn graph_renew_due(&self, every: Duration) -> bool {
+        self.with_clock(|c| c.graph_renew_due(Instant::now(), every))
     }
 
     /// Says in the log once when the tab stays awake long, and why.
@@ -910,6 +946,40 @@ mod tests {
         // an other account is not held up by the renew of the first
         assert!(b.renew_due(now + Duration::from_secs(10), every));
         assert!(a.renew_due(now + every, every));
+    }
+
+    #[test]
+    fn a_wake_or_reload_counts_as_a_fresh_load() {
+        let t0 = Instant::now();
+        let win = Duration::from_secs(45);
+        let mut c = ParkClock::new(t0);
+        // the start is a load too
+        assert!(c.loaded_within(t0 + Duration::from_secs(10), win));
+        let later = t0 + Duration::from_secs(600);
+        assert!(!c.loaded_within(later, win));
+        c.woke(later);
+        assert!(c.loaded_within(later + Duration::from_secs(30), win));
+        let again = later + Duration::from_secs(600);
+        assert!(!c.loaded_within(again, win));
+        assert!(c.renew_due(again, Duration::from_secs(90)));
+        assert!(c.loaded_within(again + Duration::from_secs(1), win));
+        // a renew that is not due yet loads nothing, so the wait ends
+        let soon = again + Duration::from_secs(60);
+        assert!(!c.renew_due(soon, Duration::from_secs(90)));
+        assert!(!c.loaded_within(soon, win));
+        // a hung page that loads again is a load too
+        assert!(c.unstick_due(soon, Duration::from_secs(90)));
+        assert!(c.loaded_within(soon, win));
+    }
+
+    #[test]
+    fn graph_reloads_only_now_and_then() {
+        let t0 = Instant::now();
+        let every = Duration::from_secs(600);
+        let mut c = ParkClock::new(t0);
+        assert!(c.graph_renew_due(t0, every));
+        assert!(!c.graph_renew_due(t0 + Duration::from_secs(90), every));
+        assert!(c.graph_renew_due(t0 + every, every));
     }
 
     #[test]

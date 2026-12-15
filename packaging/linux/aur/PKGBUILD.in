@@ -1,0 +1,44 @@
+# Maintainer: Bart Schelstraete <bschelst@users.noreply.github.com>
+#
+# kopermail-bin for the AUR. Made by the release workflow (aur job in build.yml) from
+# packaging/linux/aur/PKGBUILD.in: @PKGVER@ and @SHA256@ get filled in there.
+# It takes the arch package of the github release as it is, nothing is build here.
+
+pkgname=kopermail-bin
+pkgver=@PKGVER@
+pkgrel=1
+pkgdesc='A fast, native mail client for Microsoft 365, Outlook.com and imap'
+arch=('x86_64')
+url='https://github.com/bschelst/kopermail'
+license=('GPL-3.0-only')
+depends=(
+  'glibc'
+  'gcc-libs'
+  'fontconfig'
+  'freetype2'
+  'libxcb'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+  'wayland'
+  'libx11'
+  'vulkan-icd-loader'
+  'libglvnd'
+)
+optdepends=(
+  'chromium: sign in to Microsoft 365 and Outlook.com (or Edge or Chrome)'
+  'xdg-desktop-portal: file pickers'
+  'gnome-keyring: keep the account secrets in the keyring'
+)
+provides=('kopermail')
+conflicts=('kopermail')
+options=('!strip' '!debug')
+_asset="kopermail-${pkgver}-linux-x86_64.pkg.tar.zst"
+source=("${_asset}::${url}/releases/download/v${pkgver}/${_asset}")
+noextract=("${_asset}")
+sha256sums=('@SHA256@')
+
+package() {
+  # only the files, not the pacman metadata of the inner package
+  bsdtar -xf "${srcdir}/${_asset}" -C "${pkgdir}" \
+    --exclude '.PKGINFO' --exclude '.MTREE' --exclude '.BUILDINFO' --exclude '.INSTALL'
+}

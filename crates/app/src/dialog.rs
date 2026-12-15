@@ -322,22 +322,33 @@ impl Shell {
                         div().text_sm().text_color(p.danger).child(e.clone())
                     })),
             );
+        // the buttons on the card itself, no own band: with a tinted band and a line the
+        // card looked like two blocks glued together
         let footer = h_flex()
             .px_6()
-            .py_3()
+            .pb_5()
             .gap_2()
+            .items_center()
             .justify_end()
-            .bg(p.raised)
-            .border_t_1()
-            .border_color(p.border)
             .when(d.danger && !d.info, |f| {
                 // the red one is never the default, tell it so Enter is no surprise
                 f.child(
-                    div()
+                    h_flex()
                         .flex_1()
+                        .items_center()
+                        .gap_1p5()
                         .text_xs()
                         .text_color(p.muted)
-                        .child("Enter = Cancel"),
+                        .child(
+                            div()
+                                .px_1p5()
+                                .border_1()
+                                .border_color(p.border)
+                                .rounded_sm()
+                                .bg(p.raised)
+                                .child("Enter"),
+                        )
+                        .child("cancels"),
                 )
             })
             .when(!d.info, |f| {
@@ -346,8 +357,6 @@ impl Shell {
                         .outline()
                         .label("Cancel")
                         .min_w(px(96.))
-                        // the default on a red question: a accent border like a focused button
-                        .when(d.danger, |b| b.border_color(p.accent))
                         .on_click(cx.listener(|this, _, _, cx| this.answer(false, cx))),
                 )
             })

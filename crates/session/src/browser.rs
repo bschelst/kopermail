@@ -1369,6 +1369,11 @@ fn maybe_park(page: &PageCtx, url_rx: &watch::Receiver<String>, signed_in: bool)
 const READY_WAIT: Duration = Duration::from_secs(90);
 /// a graph request waits this long for a graph token of the page, then fails
 const GRAPH_WAIT: Duration = Duration::from_secs(10);
+/// outlook asks graph only while it loads, behind the defender proxy ~25 s after the
+/// load (seen in the log). So the wait goes on till this long after the last load
+const GRAPH_AFTER_LOAD: Duration = Duration::from_secs(45);
+/// not more loads of outlook just for a graph token than this: it can stay away
+const GRAPH_RENEW_EVERY: Duration = Duration::from_secs(600);
 
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
@@ -1475,10 +1480,19 @@ fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<Strin
                     if loki && page_host().is_some() {
                         bail!("presence not available yet");
                     }
-                    // graph: the token only comes when the page itself calls graph, behind
-                    // the defender proxy that is often never. Not 90 seconds waiting for it
-                    if graph && page_host().is_some() && start.elapsed() > GRAPH_WAIT {
-                        bail!("no graph token in this session, outlook did not finish loading the parts that use graph");
+                    // graph: the token only comes when the page itself calls graph, and that
+                    // is only while outlook loads. The one of the start is over after an
+                    // hour, then outlook must load again for a new one (wake or reload)
+                    if graph && page_host().is_some() {
+                        if !parker.loaded_within(GRAPH_AFTER_LOAD)
+                            && parker.graph_renew_due(GRAPH_RENEW_EVERY)
+                        {
+                            renew_tokens(&cdp, &session, &parker, &url_rx).await;
+                        }
+                        // not 90 seconds: behind the defender proxy it comes sometimes never
+                        if start.elapsed() > GRAPH_WAIT && !parker.loaded_within(GRAPH_AFTER_LOAD) {
+                            bail!("no graph token in this session, outlook did not finish loading the parts that use graph");
+                        }
                     }
                     if !graph
                         && !loki

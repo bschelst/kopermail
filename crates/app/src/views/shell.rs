@@ -880,7 +880,7 @@ impl Shell {
             .children(self.sign_in_banner(&p, cx))
             .child(body)
             .child(self.status_bar(&p, cx))
-            .children(self.settings_overlay(&p, cx))
+            .children(self.settings_overlay(&p, window.viewport_size(), cx))
             .children(self.template_preview_layer(&p, cx))
             .children(self.meeting_overlay(&p, cx))
             .children(self.outbox_panel_layer(&p, cx))

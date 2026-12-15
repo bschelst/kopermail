@@ -62,6 +62,37 @@ pub(crate) fn short_full_date(unix: i64, fmt: TimeFormat, style: DateStyle) -> S
     format!("{day} {time}")
 }
 
+/// Bytes at the start that every preview shares (cut at a word), when that is a real
+/// piece like a "CAUTION: this message originated externally" banner. 0 when not.
+fn shared_lead(previews: &[String]) -> usize {
+    const MIN: usize = 24;
+    let Some((first, rest)) = previews.split_first() else {
+        return 0;
+    };
+    if rest.is_empty() {
+        return 0;
+    }
+    let mut len = first.len();
+    for p in rest {
+        len = len.min(
+            first
+                .char_indices()
+                .zip(p.chars())
+                .find(|((_, a), b)| a != b)
+                .map_or(first.len().min(p.len()), |((i, _), _)| i),
+        );
+    }
+    // back to a word edge, so no half word stays in front
+    let cut = first[..len].rfind(' ').map_or(0, |i| i + 1);
+    let full_word = len == first.len() || first[len..].starts_with(' ');
+    let cut = if full_word { len } else { cut };
+    // every mail must keep some own text, else the lead is all there is
+    if cut < MIN || previews.iter().any(|p| p[cut..].trim().is_empty()) {
+        return 0;
+    }
+    cut
+}
+
 /// header text the user can select and copy, same as the subject
 pub(crate) fn pickable(id: impl Into<gpui::ElementId>, text: &str) -> gpui_kit::component::text::TextView {
     gpui_kit::component::text::TextView::markdown(id, crate::people::view::md_escape(text))
@@ -600,55 +631,72 @@ impl Shell {
 
     fn thread_list(&self, current: &str, p: &Palette, cx: &mut Context<Self>) -> Div {
         let fmt = self.settings.regional.time_format;
+        let style = self.settings.regional.date_style;
         let mut list = v_flex()
-            .gap_1()
+            .gap_0p5()
             .pt_4()
             .border_t_1()
             .border_color(p.border)
             .child(
                 div()
+                    .px_2()
+                    .pb_1()
                     .text_xs()
                     .text_color(p.muted)
-                    .child(format!("Conversation ({} messages)", self.thread.len())),
+                    .child(format!("Conversation \u{b7} {} messages", self.thread.len())),
             );
-        for (i, m) in self.thread.iter().enumerate() {
+        let previews: Vec<String> = self
+            .thread
+            .iter()
+            .map(|m| m.preview.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+        // the same warning banner on top of every mail says nothing, the new text does
+        let cut = shared_lead(&previews);
+        // newest on top, like the mail list
+        let mut order: Vec<usize> = (0..self.thread.len()).collect();
+        order.sort_by_key(|&i| std::cmp::Reverse(self.thread[i].received));
+        for i in order {
+            let m = &self.thread[i];
             let id = m.id.clone();
             let here = m.id == current;
             let hover = p.raised;
+            let preview = previews[i][cut..].trim_start().to_owned();
             list = list.child(
                 h_flex()
                     .id(("thread", i))
                     .gap_3()
                     .px_2()
-                    .py_1()
+                    .py_1p5()
+                    .rounded_md()
                     .when(here, |d| d.bg(p.selected))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
+                    .when(!here, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_message(id.clone(), cx);
                         cx.notify();
                     }))
                     .child(
                         div()
-                            .w(gpui::px(140.))
+                            .w(gpui::px(160.))
+                            .flex_none()
                             .truncate()
+                            .when(here, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
                             .child(SharedString::from(m.from.clone())),
                     )
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
                             .truncate()
+                            .text_sm()
                             .text_color(p.muted)
-                            // one line: the preview has line breaks of its own
-                            .child(SharedString::from(
-                                m.preview.split_whitespace().collect::<Vec<_>>().join(" "),
-                            )),
+                            .child(SharedString::from(preview)),
                     )
                     .child(
                         div()
+                            .flex_none()
                             .text_xs()
                             .text_color(p.muted)
-                            .child(super::list::short_date(m.received, fmt)),
+                            .child(short_full_date(m.received, fmt, style)),
                     ),
             );
         }
@@ -1010,6 +1058,24 @@ fn first_lines(lines: &[mail::format::RichLine], cap: usize) -> (&[mail::format:
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn thread_previews_lose_the_shared_banner() {
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let banner = "CAUTION: This message originated externally, please use caution";
+        let both = v(&[&format!("{banner} Hi Bart"), &format!("{banner} Thanks, done")]);
+        let cut = super::shared_lead(&both);
+        assert_eq!(&both[0][cut..], "Hi Bart");
+        assert_eq!(&both[1][cut..], "Thanks, done");
+        // a short shared start is no banner, half words never get cut
+        assert_eq!(super::shared_lead(&v(&["Hello there", "Hello again"])), 0);
+        // one mail or all text the same: nothing cut
+        assert_eq!(super::shared_lead(&v(&[banner])), 0);
+        assert_eq!(super::shared_lead(&v(&[banner, banner])), 0);
+        assert_eq!(super::shared_lead(&[]), 0);
+        // no panic on letters of more bytes
+        let _ = super::shared_lead(&v(&["\u{e9}\u{e9}\u{e9} a", "\u{e9}\u{e8}"]));
+    }
+
     #[test]
     fn the_extension_stays_out_of_the_cut_part() {
         let (s, e) = super::split_ext("Change_request_Azure.docx");

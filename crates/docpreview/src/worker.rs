@@ -54,9 +54,23 @@ pub struct Worker {
 
 /// The command that starts a worker: this program again with the hidden argument.
 pub fn worker_command() -> std::io::Result<Command> {
-    let mut c = Command::new(std::env::current_exe()?);
+    let mut c = Command::new(self_exe()?);
     c.arg(crate::child::WORKER_ARG);
     Ok(c)
+}
+
+/// Linux: after an update the file of the running program is replaced, current_exe
+/// then says "kopermail (deleted)" and that path cant start. /proc/self/exe still
+/// points to the program that runs, also when its file is gone
+fn self_exe() -> std::io::Result<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let proc_exe = std::path::Path::new("/proc/self/exe");
+        if proc_exe.exists() {
+            return Ok(proc_exe.to_path_buf());
+        }
+    }
+    std::env::current_exe()
 }
 
 fn start(mut cmd: Command) -> Result<Live, Failure> {
@@ -247,6 +261,14 @@ mod tests {
             return;
         }
         std::process::exit(crate::child::run_worker());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn worker_starts_from_the_running_program_not_its_file() {
+        // the file can be replaced by an update while the app runs
+        let c = worker_command().unwrap();
+        assert_eq!(c.get_program(), std::ffi::OsStr::new("/proc/self/exe"));
     }
 
     /// this test binary as the worker (the runner prints a line first, it is skipped)

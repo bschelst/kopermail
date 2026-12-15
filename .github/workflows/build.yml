@@ -665,3 +665,81 @@ jobs:
         run: |
           echo "Published the assets that were built. Still missing: ${{ steps.package.outputs.missing }}"
           exit 1
+
+  # The AUR package kopermail-bin follows every release, not the pre-releases and nightlies
+  # (a pkgver can not have a "-"). It takes the arch package of the release as it is.
+  # The push needs the secret AUR_SSH_PRIVATE_KEY: the private half of a ssh key that is
+  # on the AUR account of kopermail-bin. Without it the job makes the PKGBUILD only.
+  aur:
+    name: AUR
+    needs: [release]
+    # also when the release missed a other platform, the arch package is enough
+    if: always() && !cancelled() && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.ref_name }}
+      REPO: ${{ github.repository }}
+      AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed git openssh
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # the checksum of the asset as the release has it, .SRCINFO from makepkg (not as root)
+      - name: PKGBUILD
+        run: |
+          set -euo pipefail
+          ver="${TAG#v}"
+          asset="kopermail-$ver-linux-x86_64.pkg.tar.zst"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$asset" "https://github.com/$REPO/releases/download/$TAG/$asset"
+          sum="$(sha256sum "$RUNNER_TEMP/$asset" | cut -d' ' -f1)"
+          mkdir -p aur-out
+          sed -e "s/@PKGVER@/$ver/g" -e "s/@SHA256@/$sum/g" packaging/linux/aur/PKGBUILD.in > aur-out/PKGBUILD
+          if grep -q '@[A-Z0-9]*@' aur-out/PKGBUILD; then echo "placeholder left in PKGBUILD" >&2; exit 1; fi
+          useradd -m builder
+          chown -R builder aur-out
+          su builder -c 'cd aur-out && makepkg --printsrcinfo > .SRCINFO'
+          cat aur-out/PKGBUILD aur-out/.SRCINFO
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kopermail-aur
+          path: |
+            aur-out/PKGBUILD
+            aur-out/.SRCINFO
+          include-hidden-files: true
+
+      - name: No AUR key
+        if: env.AUR_KEY == ''
+        run: echo "::notice::AUR_SSH_PRIVATE_KEY is not set, the PKGBUILD is only an artifact"
+
+      # the host key pinned, the fingerprint is the one on aur.archlinux.org
+      - name: Push to the AUR
+        if: env.AUR_KEY != ''
+        run: |
+          set -euo pipefail
+          ver="${TAG#v}"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$AUR_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          git clone ssh://aur@aur.archlinux.org/kopermail-bin.git "$RUNNER_TEMP/aur-repo"
+          cp aur-out/PKGBUILD aur-out/.SRCINFO "$RUNNER_TEMP/aur-repo/"
+          cd "$RUNNER_TEMP/aur-repo"
+          git config user.name "Bart Schelstraete"
+          git config user.email "bschelst@users.noreply.github.com"
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo "kopermail-bin is already at $ver"
+            exit 0
+          fi
+          git commit -q -m "kopermail-bin $ver"
+          git push origin HEAD:master
+          rm -f ~/.ssh/aur

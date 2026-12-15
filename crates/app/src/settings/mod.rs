@@ -292,6 +292,26 @@ const GROUPS: [(&str, &[Section]); 8] = [
     ("Help", &[Section::Help, Section::Developer, Section::About]),
 ];
 
+/// height of the strip at the top of the settings popup you drag it with
+const SETTINGS_GRIP_H: f32 = 24.;
+/// and its width, centred at the top
+const SETTINGS_GRIP_W: f32 = 200.;
+
+/// A shift of the settings popup kept so its grip stays reachable: the top never goes
+/// under the title bar, and a piece of the card stays in the window at every side.
+/// The sizes follow the card in `settings_overlay` (90% wide up to 1280, 88% high).
+fn clamp_settings_shift((x, y): (f32, f32), (win_w, win_h): (f32, f32)) -> (f32, f32) {
+    const KEEP: f32 = 120.;
+    let area_h = (win_h - crate::views::shell::TOP_BAR_H).max(0.);
+    let card_w = (win_w * 0.9).min(1280.);
+    let card_h = area_h * 0.88;
+    let free_x = (win_w - card_w) / 2.;
+    let free_y = (area_h - card_h) / 2.;
+    let max_x = (free_x + card_w - KEEP).max(0.);
+    let max_down = (free_y + card_h - KEEP).max(0.);
+    (x.clamp(-max_x, max_x), y.clamp(-free_y.max(0.), max_down))
+}
+
 impl Shell {
     pub fn render_settings(&self, section: Section, p: &Palette, cx: &mut Context<Self>) -> Div {
         // the menu is the scroll itself, so the page you are on can be scrolled in view
@@ -550,11 +570,62 @@ impl Shell {
         }
     }
 
+    /// While the popup is dragged: moves and release over the whole window, so it keeps
+    /// following when the mouse is a moment outside the card
+    fn settings_drag_layer(&self, cx: &mut Context<Self>) -> gpui::Canvas<()> {
+        let this = cx.entity().downgrade();
+        let dragging = self.settings_drag.is_some();
+        gpui::canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                if !dragging {
+                    return;
+                }
+                let t = this.clone();
+                window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, window, cx| {
+                    if phase != gpui::DispatchPhase::Bubble {
+                        return;
+                    }
+                    let view = window.viewport_size();
+                    let view = (f32::from(view.width), f32::from(view.height));
+                    let _ = t.update(cx, |s, cx| {
+                        let Some((start, (x0, y0))) = s.settings_drag else {
+                            return;
+                        };
+                        // button not held anymore, the up slipped by: stop following
+                        if ev.pressed_button != Some(gpui::MouseButton::Left) {
+                            s.settings_drag = None;
+                        } else {
+                            let want = (
+                                x0 + f32::from(ev.position.x - start.x),
+                                y0 + f32::from(ev.position.y - start.y),
+                            );
+                            s.settings_shift = clamp_settings_shift(want, view);
+                        }
+                        cx.notify();
+                    });
+                });
+                window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
+                    if phase == gpui::DispatchPhase::Bubble && ev.button == gpui::MouseButton::Left
+                    {
+                        let _ = this.update(cx, |s, cx| {
+                            s.settings_drag = None;
+                            cx.notify();
+                        });
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+    }
+
     /// The settings as a popup over the app, like outlook: a dim screen behind it, a
     /// click on that, the cross or Esc closes it.
     pub fn settings_overlay(
         &self,
         p: &Palette,
+        view: gpui::Size<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         use gpui::{InteractiveElement as _, IntoElement as _, StatefulInteractiveElement as _};
@@ -563,6 +634,13 @@ impl Shell {
             return None;
         };
         let (card, dim, edge) = dialog_look(p);
+        // clamped again here: after a drag the window can have shrunk, the grip
+        // would be out of reach then
+        let (sx, sy) = clamp_settings_shift(
+            self.settings_shift,
+            (f32::from(view.width), f32::from(view.height)),
+        );
+        let grip = p.border;
         Some(
             div()
                 .absolute()
@@ -584,10 +662,14 @@ impl Shell {
                         .occlude()
                         .on_click(cx.listener(|this, _, _, cx| this.close_settings(cx))),
                 )
+                .child(self.settings_drag_layer(cx))
                 .child(
                     div()
                         .id("settings-card")
                         .relative()
+                        // moved by the grip at the top, from the middle
+                        .left(px(sx))
+                        .top(px(sy))
                         .w(gpui::relative(0.9))
                         .max_w(px(1280.))
                         .h(gpui::relative(0.88))
@@ -600,6 +682,61 @@ impl Shell {
                         .overflow_hidden()
                         .occlude()
                         .child(self.render_settings(section, p, cx))
+                        // the strip at the top is the handle to move the popup, it lies in
+                        // the empty padding above the menu title so it hides nothing
+                        .child(
+                            div()
+                                .id("settings-grip")
+                                .absolute()
+                                .top_0()
+                                // only the middle, the page under it keeps its clicks
+                                // when it is scrolled up to the edge
+                                .left(gpui::relative(0.5))
+                                .ml(px(-SETTINGS_GRIP_W / 2.))
+                                .w(px(SETTINGS_GRIP_W))
+                                .h(px(SETTINGS_GRIP_H))
+                                .flex()
+                                .justify_center()
+                                .pt(px(8.))
+                                .cursor(gpui::CursorStyle::OpenHand)
+                                .tooltip(|window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(
+                                        "Drag to move, double click to center",
+                                    )
+                                    .build(window, cx)
+                                })
+                                .on_mouse_up(
+                                    gpui::MouseButton::Left,
+                                    cx.listener(|this, _: &gpui::MouseUpEvent, _, cx| {
+                                        if this.settings_drag.take().is_some() {
+                                            cx.notify();
+                                        }
+                                    }),
+                                )
+                                .on_mouse_down(
+                                    gpui::MouseButton::Left,
+                                    cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
+                                        if ev.click_count >= 2 {
+                                            this.settings_shift = (0., 0.);
+                                            this.settings_drag = None;
+                                        } else {
+                                            // from where it is drawn, not from a place out
+                                            // of a bigger window, else it jumps
+                                            let v = window.viewport_size();
+                                            this.settings_shift = clamp_settings_shift(
+                                                this.settings_shift,
+                                                (f32::from(v.width), f32::from(v.height)),
+                                            );
+                                            this.settings_drag =
+                                                Some((ev.position, this.settings_shift));
+                                        }
+                                        // draws again, now with the listeners of the drag
+                                        cx.notify();
+                                        cx.stop_propagation();
+                                    }),
+                                )
+                                .child(div().w(px(40.)).h(px(4.)).rounded_full().bg(grip)),
+                        )
                         .child(
                             div().absolute().top_3().right_3().child(
                                 Button::new("settings-close")
@@ -622,6 +759,9 @@ impl Shell {
         if !matches!(self.view, View::Settings(_)) {
             crate::perf::mark("page Settings");
             self.settings_behind = self.view;
+            // a new popup opens in the middle again
+            self.settings_shift = (0., 0.);
+            self.settings_drag = None;
         }
         if self.settings_search.is_none() {
             let input = cx.new(|cx| {
@@ -786,5 +926,28 @@ mod search_tests {
         p.bg = gpui::hsla(0., 0., 0.98, 1.);
         let (card, _, _) = dialog_look(&p);
         assert_eq!(card, p.bg);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clamp_settings_shift;
+
+    #[test]
+    fn settings_popup_stays_reachable() {
+        let win = (1600., 1000.);
+        // a small move is kept as is
+        assert_eq!(clamp_settings_shift((30., -10.), win), (30., -10.));
+        // far up: the top stops at the title bar, the grip cant hide under it
+        let (_, y) = clamp_settings_shift((0., -5000.), win);
+        let area_h = 1000. - crate::views::shell::TOP_BAR_H;
+        assert!((y + (area_h - area_h * 0.88) / 2.).abs() < 0.01);
+        // far away to the sides and down: a piece of the card stays in the window
+        let (x, y) = clamp_settings_shift((9000., 9000.), win);
+        assert!(x < 1600. && y < area_h);
+        let (x, _) = clamp_settings_shift((-9000., 0.), win);
+        assert!(x > -1600.);
+        // a tiny window gives no panic
+        let _ = clamp_settings_shift((5., 5.), (10., 10.));
     }
 }

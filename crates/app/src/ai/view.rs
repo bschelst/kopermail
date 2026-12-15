@@ -638,15 +638,21 @@ impl Shell {
                 // only this part scrolls: the header (title, close, the handle to move a
                 // floating card) stays in view with a long answer
                 .child(
-                    // the bar shows there is more under the edge
+                    // the bar shows there is more under the edge. The floating card has no
+                    // fixed height (size_full gave a body of 0 px), as flex column the body
+                    // brings his own height and shrinks when the card hits its max
                     div()
                         .relative()
+                        .flex()
+                        .flex_col()
                         .flex_1()
                         .min_h_0()
                         .child(
                     v_flex()
                         .id("ai-body")
-                        .size_full()
+                        .w_full()
+                        .flex_1()
+                        .min_h_0()
                         .overflow_y_scroll()
                         .track_scroll(&self.ai.scroll)
                         .gap_3()

@@ -34,6 +34,18 @@ pub(crate) fn session_reloading(e: &anyhow::Error) -> bool {
         .any(|m| text.contains(m))
 }
 
+/// What the page says when to do did not load: plain words for the session troubles
+/// (no graph token, outlook still loading), else the error itself, cut short.
+pub(crate) fn todo_error_text(raw: &str) -> String {
+    if ["no graph token", "did not finish loading", "the token is over"]
+        .iter()
+        .any(|m| raw.contains(m))
+    {
+        return "Your tasks could not be loaded right now. Try Refresh in a minute.".into();
+    }
+    raw.chars().take(200).collect()
+}
+
 /// The lists and tasks of an account, kept in its encrypted store: to do shows at
 /// once on the next open, the server is asked again behind it.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -388,7 +400,7 @@ impl Shell {
             self.todo.unavailable = true;
         } else {
             tracing::warn!("to do: {e:#}");
-            self.todo.error = Some(format!("{e:#}").chars().take(200).collect());
+            self.todo.error = Some(todo_error_text(&format!("{e:#}")));
         }
     }
 
@@ -643,6 +655,16 @@ mod tests {
         let loading = anyhow::anyhow!("outlook did not finish loading in the session, no token for /x");
         assert!(super::session_reloading(&loading));
         assert!(!super::session_reloading(&anyhow::anyhow!("http 403 forbidden")));
+    }
+
+    #[test]
+    fn todo_error_text_says_session_troubles_plain() {
+        let raw = "no graph token in this session, outlook did not finish loading the parts that use graph";
+        assert!(super::todo_error_text(raw).starts_with("Your tasks could not be loaded"));
+        assert_eq!(super::todo_error_text("http 403 forbidden"), "http 403 forbidden");
+        // a long one is cut, also on a multi byte char
+        let long = "é".repeat(300);
+        assert_eq!(super::todo_error_text(&long).chars().count(), 200);
     }
 
     use super::*;

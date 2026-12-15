@@ -81,6 +81,10 @@ pub struct Shell {
     pub view: View,
     /// what stays visible behind the settings popup, and comes back when it closes
     pub settings_behind: View,
+    /// how far the settings popup is moved from the middle (x, y), and while it is
+    /// dragged: where the mouse went down and the shift at that moment
+    pub settings_shift: (f32, f32),
+    pub settings_drag: Option<(gpui::Point<gpui::Pixels>, (f32, f32))>,
     /// the search field above the settings menu, and what makes it redraw
     pub settings_search: Option<Entity<gpui_kit::component::input::InputState>>,
     pub settings_search_sub: Option<gpui::Subscription>,
@@ -635,6 +639,8 @@ impl Shell {
             paths,
             view: View::Mail,
             settings_behind: View::Mail,
+            settings_shift: (0., 0.),
+            settings_drag: None,
             settings_search: None,
             settings_search_sub: None,
             shortcuts_ui: Default::default(),
