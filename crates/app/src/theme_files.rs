@@ -70,6 +70,8 @@ pub struct ThemesState {
     /// starts on the first page again
     pub page: usize,
     pub page_search: String,
+    /// how the cards are ordered, both tabs
+    pub sort: crate::theme_dates::AddonSort,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +89,9 @@ pub struct GalleryTheme {
     pub files: Vec<GalleryFile>,
     /// a screenshot of the theme for the card
     pub preview: Option<GalleryFile>,
+    /// YYYY-MM-DD from dates.json, for sorting (theme_dates.rs)
+    pub released: Option<String>,
+    pub updated: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -164,11 +169,13 @@ fn gallery_entry(e: RawEntry) -> Option<GalleryTheme> {
         id: e.id,
         files,
         preview,
+        released: None,
+        updated: None,
     })
 }
 
 /// The list is from us: the signature (base64 in index.json.sig) over the exact bytes.
-fn signed_by_us(index: &[u8], sig_text: &[u8]) -> Result<(), String> {
+pub(crate) fn signed_by_us(index: &[u8], sig_text: &[u8]) -> Result<(), String> {
     use base64::Engine as _;
     use ed25519_dalek::{Signature, VerifyingKey};
     let bad = || "the theme list is not signed by Kopermail, it is not used".to_owned();
@@ -184,7 +191,10 @@ async fn fetch_index() -> Result<Vec<GalleryTheme>, String> {
     let index = download("index.json", MAX_INDEX).await?;
     let sig = download("index.json.sig", MAX_SIG).await?;
     signed_by_us(&index, &sig)?;
-    parse_index(&index)
+    let list = parse_index(&index)?;
+    // the dates are extra: without them the list is still good
+    let dates = crate::theme_dates::fetch_dates().await;
+    Ok(crate::theme_dates::with_dates(list, &dates))
 }
 
 /// The index of the gallery: the good entries, the rest is left out.
@@ -201,7 +211,7 @@ pub(crate) fn parse_index(bytes: &[u8]) -> Result<Vec<GalleryTheme>, String> {
         .collect())
 }
 
-async fn download(name: &str, max: usize) -> Result<Vec<u8>, String> {
+pub(crate) async fn download(name: &str, max: usize) -> Result<Vec<u8>, String> {
     let client = netproxy::apply(reqwest::Client::builder())
         .timeout(std::time::Duration::from_secs(60))
         .https_only(true)
@@ -669,7 +679,9 @@ impl Shell {
         }
         if self.demo {
             // nothing goes out to the internet: the gallery as it is in the repo
-            self.themes.gallery = parse_index(include_bytes!("../../../themes/index.json")).unwrap_or_default();
+            let list = parse_index(include_bytes!("../../../themes/index.json")).unwrap_or_default();
+            let dates = crate::theme_dates::parse_dates(include_bytes!("../../../themes/dates.json"));
+            self.themes.gallery = crate::theme_dates::with_dates(list, &dates);
             self.themes.note = Some("Demo mode: the gallery of this build, not fetched from Kopermail.".into());
             if let Ok(dir) = settings::themes_dir() {
                 self.load_previews(&dir, cx);
@@ -869,6 +881,8 @@ mod tests {
             description: String::new(),
             files: vec![file("harbour.json", SUM), file("sea.png", SUM)],
             preview: None,
+            released: None,
+            updated: None,
         };
         let installed = vec![t];
         // a theme from a file has no source: never an update

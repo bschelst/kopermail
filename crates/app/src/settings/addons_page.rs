@@ -318,6 +318,7 @@ impl Shell {
             .gap_3()
             .child(tabs)
             .child(div().flex_1())
+            .child(self.sort_button(cx))
             .child(div().w(px(260.)).child(Input::new(&self.addon_filter).small().prefix(
                 gpui_kit::component::Icon::new(IconName::Search).small().text_color(p.muted),
             )))
@@ -364,21 +365,70 @@ impl Shell {
     /// The installed themes that fit the search, None is the built in look.
     fn installed_shown(&self, q: &str) -> Vec<Option<&UserTheme>> {
         let default = fits(q, &["kopermail default normal standard"]).then_some(None);
-        let themes = self
+        let mut themes: Vec<&UserTheme> = self
             .themes
             .installed
             .iter()
             .filter(|t| fits(q, &[&t.name, t.author.as_deref().unwrap_or(""), &t.id]))
-            .map(Some);
-        default.into_iter().chain(themes).collect()
+            .collect();
+        // an installed theme has the dates of the gallery theme with the same id, one
+        // from a file has none and goes last on a date sort
+        let gallery = &self.themes.gallery;
+        crate::theme_dates::order(
+            &mut themes,
+            self.themes.sort,
+            |t| t.name.clone(),
+            |t| {
+                gallery
+                    .iter()
+                    .find(|g| g.id == t.id)
+                    .map(|g| crate::theme_dates::Dates { released: g.released.clone(), updated: g.updated.clone() })
+                    .unwrap_or_default()
+            },
+        );
+        // the built in default stays the first card
+        default.into_iter().chain(themes.into_iter().map(Some)).collect()
     }
 
     fn gallery_shown(&self, q: &str) -> Vec<&GalleryTheme> {
-        self.themes
+        let mut list: Vec<&GalleryTheme> = self
+            .themes
             .gallery
             .iter()
             .filter(|t| fits(q, &[&t.name, &t.author, &t.description, &t.id]))
-            .collect()
+            .collect();
+        crate::theme_dates::order(&mut list, self.themes.sort, |t| t.name.clone(), |t| crate::theme_dates::Dates {
+            released: t.released.clone(),
+            updated: t.updated.clone(),
+        });
+        list
+    }
+
+    /// "Sort: Name" with the choices in a menu
+    fn sort_button(&self, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+        let now = self.themes.sort;
+        let this = cx.entity().downgrade();
+        Button::new("addons-sort")
+            .label(format!("Sort: {}", now.label()))
+            .icon(IconName::ArrowUpDown)
+            .small()
+            .outline()
+            .dropdown_caret(true)
+            .dropdown_menu(move |mut menu, _, _| {
+                for s in crate::theme_dates::AddonSort::ALL {
+                    let t = this.clone();
+                    menu = menu.item(PopupMenuItem::new(s.label()).checked(s == now).on_click(move |_, _, cx| {
+                        let _ = t.update(cx, |shell, cx| {
+                            shell.themes.sort = s;
+                            // an other order starts on the first page again
+                            shell.themes.page = 0;
+                            cx.notify();
+                        });
+                    }));
+                }
+                menu
+            })
     }
 
     fn installed_cards(&self, q: &str, page: usize, p: &Palette, cx: &mut Context<Self>) -> Div {

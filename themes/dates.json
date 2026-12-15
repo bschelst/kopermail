@@ -1,0 +1,31 @@
+{
+  "themes": {
+    "aurora-fjord": { "released": "2026-12-10", "updated": "2026-12-10" },
+    "harbour-night": { "released": "2026-12-10", "updated": "2026-12-10" },
+    "linen-morning": { "released": "2026-12-10", "updated": "2026-12-10" },
+    "desert-dusk": { "released": "2026-12-10", "updated": "2026-12-10" },
+    "sakura-mist": { "released": "2026-12-10", "updated": "2026-12-10" },
+    "deep-ocean": { "released": "2026-12-10", "updated": "2026-12-10" },
+    "alpine-morning": { "released": "2026-12-10", "updated": "2026-12-10" },
+    "midnight-forest": { "released": "2026-12-10", "updated": "2026-12-10" },
+    "kitten-blush": { "released": "2026-12-10", "updated": "2026-12-10" },
+    "night-drive": { "released": "2026-12-11", "updated": "2026-12-11" },
+    "pixel-arcade": { "released": "2026-12-11", "updated": "2026-12-11" },
+    "cyber-grime": { "released": "2026-12-11", "updated": "2026-12-11" },
+    "pixie-dust": { "released": "2026-12-11", "updated": "2026-12-11" },
+    "swan-lake": { "released": "2026-12-11", "updated": "2026-12-11" },
+    "highland-plaid": { "released": "2026-12-11", "updated": "2026-12-11" },
+    "royal-berry": { "released": "2026-12-11", "updated": "2026-12-11" },
+    "happy-tails": { "released": "2026-12-11", "updated": "2026-12-11" },
+    "unicorn-dream": { "released": "2026-12-15", "updated": "2026-12-15" },
+    "cotton-candy": { "released": "2026-12-15", "updated": "2026-12-15" },
+    "butterfly-garden": { "released": "2026-12-15", "updated": "2026-12-15" },
+    "ballet-rose": { "released": "2026-12-15", "updated": "2026-12-15" },
+    "mermaid-lagoon": { "released": "2026-12-15", "updated": "2026-12-15" },
+    "dino-park": { "released": "2026-12-15", "updated": "2026-12-15" },
+    "rocket-launch": { "released": "2026-12-15", "updated": "2026-12-15" },
+    "race-day": { "released": "2026-12-15", "updated": "2026-12-15" },
+    "football-pitch": { "released": "2026-12-15", "updated": "2026-12-15" },
+    "pirate-cove": { "released": "2026-12-15", "updated": "2026-12-15" }
+  }
+}

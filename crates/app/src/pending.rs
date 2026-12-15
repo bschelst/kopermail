@@ -233,8 +233,24 @@ impl Shell {
         then: impl FnOnce(&mut Self, Sent, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
+        // All inboxes: a mail of an other account goes through the session of that
+        // account, with the open one it gave "404 item not found"
+        let mut mine = Vec::new();
+        let mut others: Vec<(String, Vec<Change>)> = Vec::new();
+        for c in changes {
+            match self.other_owner(&c.id) {
+                Some(o) => match others.iter_mut().find(|(a, _)| *a == o) {
+                    Some((_, list)) => list.push(c),
+                    None => others.push((o, vec![c])),
+                },
+                None => mine.push(c),
+            }
+        }
+        for (owner, list) in others {
+            self.send_changes_for(owner, what, list, |_, _, _| {}, cx);
+        }
         let account = self.active_id.clone();
-        self.send_changes_for(account, what, changes, then, cx);
+        self.send_changes_for(account, what, mine, then, cx);
     }
 
     /// Same as send_changes, for the mails of any account (local rules of a background one).

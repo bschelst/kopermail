@@ -52,6 +52,7 @@ pub(crate) use bar::tomorrow_morning;
 pub(crate) use format::{format_parts_for, snippet_doc, snippet_html};
 pub(crate) use remind_part::MAX_REMIND_AHEAD;
 pub(crate) use tpl_part::build as build_template;
+pub(crate) use from_outside::eml_name as eml_file_name;
 
 use std::hash::{Hash as _, Hasher as _};
 use std::sync::{Arc, Mutex};

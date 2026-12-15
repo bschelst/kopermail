@@ -357,6 +357,27 @@ pub fn save_to(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
 }
 
 
+/// An attached mail (item attachment) as MIME, to keep or open as a .eml. The server
+/// makes the MIME of the item, like it does for a mail itself.
+pub async fn item_mime(api: &impl MailApi, message_id: &str, info: &AttachmentInfo) -> Result<String> {
+    if !info.is_item {
+        bail!("{} is no attached item", info.name);
+    }
+    let path = format!(
+        "{}/attachments/{}/$value",
+        message_path(message_id),
+        encode_segment(&info.id)
+    );
+    let mime = api.raw(FetchRequest::get(path)).await?;
+    if mime.trim().is_empty() {
+        bail!("the attached item came back empty");
+    }
+    if mime.len() as u64 > MAX_DOWNLOAD_BYTES {
+        bail!("{} is to big to open here", info.name);
+    }
+    Ok(mime)
+}
+
 /// A file that can run code when it is opened: programs, scripts, installers, links.
 /// Those are only saved, never opened from a mail with one click.
 pub fn is_risky_file(name: &str) -> bool {

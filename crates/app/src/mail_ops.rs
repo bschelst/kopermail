@@ -212,13 +212,23 @@ impl Shell {
         ids: &[String],
         f: impl Fn(&mut store::Store, &str) -> store::Result<()>,
     ) {
-        if let Ok(mut s) = self.store.lock() {
-            for id in ids {
-                if let Err(e) = f(&mut s, id) {
-                    self.notice = Some(format!("Cache: {e}"));
-                }
+        for id in ids {
+            // in All inboxes a mail can be of an other account: its own cache
+            let store = self.other_owner(id).and_then(|o| self.store_for(&o)).unwrap_or_else(|| self.store.clone());
+            let Ok(mut s) = store.lock() else { continue };
+            if let Err(e) = f(&mut s, id) {
+                self.notice = Some(format!("Cache: {e}"));
             }
         }
+    }
+
+    /// The account of a mail when that is not the open one (All inboxes, search over
+    /// all accounts), None for a mail of the open account.
+    pub(crate) fn other_owner(&self, id: &str) -> Option<String> {
+        self.mail_owner
+            .get(id)
+            .filter(|o| **o != self.active_id && self.others.iter().any(|x| &x.id == *o))
+            .cloned()
     }
 
     pub fn toggle_pin(&mut self, cx: &mut Context<Self>) {
@@ -577,6 +587,12 @@ impl Shell {
         info: AttachmentInfo,
         cx: &mut Context<Self>,
     ) {
+        // an attached mail has no file name with an extension, it is no program:
+        // it is fetched as a .eml and opened like that
+        if info.is_item && !mid.starts_with(pstmail::FOLDER_PREFIX) {
+            self.open_attached_item(mid, info, cx);
+            return;
+        }
         if mid.starts_with(pstmail::FOLDER_PREFIX) && !is_risky_file(&info.name) {
             self.pst_attachment(mid, info.id, true, cx);
             return;
@@ -610,6 +626,34 @@ impl Shell {
                     mail::attachments::save_to(&dir, &info.name, &bytes)
                 })
                 .await?
+            },
+            |shell, path: PathBuf, cx| {
+                shell.notice = None;
+                cx.open_with_system(&path);
+            },
+            cx,
+        );
+    }
+
+    /// An attached mail: its MIME from the server, written as "<subject>.eml" in the
+    /// cache folder and opened with the mail program of the system.
+    fn open_attached_item(&mut self, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
+        let dir = match settings::project_dirs() {
+            Ok(d) => d.cache_dir().join("attachments"),
+            Err(e) => {
+                self.notice = Some(format!("Cannot open: {e}"));
+                return;
+            }
+        };
+        let name = crate::compose::eml_file_name(&info.name);
+        self.notice = Some(format!("Opening {}...", info.name));
+        cx.notify();
+        self.server(
+            "Opening the attached mail",
+            move |h| async move {
+                let mime = mail::attachments::item_mime(&h, &mid, &info).await?;
+                tokio::task::spawn_blocking(move || mail::attachments::save_to(&dir, &name, mime.as_bytes()))
+                    .await?
             },
             |shell, path: PathBuf, cx| {
                 shell.notice = None;

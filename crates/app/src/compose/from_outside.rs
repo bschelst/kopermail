@@ -15,7 +15,7 @@ const EML: &str = "message/rfc822";
 const MAX_NAME: usize = 80;
 
 /// The subject as a file name that works everywhere.
-fn eml_name(subject: &str) -> String {
+pub(crate) fn eml_name(subject: &str) -> String {
     let name: String = subject
         .chars()
         .map(|c| if c.is_control() || crate::mail_ops::turns_text(c) || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c })

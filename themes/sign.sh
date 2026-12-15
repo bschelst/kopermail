@@ -9,3 +9,10 @@ KEY="${KOPERMAIL_GALLERY_KEY:-$HOME/.config/kopermail-signing/gallery-key.pem}"
 openssl pkeyutl -sign -inkey "$KEY" -rawin -in index.json | base64 -w0 > index.json.sig
 echo >> index.json.sig
 echo "signed: index.json.sig"
+# the dates for sorting (dates.sh), signed the same way: a changed file on github
+# could else put any theme on top
+if [ -f dates.json ]; then
+  openssl pkeyutl -sign -inkey "$KEY" -rawin -in dates.json | base64 -w0 > dates.json.sig
+  echo >> dates.json.sig
+  echo "signed: dates.json.sig"
+fi

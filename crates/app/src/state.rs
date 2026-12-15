@@ -1098,6 +1098,11 @@ impl Shell {
         let Some(folder) = self.selected_folder.clone() else {
             return;
         };
+        // all inboxes is no folder on a server, every account fetches its own inbox
+        if folder == crate::accounts::ALL_INBOXES {
+            self.fetch_older_all(cx);
+            return;
+        }
         if self.handle.is_none()
             || self.fetching_older
             || self.in_archive()
