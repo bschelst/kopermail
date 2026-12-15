@@ -336,6 +336,60 @@ pub async fn fetch_older(
     Ok(msgs.len())
 }
 
+/// Older mail of one folder by time: all mail of `days` days before `before` (unix
+/// seconds, the oldest one shown now), at most `cap` mails, a busy box has hundreds a
+/// day. Nothing in that time (a quiet week): the page before it, so that is no end.
+/// Known limit (the old page fetch had it too): mails of the very same second as the
+/// oldest one, split over two pages, can be missed; the server sorts on that second only.
+/// Goes in the cache, returns how many came.
+pub async fn fetch_older_days(
+    api: &impl MailApi,
+    store: &Mutex<Store>,
+    folder_id: &str,
+    before: i64,
+    days: u32,
+    cap: usize,
+) -> Result<usize> {
+    if before <= 0 {
+        // nothing cached yet: just the newest page
+        return fetch_older(api, store, folder_id, 0, store::MAX_PAGE).await;
+    }
+    let from = before.saturating_sub(i64::from(days.max(1)) * 86_400);
+    let from_t = chrono::DateTime::from_timestamp(from, 0).context("bad date")?;
+    let page = store::MAX_PAGE;
+    let mut cursor = before;
+    let mut got = 0;
+    while got < cap {
+        let to_t = chrono::DateTime::from_timestamp(cursor, 0).context("bad date")?;
+        let filter = format!(
+            "ReceivedDateTime lt {} and ReceivedDateTime ge {}",
+            to_t.format("%Y-%m-%dT%H:%M:%SZ"),
+            from_t.format("%Y-%m-%dT%H:%M:%SZ")
+        );
+        let path = format!("{}&$filter={}", messages_path(folder_id, page), encode_segment(&filter));
+        let msgs = parse_messages(&list_json(api, &path).await?, folder_id)?;
+        lock(store)?.upsert_messages(&msgs)?;
+        got += msgs.len();
+        let oldest = msgs.iter().map(|m| m.received).min().unwrap_or(cursor);
+        // a short page is the end of the time, a cursor that does not move would loop
+        if msgs.len() < page as usize || oldest >= cursor {
+            break;
+        }
+        cursor = oldest;
+    }
+    if got == 0 {
+        return fetch_older(api, store, folder_id, from, 100).await;
+    }
+    Ok(got)
+}
+
+/// How many days the n-th "Load older mail" of a folder asks: first one day, then
+/// more, a quiet folder must not take twenty clicks for a month.
+pub fn older_days(press: usize) -> u32 {
+    const STEPS: [u32; 5] = [1, 2, 5, 10, 30];
+    STEPS[press.min(STEPS.len() - 1)]
+}
+
 fn lock(store: &Mutex<Store>) -> Result<std::sync::MutexGuard<'_, Store>> {
     store
         .lock()
@@ -569,6 +623,33 @@ mod tests {
                 return v;
             }
         }
+    }
+
+    #[test]
+    fn older_mail_goes_in_growing_steps_of_days() {
+        let got: Vec<u32> = (0..7).map(older_days).collect();
+        assert_eq!(got, [1, 2, 5, 10, 30, 30, 30]);
+    }
+
+    #[test]
+    fn older_mail_by_days_asks_a_time_window_and_falls_back_when_it_is_empty() {
+        let two = json!({"value": [
+            {"Id": "a", "Subject": "One", "ReceivedDateTime": "2026-12-01T10:00:00Z"},
+            {"Id": "b", "Subject": "Two", "ReceivedDateTime": "2026-12-01T09:00:00Z"}
+        ]});
+        let api = crate::testkit::Routes::new(vec![("/api/beta/me/mailfolders/f/", Ok(two))]);
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        // 2 dec 00:00 utc, one day back
+        let n = block_on(fetch_older_days(&api, &store, "f", 1_796_169_600, 1, 1000)).unwrap();
+        assert_eq!(n, 2);
+        let paths = api.paths();
+        // a short page: one request, with both ends of the day in it
+        assert_eq!(paths.len(), 1);
+        assert!(paths[0].contains("2026-12-02T00%3A00%3A00Z") && paths[0].contains("2026-12-01T00%3A00%3A00Z"), "{}", paths[0]);
+        // a quiet day: the page before it, so it is not the end
+        let empty = crate::testkit::Routes::new(vec![("/api/beta/me/", Ok(json!({"value": []})))]);
+        let n = block_on(fetch_older_days(&empty, &store, "f", 1_796_169_600, 1, 1000)).unwrap();
+        assert_eq!((n, empty.paths().len()), (0, 2));
     }
 
     #[test]

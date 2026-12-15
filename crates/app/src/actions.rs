@@ -413,7 +413,9 @@ impl Shell {
             let _ = this.update(cx, |shell, cx| {
                 shell.with_store(|s| s.set_unread(&folder, n));
                 shell.refresh_lists(cx);
-                // all cached mail of the folder is gone: the next ones from the server
+                // all cached mail of the folder is gone: the steps of "Load older" start
+                // again at one day, and the next ones come from the server
+                shell.older_presses.remove(&folder);
                 if shell.selected_folder.as_deref() == Some(folder.as_str())
                     && shell.messages.is_empty()
                     && !shell.fetching_older

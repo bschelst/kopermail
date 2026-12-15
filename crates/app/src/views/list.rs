@@ -457,6 +457,10 @@ impl Shell {
                     .child(crate::ui::busy("Loading older mail...", p)),
             );
         } else if can_load_more && !self.fetching_older {
+            let days = self
+                .selected_folder
+                .as_deref()
+                .map_or(1, |f| self.older_days(f));
             return div().child(
                 div().p_3().flex().justify_center().child(
                     // a real button, with a frame and an icon
@@ -465,7 +469,7 @@ impl Shell {
                         .label("Load older mail")
                         .small()
                         .outline()
-                        .tooltip("Get the next mails of this folder from the server")
+                        .tooltip(older_tip(days))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.load_more(cx);
                             cx.notify();
@@ -1475,5 +1479,13 @@ mod tests {
             .unwrap()
             .timestamp();
         assert!(short_date(old, TimeFormat::H24).ends_with("/2010"));
+    }
+}
+
+/// what the next "Load older mail" gets, so a longer wait is no surprise
+fn older_tip(days: u32) -> String {
+    match days {
+        1 => "Get up to one more day of mail of this folder from the server".to_owned(),
+        d => format!("Get up to {d} more days of mail of this folder from the server"),
     }
 }

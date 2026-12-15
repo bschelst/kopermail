@@ -886,9 +886,13 @@ fn main() -> Result<()> {
     }
     // the dark question of the desktop is a process (busctl), ask it now in the back
     theme::warm_up_desktop_dark();
-    // macOS: the notifications come from Kopermail, not from Finder
+    // macOS: the notifications come from Kopermail, not from Finder. Only inside
+    // the .app: set_application swizzles the bundle id of the main bundle, then gpui
+    // thinks a loose binary has a bundle and UNUserNotificationCenter throws (crash)
     #[cfg(target_os = "macos")]
-    if let Err(e) = notify_rust::set_application("io.github.bschelst.Kopermail") {
+    if runs_from_app_bundle()
+        && let Err(e) = notify_rust::set_application("io.github.bschelst.Kopermail")
+    {
         eprintln!("notifications keep the default app: {e:?}");
     }
     ::settings::migrate_old_dirs();
@@ -1115,4 +1119,20 @@ fn main() -> Result<()> {
             cx.activate(true);
         });
     Ok(())
+}
+
+/// True when the binary sits in Something.app/Contents/MacOS, so it has a real bundle
+#[cfg(target_os = "macos")]
+fn runs_from_app_bundle() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+        .is_some_and(|dir| {
+            dir.ends_with("Contents/MacOS")
+                && dir
+                    .parent()
+                    .and_then(std::path::Path::parent)
+                    .and_then(|app| app.extension())
+                    .is_some_and(|ext| ext == "app")
+        })
 }

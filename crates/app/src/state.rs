@@ -27,6 +27,9 @@ use crate::sync::SyncStatus;
 const MAX_ENDPOINTS: usize = 500;
 /// rows shown per folder, the list grows with Load more
 pub const PAGE: u32 = 100;
+/// at most this many mails for one "Load older mail": a busy box has hundreds a day,
+/// the next click goes on from the oldest one
+const OLDER_CAP: usize = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
@@ -433,6 +436,9 @@ pub struct Shell {
     pub(crate) fetching_older: bool,
     /// folders where the server had no older mail any more: no button there
     pub(crate) no_older: std::collections::HashSet<String>,
+    /// how often older mail came for a folder: each time a longer time (1, 2, 5, 10,
+    /// then 30 days)
+    pub(crate) older_presses: std::collections::HashMap<String, usize>,
     /// folders that got their one automatic "load older" already
     pub(crate) filled: std::collections::HashSet<String>,
     /// page of the folder list on the MCP settings page
@@ -817,6 +823,7 @@ impl Shell {
             attachments_all: false,
             fetching_older: false,
             no_older: Default::default(),
+            older_presses: Default::default(),
             filled: std::collections::HashSet::new(),
             mcp_folder_page: Default::default(),
             hidden_folder_page: 0,
@@ -1107,7 +1114,13 @@ impl Shell {
         }
     }
 
-    /// The page of mail before the oldest one in the cache, for the shown folder.
+    /// How many days the next "Load older mail" of this folder asks.
+    pub(crate) fn older_days(&self, folder: &str) -> u32 {
+        mail::older_days(self.older_presses.get(folder).copied().unwrap_or(0))
+    }
+
+    /// The mail before the oldest one in the cache, for the shown folder: a time of
+    /// days, longer each time.
     pub fn fetch_older(&mut self, cx: &mut Context<Self>) {
         let Some(folder) = self.selected_folder.clone() else {
             return;
@@ -1136,9 +1149,12 @@ impl Shell {
         };
         self.fetching_older = true;
         let asked = folder.clone();
-        let task = self
-            .rt
-            .spawn(async move { mail::fetch_older(&h, &store, &folder, oldest, 100).await });
+        let days = self.older_days(&folder);
+        // the first fill of a empty folder is no time window, it does not count as a step
+        let windowed = oldest > 0;
+        let task = self.rt.spawn(async move {
+            mail::fetch_older_days(&h, &store, &folder, oldest, days, OLDER_CAP).await
+        });
         // not through server(): that one only calls back on success, and then a failure
         // (no token yet) left the button on "Loading older mail..." for good
         cx.spawn(async move |this, cx| {
@@ -1150,7 +1166,11 @@ impl Shell {
                         shell.no_older.insert(asked);
                     }
                     Ok(Ok(n)) => {
-                        shell.list_limit = (shell.list_limit + n as u32).min(store::MAX_LIST);
+                        if windowed {
+                            *shell.older_presses.entry(asked).or_default() += 1;
+                        }
+                        let n = u32::try_from(n).unwrap_or(u32::MAX);
+                        shell.list_limit = shell.list_limit.saturating_add(n).min(store::MAX_LIST);
                         shell.reload_from_store();
                     }
                     Ok(Err(e)) => shell.notice = Some(format!("Older mail not loaded: {e:#}")),
