@@ -196,14 +196,18 @@ pub(crate) fn launch(what: &Path) {
     }
 }
 
-fn downloads() -> PathBuf {
-    // windows has no HOME but USERPROFILE, else it ended in the temp folder
-    let home = ["HOME", "USERPROFILE"]
+/// The home folder. On windows that is USERPROFILE: a HOME there is of git bash or so
+/// and can look like /c/Users/x.
+pub(crate) fn home() -> Option<PathBuf> {
+    let names = if cfg!(windows) { ["USERPROFILE", "HOME"] } else { ["HOME", "USERPROFILE"] };
+    names
         .iter()
         .find_map(|v| std::env::var_os(v).filter(|h| !h.is_empty()))
         .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    home.join("Downloads")
+}
+
+fn downloads() -> PathBuf {
+    home().unwrap_or_else(std::env::temp_dir).join("Downloads")
 }
 
 /// To open a file: a folder only the user reads. The runtime dir when there is one,

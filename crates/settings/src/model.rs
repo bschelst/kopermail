@@ -438,6 +438,9 @@ pub struct General {
     pub combined_calendar: bool,
     /// where a teams meeting link goes when you join
     pub teams_meetings: TeamsOpen,
+    /// where Rusty Teams is, None = look for it. On windows it is one file that can
+    /// be in any folder
+    pub teams_program: Option<PathBuf>,
     /// the view the calendar opens in: "day", "workweek", "week" or "month"
     pub calendar_view: String,
     /// a second time zone next to the hours in the calendar (IANA name, like
@@ -629,6 +632,7 @@ impl Default for General {
             combined_inbox: true,
             combined_calendar: true,
             teams_meetings: TeamsOpen::default(),
+            teams_program: None,
             calendar_view: "week".into(),
             second_time_zone: None,
             account_colors: Vec::new(),
@@ -1626,6 +1630,7 @@ impl Settings {
         Settings {
             general: General {
                 browser: self.general.browser.filter(|p| p.is_absolute()),
+                teams_program: self.general.teams_program.filter(|p| p.is_absolute()),
                 // a plain address, it goes into the sign-in page as data
                 account: self.general.account.filter(|a| {
                     a.len() <= 254
@@ -1980,6 +1985,18 @@ mod mail_tests {
         // a saved choice stays as it was
         let g: TeamsOpen = serde_json::from_str("\"rusty-teams\"").unwrap();
         assert_eq!(g, TeamsOpen::RustyTeams);
+    }
+
+    #[test]
+    fn a_relative_teams_program_is_dropped() {
+        let with = |p: PathBuf| {
+            let mut s = Settings::default();
+            s.general.teams_program = Some(p);
+            s.sanitized().general.teams_program
+        };
+        assert_eq!(with("teams".into()), None);
+        let full = std::env::temp_dir().join("teams");
+        assert_eq!(with(full.clone()), Some(full));
     }
 
     #[test]

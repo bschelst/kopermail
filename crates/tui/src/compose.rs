@@ -231,17 +231,25 @@ pub fn warning(w: &Written) -> Option<String> {
     Some(format!("{what}, y sends it anyway"))
 }
 
+/// `~/x` is x in the home folder, on windows `~\x` too. Other paths stay as they are.
+fn in_home(raw: &str, home: Option<&std::path::Path>, windows: bool) -> PathBuf {
+    let rest = raw
+        .strip_prefix("~/")
+        .or_else(|| raw.strip_prefix("~\\").filter(|_| windows));
+    match (rest, home) {
+        (Some(rest), Some(h)) => h.join(rest),
+        _ => PathBuf::from(raw),
+    }
+}
+
 /// The Attach line: paths split by a comma, ~ is the home folder. Each must be a file
 /// that can be read and is not too big.
 fn files(value: &str) -> Result<Vec<PathBuf>> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::attach::home();
     let mut out = Vec::new();
     let mut total = 0u64;
     for raw in value.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-        let path = match (raw.strip_prefix("~/"), &home) {
-            (Some(rest), Some(h)) => h.join(rest),
-            _ => PathBuf::from(raw),
-        };
+        let path = in_home(raw, home.as_deref(), cfg!(windows));
         let meta = std::fs::metadata(&path).with_context(|| format!("no file {raw}"))?;
         if !meta.is_file() {
             bail!("{raw} is no file");
@@ -429,6 +437,17 @@ mod tests {
         assert!(d.exact_recipients);
         assert!(!d.html);
         assert_eq!(d.body, "body");
+    }
+
+    #[test]
+    fn a_tilde_is_the_home_folder() {
+        let h = std::path::Path::new("home");
+        assert_eq!(in_home("~/a.pdf", Some(h), false), h.join("a.pdf"));
+        assert_eq!(in_home("~\\a.pdf", Some(h), true), h.join("a.pdf"));
+        // a backslash is a normal letter of a name outside windows
+        assert_eq!(in_home("~\\a.pdf", Some(h), false), PathBuf::from("~\\a.pdf"));
+        assert_eq!(in_home("/tmp/~/a", Some(h), false), PathBuf::from("/tmp/~/a"));
+        assert_eq!(in_home("~/a.pdf", None, false), PathBuf::from("~/a.pdf"));
     }
 
     #[test]

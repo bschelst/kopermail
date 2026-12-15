@@ -8,6 +8,8 @@ mod account_picker;
 mod applies;
 mod eml_row;
 mod browser;
+pub(crate) use browser::check_browser;
+mod teams;
 mod gateway_client;
 mod gateway_page;
 pub use gateway_page::GatewayForm;

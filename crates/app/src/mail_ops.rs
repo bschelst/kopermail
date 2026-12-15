@@ -775,7 +775,8 @@ impl Shell {
         let teams = settings::teams_account_of(&self.settings.general.teams_accounts, account)
             .map(str::to_owned);
         let how = self.settings.general.teams_meetings;
-        if let Some(line) = crate::teams_app::open(&u, how, teams.as_deref(), cx) {
+        let program = self.settings.general.teams_program.as_deref();
+        if let Some(line) = crate::teams_app::open(&u, how, program, teams.as_deref(), cx) {
             self.notice = Some(line);
             cx.notify();
         }

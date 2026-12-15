@@ -8,10 +8,11 @@
 //! account does not work, one session per account is the rule.
 //!
 //! A unix socket in a folder only the user can open, and the other side must be the
-//! same user (peer credentials). One question per connection: a line of json in, a
-//! line of json out.
+//! same user (peer credentials). On windows a named pipe only the user can open
+//! (link_win.rs). One question per connection: a line of json in, a line of json out.
 
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -193,15 +194,80 @@ pub async fn serve(registry: Registry) -> Result<()> {
     }
 }
 
-#[cfg(not(unix))]
+/// Serves the sessions in `registry` until the task is stopped, see the unix one.
+#[cfg(windows)]
+pub async fn serve(registry: Registry) -> Result<()> {
+    use crate::link_win;
+    let sid = link_win::my_sid().context("cannot read who we run as")?;
+    serve_pipe(link_win::pipe_name(&sid), sid, registry).await
+}
+
+#[cfg(windows)]
+async fn serve_pipe(name: String, sid: String, registry: Registry) -> Result<()> {
+    use crate::link_win;
+    use tokio::io::AsyncReadExt as _;
+    let mut place = match link_win::create(&name, &sid, true) {
+        Ok(p) => p,
+        Err(e) => {
+            // the name is taken. By us: fine, the tui uses that one. By a other user:
+            // the tui sees that too and does not use it
+            let other = tokio::time::timeout(CONNECT_LIMIT, link_win::connect(&name, &sid)).await;
+            if matches!(other, Ok(Ok(_))) {
+                tracing::info!("link: an other copy of the app serves already");
+                return Ok(());
+            }
+            return Err(e).context("cannot open the link pipe");
+        }
+    };
+    tracing::info!("link: the terminal version can use the sessions of this app");
+    let at_once = Arc::new(tokio::sync::Semaphore::new(MAX_AT_ONCE));
+    loop {
+        let Ok(permit) = at_once.clone().acquire_owned().await else {
+            return Ok(());
+        };
+        // windows itself checked the user (the rule on the pipe)
+        let next = match place.connect().await {
+            Ok(()) => link_win::create(&name, &sid, false),
+            Err(e) => Err(e),
+        };
+        let mut stream = match next {
+            Ok(next) => std::mem::replace(&mut place, next),
+            Err(e) => {
+                // this place is used again, so the name never goes away
+                tracing::debug!("link: no new place on the pipe: {e}");
+                let _ = place.disconnect();
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                continue;
+            }
+        };
+        let registry = registry.clone();
+        tokio::spawn(async move {
+            let limit = ANSWER_LIMIT + Duration::from_secs(10);
+            match tokio::time::timeout(limit, answer_one(&mut stream, &registry)).await {
+                Ok(Err(e)) => tracing::debug!("link: {e:#}"),
+                Err(_) => tracing::debug!("link: no answer in time, closed"),
+                // a pipe that closes can lose what is not read yet, so wait until the
+                // other side has it and closes
+                Ok(Ok(())) => {
+                    let _ = tokio::time::timeout(ASK_LIMIT, stream.read(&mut [0u8; 1])).await;
+                }
+            }
+            drop(permit);
+        });
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 pub async fn serve(_registry: Registry) -> Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
-async fn answer_one(stream: tokio::net::UnixStream, registry: &Registry) -> Result<()> {
+async fn answer_one(
+    stream: impl tokio::io::AsyncRead + tokio::io::AsyncWrite,
+    registry: &Registry,
+) -> Result<()> {
     use tokio::io::AsyncWriteExt as _;
-    let (read, mut write) = stream.into_split();
+    let (read, mut write) = tokio::io::split(stream);
     let line = tokio::time::timeout(ASK_LIMIT, read_line(read, MAX_ASK))
         .await
         .context("the question did not come in time")??;
@@ -315,7 +381,6 @@ impl LinkApi {
 
     #[cfg(unix)]
     async fn ask(&self, ask: Ask) -> Result<Answer> {
-        use tokio::io::AsyncWriteExt as _;
         let (_, _) = own_dir()?;
         let stream = tokio::time::timeout(
             CONNECT_LIMIT,
@@ -324,20 +389,42 @@ impl LinkApi {
         .await
         .context("the app does not answer")?
         .context("the app does not run")?;
-        let (read, mut write) = stream.into_split();
-        let mut line = serde_json::to_vec(&ask)?;
-        line.push(b'\n');
-        write.write_all(&line).await?;
-        let answer = tokio::time::timeout(ANSWER_LIMIT, read_line(read, MAX_LINE))
-            .await
-            .context("the app did not answer in time")??;
-        serde_json::from_str(&answer).context("the answer of the app is not understood")
+        ask_on(stream, &ask).await
     }
 
-    #[cfg(not(unix))]
-    async fn ask(&self, _ask: Ask) -> Result<Answer> {
-        bail!("the link to the app is only on linux and mac for now")
+    #[cfg(windows)]
+    async fn ask(&self, ask: Ask) -> Result<Answer> {
+        use crate::link_win;
+        let sid = link_win::my_sid().context("cannot read who we run as")?;
+        let name = link_win::pipe_name(&sid);
+        let stream = tokio::time::timeout(CONNECT_LIMIT, link_win::connect(&name, &sid))
+            .await
+            .context("the app does not answer")?
+            .context("the app does not run")?;
+        ask_on(stream, &ask).await
     }
+
+    #[cfg(not(any(unix, windows)))]
+    async fn ask(&self, _ask: Ask) -> Result<Answer> {
+        bail!("there is no link to the app on this system")
+    }
+}
+
+/// One question on a open connection, and its answer.
+async fn ask_on(
+    stream: impl tokio::io::AsyncRead + tokio::io::AsyncWrite,
+    ask: &Ask,
+) -> Result<Answer> {
+    use tokio::io::AsyncWriteExt as _;
+    let (read, mut write) = tokio::io::split(stream);
+    let mut line = serde_json::to_vec(ask)?;
+    line.push(b'\n');
+    write.write_all(&line).await?;
+    write.flush().await?;
+    let answer = tokio::time::timeout(ANSWER_LIMIT, read_line(read, MAX_LINE))
+        .await
+        .context("the app did not answer in time")??;
+    serde_json::from_str(&answer).context("the answer of the app is not understood")
 }
 
 fn unexpected(a: Answer) -> anyhow::Error {
@@ -444,6 +531,40 @@ mod tests {
         )
         .await;
         assert!(matches!(a, Answer::Err(_)));
+    }
+
+    #[tokio::test]
+    async fn a_question_gets_its_answer_over_a_connection() {
+        let (app, tui) = tokio::io::duplex(64);
+        let reg: Registry = Arc::default();
+        let ask = Ask::State {
+            account: "nobody".into(),
+        };
+        let (done, answer) = tokio::join!(answer_one(app, &reg), ask_on(tui, &ask));
+        done.unwrap();
+        assert!(matches!(answer.unwrap(), Answer::NoAccount));
+    }
+
+    /// more questions then places, so the wait for a free one is in it too
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn questions_go_over_the_pipe() {
+        use crate::link_win;
+        let sid = link_win::my_sid().unwrap();
+        let name = format!(r"\\.\pipe\kopermail-test-serve-{}", std::process::id());
+        let app = tokio::spawn(serve_pipe(name.clone(), sid.clone(), Registry::default()));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let asks = (0..MAX_AT_ONCE * 3).map(|_| async {
+            let stream = link_win::connect(&name, &sid).await.unwrap();
+            let ask = Ask::State {
+                account: "nobody".into(),
+            };
+            ask_on(stream, &ask).await.unwrap()
+        });
+        for a in futures_util::future::join_all(asks).await {
+            assert!(matches!(a, Answer::NoAccount));
+        }
+        app.abort();
     }
 
     #[tokio::test]

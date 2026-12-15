@@ -42,19 +42,20 @@ cp -r "$root/src/main/res/." "$res/"
   --dir "$res" -o "$out/resources.zip"
 
 # KOPERMAIL_VERSION (ci, from the tag, like 0.4.33 or 0.5.0-rc.1) overrides the version of
-# the manifest. The code is major*10000 + minor*100 + patch, so it goes up with every release
+# the manifest. The code is major*1000000 + minor*1000 + patch, so it goes up with every release.
+# It was *10000 and *100: 0.4.131 was refused then, and 531 would be over 0.5.0
 version_args=""
 if [ -n "${KOPERMAIL_VERSION:-}" ]; then
   core="${KOPERMAIL_VERSION%%-*}"
   # no leading zeros (sh reads 08 as octal), no spaces: it goes in unquoted below
-  n='(0|[1-9][0-9]?)'
+  n='(0|[1-9][0-9]{0,2})'
   echo "$core" | grep -Eq "^(0|[1-9][0-9]{0,2})\.$n\.$n\$" &&
     echo "$KOPERMAIL_VERSION" | grep -Eq '^[0-9.]+(-[0-9A-Za-z.]+)?$' || {
     echo "KOPERMAIL_VERSION $KOPERMAIL_VERSION is not like 1.2.3 or 1.2.3-rc.1" >&2; exit 1; }
   IFS=. read -r major minor patch <<EOF
 $core
 EOF
-  code=$((major * 10000 + minor * 100 + patch))
+  code=$((major * 1000000 + minor * 1000 + patch))
   version_args="--version-name $KOPERMAIL_VERSION --version-code $code --replace-version"
 fi
 

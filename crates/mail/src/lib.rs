@@ -15,6 +15,8 @@ pub mod extras;
 pub mod folders;
 pub mod kql;
 pub mod link;
+#[cfg(windows)]
+mod link_win;
 pub mod local_rules;
 pub mod format;
 pub mod mailbox;
