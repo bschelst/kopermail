@@ -35,11 +35,7 @@ pub(crate) fn eml_path_ok(path: &Path) -> bool {
 /// the .eml between the arguments: a path or a file:// uri (the desktop gives %u)
 pub(crate) fn from_args(args: impl Iterator<Item = String>) -> Option<PathBuf> {
     args.skip(1).filter(|a| !a.starts_with('-')).find_map(|a| {
-        let raw = match a.strip_prefix("file://") {
-            Some(rest) => percent_decoded(rest),
-            None => a,
-        };
-        let path = PathBuf::from(raw);
+        let path = path_of_uri(&a).unwrap_or_else(|| PathBuf::from(a));
         let path = if path.is_absolute() {
             path
         } else {
@@ -47,6 +43,24 @@ pub(crate) fn from_args(args: impl Iterator<Item = String>) -> Option<PathBuf> {
         };
         eml_path_ok(&path).then_some(path)
     })
+}
+
+/// A file uri (from the desktop or from macOS) as a path. None: no file uri.
+/// file:///home/a.eml, file://localhost/home/a.eml, on windows file:///C:/x/a.eml
+pub(crate) fn path_of_uri(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    // a other host is a network share we can not read like this
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !rest.starts_with('/') {
+        return None;
+    }
+    let path = percent_decoded(rest);
+    // "/C:/x" is "C:/x" on windows, the slash before the drive letter goes
+    let b = path.as_bytes();
+    if cfg!(windows) && b.len() >= 3 && b[1].is_ascii_alphabetic() && b[2] == b':' {
+        return Some(PathBuf::from(path[1..].replace('/', "\\")));
+    }
+    Some(PathBuf::from(path))
 }
 
 /// %20 and the like in a file uri back to bytes; a bad escape stays as it is
@@ -318,6 +332,12 @@ mod tests {
         assert!(is_eml("eml:3"));
         assert!(!is_eml("AAMkAG"));
         assert_eq!(percent_decoded("/tmp/a%20b.eml"), "/tmp/a b.eml");
+        assert_eq!(path_of_uri("file:///tmp/a%20b.eml"), Some(PathBuf::from("/tmp/a b.eml")));
+        assert_eq!(path_of_uri("file://localhost/tmp/a.eml"), Some(PathBuf::from("/tmp/a.eml")));
+        assert_eq!(path_of_uri("file://server/share/a.eml"), None);
+        assert_eq!(path_of_uri("/tmp/a.eml"), None);
+        #[cfg(windows)]
+        assert_eq!(path_of_uri("file:///C:/Users/a%20b.eml"), Some(PathBuf::from("C:\\Users\\a b.eml")));
         assert_eq!(percent_decoded("/x%zz"), "/x%zz");
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("Mail one.EML");

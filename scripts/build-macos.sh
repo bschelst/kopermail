@@ -100,6 +100,34 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <string>$MACOSX_DEPLOYMENT_TARGET</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <!-- Finder lists Kopermail under Open With for saved mails (.eml) -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>E-mail message</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.apple.mail.email</string>
+            </array>
+        </dict>
+    </array>
+    <!-- mail links (mailto:) can go to Kopermail, Mail > Settings > Default email reader -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>Email address</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>mailto</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST

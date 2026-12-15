@@ -12,7 +12,7 @@ use gpui::Context;
 use crate::state::Shell;
 
 /// a longer link is not from a person
-const MAX_LINK: usize = 32 * 1024;
+pub(crate) const MAX_LINK: usize = 32 * 1024;
 const MAX_PEOPLE: usize = 100;
 const MAX_SUBJECT: usize = 500;
 
@@ -112,7 +112,7 @@ impl Shell {
 }
 
 /// Give the link to the copy that runs already. False: there is none.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub(crate) fn hand_over(link: &str) -> bool {
     use std::io::{Read as _, Write as _};
     let Some(path) = socket_path() else {
@@ -130,11 +130,11 @@ pub(crate) fn hand_over(link: &str) -> bool {
         && &ok == b"ok"
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// In the runtime folder of the user, nobody else can get in there.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn socket_path() -> Option<std::path::PathBuf> {
     let dir = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
     // in a flatpak only this folder is the same for two starts
@@ -146,7 +146,7 @@ fn socket_path() -> Option<std::path::PathBuf> {
 }
 
 /// Only a folder of us that nobody else can open, else no socket at all.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn private_dir(dir: &std::path::Path) -> bool {
     use std::os::unix::fs::MetadataExt as _;
     let Ok(meta) = std::fs::symlink_metadata(dir) else {
@@ -162,11 +162,11 @@ fn private_dir(dir: &std::path::Path) -> bool {
 }
 
 /// Links that wait for the window, more than this from other starts are dropped.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 const MAX_WAITING_LINKS: usize = 16;
 
 /// Links from other starts of the program, None when that can not be.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub(crate) fn listen() -> Option<tokio::sync::mpsc::Receiver<String>> {
     use std::os::unix::fs::PermissionsExt as _;
     use std::os::unix::net::{UnixListener, UnixStream};
@@ -206,30 +206,38 @@ pub(crate) fn listen() -> Option<tokio::sync::mpsc::Receiver<String>> {
     Some(rx)
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn read_link(s: &mut std::os::unix::net::UnixStream) -> Option<String> {
     use std::io::{Read as _, Write as _};
     s.set_read_timeout(Some(WAIT)).ok()?;
     s.set_write_timeout(Some(WAIT)).ok()?;
     let mut text = String::new();
     s.take(MAX_LINK as u64 + 1).read_to_string(&mut text).ok()?;
-    // a mailto link, or an .eml file the desktop gave to a second copy
-    if parse(&text).is_none() && crate::eml_open::path_of_link(&text).is_none() {
+    if !link_ok(&text) {
         return None;
     }
     s.write_all(b"ok").ok()?;
     Some(text)
 }
 
-#[cfg(not(unix))]
-pub(crate) fn hand_over(_: &str) -> bool {
-    false
+/// What the system opens with us (macOS): a mailto link as it is, a file uri of an
+/// .eml as "eml:" and its path. Anything else is not for us.
+pub(crate) fn link_of_url(url: &str) -> Option<String> {
+    if parse(url).is_some() {
+        return Some(url.to_owned());
+    }
+    let path = crate::eml_open::path_of_uri(url)?;
+    crate::eml_open::eml_path_ok(&path).then(|| crate::eml_open::link_of(&path))
 }
 
-#[cfg(not(unix))]
-pub(crate) fn listen() -> Option<tokio::sync::mpsc::Receiver<String>> {
-    None
+/// a mailto link, or an .eml file the desktop gave to a second copy
+pub(crate) fn link_ok(text: &str) -> bool {
+    parse(text).is_some() || crate::eml_open::path_of_link(text).is_some()
 }
+
+// windows and macOS: no runtime folder for a socket, a private folder of files
+#[cfg(not(target_os = "linux"))]
+pub(crate) use crate::mailto_inbox::{hand_over, listen};
 
 #[cfg(test)]
 mod tests {

@@ -4,7 +4,8 @@
 
 //! The buttons on the desktop notification of new mail: Archive, Mark as read and
 //! Delete for one mail, only Mark as read for more of them. A click on the text opens
-//! the mail. Linux only, there the answer of the notification comes back to us.
+//! the mail. Linux over our own bus code, windows and macOS over notify-rust, there a
+//! thread waits for the answer of the notification.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -70,16 +71,58 @@ pub(crate) fn room_for_buttons() -> bool {
     WAITING.load(Ordering::Relaxed) < MAX_WAITING
 }
 
+/// Windows and macOS have no id of the notification, the clicks are kept apart by this
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn next_note_id() -> u32 {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The key of our button for a answer: the body is "default", a button comes back by
+/// its key (windows) or its label (macOS).
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn key_of(r: &notify_rust::NotificationResponse, list: &[(&str, &str)]) -> Option<String> {
+    match r {
+        notify_rust::NotificationResponse::Default => Some("default".into()),
+        notify_rust::NotificationResponse::Action(a) => {
+            list.iter().find(|(k, l)| k == a || l == a).map(|(k, _)| (*k).to_owned())
+        }
+        _ => None,
+    }
+}
+
+/// Windows and macOS: the notification with its buttons. Gives what waits for the
+/// click (blocking, for a thread), None when it could not be shown.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn show_with_buttons(
+    note: &mut notify_rust::Notification,
+    list: &'static [(&'static str, &'static str)],
+) -> Option<impl FnOnce() -> Option<String> + Send + 'static> {
+    for (key, label) in list {
+        note.action(key, label);
+    }
+    // windows shows it now and gives the answers on a channel
+    #[cfg(windows)]
+    let handle = note.show().inspect_err(|e| tracing::debug!("notification: {e}")).ok()?;
+    // macOS shows it when the wait starts (a show first would give it twice)
+    #[cfg(target_os = "macos")]
+    let handle = notify_rust::NotificationHandle::new(note.clone());
+    Some(move || {
+        let mut key = None;
+        let _ = handle.wait_for_response(|r: &notify_rust::NotificationResponse| key = key_of(r, list));
+        key
+    })
+}
+
 impl Shell {
-    /// Wait for a click on this notification.
-    #[cfg(target_os = "linux")]
+    /// Wait for a click on this notification, `wait` blocks till the answer.
     pub(crate) fn watch_note(
         &mut self,
-        note: crate::note_bus::ButtonNote,
+        id: u32,
+        wait: impl FnOnce() -> Option<String> + Send + 'static,
         mails: Vec<(String, String)>,
         cx: &mut Context<Self>,
     ) {
-        let id = note.id;
         self.note_turn += 1;
         let turn = self.note_turn;
         self.note_mails.insert(id, NoteMails { turn, mails });
@@ -87,7 +130,7 @@ impl Shell {
         WAITING.fetch_add(1, Ordering::Relaxed);
         let started = std::thread::Builder::new().name("notification".into()).spawn(move || {
             // closed or gone daemon: no key, the receiver sees that as closed
-            if let Some(key) = note.wait() {
+            if let Some(key) = wait() {
                 let _ = tx.send(key);
             }
             WAITING.fetch_sub(1, Ordering::Relaxed);
@@ -192,6 +235,17 @@ mod tests {
     #[test]
     fn a_pile_can_not_be_thrown_away() {
         assert!(buttons(3, false).iter().all(|b| b.0 != "delete" && b.0 != "archive"));
+    }
+
+    #[test]
+    fn an_answer_gives_our_key() {
+        use notify_rust::NotificationResponse as R;
+        let list = buttons(1, false);
+        assert_eq!(key_of(&R::Default, list).as_deref(), Some("default"));
+        assert_eq!(key_of(&R::Action("archive".into()), list).as_deref(), Some("archive"));
+        // macOS gives the label back
+        assert_eq!(key_of(&R::Action("Mark as read".into()), list).as_deref(), Some("read"));
+        assert_eq!(key_of(&R::Action("other".into()), list), None);
     }
 
     #[test]

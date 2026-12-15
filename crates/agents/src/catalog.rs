@@ -92,20 +92,64 @@ fn with_program(mut profile: AgentProfile, program: &str) -> AgentProfile {
     profile
 }
 
-/// PATH first, then ~/.local/bin. The child gets this same list as its PATH, so
-/// the lookup here and the one of the agent itself agree on the order
+/// PATH first, then the places installers put these tools. The child gets this same
+/// list as its PATH, so the lookup here and the one of the agent itself agree on the
+/// order. A app started from Finder, the Dock or the start menu has a short PATH
+/// (on the mac only /usr/bin:/bin:/usr/sbin:/sbin), without Homebrew or npm
 pub(crate) fn candidate_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Some(path) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&path));
     }
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        let bin = PathBuf::from(home).join(".local").join("bin");
-        if !dirs.contains(&bin) {
-            dirs.push(bin);
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    for dir in extra_dirs(home.as_deref()) {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
         }
     }
     dirs
+}
+
+/// the usual install places of node, bun and friends, only the ones that exist
+fn extra_dirs(home: Option<&Path>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(home) = home {
+        for rel in [".local/bin", ".npm-global/bin", ".bun/bin", ".deno/bin", ".volta/bin", ".cargo/bin"] {
+            out.push(home.join(rel));
+        }
+        // nvm: the newest node version
+        if let Some(bin) = newest_nvm_bin(&home.join(".nvm").join("versions").join("node")) {
+            out.push(bin);
+        }
+    }
+    // Homebrew on apple silicon and on intel macs
+    if cfg!(target_os = "macos") {
+        out.push(PathBuf::from("/opt/homebrew/bin"));
+        out.push(PathBuf::from("/usr/local/bin"));
+    }
+    // npm global shims on windows
+    #[cfg(windows)]
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        out.push(PathBuf::from(appdata).join("npm"));
+    }
+    out.retain(|d| d.is_dir());
+    out
+}
+
+/// v20.11.0 and v22.1.0: the highest version, by its numbers not as text
+fn newest_nvm_bin(dir: &Path) -> Option<PathBuf> {
+    let version = |name: &str| -> Option<Vec<u64>> {
+        name.strip_prefix('v')?.split('.').map(|p| p.parse().ok()).collect()
+    };
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            Some((version(&name)?, e.path().join("bin")))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, bin)| bin)
 }
 
 fn find_binary(names: &[&str], cursor: bool) -> Option<PathBuf> {
@@ -160,6 +204,21 @@ fn looks_like_cursor(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_newest_nvm_node_and_only_real_dirs() {
+        let home = tempfile::tempdir().unwrap();
+        let nvm = home.path().join(".nvm/versions/node");
+        for v in ["v9.11.2", "v20.11.0", "v18.20.1", "junk"] {
+            std::fs::create_dir_all(nvm.join(v).join("bin")).unwrap();
+        }
+        // 20 beats 9, also when the text sorts the other way
+        assert_eq!(newest_nvm_bin(&nvm), Some(nvm.join("v20.11.0/bin")));
+        std::fs::create_dir_all(home.path().join(".bun/bin")).unwrap();
+        let dirs = extra_dirs(Some(home.path()));
+        assert!(dirs.contains(&home.path().join(".bun/bin")));
+        assert!(!dirs.contains(&home.path().join(".deno/bin")), "not there, not listed");
+    }
 
     #[test]
     fn an_agent_with_the_same_program_is_already_there() {

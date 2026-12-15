@@ -1039,7 +1039,7 @@ impl Shell {
         if n.sound {
             note.sound_name(::settings::sound_for_os(&n.sound_name));
         }
-        // only freedesktop tells us which button was clicked
+        // linux over our own bus code: there the click is checked on who sends it
         #[cfg(target_os = "linux")]
         {
             let list = crate::note_buttons::buttons(count, self.lock.locked);
@@ -1062,11 +1062,24 @@ impl Shell {
                             count,
                             lines,
                         });
-                        self.watch_note(shown, mails, cx);
+                        let id = shown.id;
+                        self.watch_note(id, move || shown.wait(), mails, cx);
                         return;
                     }
                     // then it comes without buttons
                     Err(e) => tracing::debug!("notification with buttons: {e}"),
+                }
+            }
+        }
+        // windows and macOS: the buttons through notify-rust, the answer on a thread
+        #[cfg(not(target_os = "linux"))]
+        {
+            let list = crate::note_buttons::buttons(count, self.lock.locked);
+            if !list.is_empty() && mails.len() == count && crate::note_buttons::room_for_buttons() {
+                if let Some(wait) = crate::note_buttons::show_with_buttons(&mut note, list) {
+                    let id = crate::note_buttons::next_note_id();
+                    self.watch_note(id, wait, mails, cx);
+                    return;
                 }
             }
         }

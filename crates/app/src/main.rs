@@ -13,6 +13,7 @@
 extern crate gpui_kit as gpui;
 
 mod account_edit;
+mod app_menu;
 mod account_groups;
 mod att_actions;
 mod att_cards;
@@ -84,7 +85,11 @@ mod imap_push;
 mod sender_safety;
 mod local_rules;
 mod eml_open;
+mod file_assoc;
 mod mailto;
+// on linux only for its tests, there the socket is used
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+mod mailto_inbox;
 mod note_buttons;
 mod note_icon;
 mod teams_app;
@@ -746,7 +751,7 @@ fn listen_tray(tray: tray::Tray, shell: gpui::Entity<Shell>, cx: &mut App) {
 
 /// The main window back: brought forward when it is there, made anew around the same
 /// main state (accounts, open mail, tabs) when it was closed to the tray.
-fn show_main_window(shell: &gpui::Entity<Shell>, cx: &mut App) {
+pub(crate) fn show_main_window(shell: &gpui::Entity<Shell>, cx: &mut App) {
     let handle = shell.read(cx).main_window;
     if handle
         .update(cx, |_, window, _| window.activate_window())
@@ -770,10 +775,18 @@ fn show_main_window(shell: &gpui::Entity<Shell>, cx: &mut App) {
 }
 
 /// Email links of other programs while we run: the window comes up with a new mail.
-fn listen_mailto(shell: &gpui::Entity<Shell>, cx: &mut App) {
-    let Some(mut links) = mailto::listen() else {
-        return;
-    };
+fn listen_mailto(
+    shell: &gpui::Entity<Shell>,
+    from_os: Option<tokio::sync::mpsc::Receiver<String>>,
+    cx: &mut App,
+) {
+    // a second start, and on the mac the system itself (a double click in Finder)
+    for links in [mailto::listen(), from_os].into_iter().flatten() {
+        handle_links(shell, links, cx);
+    }
+}
+
+fn handle_links(shell: &gpui::Entity<Shell>, mut links: tokio::sync::mpsc::Receiver<String>, cx: &mut App) {
     let shell = shell.clone();
     cx.spawn(async move |cx| {
         while let Some(link) = links.recv().await {
@@ -978,6 +991,24 @@ fn main() -> Result<()> {
 
     let mut boot = Some((settings, paths, store, cache_info, rt));
     let application = Application::with_platform(gpui_kit::platform::current_platform(false));
+    // macOS gives files and mail links of Finder or other programs as a event, not
+    // as arguments; also at the start. They wait here till the window is there
+    let (os_tx, os_rx) = tokio::sync::mpsc::channel::<String>(16);
+    let mut os_rx = (!demo).then_some(os_rx);
+    // macOS: the Dock icon clicked while the window sits in the tray
+    application.on_reopen(app_menu::reopen);
+    application.on_open_urls(move |urls| {
+        for link in urls.iter().filter_map(|u| mailto::link_of_url(u)) {
+            match os_tx.try_send(link) {
+                Ok(()) => {}
+                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                    tracing::warn!("too many files or links at once, one dropped");
+                }
+                // the demo listens to nothing
+                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {}
+            }
+        }
+    });
     application
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx: &mut App| {
@@ -1046,10 +1077,16 @@ fn main() -> Result<()> {
             // locked at start when set, and the idle check for the auto lock
             shell.update(cx, |s, cx| s.start_lock(cx));
             start_tray(&shell, cx);
+            // the menu bar of the mac (Cmd-Q, Settings), the actions on every system
+            app_menu::install(&shell, cx);
             if !demo {
                 badge::start(&shell, cx);
                 teams_app::warm_up();
-                listen_mailto(&shell, cx);
+                // windows: a .eml registration of before points to this exe again
+                let _ = std::thread::Builder::new()
+                    .name("file-assoc".into())
+                    .spawn(file_assoc::refresh);
+                listen_mailto(&shell, os_rx.take(), cx);
             }
             if let Some(link) = mailto.clone() {
                 shell.update(cx, |s, cx| s.open_mailto(&link, cx));

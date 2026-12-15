@@ -50,6 +50,8 @@ pub fn apply(overrides: &Shortcuts, cx: &mut App) {
     cx.clear_key_bindings();
     cx.bind_keys(kit);
     cx.bind_keys(ours);
+    // the keys of the mac menu bar, else a changed shortcut took Cmd-Q away
+    cx.bind_keys(crate::app_menu::menu_keys());
 }
 
 fn predicate(ctx: &str) -> Option<Rc<KeyBindingContextPredicate>> {

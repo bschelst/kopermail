@@ -55,8 +55,19 @@ pub(crate) fn apply(note: &mut notify_rust::Notification) {
         .hint(notify_rust::Hint::DesktopEntry(THEME_NAME.to_owned()));
 }
 
-/// other systems take the icon of the app itself
-#[cfg(not(target_os = "linux"))]
+/// windows: without a app id of our own the toast says "Windows PowerShell". The id
+/// is registered once for the user with our name and logo (no shortcut needed)
+#[cfg(windows)]
+pub(crate) fn apply(note: &mut notify_rust::Notification) {
+    static REGISTERED: OnceLock<bool> = OnceLock::new();
+    let ok = *REGISTERED.get_or_init(|| crate::file_assoc::register_note_app(icon()));
+    if ok {
+        note.app_id(crate::file_assoc::NOTE_APP_ID);
+    }
+}
+
+/// macOS: the bundle id is set at the start (main.rs), the icon is the one of the app
+#[cfg(target_os = "macos")]
 pub(crate) fn apply(_note: &mut notify_rust::Notification) {}
 
 #[cfg(test)]
