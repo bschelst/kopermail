@@ -32,6 +32,12 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
 
 <table>
   <tr>
+    <td colspan="3" valign="top">
+      <b>New: dictate your mail, with AI to help you write</b><br>
+      <sub>Click Dictate and talk. A speech model on your own computer writes it down in 22 languages, also offline. If you want, your AI assistant then corrects what you said. It can also rewrite text, summarise a mail, draft a reply or translate.</sub>
+    </td>
+  </tr>
+  <tr>
     <td width="33%" valign="top">
       <b>Works like Outlook</b><br>
       <sub>Focused and Other, conversations, categories, flags, snooze and a columns layout, as you know them from Outlook.</sub>
@@ -85,12 +91,6 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
     <td valign="top">
       <b>Trackers and phishing</b><br>
       <sub>Spy pixels out, tracking out of links, warnings for misleading links and look-alike senders.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td colspan="3" valign="top">
-      <b>New: dictate your mail</b><br>
-      <sub>Click Dictate and talk. A speech model on your own computer writes it down in 22 languages, also offline. If you want, your AI assistant corrects the text after that.</sub>
     </td>
   </tr>
   <tr>
