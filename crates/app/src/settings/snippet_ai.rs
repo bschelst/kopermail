@@ -282,6 +282,7 @@ impl Shell {
                 h_flex()
                     .gap_2()
                     .items_center()
+                    .child(div().text_color(p.accent).child(IconName::Sparkles))
                     .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("AI"))
                     .child(div().flex_1())
                     .children(prof.as_ref().map(|pr| {

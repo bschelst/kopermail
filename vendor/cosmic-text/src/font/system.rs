@@ -220,6 +220,15 @@ impl FontSystem {
         let mut db = fontdb::Database::new();
 
         Self::load_fonts(&mut db, fonts.into_iter());
+        Self::with_locale_and_system_db(locale, db)
+    }
+
+    /// Kopermail: the same as `new`, with the system fonts in the database already.
+    pub fn new_with_system_db(db: fontdb::Database) -> Self {
+        Self::with_locale_and_system_db(Self::get_locale(), db)
+    }
+
+    fn with_locale_and_system_db(locale: String, mut db: fontdb::Database) -> Self {
 
         //TODO: configurable default fonts
         db.set_monospace_family("Noto Sans Mono");
@@ -296,6 +305,19 @@ impl FontSystem {
     /// Create a new [`FontSystem`] with a pre-specified locale and font database.
     pub fn new_with_locale_and_db(locale: String, db: fontdb::Database) -> Self {
         Self::new_with_locale_and_db_and_fallback(locale, db, PlatformFallback)
+    }
+
+    /// Kopermail: the weight ranges found so far, None: not a variable font.
+    pub fn weight_axes(&self) -> impl Iterator<Item = (fontdb::ID, Option<(f32, f32)>)> + '_ {
+        self.weight_axes.iter().map(|(id, axis)| (*id, *axis))
+    }
+
+    /// Kopermail: weight ranges that are known already, so the font files stay closed.
+    pub fn set_weight_axes(
+        &mut self,
+        axes: impl IntoIterator<Item = (fontdb::ID, Option<(f32, f32)>)>,
+    ) {
+        self.weight_axes = axes.into_iter().collect();
     }
 
     /// Get the locale.

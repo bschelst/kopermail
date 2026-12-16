@@ -11,6 +11,7 @@ use gpui::{
     ShapedRun, SharedString, Size, TextRenderingMode, point, size,
 };
 
+use crate::font_index;
 use itertools::Itertools;
 use parking_lot::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use smallvec::SmallVec;
@@ -62,7 +63,11 @@ impl Fonts {
         };
         let (font_system, fallback) = thread
             .and_then(|t| t.join().ok())
-            .unwrap_or_else(|| scan_system_fonts(&fixed));
+            // not the index again, maybe that one was the trouble
+            .unwrap_or_else(|| {
+                let (font_system, fallback, _) = read_all_fonts(&fixed);
+                (font_system, fallback)
+            });
         let mut state = self.state.write();
         state.font_system = font_system;
         state.system_font_fallback = fallback;
@@ -87,12 +92,87 @@ impl Fonts {
     }
 }
 
-/// all fonts of the system and the ui font of the desktop, the slow part of the start
+/// how long after the start the font files of the index are looked at
+const INDEX_CHECK_AFTER: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// all fonts of the system and the ui font of the desktop, the slow part of the start. From
+/// the index of the last time when that one is still good
 fn scan_system_fonts(fixed: &str) -> (FontSystem, String) {
-    let mut font_system = FontSystem::new();
-    let fallback = desktop_family(font_system.db(), fixed);
-    warm_matches(&mut font_system, &fallback);
+    let Some(index) = gpui::font_index_file() else {
+        let (font_system, fallback, _) = read_all_fonts(fixed);
+        return (font_system, fallback);
+    };
+    let start = std::time::Instant::now();
+    if let Some(font_index::Loaded { fonts, files }) = font_index::read(index) {
+        let fallback = desktop_family(&fonts.db, &fonts.desktop, fixed);
+        let count = fonts.db.len();
+        let mut font_system = FontSystem::new_with_system_db(fonts.db);
+        font_system.set_weight_axes(fonts.axes);
+        warm_matches(&mut font_system, &fallback);
+        log::info!("{count} fonts from the index in {:?}", start.elapsed());
+        check_index_later(index, files, fonts.desktop, fonts.known, fixed.to_owned());
+        return (font_system, fallback);
+    }
+    let (font_system, fallback, text) = read_all_fonts(fixed);
+    log::info!("{} fonts read in {:?}", font_system.db().len(), start.elapsed());
+    // the first text does not wait for the disk
+    let saved = std::thread::Builder::new()
+        .name("font index".into())
+        .spawn(move || save_index(index, text));
+    if let Err(err) = saved {
+        log::warn!("font index not saved: {err}");
+    }
     (font_system, fallback)
+}
+
+/// the scan itself, with the text for the index
+fn read_all_fonts(fixed: &str) -> (FontSystem, String, Option<String>) {
+    let watch = font_index::watch_list();
+    let mut font_system = FontSystem::new();
+    let desktop = asked_family();
+    let fallback = desktop_family(font_system.db(), &desktop, fixed);
+    warm_matches(&mut font_system, &fallback);
+    // semibold and normal together looked at every face, so all ranges are there
+    let fonts = font_index::Fonts {
+        db: font_system.db().clone(),
+        axes: font_system.weight_axes().collect(),
+        desktop,
+        known: known_files(),
+    };
+    let text = font_index::to_text(&fonts, &watch);
+    (font_system, fallback, text)
+}
+
+fn save_index(index: &std::path::Path, text: Option<String>) {
+    let Some(text) = text else {
+        log::info!("no font index: a font of this system can not be kept in it");
+        return;
+    };
+    if let Err(err) = font_index::write(index, &text) {
+        log::warn!("font index not saved: {err}");
+    }
+}
+
+/// What the folders do not tell: a font file overwritten in place, a other ui font, or a
+/// font in a folder that only the config of fontconfig names. The new index is for the next
+/// start, this one keeps the fonts it has.
+fn check_index_later(
+    index: &'static std::path::Path,
+    files: Vec<(std::path::PathBuf, String)>,
+    desktop: String,
+    known: u64,
+    fixed: String,
+) {
+    let spawned = std::thread::Builder::new().name("font check".into()).spawn(move || {
+        std::thread::sleep(INDEX_CHECK_AFTER);
+        if font_index::changed(&files) || asked_family() != desktop || known_files() != known {
+            log::info!("font index: fonts changed, made again for the next start");
+            save_index(index, read_all_fonts(&fixed).2);
+        }
+    });
+    if let Err(err) = spawned {
+        log::warn!("font index not checked: {err}");
+    }
 }
 
 /// The first text in a family and weight compares all faces of the system, 40 ms and more
@@ -271,19 +351,35 @@ impl CosmicTextSystem {
     }
 }
 
-/// The ui font of the desktop (fontconfig "sans-serif", Noto Sans on KDE) in stead of the
-/// fixed IBM Plex Sans, so the app looks like the other windows. Only a family that is
-/// realy in the database counts, else the fixed one stays.
-fn desktop_family(db: &cosmic_text::fontdb::Database, fixed: &str) -> String {
-    let asked = std::process::Command::new("fc-match")
+/// One number for all font files fontconfig knows, 0 when it does not tell. Same files, same
+/// number, in what order they come does not matter.
+fn known_files() -> u64 {
+    std::process::Command::new("fc-list")
+        .args(["-f", "%{file}\n"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map_or(0, |out| font_index::number_of(&out.stdout))
+}
+
+/// what fontconfig gives for "sans-serif", empty when it does not tell
+fn asked_family() -> String {
+    std::process::Command::new("fc-match")
         .args(["-f", "%{family[0]}", "sans-serif"])
         .output()
         .ok()
         .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok());
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .unwrap_or_default()
+}
+
+/// The ui font of the desktop (fontconfig "sans-serif", Noto Sans on KDE) in stead of the
+/// fixed IBM Plex Sans, so the app looks like the other windows. Only a family that is
+/// realy in the database counts, else the fixed one stays.
+fn desktop_family(db: &cosmic_text::fontdb::Database, asked: &str, fixed: &str) -> String {
     let installed =
         |name: &str| db.faces().any(|face| face.families.iter().any(|(family, _)| family == name));
-    pick_family(asked.as_deref(), installed, fixed)
+    pick_family(Some(asked), installed, fixed)
 }
 
 /// first the desktop font, then Noto Sans, then the fixed one

@@ -378,8 +378,8 @@ impl FetchResponse {
     }
 }
 
-/// the owa service.svc actions a personal outlook.com account is changed with, nothing
-/// else goes to that route
+/// the owa service.svc actions a personal outlook.com account is changed with, and
+/// GetFolder that only reads (the permissions of a folder). Nothing else goes to that route
 const OWA_ACTIONS: &[&str] = &[
     "CreateItem",
     "UpdateItem",
@@ -387,6 +387,7 @@ const OWA_ACTIONS: &[&str] = &[
     "MoveItem",
     "DeleteItem",
     "CreateAttachment",
+    "GetFolder",
 ];
 const OWA_PREFIX: &str = "/owa/service.svc?action=";
 
@@ -396,6 +397,12 @@ pub fn owa_action(path: &str) -> Option<&str> {
     let rest = path.strip_prefix(OWA_PREFIX)?;
     let action = rest.strip_suffix("&app=Mail")?;
     OWA_ACTIONS.contains(&action).then_some(action)
+}
+
+/// The body says the same action as the path, so a change can not travel under the name
+/// of a action that only reads.
+fn owa_body_fits(action: &str, body: Option<&Value>) -> bool {
+    body.and_then(|b| b["__type"].as_str()) == Some(format!("{action}JsonRequest:#Exchange").as_str())
 }
 
 /// The owa path of a action, the same shape the web app uses.
@@ -550,7 +557,8 @@ pub(crate) async fn fetch_in_page(
         }
         // graph: only reading, and the rest of the path checked like any other
         None if req.path.starts_with("/owa/") => {
-            if owa_action(&req.path).is_none() || req.method != Method::Post || req.body.is_none() {
+            let fits = owa_action(&req.path).is_some_and(|a| owa_body_fits(a, req.body.as_ref()));
+            if !fits || req.method != Method::Post {
                 bail!("only the known owa changes go to service.svc");
             }
         }
@@ -665,6 +673,13 @@ mod tests {
         assert_eq!(owa_action(&owa_path("CreateItem")), Some("CreateItem"));
         assert_eq!(owa_action("/owa/service.svc?action=UpdateItem&app=Mail"), Some("UpdateItem"));
         assert_eq!(owa_action("/owa/service.svc?action=FindItem&app=Mail"), None);
+        assert_eq!(owa_action("/owa/service.svc?action=GetFolder&app=Mail"), Some("GetFolder"));
+        let body = json!({ "__type": "UpdateFolderJsonRequest:#Exchange" });
+        assert!(!owa_body_fits("GetFolder", Some(&body)));
+        assert!(owa_body_fits("UpdateFolder", Some(&body)));
+        assert!(!owa_body_fits("GetFolder", None));
+        // changing a permission is not there on purpose
+        assert_eq!(owa_action("/owa/service.svc?action=UpdateFolder&app=Mail"), None);
         assert_eq!(owa_action("/owa/service.svc?action=CreateItem&app=Mail&x=1"), None);
         assert_eq!(owa_action("/api/beta/me"), None);
         assert!(validate_path(&owa_path("SendItem")).is_ok());

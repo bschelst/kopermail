@@ -347,28 +347,10 @@ impl Shell {
             (true, _) => "Made on the server, Outlook shows it too.",
             (false, _) => "Searches the mail cached on this computer.",
         };
-        // the chosen template: big icon and name, what it does, then its settings
-        let chosen = h_flex()
-            .gap_3()
-            .items_center()
-            .child(
-                div()
-                    .size(px(40.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_md()
-                    .bg(p.accent.opacity(0.12))
-                    .text_color(p.accent)
-                    .child(gpui_kit::component::Icon::new(icon(d.kind)).size(px(20.))),
-            )
-            .child(
-                v_flex()
-                    .min_w_0()
-                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(label(d.kind)))
-                    .child(div().text_sm().text_color(p.muted).child(about(d.kind))),
-            );
+        // the chosen template: its name and what it does, then its settings
+        let chosen = v_flex()
+            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(label(d.kind)))
+            .child(div().text_sm().text_color(p.muted).child(about(d.kind)));
         let options = v_flex()
             .flex_1()
             .min_w_0()
@@ -440,16 +422,7 @@ impl Shell {
                     .disabled(self.search_folders.creating)
                     .on_click(cx.listener(|this, _, _, cx| this.answer_search_folder(true, cx))),
             );
-        let card = v_flex()
-            .id("sf-card")
-            .w(crate::theme::spx(CARD_W))
-            .overflow_hidden()
-            .bg(p.surface)
-            .border_1()
-            .border_color(p.border)
-            .rounded_lg()
-            .shadow_xl()
-            .on_click(|_, _, cx| cx.stop_propagation())
+        let card = crate::dialog::popup("sf-card", CARD_W, p)
             .child(head)
             .child(body)
             .child(footer);

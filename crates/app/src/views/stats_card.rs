@@ -2,13 +2,12 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The Statistics window of a folder or an account: a header with icon, name and
+//! The Statistics window of a folder or an account: the name in the title, the
 //! address, then "On the server" and "On this computer" apart, so "Unread 1731" next
 //! to "Unread in the cache 63" no longer reads like a contradiction. A bar shows how
 //! much of it is on this computer.
 
 use gpui::{Div, FontWeight, ParentElement as _, SharedString, Styled as _, div, px, relative};
-use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex};
 use outlook_core::Folder;
 use store::FolderStats;
@@ -20,7 +19,6 @@ use crate::theme::Palette;
 /// What the window shows.
 #[derive(Clone, Debug)]
 pub(crate) struct StatsCard {
-    pub icon: IconName,
     pub name: String,
     pub subtitle: String,
     pub server: Vec<(&'static str, String)>,
@@ -71,7 +69,6 @@ pub(crate) fn folder_card(
     subfolders: usize,
     st: &FolderStats,
     local: Option<u64>,
-    icon: IconName,
     address: String,
 ) -> StatsCard {
     let mut server = vec![("Unread", group(u64::from(f.unread)))];
@@ -85,7 +82,6 @@ pub(crate) fn folder_card(
         format!("{} to {}", day(st.oldest), day(st.newest))
     };
     StatsCard {
-        icon,
         name: f.name.clone(),
         subtitle: address,
         server,
@@ -104,7 +100,6 @@ fn rows(title: &'static str, list: &[(&'static str, String)], p: &Palette) -> Di
     let mut col = v_flex().gap_1().child(
         div()
             .pb_1()
-            .mb_1()
             .border_b_1()
             .border_color(p.border)
             .text_sm()
@@ -127,34 +122,12 @@ fn rows(title: &'static str, list: &[(&'static str, String)], p: &Palette) -> Di
 
 /// The inside of the window, under the title of the dialog.
 pub(crate) fn body(c: &StatsCard, p: &Palette) -> Div {
-    let head = h_flex()
-        .gap_3()
-        .items_center()
-        .child(
-            div()
-                .flex_none()
-                .size(px(40.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(p.accent.opacity(0.12))
-                .text_color(p.accent)
-                .child(gpui_kit::component::Icon::new(c.icon).size(px(20.))),
-        )
-        .child(
-            v_flex()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_lg()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .truncate()
-                        .child(SharedString::from(c.name.clone())),
-                )
-                .when_text(&c.subtitle, p),
+    let mut out = v_flex().gap_4().px(px(crate::dialog::POPUP_PAD)).pt_1().pb_4();
+    if !c.subtitle.trim().is_empty() {
+        out = out.child(
+            div().text_sm().text_color(p.muted).truncate().child(SharedString::from(c.subtitle.clone())),
         );
-    let mut out = v_flex().gap_5().p_6().child(head);
+    }
     if !c.server.is_empty() {
         out = out.child(rows("On the server", &c.server, p));
     }
@@ -189,26 +162,6 @@ pub(crate) fn body(c: &StatsCard, p: &Palette) -> Div {
     out.child(local)
 }
 
-/// a muted subtitle line, only when there is text
-trait WhenText {
-    fn when_text(self, t: &str, p: &Palette) -> Self;
-}
-
-impl WhenText for Div {
-    fn when_text(self, t: &str, p: &Palette) -> Self {
-        if t.trim().is_empty() {
-            return self;
-        }
-        self.child(
-            div()
-                .text_sm()
-                .text_color(p.muted)
-                .truncate()
-                .child(SharedString::from(t.to_owned())),
-        )
-    }
-}
-
 impl Shell {
     /// The window for a folder of any account, from its cache.
     pub(crate) fn folder_card_of(
@@ -234,7 +187,7 @@ impl Shell {
             .find(|o| o.folders.iter().any(|x| x.id == f.id))
             .map(|o| o.address.clone())
             .unwrap_or_else(|| self.active_address());
-        folder_card(f, subfolders, &st, local, self.folder_icon(&f.id, &f.name), owner)
+        folder_card(f, subfolders, &st, local, owner)
     }
 
     /// The window for the open account: its folders added up.
@@ -270,7 +223,6 @@ impl Shell {
         // no second line with the same text
         let address = if address.eq_ignore_ascii_case(&name) { String::new() } else { address };
         StatsCard {
-            icon: IconName::User,
             name,
             subtitle: address,
             server,
@@ -311,7 +263,7 @@ mod tests {
             total: 4000,
         };
         let st = FolderStats { messages: 63, unread: 12, bodies: 5, oldest: 0, newest: 0 };
-        let c = folder_card(&f, 2, &st, None, IconName::Inbox, "a@example.com".into());
+        let c = folder_card(&f, 2, &st, None, "a@example.com".into());
         assert_eq!(c.server[0], ("Unread", "1,731".to_owned()));
         assert!(c.local.iter().any(|(k, v)| *k == "Unread in the cache" && v == "12"));
         assert_eq!(c.share, Some((63, 4000)));

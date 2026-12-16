@@ -1002,6 +1002,12 @@ fn main() -> Result<()> {
     );
 
     let mut boot = Some((settings, paths, store, cache_info, rt));
+    // before the platform, that one starts to read the fonts. Only linux reads them itself
+    if cfg!(target_os = "linux")
+        && let Ok(dirs) = ::settings::project_dirs()
+    {
+        gpui::set_font_index_file(dirs.cache_dir().join("fonts.idx"));
+    }
     let application = Application::with_platform(gpui_kit::platform::current_platform(false));
     perf::step("platform");
     // macOS gives files and mail links of Finder or other programs as a event, not

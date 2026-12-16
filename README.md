@@ -20,7 +20,7 @@
 </p>
 
 Kopermail is a desktop mail client that looks and works like Outlook on the web, without
-living in a browser tab. It opens in well under a second with your mail already on screen,
+living in a browser tab. It opens in less than 500 ms with your mail already on screen,
 because that mail sits in an encrypted local cache. It also stays readable offline.
 
 It signs in to Microsoft the same way you do: through a Chromium-based browser that Kopermail

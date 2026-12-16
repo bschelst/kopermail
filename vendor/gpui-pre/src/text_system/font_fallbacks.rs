@@ -20,6 +20,20 @@ impl FontFallbacks {
     }
 }
 
+/// The file where the list of the system fonts is kept between two starts.
+static FONT_INDEX_FILE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Set the file for the list of the system fonts. Only counts before the platform is made,
+/// without it every start reads all fonts.
+pub fn set_font_index_file(path: std::path::PathBuf) {
+    let _ = FONT_INDEX_FILE.set(path);
+}
+
+/// The file set with `set_font_index_file`.
+pub fn font_index_file() -> Option<&'static std::path::Path> {
+    FONT_INDEX_FILE.get().map(std::path::PathBuf::as_path)
+}
+
 /// The emoji family the app wants for emoji, or None for what the system picks. Set
 /// once at start, before text is laid out: fonts loaded later get it as their last
 /// fallback, and emoji go to it before the primary font.

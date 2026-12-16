@@ -58,7 +58,7 @@ fn post(action: &str, body: Value) -> FetchRequest {
 }
 
 /// One operation: its first response message when it worked.
-async fn call(api: &impl MailApi, action: &str, body: Value) -> Result<Value> {
+pub(crate) async fn call(api: &impl MailApi, action: &str, body: Value) -> Result<Value> {
     tracing::info!("owa {action}: request {}", owa::shape(&body));
     let (status, text) = api.fetch_status(post(action, body)).await?;
     let failed = |why: &str| {

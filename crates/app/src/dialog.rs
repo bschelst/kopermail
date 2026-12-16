@@ -21,6 +21,40 @@ type OnYes = Box<dyn FnOnce(&mut Shell, String, &mut Context<Shell>)>;
 /// checks the typed text before the dialog closes, Err is shown under the field
 type Check = Box<dyn Fn(&str) -> Result<(), String>>;
 
+/// the windows with a body of their own
+enum Card {
+    Stats(crate::views::stats_card::StatsCard),
+    Rights(crate::views::folder_rights::RightsCard),
+}
+
+impl Card {
+    fn title(&self) -> String {
+        match self {
+            Self::Stats(c) => format!("Statistics of {}", c.name),
+            Self::Rights(c) => format!("Permissions of {}", c.name),
+        }
+    }
+}
+
+/// The box of a popup over the window: a line around it, small corners. All popups take this
+/// one, so they look like the same program.
+pub(crate) fn popup(id: &'static str, width: f32, p: &Palette) -> gpui::Stateful<gpui::Div> {
+    v_flex()
+        .id(id)
+        .w(crate::theme::spx(width))
+        .overflow_hidden()
+        .bg(p.surface)
+        .border_1()
+        .border_color(p.border)
+        .rounded(px(6.))
+        .shadow_lg()
+        // a click in the box is no click on the dim layer
+        .on_click(|_, _, cx| cx.stop_propagation())
+}
+
+/// the space left and right of all in a popup
+pub(crate) const POPUP_PAD: f32 = 20.;
+
 pub struct Confirm {
     pub title: String,
     pub text: String,
@@ -36,8 +70,8 @@ pub struct Confirm {
     alt: Option<(String, OnYes)>,
     /// a password field: dots on screen and the text as typed, not trimmed
     secret: bool,
-    /// a Statistics window: its own body instead of the text
-    card: Option<crate::views::stats_card::StatsCard>,
+    /// a window with its own body instead of the text
+    card: Option<Card>,
     /// a text dialog that stays open on a bad text, with the reason under the field
     check: Option<Check>,
     error: Option<String>,
@@ -132,11 +166,24 @@ impl Shell {
             on_yes: Box::new(|_, _, _| {}),
             alt: Some(("Open Statistics page".into(), Box::new(|s, _, cx| s.open_stats(cx)))),
             secret: false,
-            card: Some(card),
+            card: Some(Card::Stats(card)),
             check: None,
             error: None,
         });
         cx.notify();
+    }
+
+    /// The Permissions window of a folder, only to read.
+    pub(crate) fn inform_rights(
+        &mut self,
+        card: crate::views::folder_rights::RightsCard,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask("", "", "Close", false, |_, _| {}, cx);
+        if let Some(d) = &mut self.dialog {
+            d.info = true;
+            d.card = Some(Card::Rights(card));
+        }
     }
 
     /// Ask for a short text (a name), `f` gets it trimmed and only when not empty.
@@ -272,84 +319,58 @@ impl Shell {
     /// The dim layer with the dialog, None when nothing is asked.
     pub fn dialog_layer(&self, p: &Palette, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let d = self.dialog.as_ref()?;
-        let card_body = d.card.as_ref().map(|c| crate::views::stats_card::body(c, p));
-        // the sign on the left: a warning for what can not be undone, else a question
-        let (sign, tint) = if d.danger {
-            (gpui_kit::assets::IconName::TriangleAlert, p.danger)
-        } else {
-            (gpui_kit::assets::IconName::Info, p.accent)
-        };
-        let body = h_flex()
-            .items_start()
-            .gap_4()
-            .p_6()
+        let card_body = d.card.as_ref().map(|c| match c {
+            Card::Stats(c) => crate::views::stats_card::body(c, p),
+            Card::Rights(c) => crate::views::folder_rights::body(c, p),
+        });
+        let title = d.card.as_ref().map_or_else(|| d.title.clone(), Card::title);
+        // only words, like the dialogs of the desktop: the red button tells already that it
+        // can not be undone
+        let head = h_flex()
+            .pl(px(POPUP_PAD))
+            .pr_2()
+            .pt_2()
+            .gap_2()
+            .items_center()
             .child(
                 div()
-                    .flex_none()
-                    .size(px(40.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(tint.opacity(0.12))
-                    .text_color(tint)
-                    .child(gpui_kit::component::Icon::new(sign).size(px(20.))),
-            )
-            .child(
-                v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(d.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .line_height(gpui::relative(1.5))
-                            .text_color(p.muted)
-                            .child(d.text.clone()),
-                    )
-                    .children(d.input.as_ref().map(|i| {
-                        div()
-                            .pt_1()
-                            .child(gpui_kit::component::input::Input::new(i))
-                    }))
-                    .children(d.error.as_ref().map(|e| {
-                        div().text_sm().text_color(p.danger).child(e.clone())
-                    })),
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+            .child(
+                Button::new("confirm-x")
+                    .ghost()
+                    .icon(gpui_kit::assets::IconName::X)
+                    .tooltip("Close")
+                    .on_click(cx.listener(|this, _, _, cx| this.answer(false, cx))),
+            );
+        let body = v_flex()
+            .px(px(POPUP_PAD))
+            .pt_1()
+            .pb_4()
+            .gap_2()
+            .when(!d.text.is_empty(), |b| {
+                b.child(div().text_sm().line_height(gpui::relative(1.45)).child(d.text.clone()))
+            })
+            .children(d.input.as_ref().map(|i| gpui_kit::component::input::Input::new(i)))
+            .children(
+                d.error
+                    .as_ref()
+                    .map(|e| div().text_sm().text_color(p.danger).child(e.clone())),
             );
         // the buttons on the card itself, no own band: with a tinted band and a line the
         // card looked like two blocks glued together
         let footer = h_flex()
-            .px_6()
-            .pb_5()
+            .px(px(POPUP_PAD))
+            .pb_4()
             .gap_2()
             .items_center()
             .justify_end()
             .when(d.danger && !d.info, |f| {
                 // the red one is never the default, tell it so Enter is no surprise
-                f.child(
-                    h_flex()
-                        .flex_1()
-                        .items_center()
-                        .gap_1p5()
-                        .text_xs()
-                        .text_color(p.muted)
-                        .child(
-                            div()
-                                .px_1p5()
-                                .border_1()
-                                .border_color(p.border)
-                                .rounded_sm()
-                                .bg(p.raised)
-                                .child("Enter"),
-                        )
-                        .child("cancels"),
-                )
+                f.child(div().flex_1().text_xs().text_color(p.muted).child("Enter cancels"))
             })
             .when(!d.info, |f| {
                 f.child(
@@ -375,17 +396,8 @@ impl Shell {
                 // only something to read: Close is a plain button, not the big accent one
                 if d.danger { b.danger() } else if d.info { b.outline() } else { b.primary() }
             });
-        let card = v_flex()
-            .id("confirm-card")
-            .w(crate::theme::spx(480.))
-            .overflow_hidden()
-            .bg(p.surface)
-            .border_1()
-            .border_color(p.border)
-            .rounded_lg()
-            .shadow_xl()
-            // a click in the card is no click on the dim layer
-            .on_click(|_, _, cx| cx.stop_propagation())
+        let card = popup("confirm-card", 440., p)
+            .child(head)
             .map(|c| match card_body {
                 Some(b) => c.child(b),
                 None => c.child(body),

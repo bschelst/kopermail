@@ -27,6 +27,7 @@ mod mime_out;
 pub mod offline;
 pub mod onedrive;
 pub mod org;
+pub mod folder_rights;
 mod owa;
 mod owa_calls;
 mod parse;

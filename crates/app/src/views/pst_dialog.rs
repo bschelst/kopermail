@@ -166,23 +166,14 @@ impl Shell {
                         .on_click(cx.listener(|this, _, _, cx| this.pst_dialog_go(cx))),
                 )
             });
-        let card = v_flex()
-            .id("pst-card")
-            .w(crate::theme::spx(CARD_W))
-            .overflow_hidden()
-            .bg(p.surface)
-            .border_1()
-            .border_color(p.border)
-            .rounded_lg()
-            .shadow_xl()
-            .on_click(|_, _, cx| cx.stop_propagation())
+        let card = crate::dialog::popup("pst-card", CARD_W, p)
             .child(
                 v_flex()
                     .gap_1()
                     .px_6()
                     .pt_5()
                     .pb_4()
-                    .child(div().text_lg().font_weight(gpui::FontWeight::SEMIBOLD).child(SharedString::from(title)))
+                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(SharedString::from(title)))
                     .child(div().text_sm().line_height(gpui::relative(1.5)).text_color(p.muted).child(SharedString::from(about))),
             )
             .child(body)

@@ -306,6 +306,8 @@ impl Shell {
         let fixed = !local.2 || server_account;
         let (look_id, look_this, look_acct) = (id.clone(), this.clone(), account.clone());
         let (tab_id, tab_this, tab_acct) = (id.clone(), this.clone(), account.clone());
+        let (right_id, right_this, right_acct) = (id.clone(), this.clone(), account.clone());
+        let rights = this.upgrade().is_some_and(|s| s.read(cx).can_show_rights(&account));
         let item =
             |label: &'static str,
              icon: IconName,
@@ -361,6 +363,16 @@ impl Shell {
         .item(item("Statistics", IconName::Info, |s, id, _, cx| {
             s.show_folder_stats(id, cx)
         }))
+        .when(rights, |m| {
+            m.item(PopupMenuItem::new("Permissions").icon(IconName::Users).on_click(
+                move |_, _, cx| {
+                    let _ = right_this.update(cx, |s, cx| {
+                        s.show_folder_rights(&right_acct, right_id.clone(), cx);
+                        cx.notify();
+                    });
+                },
+            ))
+        })
         .item(item(
             "Export to .mbox...",
             IconName::Download,

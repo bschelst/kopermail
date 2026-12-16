@@ -286,6 +286,25 @@ pub(crate) fn move_item(id: &str, folder_id: Option<&str>, well_known: &str) -> 
     )
 }
 
+/// A folder with its permissions, nothing more. AllProperties leaves them out, they have
+/// to be asked by name.
+pub(crate) fn get_folder_rights(id: &str) -> Value {
+    envelope(
+        "GetFolder",
+        json!({
+            "__type": "GetFolderRequest:#Exchange",
+            "FolderShape": {
+                "__type": "FolderResponseShape:#Exchange",
+                "BaseShape": "IdOnly",
+                "AdditionalProperties": [
+                    { "__type": "PropertyUri:#Exchange", "FieldURI": "folder:PermissionSet" },
+                ],
+            },
+            "FolderIds": [{ "__type": "FolderId:#Exchange", "Id": ews_id(id) }],
+        }),
+    )
+}
+
 /// Gone for good (the normal delete is a move to Deleted Items).
 pub(crate) fn delete_item(id: &str) -> Value {
     envelope(
@@ -493,6 +512,15 @@ mod tests {
         assert_eq!(m["Body"]["ToFolderId"]["BaseFolderId"]["Id"], "F/1");
         let d = delete_item("a");
         assert_eq!(d["Body"]["DeleteType"], "HardDelete");
+    }
+
+    #[test]
+    fn the_permissions_are_asked_by_name() {
+        let v = get_folder_rights("AAMk-x_y");
+        assert_eq!(v["__type"], "GetFolderJsonRequest:#Exchange");
+        assert_eq!(v["Body"]["FolderIds"][0]["Id"], "AAMk/x+y");
+        let more = &v["Body"]["FolderShape"]["AdditionalProperties"][0];
+        assert_eq!(more["FieldURI"], "folder:PermissionSet");
     }
 
     #[test]

@@ -596,6 +596,7 @@ impl ComposeView {
                 h_flex()
                     .items_center()
                     .gap_2()
+                    .child(div().text_color(p.accent).child(IconName::Sparkles))
                     .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("AI"))
                     .child(div().flex_1())
                     .child(

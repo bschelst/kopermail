@@ -30,6 +30,7 @@ pub(crate) mod list;
 mod start_anim;
 pub(crate) mod list_columns;
 pub(crate) mod empty_why;
+pub(crate) mod folder_rights;
 pub(crate) mod folder_tabs;
 mod list_header;
 pub(crate) mod menu_stats;
