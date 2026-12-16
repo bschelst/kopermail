@@ -163,7 +163,7 @@ impl Shell {
                     while let Some(id) = s.mail_view.predraw_queue.pop_front() {
                         // the same rule as the reader: drawing ahead in junk fetched the
                         // remote pictures of spam, so its tracking pixels saw you
-                        let allow = (s.settings.mail.load_remote_images && !s.in_junk(&id))
+                        let allow = (s.settings.mail.load_remote_images && !s.maybe_junk(&id))
                             || s.sender_trusted(&id);
                         let fold = s.may_fold(&id) && !s.mail_view.unfolded.contains(&id);
                         if s.is_drawn(&id, allow, width)

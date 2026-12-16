@@ -303,7 +303,7 @@ impl Shell {
             }
         };
         // junk never loads by itself, also not with the setting on
-        let auto = (self.settings.mail.load_remote_images && !self.in_junk(&body.id))
+        let auto = (self.settings.mail.load_remote_images && !self.maybe_junk(&body.id))
             || self.sender_trusted(&body.id);
         let allow = allow_remote || auto;
         let key = (body.id.clone(), allow);

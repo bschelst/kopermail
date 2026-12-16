@@ -71,6 +71,13 @@ pub(super) fn check_address(text: &str) -> Result<(), String> {
     }
 }
 
+pub(super) const PASSWORD_AGAIN: &str = "An other address or fingerprint needs the password again";
+
+/// The kept password may go to this server: it is the one it was typed for.
+pub(super) fn same_server(new: &Gateway, saved: &Gateway) -> bool {
+    settings::same_address(&new.address, &saved.address) && new.fingerprint == saved.fingerprint
+}
+
 /// The new settings of gateway `saved` out of the typed values, or what is wrong. `all`
 /// is every gateway, its address may not be the one of a other.
 pub(super) fn parse_form(t: &Typed, saved: &Gateway, all: &[Gateway]) -> Result<Gateway, String> {
@@ -180,4 +187,22 @@ pub(super) fn target_key(g: Option<&Gateway>) -> Option<(&str, &str, &str, &str)
             g.user.as_str(),
         )
     })
+}
+
+#[cfg(test)]
+mod password_tests {
+    use super::*;
+
+    #[test]
+    fn the_password_stays_with_its_server() {
+        let at = |address: &str, fingerprint: &str| Gateway {
+            address: address.into(),
+            fingerprint: fingerprint.into(),
+            ..Gateway::default()
+        };
+        let saved = at("10.0.0.5:8443", "aa");
+        assert!(same_server(&at("10.0.0.5:8443", "aa"), &saved));
+        assert!(!same_server(&at("10.0.0.6:8443", "aa"), &saved));
+        assert!(!same_server(&at("10.0.0.5:8443", "bb"), &saved));
+    }
 }

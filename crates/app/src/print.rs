@@ -283,7 +283,7 @@ impl Shell {
         {
             return *allow;
         }
-        (self.settings.mail.load_remote_images && !self.in_junk(id)) || self.sender_trusted(id)
+        (self.settings.mail.load_remote_images && !self.maybe_junk(id)) || self.sender_trusted(id)
     }
 
     fn open_mail(&mut self) -> Option<(MessageSummary, MessageBody, bool)> {

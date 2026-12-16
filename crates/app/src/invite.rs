@@ -351,11 +351,29 @@ impl Shell {
         )
     }
 
-    /// The mail is in the Junk folder (rank 4 of the well-known folders).
+    /// The mail is in the Junk folder of its account. Also for a mail that is not open,
+    /// drawing ahead asks it for the ones around it.
     pub(crate) fn in_junk(&self, mail: &str) -> bool {
+        self.folder_of_mail(mail).is_some_and(|f| self.junk_folder(f))
+    }
+
+    /// Like `in_junk`, a mail that is nowhere on the screen any more counts as junk: no
+    /// pictures from the internet when we do not know where it is.
+    pub(crate) fn maybe_junk(&self, mail: &str) -> bool {
+        self.folder_of_mail(mail).is_none_or(|f| self.junk_folder(f))
+    }
+
+    fn folder_of_mail(&self, mail: &str) -> Option<&str> {
         self.selected()
             .filter(|m| m.id == mail)
-            .is_some_and(|m| self.folder_ranks.get(&m.folder_id) == Some(&4))
+            .or_else(|| self.visible_messages().iter().find(|m| m.id == mail))
+            .or_else(|| self.thread.iter().find(|m| m.id == mail))
+            .or_else(|| self.outside.as_ref().filter(|m| m.id == mail))
+            .map(|m| m.folder_id.as_str())
+    }
+
+    fn junk_folder(&self, folder: &str) -> bool {
+        is_junk(folder, std::iter::once(&self.folder_ranks).chain(self.others.iter().map(|o| &o.ranks)))
     }
 
     /// The bar on a mail in Junk: links and pictures stay off, and a way back.
@@ -431,5 +449,24 @@ impl Shell {
         );
         self.notice = Some(format!("Pictures from {shown} now always load"));
         self.render_mail(true, cx);
+    }
+}
+
+/// Junk is rank 4 of the well-known folders, each account has its own list.
+fn is_junk<'a>(folder: &str, mut ranks: impl Iterator<Item = &'a std::collections::HashMap<String, u32>>) -> bool {
+    ranks.any(|r| r.get(folder) == Some(&4))
+}
+
+#[cfg(test)]
+mod junk_tests {
+    use super::is_junk;
+
+    #[test]
+    fn junk_of_every_account_counts() {
+        let one = std::collections::HashMap::from([("inbox".to_owned(), 0), ("spam".to_owned(), 4)]);
+        let two = std::collections::HashMap::from([("other-spam".to_owned(), 4)]);
+        let junk = |f| is_junk(f, [&one, &two].into_iter());
+        assert!(junk("spam") && junk("other-spam"));
+        assert!(!junk("inbox") && !junk("unknown"));
     }
 }
