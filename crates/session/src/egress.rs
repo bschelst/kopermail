@@ -259,6 +259,8 @@ pub(crate) async fn start(resolve: Resolver) -> Result<Egress> {
     let task = tokio::spawn(async move {
         loop {
             let Ok((stream, peer)) = listener.accept().await else {
+                // no free file handles: without a pause this loop takes a whole core
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                 continue;
             };
             // only the render browser on this machine

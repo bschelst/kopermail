@@ -127,6 +127,7 @@ async fn open(target: &GatewayTarget) -> Result<TlsStream<TcpStream>, GatewayErr
         .map_err(|_| unreachable("no answer".into()))?
         .map_err(|e| unreachable(e.to_string()))?;
     let _ = tcp.set_nodelay(true);
+    netproxy::keep_alive(&tcp);
     let tls = tokio::time::timeout(
         HANDSHAKE_TIMEOUT,
         TlsConnector::from(Arc::new(config)).connect(name, tcp),

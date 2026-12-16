@@ -11,6 +11,8 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "s
 tokio.workspace = true
 # socks5 for the imap and pop3 connections, reqwest uses its own
 tokio-socks = "0.5"
+# keepalive on the mail connections, the gateway has it too
+socket2 = "0.6"
 # a https proxy for the pictures of the renderer, same crypto as imapmail
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "logging", "tls12"] }
 rustls-platform-verifier = "0.7"

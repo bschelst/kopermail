@@ -19,6 +19,8 @@ use tokio_rustls::rustls::pki_types::ServerName;
 pub type Session = async_imap::Session<TlsStream<TcpStream>>;
 
 const CONNECT_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+/// some servers check a password slow, after a wrong one on purpose
+const LOGIN_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Where an imap account lives and who logs in. The password is not in here, it is
 /// asked from the keyring when the connection is made.
@@ -99,14 +101,24 @@ pub async fn connect(a: &Account, login: &crate::auth::Login) -> Result<Session>
     } else {
         start_tls(tcp).await?
     };
-    let stream = tls()?
-        .connect(name, tcp)
+    let stream = tokio::time::timeout(CONNECT_WAIT, tls()?.connect(name, tcp))
         .await
+        .context("the secure connection did not start in time")?
         .context("the secure connection failed (certificate?)")?;
     let mut client = async_imap::Client::new(stream);
     if a.imap_port == IMAPS_PORT {
         greeting(&mut client).await?;
     }
+    tokio::time::timeout(LOGIN_WAIT, log_in(client, a, login))
+        .await
+        .context("the mail server did not answer the login in time")?
+}
+
+async fn log_in(
+    client: async_imap::Client<TlsStream<TcpStream>>,
+    a: &Account,
+    login: &crate::auth::Login,
+) -> Result<Session> {
     match login {
         crate::auth::Login::Password(password) => client
             .login(&a.username, password)

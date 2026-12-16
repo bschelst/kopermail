@@ -199,15 +199,27 @@ pub fn mail_route(p: &Proxy) -> Option<(String, u16)> {
 /// A tcp connection to a mail server (imap, pop3): over the socks5 proxy when the
 /// user set one, else direct. The server name goes to the proxy as is.
 pub async fn connect_tcp(host: &str, port: u16) -> std::io::Result<tokio::net::TcpStream> {
-    match mail_route(&current()) {
-        None => tokio::net::TcpStream::connect((host, port)).await,
+    let tcp = match mail_route(&current()) {
+        None => tokio::net::TcpStream::connect((host, port)).await?,
         Some((ph, pp)) => {
             let s = tokio_socks::tcp::Socks5Stream::connect((ph.as_str(), pp), (host, port))
                 .await
                 .map_err(|e| std::io::Error::other(format!("socks5 proxy: {e}")))?;
-            Ok(s.into_inner())
+            s.into_inner()
         }
-    }
+    };
+    keep_alive(&tcp);
+    Ok(tcp)
+}
+
+/// A laptop that slept or changed of network leaves a connection that looks open and
+/// never answers. With this the system finds out in about two minutes and closes it.
+pub fn keep_alive(tcp: &tokio::net::TcpStream) {
+    let k = socket2::TcpKeepalive::new()
+        .with_time(std::time::Duration::from_secs(60))
+        .with_interval(std::time::Duration::from_secs(15));
+    // no logger in this crate, and the connection works without it too
+    let _ = socket2::SockRef::from(tcp).set_tcp_keepalive(&k);
 }
 
 /// Flags for the chromium/edge of the session: none for System (it reads the
@@ -262,6 +274,18 @@ mod tests {
             assert!(parse(bad).is_err(), "{bad} should fail");
         }
         assert!(parse(&format!("http://{}:80", "a".repeat(400))).is_err());
+    }
+
+    #[test]
+    fn mail_connections_have_keepalive() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let tcp = tokio::net::TcpStream::connect(l.local_addr().unwrap()).await.unwrap();
+            assert!(!socket2::SockRef::from(&tcp).keepalive().unwrap());
+            keep_alive(&tcp);
+            assert!(socket2::SockRef::from(&tcp).keepalive().unwrap());
+        });
     }
 
     #[test]
