@@ -66,6 +66,23 @@ pub(super) async fn keep_msal_cache_key(cdp: &Cdp, session: &str) -> bool {
     }
 }
 
+/// True when the sign-in page waits for a person, a hidden browser never gets past it.
+pub(super) fn needs_person(step: &str, url: &str) -> bool {
+    matches!(
+        step,
+        "password" | "code" | "approve in app" | "pick an account (more than one)" | "user name"
+    ) || (step == "unknown" && on_passkey_page(url))
+}
+
+/// The page of microsoft that asks for a passkey or a security key.
+fn on_passkey_page(url: &str) -> bool {
+    on_login_page(url)
+        && Url::parse(url).is_ok_and(|u| {
+            u.path_segments()
+                .is_some_and(|mut s| s.any(|p| p.eq_ignore_ascii_case("fido")))
+        })
+}
+
 pub(super) async fn login_step(page: &PageCtx, hint: Option<&str>) -> &'static str {
     // the hint goes in as a json literal, it can not break out of the script
     let hint = json!(hint.map(str::to_ascii_lowercase)).to_string();

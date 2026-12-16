@@ -334,6 +334,40 @@ impl RichEditor {
         true
     }
 
+    /// Other words in place of `was`, that starts at `from` in the flat text. One undo step,
+    /// the cursor stays where the user has it. Back: how much longer the text became, None
+    /// when that part was changed meanwhile, then nothing happens.
+    pub fn swap_words(&mut self, from: usize, was: &str, text: &str, cx: &mut Context<Self>) -> Option<isize> {
+        // a word is being composed with the keyboard: its place would be wrong after this
+        if self.marked.is_some() || was.is_empty() {
+            return None;
+        }
+        let from = place_of(&self.doc.flat_text(), was, from)?;
+        let to = from + was.len();
+        let first = was.chars().next()?.len_utf8();
+        let style = self.doc.style_at(self.doc.from_flat(from + first));
+        let mixed = was.char_indices().any(|(i, c)| self.doc.style_at(self.doc.from_flat(from + i + c.len_utf8())) != style);
+        // made bold or a link in the meantime, one new text would lose that
+        if mixed {
+            return None;
+        }
+        let by = text.len() as isize - was.len() as isize;
+        let moved = |p: usize| match p {
+            p if p <= from => p,
+            p if p >= to => p.saturating_add_signed(by),
+            _ => from + text.len(),
+        };
+        let (anchor, head) = (moved(self.doc.to_flat(self.anchor)), moved(self.doc.to_flat(self.head)));
+        self.edit(EditKind::Other, cx, |e| {
+            let (a, b) = (e.doc.from_flat(from), e.doc.from_flat(to));
+            let at = e.doc.delete(a, b);
+            e.doc.insert(at, text, &style);
+            e.anchor = e.doc.from_flat(anchor);
+            e.head = e.doc.from_flat(head);
+        });
+        Some(by)
+    }
+
     /// A formatted doc in place of `a..b`, one undo step. False when that part is not
     /// `was` anymore, then nothing changes (like `replace_range`).
     pub fn replace_range_doc(
@@ -719,8 +753,27 @@ impl Render for RichEditor {
     }
 }
 
+/// Where `was` is now: at `from`, or on the only other place when something was typed before it.
+fn place_of(flat: &str, was: &str, from: usize) -> Option<usize> {
+    if flat.get(from..from + was.len()) == Some(was) {
+        return Some(from);
+    }
+    let mut all = flat.match_indices(was);
+    let (at, _) = all.next()?;
+    all.next().is_none().then_some(at)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn said_words_are_found_back() {
+        use super::place_of;
+        assert_eq!(place_of("Dag Jan, ik kom", "ik kom", 9), Some(9));
+        assert_eq!(place_of("Één. Dag Jan, ik kom", "ik kom", 9), Some(16));
+        assert_eq!(place_of("ik kom en ik kom", "ik kom", 3), None);
+        assert_eq!(place_of("weg", "ik kom", 900), None);
+    }
+
     use super::*;
     use super::baking::without_pictures;
     use super::input::{byte_of_utf16, utf16_len};

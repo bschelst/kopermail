@@ -89,8 +89,14 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
   </tr>
   <tr>
     <td colspan="3" valign="top">
-      <b>New: add-ons and themes</b><br>
-      <sub>Settings &gt; Add-ons installs themes with one click: colours and pictures for every part of the window. Nine themes to start with, from northern lights to kittens. A theme holds no code.</sub>
+      <b>New: dictate your mail</b><br>
+      <sub>Click Dictate and talk. A speech model on your own computer writes it down in 22 languages, also offline. If you want, your AI assistant corrects the text after that.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="3" valign="top">
+      <b>Add-ons and themes</b><br>
+      <sub>Settings &gt; Add-ons installs themes with one click: colours and pictures for every part of the window. 29 themes so far, from northern lights to kittens. A theme holds no code.</sub>
     </td>
   </tr>
 </table>
@@ -120,7 +126,7 @@ step by step.
 |---|---|---|
 | Mail | Focused and Other, conversations, categories, flags, snooze, rules, quote folding, a columns layout | [Reading](https://www.kopermail.com/guide/reading), [Rules](https://www.kopermail.com/guide/rules) |
 | Search | Search with operators like `from:` and `has:attachment`, in a folder, a mailbox or everywhere, and on the server | [Search](https://www.kopermail.com/guide/search) |
-| Writing | Rich text, signatures, templates, send later, reply reminders, S/MIME and PGP | [Writing](https://www.kopermail.com/guide/writing), [Templates](https://www.kopermail.com/guide/templates) |
+| Writing | Rich text, dictation on your own computer, signatures, templates, send later, reply reminders, S/MIME and PGP | [Writing](https://www.kopermail.com/guide/writing), [Templates](https://www.kopermail.com/guide/templates) |
 | Accounts | Microsoft 365, Outlook.com, Gmail, imap and pop3, shared mailboxes, CalDAV and CardDAV | [Accounts](https://www.kopermail.com/guide/accounts) |
 | Calendar, People, To Do, OneDrive | In the same window as your mail | [Calendar](https://www.kopermail.com/guide/calendar), [People](https://www.kopermail.com/guide/people), [OneDrive](https://www.kopermail.com/guide/onedrive) |
 | Archives | Open Outlook `.pst` files, export to `.mbox`, import and backup | [Archives](https://www.kopermail.com/guide/archives) |
@@ -162,7 +168,7 @@ including how to open the unsigned macOS app the first time.
 You need a recent stable Rust toolchain. On Debian or Ubuntu, install the headers first:
 
 ```sh
-sudo apt install pkg-config libfontconfig-dev libfreetype-dev \
+sudo apt install cmake clang pkg-config libfontconfig-dev libfreetype-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev
 ```
 
@@ -174,6 +180,7 @@ cargo build -p app --release
 ```
 
 - Windows needs the gpui patches: run `scripts/build-windows.sh` in Git Bash (with `jq`).
+- Dictate is built with whisper.cpp, so Windows and macOS need CMake and LLVM (clang) too.
 - The terminal version is `cargo build -p tui --release`.
 - `kopermail --demo` starts with made-up mail and no sign-in.
 - Linux packages come from `packaging/linux/package.sh`, the macOS bundle from

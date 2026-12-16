@@ -44,17 +44,35 @@ impl Shell {
             return;
         }
         self.stop_session();
+        // the first account remembers its address in the settings, another one has it
+        let account_hint = if self.active_id == crate::accounts::PRIMARY {
+            self.settings.general.account.clone()
+        } else {
+            self.account.as_ref().map(|a| a.1.clone())
+        }
+        .filter(|a| !a.is_empty());
+        let gateway = crate::gateway::target_for(
+            &self.settings.general,
+            &self.active_id,
+            &self.account_name(&self.active_id),
+        );
+        // never signed in, or signed out: a hidden browser can only wait there for
+        // nothing, so the window comes at once. The profile of a gateway is not here,
+        // there only a missing address tells it
+        let fresh = match &gateway {
+            Some(_) => account_hint.is_none(),
+            None => !self.paths.profile.exists(),
+        };
+        let in_view = in_view || (fresh && self.settings.general.headless);
+        if in_view {
+            tracing::info!("sign-in window opens now (new account: {fresh})");
+        }
         let cfg = SessionConfig {
             start_url: None,
             browser: self.settings.general.browser.clone(),
             profile_dir: self.paths.profile.clone(),
             headless: self.settings.general.headless && !in_view,
-            // the first account remembers its address in the settings, another one has it
-            account_hint: if self.active_id == crate::accounts::PRIMARY {
-                self.settings.general.account.clone()
-            } else {
-                self.account.as_ref().map(|a| a.1.clone())
-            },
+            account_hint,
             // the name for the bar in a sign-in window
             account_name: self
                 .custom_label(&self.active_id)
@@ -62,11 +80,7 @@ impl Shell {
                 .filter(|n| !n.is_empty()),
             sign_in_window: in_view,
             label: self.active_id.clone(),
-            gateway: crate::gateway::target_for(
-                &self.settings.general,
-                &self.active_id,
-                &self.account_name(&self.active_id),
-            ),
+            gateway,
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let tokens = self.tokens.clone();

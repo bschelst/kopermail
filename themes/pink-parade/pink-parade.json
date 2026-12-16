@@ -1,0 +1,43 @@
+{
+  "name": "Pink Parade",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#ffe4f0",
+    "surface": "#fff7fb",
+    "border": "#f7a8cb",
+    "text": "#3a0a22",
+    "muted": "#7d3a5b",
+    "accent": "#c9106b",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#ffb3d4",
+      "image": "pink-parade-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#ffc4de"
+    },
+    "ribbon": {
+      "background": "#ffecf5"
+    },
+    "folders": {
+      "background": "#ffd0e4",
+      "selected": "#ff9fc9",
+      "image": "pink-parade-folders.jpg",
+      "veil": 0.62
+    },
+    "list": {
+      "background": "#fff3f9",
+      "selected": "#ffc2dc"
+    },
+    "reader": {
+      "background": "#ffe9f3",
+      "card": "#fffafd",
+      "image": "pink-parade-reader.jpg",
+      "veil": 0.6
+    }
+  }
+}

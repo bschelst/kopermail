@@ -121,6 +121,8 @@ pub struct ObservedEndpoint {
 pub enum SessionState {
     Idle,
     Starting,
+    /// a sign-in is needed and its browser window is on the way, not on screen yet
+    OpeningSignIn,
     /// the browser window is open and waits for the user to sign in
     NeedsSignIn,
     Ready {

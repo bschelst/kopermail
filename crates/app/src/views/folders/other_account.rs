@@ -71,6 +71,7 @@ impl Shell {
             let state = match &o.session {
                 outlook_core::SessionState::NeedsSignIn => " (sign in)",
                 outlook_core::SessionState::Starting => " (starting)",
+                outlook_core::SessionState::OpeningSignIn => " (opening sign-in)",
                 outlook_core::SessionState::Failed(_) => " (stopped)",
                 _ => "",
             };
@@ -78,7 +79,9 @@ impl Shell {
             let busy = o.syncing
                 || matches!(
                     o.session,
-                    outlook_core::SessionState::Starting | outlook_core::SessionState::NeedsSignIn
+                    outlook_core::SessionState::Starting
+                        | outlook_core::SessionState::OpeningSignIn
+                        | outlook_core::SessionState::NeedsSignIn
                 );
             rows.push(
                 h_flex()

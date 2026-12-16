@@ -91,7 +91,9 @@ impl ComposeView {
         match window {
             Some(w) => self.put_in_field(f, text, w, cx),
             None => {
-                self.focus_memo.pending = Some((f, text.to_owned()));
+                // two in one frame: both go in
+                let before = self.focus_memo.pending.take().filter(|w| w.0 == f).map(|w| w.1);
+                self.focus_memo.pending = Some((f, before.unwrap_or_default() + text));
                 cx.notify();
             }
         }

@@ -149,6 +149,11 @@ pub struct LangPicked(pub Option<u8>);
 
 /// "Other language...": a search field and every language.
 pub struct LangPicker {
+    title: &'static str,
+    /// which languages are in it
+    offers: fn(&Lang) -> bool,
+    /// the code of the one in use, it gets a tick
+    now: Option<&'static str>,
     input: Entity<InputState>,
     focus: FocusHandle,
     palette: Palette,
@@ -164,6 +169,22 @@ impl Focusable for LangPicker {
 }
 
 impl LangPicker {
+    /// With its own title and only a part of the languages, `now` is the one in use.
+    pub fn of(
+        title: &'static str,
+        offers: fn(&Lang) -> bool,
+        now: &'static str,
+        palette: Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self { title, offers, now: Some(now), ..Self::new(palette, window, cx) }
+    }
+
+    fn hits(&self, query: &str) -> Vec<&'static Lang> {
+        search(query).into_iter().filter(|l| (self.offers)(l)).collect()
+    }
+
     pub fn new(palette: Palette, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search a language"));
         input.update(cx, |s, cx| s.focus(window, cx));
@@ -173,7 +194,7 @@ impl LangPicker {
                 // Enter takes the first hit
                 InputEvent::PressEnter { .. } => {
                     let q = this.input.read(cx).value().to_string();
-                    if let Some(l) = search(&q).first() {
+                    if let Some(l) = this.hits(&q).first() {
                         cx.emit(LangPicked(super::index_of(l.code)));
                     }
                 }
@@ -181,6 +202,9 @@ impl LangPicker {
             }
         });
         Self {
+            title: "Translate into",
+            offers: |_| true,
+            now: None,
             input,
             focus: cx.focus_handle(),
             palette,
@@ -194,7 +218,10 @@ impl Render for LangPicker {
         let p = self.palette;
         let q = self.input.read(cx).value().to_string();
         let mut list = v_flex().id("lang-pick-list").max_h(px(300.)).overflow_y_scroll();
-        for (i, l) in search(&q).into_iter().enumerate() {
+        let hits = self.hits(&q);
+        let none = hits.is_empty();
+        for (i, l) in hits.into_iter().enumerate() {
+            let on = self.now == Some(l.code);
             let idx = super::index_of(l.code);
             let hover = p.raised;
             list = list.child(
@@ -204,11 +231,19 @@ impl Render for LangPicker {
                     .py_1()
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .child(lang_row(l, &p))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .justify_between()
+                            .child(lang_row(l, &p))
+                            .when(on, |d| {
+                                d.child(gpui_kit::component::Icon::new(IconName::Check).size(px(14.)))
+                            }),
+                    )
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(LangPicked(idx)))),
             );
         }
-        if search(&q).is_empty() {
+        if none {
             list = list.child(div().p_2().text_sm().text_color(p.muted).child("No language with that name"));
         }
         v_flex()
@@ -231,7 +266,7 @@ impl Render for LangPicker {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Translate into"))
+                    .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(self.title))
                     .child(
                         div()
                             .id("lang-pick-close")

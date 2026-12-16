@@ -1,0 +1,28 @@
+[package]
+name = "dictate"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["engine"]
+# whisper.cpp, needs cmake and a c++ compiler. Without it only the microphone part builds
+engine = ["dep:whisper-rs"]
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+
+# not on windows for arm, see build.rs
+[target.'cfg(not(all(windows, target_arch = "aarch64")))'.dependencies]
+whisper-rs = { version = "0.16", optional = true }
+
+# linux and bsd: libpulse-simple, loaded when you dictate, so nothing to link or install
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+libloading = "0.8"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+cpal = "0.18"

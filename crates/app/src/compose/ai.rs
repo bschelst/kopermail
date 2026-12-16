@@ -143,7 +143,7 @@ impl ComposeView {
             .is_some_and(|s| s.read(cx).settings.agents.enabled)
     }
 
-    fn ai_profile(&self, cx: &gpui::App) -> Option<(agents::AgentProfile, bool)> {
+    pub(super) fn ai_profile(&self, cx: &gpui::App) -> Option<(agents::AgentProfile, bool)> {
         let shell = self.shell.upgrade()?;
         let s = shell.read(cx);
         if !s.settings.agents.enabled {
@@ -154,7 +154,7 @@ impl ComposeView {
         Some((p, allowed))
     }
 
-    fn ai_allow(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn ai_allow(&mut self, cx: &mut Context<Self>) {
         if let (Some((p, _)), Some(shell)) = (self.ai_profile(cx), self.shell.upgrade()) {
             shell.update(cx, |s, _| s.ai.allow(p.id));
         }

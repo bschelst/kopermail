@@ -38,10 +38,8 @@ pub fn scope_of(path: &str) -> String {
 /// a token this close to its end is not used anymore (seconds)
 const EXPIRY_MARGIN: i64 = 60;
 
-/// The end of a token (unix seconds) when it is a readable JWT. An encrypted token, or
-/// anything else, gives None: then only a 401 tells it is over.
-/// Nothing is checked here (no signature): it only decides when to ask for a new one.
-pub fn expires_at(token: &str) -> Option<i64> {
+/// What is in a readable JWT. Nothing is checked here (no signature).
+fn claims_of(token: &str) -> Option<serde_json::Value> {
     use base64::Engine as _;
     let mut parts = token.split('.');
     let (_, payload, _) = (parts.next()?, parts.next()?, parts.next()?);
@@ -51,8 +49,24 @@ pub fn expires_at(token: &str) -> Option<i64> {
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(payload.trim_end_matches('='))
         .ok()?;
-    let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    v.get("exp")?.as_i64()
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// The end of a token (unix seconds) when it is a readable JWT. An encrypted token, or
+/// anything else, gives None: then only a 401 tells it is over.
+/// It only decides when to ask for a new one.
+pub fn expires_at(token: &str) -> Option<i64> {
+    claims_of(token)?.get("exp")?.as_i64()
+}
+
+/// The address somebody signed in with, for the tile on "Pick an account".
+fn address_in(token: &str) -> Option<String> {
+    let claims = claims_of(token)?;
+    ["upn", "preferred_username", "unique_name"]
+        .iter()
+        .filter_map(|k| claims.get(k)?.as_str())
+        .find(|a| a.contains('@') && !a.contains('#') && a.len() <= 254 && !a.chars().any(|c| c.is_whitespace() || c.is_control()))
+        .map(str::to_lowercase)
 }
 
 /// Latest bearer token per (host, scope).
@@ -66,6 +80,18 @@ impl TokenCache {
         let new_host = !map.keys().any(|(h, _)| h == host);
         map.insert((host.to_owned(), scope.to_owned()), token);
         new_host
+    }
+
+    /// Who is signed in, when one of the tokens tells it.
+    pub fn signed_in_address(&self) -> Option<String> {
+        let map = self.0.read().unwrap_or_else(|e| e.into_inner());
+        // outlook its own token first: the others can be of a guest account somewhere
+        let of = |outlook: bool| {
+            map.iter()
+                .filter(|((host, _), _)| host.starts_with("outlook.") == outlook)
+                .find_map(|(_, t)| address_in(t.expose()))
+        };
+        of(true).or_else(|| of(false))
     }
 
     pub fn get(&self, host: &str, scope: &str) -> Option<Secret> {
@@ -162,6 +188,25 @@ mod tests {
             e(b"{}"),
             e(format!("{{\"exp\":{exp}}}").as_bytes())
         )
+    }
+
+    #[test]
+    fn the_token_tells_who_signed_in() {
+        use base64::Engine as _;
+        let e = |b: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+        let c = TokenCache::default();
+        c.put("a", "api", Secret::new("opaque".into()));
+        assert_eq!(c.signed_in_address(), None);
+        c.put("b", "api", Secret::new(format!("e30.{}.sig", e(r#"{"upn":"no address"}"#))));
+        assert_eq!(c.signed_in_address(), None);
+        c.put("c", "api", Secret::new(format!("e30.{}.sig", e(r#"{"upn":"Jan@Example.com"}"#))));
+        assert_eq!(c.signed_in_address().as_deref(), Some("jan@example.com"));
+        // the token of outlook wins, a guest name is no address to sign in with
+        c.put("outlook.office.com", "api", Secret::new(format!("e30.{}.sig", e(r#"{"upn":"an@example.com"}"#))));
+        assert_eq!(c.signed_in_address().as_deref(), Some("an@example.com"));
+        let guest = TokenCache::default();
+        guest.put("d", "api", Secret::new(format!("e30.{}.sig", e(r#"{"upn":"jan_example.com#EXT#@other.com"}"#))));
+        assert_eq!(guest.signed_in_address(), None);
     }
 
     #[test]

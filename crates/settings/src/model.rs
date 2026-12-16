@@ -307,6 +307,8 @@ impl Mail {
             }),
             trusted_senders: trusted(self.trusted_senders),
             emoji_recent: recent_emoji(self.emoji_recent),
+            speech_model: short_code(self.speech_model),
+            speech_language: short_code(self.speech_language),
             spell_languages: self
                 .spell_languages
                 .into_iter()
@@ -694,6 +696,12 @@ mod ai_switch_tests;
 
 /// Most people get mail in one language, a few thousand is plenty.
 pub const MAX_SPELL_RECIPIENTS: usize = 2000;
+
+/// A id or language code, anything else counts as not set.
+fn short_code(s: String) -> String {
+    let good = s.len() <= 16 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if good { s } else { String::new() }
+}
 
 /// Only real looking addresses and dictionary codes, a broken file gives nothing odd.
 fn spell_by_recipient(

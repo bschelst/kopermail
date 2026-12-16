@@ -14,7 +14,6 @@ use crate::state::Shell;
 
 const DAY: i64 = 24 * 3600;
 
-#[derive(Debug, Clone)]
 enum Job {
     Cleanup {
         keep_since: i64,
@@ -25,9 +24,36 @@ enum Job {
     },
     Compact,
     Clear,
+    /// "Available offline" went off: the kept files of these folders away, then the
+    /// normal cleanup, and always the space back to the disk
+    OfflineOff {
+        /// empty: the folder list was not there yet, then all that is not kept
+        folders: Vec<String>,
+        /// fills that were told to stop, they can still write a last file
+        fills: Vec<Arc<mail::offline::OfflineProgress>>,
+        keep_since: i64,
+        max_bodies: u32,
+        keep: Vec<String>,
+    },
+}
+
+/// Wait until the stopped fills are really done, at most this long. Never with the
+/// store locked, they need it themself.
+const FILL_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn wait_for_fills(job: &Job) {
+    let Job::OfflineOff { fills, .. } = job else {
+        return;
+    };
+    let start = std::time::Instant::now();
+    let busy = || fills.iter().any(|f| f.running.load(std::sync::atomic::Ordering::Relaxed));
+    while busy() && start.elapsed() < FILL_WAIT {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }
 
 fn run(store: &Mutex<Store>, job: Job) -> Result<(Option<PruneReport>, StorageStats), String> {
+    wait_for_fills(&job);
     let mut s = store
         .lock()
         .map_err(|_| "the mail cache is unavailable".to_string())?;
@@ -46,6 +72,29 @@ fn run(store: &Mutex<Store>, job: Job) -> Result<(Option<PruneReport>, StorageSt
             }
             Some(r)
         }
+        Job::OfflineOff {
+            folders,
+            fills: _,
+            keep_since,
+            max_bodies,
+            keep,
+        } => {
+            let folders = if folders.is_empty() {
+                let all = s.folders().map_err(|e| e.to_string())?;
+                all.into_iter().map(|f| f.id).filter(|f| !keep.contains(f)).collect()
+            } else {
+                folders
+            };
+            for f in &folders {
+                s.drop_offline_files(f).map_err(|e| e.to_string())?;
+            }
+            let r = s
+                .prune_except(keep_since, max_bodies, &keep)
+                .map_err(|e| e.to_string())?;
+            // without this the file stays as big as it was
+            s.compact().map_err(|e| e.to_string())?;
+            Some(r)
+        }
         Job::Compact => {
             s.compact().map_err(|e| e.to_string())?;
             None
@@ -62,6 +111,8 @@ fn run(store: &Mutex<Store>, job: Job) -> Result<(Option<PruneReport>, StorageSt
 /// What one account keeps on this computer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct AccountSize {
+    /// the id of the account, for the Clear button
+    pub id: String,
     pub label: String,
     pub address: String,
     /// the whole cache file
@@ -79,13 +130,14 @@ impl AccountSize {
     }
 }
 
-fn size_of(label: String, address: String, store: &Mutex<Store>) -> AccountSize {
+fn size_of(id: String, label: String, address: String, store: &Mutex<Store>) -> AccountSize {
     let got = store
         .lock()
         .ok()
         .and_then(|s| Some((s.stats().ok()?, s.local_bytes().ok()?)));
     match got {
         Some((stats, local)) => AccountSize {
+            id,
             label,
             address,
             db: stats.bytes,
@@ -94,6 +146,7 @@ fn size_of(label: String, address: String, store: &Mutex<Store>) -> AccountSize 
             failed: false,
         },
         None => AccountSize {
+            id,
             label,
             address,
             failed: true,
@@ -112,7 +165,8 @@ impl Shell {
         } else {
             addr
         };
-        let mut jobs: Vec<(String, String, Arc<Mutex<Store>>)> = vec![(
+        let mut jobs: Vec<(String, String, String, Arc<Mutex<Store>>)> = vec![(
+            self.active_id.clone(),
             self.custom_label(&self.active_id)
                 .or(Some(name).filter(|n| !n.is_empty()))
                 .or(Some(addr.clone()).filter(|a| !a.is_empty()))
@@ -122,6 +176,7 @@ impl Shell {
         )];
         for o in self.others.iter().filter(|o| o.id != self.active_id) {
             jobs.push((
+                o.id.clone(),
                 self.custom_label(&o.id).unwrap_or_else(|| o.label()),
                 o.address.clone(),
                 o.store.clone(),
@@ -130,7 +185,7 @@ impl Shell {
         let task = self.rt.spawn_blocking(move || {
             let mut out: Vec<AccountSize> = jobs
                 .into_iter()
-                .map(|(l, a, st)| size_of(l, a, &st))
+                .map(|(id, l, a, st)| size_of(id, l, a, &st))
                 .collect();
             out.sort_by(|a, b| b.total().cmp(&a.total()).then_with(|| a.label.cmp(&b.label)));
             out
@@ -147,7 +202,25 @@ impl Shell {
     }
 
     fn storage_job(&mut self, job: Job, done: &'static str, cx: &mut Context<Self>) {
-        let store: Arc<Mutex<Store>> = self.store.clone();
+        let account = self.active_id.clone();
+        self.storage_job_of(&account, job, done, cx);
+    }
+
+    /// The same for the cache of any account.
+    fn storage_job_of(
+        &mut self,
+        account: &str,
+        job: Job,
+        done: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(store) = self.store_for(account) else {
+            self.notice = Some("No cache for this account".into());
+            cx.notify();
+            return;
+        };
+        let account = account.to_owned();
+        let emptied = matches!(job, Job::Clear);
         let task = self.rt.spawn_blocking(move || run(&store, job));
         cx.spawn(async move |this, cx| {
             let outcome = task.await.map_err(|e| e.to_string()).and_then(|r| r);
@@ -155,7 +228,18 @@ impl Shell {
             let _ = this.update(cx, |shell, cx| {
                 match outcome {
                     Ok((report, stats)) => {
-                        shell.storage_stats = Some(stats);
+                        if account == shell.active_id {
+                            shell.storage_stats = Some(stats);
+                        } else if emptied
+                            && let Some(i) = shell.others.iter().position(|o| o.id == account)
+                        {
+                            // its folders come back with the next sync, start that now
+                            shell.sync_other(i, cx);
+                        }
+                        // the list of Disk usage shows the new size at once
+                        if shell.account_sizes.is_some() {
+                            shell.refresh_account_sizes(cx);
+                        }
                         if let Some(r) = report.filter(|r| r.messages > 0 || r.bodies > 0) {
                             shell.notice = Some(format!(
                                 "Cleanup: {} old messages, {} cached texts removed",
@@ -232,6 +316,46 @@ impl Shell {
         );
     }
 
+    /// The Clear button of one account under Disk usage.
+    pub(crate) fn ask_clear_account(&mut self, a: &AccountSize, cx: &mut Context<Self>) {
+        if a.id == self.active_id {
+            self.ask_clear_cache(cx);
+            return;
+        }
+        let id = a.id.clone();
+        self.ask(
+            format!("Clear the mail cache of {}?", a.label),
+            format!(
+                "This removes {} of cached mail from this computer. Nothing on the server is touched, the next sync downloads the recent mail again.",
+                crate::settings::human_size(a.total())
+            ),
+            "Clear cache",
+            true,
+            move |s, cx| s.storage_job_of(&id, Job::Clear, "Cache of the account cleared", cx),
+            cx,
+        );
+    }
+
+    /// "Available offline" went off for these folders: what was only here for that goes
+    /// and the file gets smaller.
+    pub(crate) fn clean_after_offline(
+        &mut self,
+        account: &str,
+        folders: Vec<String>,
+        fills: Vec<Arc<mail::offline::OfflineProgress>>,
+        cx: &mut Context<Self>,
+    ) {
+        let keep_days = i64::from(self.settings.mail.sync_days);
+        let job = Job::OfflineOff {
+            folders,
+            fills,
+            keep_since: chrono::Utc::now().timestamp() - keep_days * DAY,
+            max_bodies: self.settings.storage.max_cached_bodies,
+            keep: self.offline_folder_ids(account),
+        };
+        self.storage_job_of(account, job, "No longer available offline, disk space freed", cx);
+    }
+
     fn clear_cache(&mut self, cx: &mut Context<Self>) {
         self.body = None;
         self.selected_message = None;
@@ -293,7 +417,7 @@ mod size_tests {
     #[test]
     fn a_cache_is_counted_and_never_smaller_than_its_parts() {
         let st = Mutex::new(Store::open_in_memory().expect("store"));
-        let a = size_of("A".into(), "a@x.example".into(), &st);
+        let a = size_of("1".into(), "A".into(), "a@x.example".into(), &st);
         assert!(!a.failed);
         assert!(a.total() >= a.texts + a.files);
         let odd = AccountSize {

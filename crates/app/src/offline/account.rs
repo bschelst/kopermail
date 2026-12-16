@@ -204,10 +204,19 @@ impl Shell {
     }
 
     /// The account menu and the edit form: on asks first (with the disk estimate),
-    /// off right away.
+    /// off asks too, the downloaded mail goes with it.
     pub(crate) fn toggle_account_offline(&mut self, account: String, cx: &mut Context<Self>) {
         if self.account_offline(&account) {
-            self.account_offline_off(account, cx);
+            let title = format!("Stop keeping {} offline?", self.account_name(&account));
+            let text = self.offline_off_text();
+            self.ask(
+                title,
+                text,
+                "Turn off",
+                false,
+                move |s, cx| s.account_offline_off(account, cx),
+                cx,
+            );
             return;
         }
         let est = self.account_estimate(&account);
@@ -244,12 +253,15 @@ impl Shell {
         // the user saw it go missing once, the log says now when it was turned off
         tracing::info!("whole account no longer available offline");
         // the folders turned on one by one stay, the rest goes back to normal
-        for f in self.folders_of_account(&account) {
-            if !self.settings.storage.folder_offline(&account, &f.id) {
-                self.stop_offline(&account, &f.id);
-            }
-        }
+        let gone: Vec<String> = self
+            .folders_of_account(&account)
+            .into_iter()
+            .map(|f| f.id)
+            .filter(|f| !self.settings.storage.folder_offline(&account, f))
+            .collect();
+        let fills = gone.iter().filter_map(|f| self.stop_offline(&account, f)).collect();
         self.notice = Some("The account is no longer available offline".into());
+        self.clean_after_offline(&account, gone, fills, cx);
         cx.notify();
     }
 }

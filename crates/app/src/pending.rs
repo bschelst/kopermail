@@ -120,6 +120,15 @@ fn gone_already(op: &PendingOp, e: &anyhow::Error) -> bool {
     op.removes() && format!("{e:#}").contains("http 404")
 }
 
+/// The server says the mail itself is not there: deleted on the phone, or moved since
+/// the last sync. The user wanted it gone, so no red line for that. A missing target
+/// folder is also a 404 but has an other text, that one stays an error.
+fn mail_is_gone(op: &PendingOp, e: &anyhow::Error) -> bool {
+    let why = format!("{e:#}");
+    why.contains("http 404")
+        && (matches!(op, PendingOp::Delete { .. }) || why.contains("Item '"))
+}
+
 /// What one replay did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Replayed {
@@ -336,6 +345,10 @@ impl Shell {
                 Err(e) if waits(&e) => {
                     tracing::info!("{what}: no connection, kept for later: {e:#}");
                     later.push(change);
+                }
+                Err(e) if mail_is_gone(&change.op, &e) => {
+                    // only in the log, the next sync puts the list right
+                    tracing::info!("{what}: the mail was not on the server anymore");
                 }
                 Err(e) => sent.refused.push((change.id, format!("{e:#}"))),
             }

@@ -37,6 +37,8 @@ mcp = { path = "../mcp" }
 outlook-core.workspace = true
 session.workspace = true
 settings.workspace = true
+dictate = { path = "../dictate" }
+sys-locale = "0.3"
 netproxy.workspace = true
 imapmail.workspace = true
 pgpmail.workspace = true

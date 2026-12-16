@@ -258,6 +258,8 @@ mod tests {
             include_str!("../../session/src/browser/start.rs"),
             include_str!("../../session/src/page.rs"),
             include_str!("../../session/src/park.rs"),
+            include_str!("../../session/src/park/clock.rs"),
+            include_str!("../../session/src/park/pages.rs"),
             include_str!("../../session/src/sign_in_mark.rs"),
             include_str!("../../session/src/tokens.rs"),
             include_str!("../../session/src/cdp.rs"),

@@ -61,8 +61,12 @@ pub(super) async fn pump_events(
     let mut schemes: std::collections::HashSet<String> = std::collections::HashSet::new();
     // Ready was sent in this session already
     let mut announced = false;
+    let mut live = super::live_watch::LiveWatch::default();
     while let Some(ev) = rx.recv().await {
         tracing::trace!(session = ?ev.session_id, "cdp event {}", ev.method);
+        if let Some(line) = live.see(&ev.method, &ev.params) {
+            tracing::info!("live channel of outlook: {line}");
+        }
         match ev.method.as_str() {
             "Network.requestWillBeSent" => {
                 note_unused_token_host(&ev.params["request"], &mut token_hosts);

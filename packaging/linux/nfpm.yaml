@@ -30,6 +30,7 @@ overrides:
     depends:
       - libc6 (>= ${GLIBC_MIN})
       - libgcc-s1
+      - libstdc++6
       - libfontconfig1
       - libfreetype6
       - libxcb1
@@ -42,11 +43,13 @@ overrides:
       - microsoft-edge-stable | google-chrome-stable | chromium | chromium-browser
       - xdg-desktop-portal
       - gnome-keyring | kwalletmanager
+      - libpulse0
   rpm:
     # Soname provides rather than package names, so the same requirements resolve on Fedora/RHEL
     # (libxkbcommon-x11, libX11, ...) and openSUSE (libxkbcommon-x11-0, libX11-6, ...).
     depends:
       - libc.so.6(GLIBC_${GLIBC_MIN})(64bit)
+      - libstdc++.so.6()(64bit)
       - libfontconfig.so.1()(64bit)
       - libfreetype.so.6()(64bit)
       - libxcb.so.1()(64bit)
@@ -58,6 +61,7 @@ overrides:
     recommends:
       - (microsoft-edge-stable or google-chrome-stable or chromium)
       - xdg-desktop-portal
+      - libpulse-simple.so.0()(64bit)
   archlinux:
     depends:
       - glibc>=${GLIBC_MIN}

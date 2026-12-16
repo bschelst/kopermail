@@ -1,0 +1,3 @@
+# the speech engine: no instructions of only this computer, the release must run on others too
+[env]
+GGML_NATIVE = "OFF"

@@ -12,15 +12,34 @@ pub(super) fn demo_starting() -> bool {
         std::sync::LazyLock::new(|| {
             let args: Vec<String> = std::env::args().collect();
             // only with --demo, a real run never hides its mail behind it
-            args.iter().any(|a| a == "--demo") && args.iter().any(|a| a == "--demo-open=starting")
+            args.iter().any(|a| a == "--demo") && args.iter().any(|a| a == "--demo-open=starting" || a == OPENING_DEMO)
         });
     *ON
 }
 
+const OPENING_DEMO: &str = "--demo-open=starting-sign-in";
+
+/// The same screen, but then with the sign-in window on its way.
+fn demo_opening() -> bool {
+    demo_starting() && std::env::args().any(|a| a == OPENING_DEMO)
+}
+
 /// The empty list while the session starts: a turning spinner in the middle, what goes on
 /// and that it takes a moment. A grey line at the top left was easy to miss.
-fn starting_state(p: &Palette, mono: &'static str) -> Div {
+/// `sign_in`: a window to sign in is on its way, then that is what it says.
+fn starting_state(sign_in: bool, p: &Palette, mono: &'static str) -> Div {
     use gpui_kit::component::Sizable as _;
+    let (title, text) = if sign_in {
+        (
+            "Opening the sign-in window",
+            "A browser window opens in a moment, sign in there with your account. It goes away by itself after that.",
+        )
+    } else {
+        (
+            "Starting the browser login session",
+            "Please wait, this takes a few seconds, on some company PCs up to a minute or two. Your mail shows up here.",
+        )
+    };
     v_flex()
         .w_full()
         .pt(px(72.))
@@ -38,14 +57,14 @@ fn starting_state(p: &Palette, mono: &'static str) -> Div {
                 .text_base()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(p.text)
-                .child("Starting the browser login session"),
+                .child(title),
         )
         .child(
             div()
                 .text_sm()
                 .text_color(p.muted)
                 .text_center()
-                .child("Please wait, this takes a few seconds, on some company PCs up to a minute or two. Your mail shows up here."),
+                .child(text),
         )
         .child(super::super::start_anim::crawling_snail(p, mono))
 }
@@ -57,7 +76,9 @@ impl Shell {
             return div().child(self.no_account_state(p, cx));
         }
         if self.session_starting() {
-            return div().child(starting_state(p, crate::docviewer::mono_font(crate::emoji_look::font_names(cx))));
+            let sign_in = demo_opening()
+                || matches!(self.session, outlook_core::SessionState::OpeningSignIn);
+            return div().child(starting_state(sign_in, p, crate::docviewer::mono_font(crate::emoji_look::font_names(cx))));
         }
         if !busy
             && self.search_results.is_none()
@@ -90,7 +111,10 @@ impl Shell {
             return demo_starting();
         }
         self.search_results.is_none()
-            && matches!(self.session, outlook_core::SessionState::Starting)
+            && matches!(
+                self.session,
+                outlook_core::SessionState::Starting | outlook_core::SessionState::OpeningSignIn
+            )
     }
 
     pub(in crate::views) fn empty_hint(&self) -> &'static str {
@@ -119,6 +143,7 @@ impl Shell {
             _ if self.demo => "This folder is empty.",
             S::Idle => "Not signed in. Use Sign in in the status bar.",
             S::Starting => "Starting the browser login session...",
+            S::OpeningSignIn => "Opening the sign-in window...",
             S::NeedsSignIn => "Finish the sign-in in the browser window.",
             S::Ready { .. } if self.fetching_older => "Loading the mail of this folder...",
             // the server has no older mail either: it is really empty

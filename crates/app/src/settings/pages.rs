@@ -95,7 +95,6 @@ impl Shell {
                 p,
             ))
             .child(self.proxy_rows(p, cx))
-            .child(self.file_buttons(p, cx))
             .child(ui::row(
                 "Reset all settings",
                 Some("Every setting back to how it was. Your accounts, PIN, signatures, templates, trusted senders, assistants and keys stay"),
@@ -673,6 +672,7 @@ impl Shell {
                 p,
                 cx,
             ))
+            .when(dictate::AVAILABLE, |d| d.child(self.speech_rows(p, cx)))
     }
 
     /// How often and how mail syncs, and the translate service

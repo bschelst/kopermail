@@ -59,7 +59,7 @@ pub(crate) fn reopen(cx: &mut App) {
     }
 }
 
-fn open_page(section: Section, cx: &mut App) {
+pub(crate) fn open_page(section: Section, cx: &mut App) {
     let Some(shell) = cx.try_global::<MainShell>().map(|m| m.0.clone()) else {
         return;
     };

@@ -1,0 +1,128 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Open a mail in its own window.
+
+use super::*;
+
+impl Shell {
+    /// Double click in the list: the mail in its own window.
+    pub fn open_mail_window(&mut self, id: String, cx: &mut Context<Self>) {
+        let msg = self
+            .visible_messages()
+            .iter()
+            .find(|m| m.id == id)
+            .cloned()
+            .or_else(|| {
+                self.store
+                    .lock()
+                    .ok()
+                    .and_then(|s| s.message(&id).ok().flatten())
+            });
+        let Some(msg) = msg else { return };
+        if msg.is_draft {
+            return self.open_draft(id, cx);
+        }
+        self.show_mail_window(msg, None, cx);
+    }
+
+    /// The window for one mail. `preset` is a mail that is not on a server (an .eml
+    /// file): its body and files are given, nothing is fetched.
+    pub(crate) fn show_mail_window(
+        &mut self,
+        msg: MessageSummary,
+        preset: Option<crate::eml_open::Preset>,
+        cx: &mut Context<Self>,
+    ) {
+        let title: SharedString = if msg.subject.is_empty() {
+            "(no subject)".into()
+        } else {
+            msg.subject.clone().into()
+        };
+        let store = self.store.clone();
+        let w = MailWindow {
+            msg,
+            body: None,
+            drawn: None,
+            attachments: Vec::new(),
+            error: None,
+            remote: false,
+            width: std::rc::Rc::new(std::cell::Cell::new(860.)),
+            demo: self.demo,
+            drawn_width: 0,
+            _redraw: None,
+            shell: cx.entity().downgrade(),
+            handle: self.handle.clone(),
+            rt: self.rt.clone(),
+            renderer: self.renderer.clone(),
+            browser: self.settings.general.browser.clone(),
+            load_remote: self.settings.mail.load_remote_images,
+            no_trackers: self.settings.privacy.block_trackers,
+            link_warned: None,
+            scale: self.scale,
+            time_fmt: self.settings.regional.time_format,
+            _watch: None,
+            sel: Sel::default(),
+            focus: None,
+            people_open: false,
+            people_fit: Default::default(),
+            files_open: false,
+            pics: Default::default(),
+            eml_inline: Vec::new(),
+        };
+        let bounds = Bounds::centered(None, size(px(980.), px(820.)), cx);
+        // our own title bar like the main window and the compose window
+        let options = crate::chrome::window_options(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                app_id: Some(settings::APP_NAME.into()),
+                ..Default::default()
+            },
+            title,
+            self.settings.appearance.system_title_bar,
+        );
+        // after this update: the new window draws at once and reads the shell (the
+        // photos), inside the click on the list that is a double lease and a crash
+        let me = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+                // focused from the start, else PgUp/PgDn and ctrl+c went nowhere until
+                // a click in the mail
+                let handle = cx.focus_handle();
+                window.focus(&handle, cx);
+                let e: Entity<MailWindow> = cx.new(|cx| {
+                    let mut w = w;
+                    w.focus = Some(handle);
+                    match preset {
+                        Some(pre) => {
+                            w.attachments = pre.files.into_iter().filter(|a| !a.inline).collect();
+                            w.body = Some(pre.body);
+                            w.eml_inline = pre.inline;
+                            // the bytes of the .eml stay as long as this window is open
+                            let id = w.msg.id.clone();
+                            cx.on_release(move |w: &mut MailWindow, cx| {
+                                let _ = w.shell.update(cx, |s, _| s.emls.retain(|(i, _)| *i != id));
+                            })
+                            .detach();
+                            w.draw(cx);
+                        }
+                        None => w.load(store, cx),
+                    }
+                    // the main window state changes (a saved file), this window shows it
+                    if let Some(shell) = w.shell.upgrade() {
+                        w._watch = Some(cx.observe(&shell, |_, _, cx| cx.notify()));
+                    }
+                    w
+                });
+                e
+            });
+            if let Err(e) = opened {
+                let _ = me.update(cx, |s, cx| {
+                    s.notice = Some(format!("Cannot open the mail window: {e}"));
+                    cx.notify();
+                });
+            }
+        });
+    }
+}

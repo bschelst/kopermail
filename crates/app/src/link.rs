@@ -18,6 +18,7 @@ fn state_text(s: &SessionState) -> String {
     match s {
         SessionState::Idle => "not started".into(),
         SessionState::Starting => "starting".into(),
+        SessionState::OpeningSignIn => "opens the sign-in window".into(),
         SessionState::NeedsSignIn => "needs a sign-in in the app".into(),
         SessionState::Ready { .. } => "signed in".into(),
         SessionState::Failed(e) => format!("failed: {e}"),

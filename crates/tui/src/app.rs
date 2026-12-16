@@ -618,6 +618,7 @@ impl App {
             SessionState::Failed(e) => format!("session failed: {}", text::one_line(e)),
             SessionState::Ready { .. } => "signed in".into(),
             SessionState::Starting => "starting the session".into(),
+            SessionState::OpeningSignIn => "opening the sign-in window".into(),
             SessionState::Idle => String::new(),
         };
         let first_ready = matches!(state, SessionState::Ready { .. }) && self.last_sync.is_none();

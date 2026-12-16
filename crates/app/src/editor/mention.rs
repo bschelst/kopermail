@@ -44,6 +44,13 @@ impl RichEditor {
         Some((Pos::new(head.block, at), head, query.to_owned()))
     }
 
+    /// The text of the line before the cursor (or before the selection).
+    pub fn text_before(&self) -> String {
+        let at = self.doc.clamp(self.selection().0);
+        let line = self.doc.blocks.get(at.block).map(|b| b.text().to_string());
+        line.and_then(|t| t.get(..at.offset).map(str::to_owned)).unwrap_or_default()
+    }
+
     /// The caret in window coordinates with the line height, from the last paint.
     pub fn caret_point(&self) -> Option<(Point<Pixels>, Pixels)> {
         let c = self.cache.borrow();

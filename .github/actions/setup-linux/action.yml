@@ -11,6 +11,6 @@ runs:
       run: |
         sudo apt-get update
         sudo apt-get install --no-install-recommends -y \
-          pkg-config libfontconfig-dev libfreetype-dev \
+          cmake clang libclang-dev pkg-config libfontconfig-dev libfreetype-dev \
           libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
           libx11-dev libxcb1-dev

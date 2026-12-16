@@ -83,6 +83,15 @@ pub struct Mail {
     pub spell_check: bool,
     /// hunspell language codes like nl_NL, empty: the system language, english, dutch
     pub spell_languages: Vec<String>,
+    /// the speech model of Dictate, empty: the standard one
+    #[serde(default)]
+    pub speech_model: String,
+    /// the language Dictate listens for, empty: the one of the system
+    #[serde(default)]
+    pub speech_language: String,
+    /// the chosen assistant corrects what was dictated, off: the text goes nowhere
+    #[serde(default)]
+    pub speech_fix: bool,
     /// words added with "Add to dictionary"
     pub own_words: Vec<String>,
     /// spelling language per person (first To address, lower case), picked in compose
@@ -253,6 +262,9 @@ impl Default for Mail {
             compose_in_window: false,
             spell_check: true,
             spell_languages: Vec::new(),
+            speech_model: String::new(),
+            speech_language: String::new(),
+            speech_fix: false,
             own_words: Vec::new(),
             spell_by_recipient: Default::default(),
             compose_dark_page: true,

@@ -26,8 +26,10 @@ finish-args:
   - --share=ipc
   # Microsoft 365, Outlook.com, imap/smtp, and the MCP server on 127.0.0.1.
   - --share=network
-  # GPU for wgpu (Vulkan, or GL as a fallback). No camera or microphone: a mail client.
+  # GPU for wgpu (Vulkan, or GL as a fallback). No camera.
   - --device=dri
+  # The microphone, only opened while Dictate is on.
+  - --socket=pulseaudio
   # Desktop notifications and the StatusNotifierItem tray icon.
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.kde.StatusNotifierWatcher

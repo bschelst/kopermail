@@ -122,5 +122,7 @@ All photos in the themes below are CC0, so free to use.
 - Race Day: [Free race car flag](https://www.rawpixel.com/image/5922587/free-race-car-flag-public-domain-cc0-photo), [Colorful vintage racing car](https://www.rawpixel.com/image/564010/red-race-car)
 - Football Pitch: [Soccer Ball](https://stocksnap.io/photo/soccer-ball-1Q2U0J72YG), [Soccer Ball](https://stocksnap.io/photo/soccer-ball-FN9W4V6TK5)
 - Pirate Cove: [Hakone Pirate Ship](https://commons.wikimedia.org/w/index.php?curid=51099128)
+- Kitten Cuddles: [furry kitten](https://www.rawpixel.com/image/3300674/free-photo-image-kitten-cat-animal), [cat face](https://www.rawpixel.com/image/5913327/image-background-face-public-domain), [shorthair kittens](https://www.rawpixel.com/image/5925566/photo-image-public-domain-black-cat), [cat lying down](https://www.rawpixel.com/image/5904107/photo-image-background-public-domain-cat)
+- Pink Parade: [pink flowers](https://www.rawpixel.com/image/3284559/free-photo-image-pink-flowers-botanical), [peonies](https://www.rawpixel.com/image/6037470/peony-background-free-public-domain-cc0-image), [Flowers Nature](https://stocksnap.io/photo/flowers-nature-QXP5H83UIL)
 
-The top bar pictures of these ten themes are drawn for Kopermail.
+The top bar pictures from Unicorn Dream up to Pirate Cove are drawn for Kopermail.

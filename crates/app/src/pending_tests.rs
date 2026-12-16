@@ -191,3 +191,17 @@ fn move_targets_round_trip() {
         assert_eq!(target_of(&place_of(&t)), t);
     }
 }
+
+#[test]
+fn a_mail_that_is_gone_gives_no_red_line_but_a_missing_folder_does() {
+    let item = anyhow::anyhow!("http 404: Item 'AAMk' doesn't exist.");
+    let folder = anyhow::anyhow!("http 404: The specified folder could not be found");
+    let no = anyhow::anyhow!("http 403: Access is denied");
+    let delete = PendingOp::Delete { permanent: false };
+    let to_junk = PendingOp::Move(Place::Junk);
+    assert!(mail_is_gone(&delete, &item));
+    assert!(mail_is_gone(&to_junk, &item));
+    assert!(mail_is_gone(&PendingOp::Read(true), &item));
+    assert!(!mail_is_gone(&to_junk, &folder));
+    assert!(!mail_is_gone(&delete, &no));
+}

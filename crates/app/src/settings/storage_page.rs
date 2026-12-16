@@ -7,7 +7,7 @@
 
 use gpui::{Context, Div, FontWeight, ParentElement, SharedString, Styled, div, px, relative};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use settings::{MAX_CACHED_BODIES, MAX_SYNC_DAYS, MIN_CACHED_BODIES, MIN_SYNC_DAYS};
 
 use crate::state::Shell;
@@ -42,7 +42,7 @@ fn block(title: &str, explain: &str, p: &Palette) -> Div {
 }
 
 /// one account of the disk usage list: name, a bar against the biggest, the size
-fn size_row(a: &AccountSize, biggest: u64, p: &Palette) -> Div {
+fn size_row(a: &AccountSize, biggest: u64, clear: Button, p: &Palette) -> Div {
     let all = a.total();
     let rest = all.saturating_sub(a.texts).saturating_sub(a.files);
     let name = v_flex()
@@ -104,10 +104,11 @@ fn size_row(a: &AccountSize, biggest: u64, p: &Palette) -> Div {
                 .text_color(if a.failed { p.muted } else { p.text })
                 .child(value),
         )
+        .child(clear)
 }
 
 impl Shell {
-    fn account_sizes_list(&self, p: &Palette) -> Div {
+    fn account_sizes_list(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let Some(list) = &self.account_sizes else {
             return div().py_3().child(ui::busy("Counting...", p));
         };
@@ -132,7 +133,17 @@ impl Shell {
                     .child(key(p.warning, "Offline files"))
                     .child(key(p.muted.opacity(0.7), "Mail list and index")),
             )
-            .children(list.iter().map(|a| size_row(a, biggest, p)))
+            .children(list.iter().enumerate().map(|(i, a)| {
+                let one = a.clone();
+                let clear = Button::new(("clear-account", i))
+                    .label("Clear")
+                    .small()
+                    .outline()
+                    .disabled(a.failed)
+                    .tooltip("Remove the cached mail of this account from this computer")
+                    .on_click(cx.listener(move |this, _, _, cx| this.ask_clear_account(&one, cx)));
+                size_row(a, biggest, clear, p)
+            }))
             .child(
                 h_flex()
                     .pt_3()
@@ -201,7 +212,7 @@ impl Shell {
                 "What each account keeps on this computer, the biggest first.",
                 p,
             ))
-            .child(self.account_sizes_list(p))
+            .child(self.account_sizes_list(p, cx))
             .child(block(
                 "Cache of this account",
                 "The local mail cache of the open account and where it is.",

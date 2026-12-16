@@ -435,8 +435,6 @@ impl Shell {
             .child(self.shortcuts_overview(p, cx))
             .child(ui::row("Sign-in does not start", Some("Check Settings > General for a browser. Turn Hidden browser off to see what happens."), div(), p))
             .child(ui::row("Company blocks the session", Some("Some tenants use Conditional Access that blocks a session outside a managed browser. Nothing to do here, ask your admin."), div(), p))
-            .child(ui::row("Settings file", Some(&self.paths.settings.display().to_string()), div(), p))
-            .child(self.file_buttons(p, cx))
     }
 
     pub(super) fn page_about(&self, p: &Palette, cx: &mut Context<Self>) -> Div {

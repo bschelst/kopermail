@@ -10,7 +10,7 @@ use std::future::Future;
 use gpui::Context;
 use mail::MoveTarget;
 use store::PendingOp;
-use outlook_core::MessageBody;
+use outlook_core::{MessageBody, SessionState};
 use session::SessionHandle;
 
 use crate::pending::Change;
@@ -18,6 +18,8 @@ use crate::state::Shell;
 
 /// waking a parked outlook tab takes 2-3 s (log), then the second try of a open
 const OPEN_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
+/// the outlook tab sleeps after 90 s without work, so more often is not needed
+const WAKE_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Shell {
     /// Run a server call on the tokio runtime, report a failure in the status bar.
@@ -207,6 +209,7 @@ impl Shell {
                     "Opening the message",
                     move |h| async move {
                         let t = std::time::Instant::now();
+                        let h = h.click();
                         let mut body = mail::fetch_body(&h, &mid).await;
                         if body.as_ref().is_err_and(crate::todo::session_reloading) {
                             // the parked tab woke up (or outlook loaded again) right on the
@@ -250,6 +253,32 @@ impl Shell {
             })
             .detach();
         }
+    }
+
+    /// The window is in front again: one small request, so a sleeping outlook tab is awake
+    /// (with a new token when it needs one) before the first click on a mail. At most
+    /// once a minute.
+    pub(crate) fn wake_session(&mut self) {
+        let now = std::time::Instant::now();
+        // only a session that works: at a sign-in it would fail and block the next try
+        if self.demo
+            || !matches!(self.session, SessionState::Ready { .. })
+            || self.is_local_account(&self.active_id)
+            || self.session_woken.is_some_and(|t| now.duration_since(t) < WAKE_EVERY)
+        {
+            return;
+        }
+        let Some(h) = self.handle.clone() else {
+            return;
+        };
+        self.session_woken = Some(now);
+        self.rt.spawn(async move {
+            let path = "/api/beta/me/mailfolders/inbox?$select=Id";
+            if let Err(e) = h.click().get_json(path).await {
+                // nothing on screen waits for it, the click itself tells what is wrong
+                tracing::debug!("waking the session: {e:#}");
+            }
+        });
     }
 
     pub fn set_read(&mut self, id: &str, read: bool, cx: &mut Context<Self>) {

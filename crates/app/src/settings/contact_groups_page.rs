@@ -2,7 +2,7 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The contact groups in Settings > Mail: a box with one group per line.
+//! The contact groups in Settings > Calendar & contacts: a box with one group per line.
 
 use gpui::{
     AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div,
@@ -58,14 +58,8 @@ impl Shell {
         };
         v_flex()
             .gap_2()
-            .child(
-                div()
-                    .pt_4()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .child("Contact groups"),
-            )
-            .child(ui::caption(
+            .child(ui::section_title_with(
+                "Contact groups",
                 "One group per line: a name, a colon and the people, split by commas. Type the \
                  name in To, Cc or Bcc and pick it, then everybody of the group is added.",
                 p,

@@ -151,3 +151,77 @@ async fn app_window_attaches_and_loads() {
     launched.wait_exit(Duration::from_secs(3)).await;
     assert!(state.starts_with("complete https://login."), "{state}");
 }
+
+/// Answers every request, but the ones with `held` in the path stay open.
+async fn serve(mut rx: CommandReceiver, held: &'static str) {
+    let mut open = Vec::new();
+    while let Some((req, reply)) = rx.next().await {
+        if req.path.contains(held) {
+            open.push(reply);
+        } else {
+            reply.send(Ok(FetchResponse { status: 200, body: "{}".into() }));
+        }
+    }
+}
+
+const SOON: Duration = Duration::from_secs(2);
+
+#[tokio::test]
+async fn a_click_does_not_wait_behind_a_full_fast_lane() {
+    let (h, rx) = handle();
+    tokio::spawn(serve(rx, "photo"));
+    for _ in 0..FAST_SLOTS {
+        let h = h.clone();
+        tokio::spawn(async move { h.get_json("/api/beta/me/photo").await });
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let mail = "/api/beta/me/messages/a";
+    // the fast lane is full, the click goes out
+    assert!(tokio::time::timeout(SOON, h.get_json(mail)).await.is_err());
+    let click = h.click();
+    assert!(tokio::time::timeout(SOON, click.get_json(mail)).await.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn graph_that_waits_for_a_token_leaves_the_fast_lane_free() {
+    let (h, rx) = handle();
+    tokio::spawn(serve(rx, "graph.microsoft.com"));
+    for _ in 0..FAST_SLOTS + 2 {
+        let h = h.clone();
+        tokio::spawn(async move { h.get_json("https://graph.microsoft.com/v1.0/me/manager").await });
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let got = tokio::time::timeout(SOON, h.get_json("/api/beta/me/messages/a")).await;
+    assert!(got.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn all_lanes_together_stay_under_the_mailbox_limit() {
+    let (h, rx) = handle();
+    tokio::spawn(serve(rx, "photo"));
+    for lane in [h.clone(), h.bulk(), h.click()] {
+        for _ in 0..FAST_SLOTS {
+            let h = lane.clone();
+            tokio::spawn(async move { h.get_json("/api/beta/me/photo").await });
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(h.throttle.mailbox.available_permits(), 0);
+    // more wanted to go then may, the rest of the lanes still holds its own slot
+    const { assert!(FAST_SLOTS + BULK_SLOTS + CLICK_SLOTS > MAILBOX_SLOTS) };
+}
+
+#[test]
+fn a_page_for_a_person_gets_its_window_soon() {
+    let login = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?x=1";
+    for step in ["password", "code", "approve in app", "user name", "pick an account (more than one)"] {
+        assert!(needs_person(step, login), "{step}");
+    }
+    // these go on by themselves, or we do not know
+    for step in ["unknown", "pick an account (clicked)", "stay signed in (yes clicked)"] {
+        assert!(!needs_person(step, login), "{step}");
+    }
+    assert!(needs_person("unknown", "https://login.microsoft.com/common/bridge/fido?x=1"));
+    assert!(!needs_person("unknown", "https://login.microsoft.com/common/login?next=/fido"));
+    assert!(!needs_person("unknown", "https://example.com/fido"));
+}

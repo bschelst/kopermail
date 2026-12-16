@@ -143,7 +143,7 @@ impl Section {
                 "reading pane layout conversation focused other preview mark read fold quotes drawing engine attachments download folder save"
             }
             Self::Compose => {
-                "compose write reply html plain text receipt undo send spelling spell dictionary languages emoji emoticons contact groups distribution list"
+                "compose write reply html plain text receipt undo send spelling spell dictionary languages emoji emoticons dictate dictation speech voice microphone"
             }
             Self::SyncTranslate => {
                 "sync minutes push idle imap translate translation deepl libretranslate language"
@@ -184,11 +184,11 @@ impl Section {
                 "account sign in sign out add remove imap pop outlook.com gmail google client id colour hide hidden folders cc bcc copies combined inbox browser profile groups"
             }
             Self::DavAccounts => {
-                "caldav carddav dav calendar contacts address books on this computer local nextcloud radicale baikal sogo icloud fastmail"
+                "caldav carddav dav calendar contacts address books groups distribution list on this computer local nextcloud radicale baikal sogo icloud fastmail"
             }
             Self::Gateway => "gateway gateways vm windows remote browser edge chrome other machine",
-            Self::Developer => "log debug endpoints",
-            Self::Help => "help faq problems settings file",
+            Self::Developer => "log debug endpoints settings file json reload",
+            Self::Help => "help faq problems",
             Self::About => "version licence license update updates",
         }
     }
@@ -467,9 +467,7 @@ impl Shell {
             Section::Appearance => self.page_appearance(p, cx),
             Section::Addons => self.page_addons(p, cx),
             Section::Mail => self.page_mail(p, cx),
-            Section::Compose => self
-                .page_compose(p, cx)
-                .child(self.contact_groups_section(p, cx)),
+            Section::Compose => self.page_compose(p, cx),
             Section::SyncTranslate => self.page_sync_translate(p, cx),
             Section::Signatures => self.page_signatures(p, cx),
             Section::AutoReplies => self.page_auto_replies(p, cx),
@@ -496,7 +494,9 @@ impl Shell {
             Section::StorageOffline => self.page_storage_offline(p, cx),
             Section::StorageCleanup => self.page_storage_cleanup(p, cx),
             Section::Account => self.page_account(p, cx),
-            Section::DavAccounts => self.page_dav_accounts(p, cx),
+            Section::DavAccounts => self
+                .page_dav_accounts(p, cx)
+                .child(self.contact_groups_section(p, cx)),
             Section::Gateway => self.page_gateway(p, cx),
             Section::Help => self.page_help(p, cx),
             Section::About => self.page_about(p, cx),
@@ -796,7 +796,7 @@ impl Shell {
             Section::ColourRules => self.open_colour_rules(cx),
             Section::Encryption => self.open_pgp_settings(window, cx),
             Section::Signatures => self.open_quotes(window, cx),
-            Section::Compose => self.open_contact_groups(window, cx),
+            Section::DavAccounts => self.open_contact_groups(window, cx),
             Section::Account => {
                 self.open_send_from(window, cx);
                 self.open_auto_copies(window, cx);
@@ -836,12 +836,11 @@ impl Shell {
         self.update_settings(|s| *s = fresh, cx);
     }
 
+    /// For Developer: normal users have nothing to do in this file.
     pub fn file_buttons(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
-            .justify_end()
             .gap_2()
-            .pt_4()
             .child(
                 ui::button("open-settings-file", "Open settings.json", p, false)
                     .on_click(cx.listener(|this, _, _, cx| this.open_settings_file(cx))),
@@ -884,6 +883,7 @@ mod search_tests {
         assert!(!Section::Encryption.matches("dark"));
         assert!(Section::DavAccounts.matches("caldav"));
         assert!(Section::DavAccounts.matches("CardDAV"));
+        assert!(Section::DavAccounts.matches("contacts groups") && !Section::Compose.matches("distribution"));
         assert!(Section::Encryption.matches("pgp") && Section::Encryption.matches("s/mime"));
         assert!(Section::Compose.matches("spelling"));
         assert!(Section::SyncTranslate.matches("deepl"));

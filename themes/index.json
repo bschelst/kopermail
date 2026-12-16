@@ -735,6 +735,62 @@
         "name": "pirate-cove-preview.png",
         "sha256": "333af1330148a76d0bc521f988abbb2ea087efb42aec133d74cab02b93857803"
       }
+    },
+    {
+      "id": "kitten-cuddles",
+      "name": "Kitten Cuddles",
+      "author": "Kopermail",
+      "description": "Pink with real photos of fluffy kittens, also peeking over the top bar.",
+      "files": [
+        {
+          "name": "kitten-cuddles.json",
+          "sha256": "4527f007238698427e4d67370e8472c4ab1b54b65a33e84f4a6c9a13f60e9f82"
+        },
+        {
+          "name": "kitten-cuddles-top.jpg",
+          "sha256": "b2bcffcae225492a0f85f8935d0d7c583fab414bf50221d262d655c88b44b640"
+        },
+        {
+          "name": "kitten-cuddles-folders.jpg",
+          "sha256": "71a707250a003b2e4a66dc3e73640959afa93350ef8cbd9160227ba1869b471d"
+        },
+        {
+          "name": "kitten-cuddles-reader.jpg",
+          "sha256": "28ad8e64741c7849d1bdb941d9984a182736b305dd78fc0151c3df4c5adc52a0"
+        }
+      ],
+      "preview": {
+        "name": "kitten-cuddles-preview.png",
+        "sha256": "2125f045c43ce42ede30cf7c16c266baa0fa2ba1d3a5b628cea370d1c33edfaa"
+      }
+    },
+    {
+      "id": "pink-parade",
+      "name": "Pink Parade",
+      "author": "Kopermail",
+      "description": "Very pink: roses and peonies everywhere, with hot pink buttons.",
+      "files": [
+        {
+          "name": "pink-parade.json",
+          "sha256": "9cad91a23cb56a95238dae8a483047e6258a829c4c4f3c5e5975fb19128e8297"
+        },
+        {
+          "name": "pink-parade-top.jpg",
+          "sha256": "b8ff440ba0e3145934c7efcbddf6457b31a730810adb574b0bb520bf95dcbdbb"
+        },
+        {
+          "name": "pink-parade-folders.jpg",
+          "sha256": "1c490612139f62678f9c5f7474d500b55826f678c03c687e0dbad965ac8607fd"
+        },
+        {
+          "name": "pink-parade-reader.jpg",
+          "sha256": "73e8dc87536dadcda1577d2d921263d9e44414dbd9cc62dd47a938344e195fa8"
+        }
+      ],
+      "preview": {
+        "name": "pink-parade-preview.png",
+        "sha256": "176ad6ba81e8cb3f76b1d3d39c68a663dc80dd13f5aa45d9620069823373af15"
+      }
     }
   ]
 }

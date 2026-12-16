@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, Focusable as _, InteractiveElement as _,
     IntoElement as _, MouseButton, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
@@ -507,8 +507,15 @@ impl ComposeView {
 
     /// One line: the button, then the tokens with a thin rule under them. A token
     /// dropped on it moves there.
-    fn recip_line(&self, f: AddressField, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn recip_line(
+        &self,
+        f: AddressField,
+        p: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let over = p.selected;
+        let on = has_focus(&self.field_input(f), window, cx);
         h_flex()
             .items_start()
             .gap_3()
@@ -518,8 +525,10 @@ impl ComposeView {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .relative()
                     .border_b_1()
                     .border_color(p.border)
+                    .children(focus_rule(on, px(0.), p))
                     .drag_over::<DraggedRecipient>(move |s, _, _, _| s.bg(over))
                     .on_drop(cx.listener(move |v, d: &DraggedRecipient, _, cx| {
                         v.move_token(d.field, d.index, f, cx);
@@ -634,7 +643,12 @@ impl ComposeView {
 
     /// Send at the left, To / Cc / Bcc, reply to and the subject at the right of it,
     /// like outlook.
-    pub(super) fn address_block(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn address_block(
+        &self,
+        p: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         // the Cc line is always there like in outlook, Bcc when asked or filled
         let bcc_on = self.show_bcc || !self.recips.bcc.is_empty();
         let mut col = v_flex().flex_1().min_w_0();
@@ -643,7 +657,7 @@ impl ComposeView {
                 continue;
             }
             col = col
-                .child(self.recip_line(f, p, cx))
+                .child(self.recip_line(f, p, window, cx))
                 .children(self.suggest_layer(f, p, cx));
         }
         if self.show_reply_to {
@@ -664,14 +678,16 @@ impl ComposeView {
                     .child(
                         div()
                             .flex_1()
+                            .relative()
                             .border_b_1()
                             .border_color(p.border)
+                            .children(focus_rule(has_focus(&self.reply_to, window, cx), px(0.), p))
                             .child(Input::new(&self.reply_to).appearance(false).small()),
                     ),
             );
         }
         col = col.children(self.smime_chips(p, cx));
-        col = col.child(self.subject_line(p));
+        col = col.child(self.subject_line(p, window, cx));
         v_flex()
             .children(self.hours_bar(p, cx))
             .child(
@@ -683,15 +699,15 @@ impl ComposeView {
                     .child(div().pt(px(LINE_PAD)).child(self.big_send(p, cx)))
                     .child(col),
             )
-            .child(div().mx_4().mt(px(2.)).border_b_1().border_color(p.border))
+            .child(div().mx_4().mt(px(RULE_GAP)).border_b_1().border_color(p.border))
     }
 
     /// "Subject" as a plain label under the buttons, then the subject itself.
-    fn subject_line(&self, p: &Palette) -> Div {
+    fn subject_line(&self, p: &Palette, window: &Window, cx: &gpui::App) -> Div {
         h_flex()
             .items_center()
             .gap_3()
-            .py(px(4.))
+            .py(px(SUBJECT_PAD))
             .child(
                 div()
                     .w(crate::theme::spx(BOOK_W))
@@ -705,6 +721,12 @@ impl ComposeView {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .relative()
+                    .children(focus_rule(
+                        has_focus(&self.subject, window, cx),
+                        px(-(SUBJECT_PAD + RULE_GAP)),
+                        p,
+                    ))
                     .text_size(crate::theme::spx(TOKEN_TEXT))
                     .child(Input::new(&self.subject).appearance(false).small()),
             )
@@ -723,6 +745,30 @@ impl ComposeView {
     }
 }
 
+/// The space above and under the subject, and from there to the rule under the block.
+const SUBJECT_PAD: f32 = 4.;
+const RULE_GAP: f32 = 2.;
+
+/// Does the cursor stand in this field now.
+fn has_focus(input: &Entity<InputState>, window: &Window, cx: &gpui::App) -> bool {
+    input.focus_handle(cx).is_focused(window)
+}
+
+/// The line in the theme color under the field you type in, like outlook. It lies
+/// against the grey rule, so nothing moves when the focus goes to an other field. Not
+/// on top of it: a border gets painted after the children and would hide a part.
+/// `bottom` is how far that rule is from the field.
+fn focus_rule(on: bool, bottom: gpui::Pixels, p: &Palette) -> Option<Div> {
+    on.then(|| {
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom(bottom)
+            .h(px(2.))
+            .bg(p.accent)
+    })
+}
 
 /// The send icon that fades in and out while the mail goes out.
 fn sending_plane() -> AnyElement {

@@ -36,7 +36,9 @@ pub(crate) fn link_of(s: &SessionState) -> Link {
     match s {
         SessionState::Ready { hosts } if outlook_ready(hosts) => Link::Up,
         SessionState::Ready { .. } => Link::Busy,
-        SessionState::Starting | SessionState::NeedsSignIn => Link::Busy,
+        SessionState::Starting | SessionState::OpeningSignIn | SessionState::NeedsSignIn => {
+            Link::Busy
+        }
         SessionState::Idle | SessionState::Failed(_) => Link::Down,
     }
 }
@@ -51,6 +53,7 @@ fn state_text(s: &SessionState, gateway: Option<&str>) -> String {
         SessionState::Ready { hosts } if outlook_ready(hosts) => "Connected".into(),
         SessionState::Ready { .. } => "Signing in, Outlook not ready yet".into(),
         SessionState::Starting => "Starting".into(),
+        SessionState::OpeningSignIn => "Opening the sign-in window".into(),
         SessionState::NeedsSignIn => "Waiting for sign-in".into(),
         SessionState::Idle => "Not signed in".into(),
         SessionState::Failed(e) => format!("Stopped: {}", short_error(e)),
@@ -129,7 +132,9 @@ pub(crate) fn row_action(s: &SessionState, opening: bool) -> RowAction {
     }
     match s {
         SessionState::Ready { hosts } if outlook_ready(hosts) => RowAction::SignOut,
-        SessionState::Ready { .. } | SessionState::Starting => RowAction::Cancel,
+        SessionState::Ready { .. } | SessionState::Starting | SessionState::OpeningSignIn => {
+            RowAction::Cancel
+        }
         SessionState::NeedsSignIn | SessionState::Idle | SessionState::Failed(_) => {
             RowAction::SignIn
         }
@@ -519,6 +524,7 @@ mod tests {
         let up = SessionState::Ready { hosts: vec![] };
         assert_eq!(row_action(&up, false), RowAction::SignOut);
         assert_eq!(row_action(&SessionState::Starting, false), RowAction::Cancel);
+        assert_eq!(row_action(&SessionState::OpeningSignIn, false), RowAction::Cancel);
         assert_eq!(row_action(&SessionState::NeedsSignIn, false), RowAction::SignIn);
         assert_eq!(row_action(&SessionState::Idle, false), RowAction::SignIn);
         assert_eq!(row_action(&SessionState::Failed("x".into()), false), RowAction::SignIn);

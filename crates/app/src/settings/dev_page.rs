@@ -118,6 +118,12 @@ impl Shell {
                     ),
                 p,
             ))
+            .child(ui::row(
+                "Settings file",
+                Some(&self.paths.settings.display().to_string()),
+                self.file_buttons(p, cx),
+                p,
+            ))
             .child(crate::ui::section_title("Last sent mail", p))
             .when(sent.is_empty(), |d| {
                 d.child(div().text_sm().text_color(p.muted).child("Nothing in the sent log yet"))

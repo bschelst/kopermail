@@ -30,6 +30,18 @@ pub(crate) enum Tab {
     Options,
 }
 
+/// The groups of the big ribbon, collected for the strip that can scroll.
+#[derive(Default)]
+struct Groups(Vec<AnyElement>);
+
+impl ParentElement for Groups {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.0.extend(elements);
+    }
+}
+
+impl FluentBuilder for Groups {}
+
 impl ComposeView {
     fn tab_button(
         &self,
@@ -41,6 +53,8 @@ impl ComposeView {
         ribbon::tab(("compose-tab", tab as usize), label, self.tab == tab, p)
             .on_click(cx.listener(move |v, _, _, cx| {
                 v.tab = tab;
+                // the other tab starts at its first button
+                v.strip_scroll.set_offset(Default::default());
                 // in the main window the ribbon shows this mail's tabs again
                 if let Some(shell) = v.shell.upgrade() {
                     shell.update(cx, |s, cx| {
@@ -201,7 +215,8 @@ impl ComposeView {
                 }
                 strip = strip
                     .children(ribbon::flat(self.importance_buttons(cx), p))
-                    .children(ribbon::flat(vec![m.template, self.var_button(cx)], p));
+                    .children(ribbon::flat(vec![m.template, self.var_button(cx)], p))
+                    .when(dictate::AVAILABLE, |d| d.children(ribbon::flat(vec![self.dictate_button(cx)], p)));
             }
             Tab::Insert => {
                 let mut first = vec![self.attach_button(cx), self.share_button(cx)];
@@ -462,7 +477,7 @@ impl ComposeView {
     fn big_strip(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let m = self.menus(cx);
         let f = self.html.then(|| self.format_parts(cx));
-        let mut strip = ribbon::big_strip(p);
+        let mut strip = Groups::default();
         // Clipboard and Undo first on Message and Format text, like outlook
         if matches!(self.tab, Tab::Message | Tab::Format) {
             strip = strip.children(self.clipboard_groups(p, cx));
@@ -516,7 +531,10 @@ impl ComposeView {
                         vec![],
                         vec![m.template, self.var_button(cx)],
                         p,
-                    ));
+                    ))
+                    .when(dictate::AVAILABLE, |d| {
+                        d.child(ribbon::big_group("Voice", vec![self.dictate_button(cx)], vec![], p))
+                    });
             }
             Tab::Insert => {
                 let mut big = vec![self.attach_button(cx), self.share_button(cx)];
@@ -634,7 +652,7 @@ impl ComposeView {
                     ));
             }
         }
-        strip
+        self.scrolling_strip(strip.0, p, cx)
     }
 
     /// Send (with Schedule send), Discard, Save, Preview, then the messages.

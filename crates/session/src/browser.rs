@@ -9,8 +9,9 @@ mod login_step;
 mod events;
 mod start;
 mod fetching;
+mod live_watch;
 
-use login_step::{keep_msal_cache_key, login_step, maybe_park, minimize, on_login_page, outlook_has_token, renew_tokens};
+use login_step::{keep_msal_cache_key, login_step, maybe_park, minimize, needs_person, on_login_page, outlook_has_token, renew_tokens};
 use events::pump_events;
 use start::{attach_extra, enable_network, end_leftovers, plain_user_agent, start_attached};
 pub(crate) use start::deny_downloads;
@@ -47,6 +48,15 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(600);
 /// session cookie), with a saved sign-in it comes back by itself. Only a hidden browser
 /// that stays on the login page this long really needs a window.
 const HIDDEN_LOGIN_GRACE: Duration = Duration::from_secs(25);
+/// a page that wants a person (a password, a code, a passkey) does not go on by itself,
+/// so waiting the whole grace for it only looked like nothing happens
+const PERSON_GRACE: Duration = Duration::from_secs(8);
+/// a sign-in window without a sign-in page and without outlook for this long shows a
+/// other page of microsoft (a question, an error): it waits for the user too
+const WINDOW_QUIET: Duration = Duration::from_secs(15);
+/// outlook in a window the user keeps open can pass the sign-in page for a moment by
+/// itself, only a longer visit was a real sign-in
+const REAL_SIGN_IN: Duration = Duration::from_secs(5);
 /// outlook open in the hidden browser without any outlook token this long: something on
 /// the page waits for a person (a question of microsoft, an error), so a window shows it
 const OUTLOOK_QUIET_GRACE: Duration = Duration::from_secs(90);
@@ -156,13 +166,29 @@ pub struct SessionHandle {
     personal: Arc<std::sync::atomic::AtomicBool>,
 }
 
-/// The two queues of a session. Bulk work (a delete of a thousand mails) gets its own
+/// The queues of a session. Bulk work (a delete of a thousand mails) gets its own
 /// few slots, so sending, reading and sync still go out while it runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Lane {
     #[default]
     Fast,
     Bulk,
+    /// what the user clicked and waits for: never behind sync, photos or the org chart
+    Click,
+    /// everything for microsoft graph, chosen by its path. It waits long for a token
+    /// sometimes, three of those together held the fast lane for 47 seconds
+    Graph,
+}
+
+impl Lane {
+    /// The lane a request really goes in.
+    fn of(self, path: &str) -> Self {
+        if crate::page::graph_path(path).is_some() {
+            Self::Graph
+        } else {
+            self
+        }
+    }
 }
 
 /// requests of one session out at the same time in the fast lane (reading, sync,
@@ -171,6 +197,14 @@ const FAST_SLOTS: usize = 3;
 /// and in the bulk lane: a bulk action on a thousand mails is a slow queue of its own,
 /// not a thousand requests at once and not in the way of the rest
 const BULK_SLOTS: usize = 2;
+/// a second click does not wait for the first one
+const CLICK_SLOTS: usize = 2;
+const GRAPH_SLOTS: usize = 2;
+/// all lanes together on the mailbox itself: with more at once exchange says 429 sooner.
+/// Graph is a other server and does not count
+const MAILBOX_SLOTS: usize = FAST_SLOTS + BULK_SLOTS;
+/// waiting longer then this for a slot gets a line in the log
+const SLOT_SLOW: Duration = Duration::from_secs(1);
 /// the longest a throttled session pauses at once
 const MAX_PAUSE: Duration = Duration::from_secs(60);
 
@@ -180,6 +214,10 @@ const MAX_PAUSE: Duration = Duration::from_secs(60);
 struct Throttle {
     fast: Arc<tokio::sync::Semaphore>,
     bulk: Arc<tokio::sync::Semaphore>,
+    click: Arc<tokio::sync::Semaphore>,
+    graph: Arc<tokio::sync::Semaphore>,
+    /// taken after the slot of the lane, so only a few wait here and a click is soon next
+    mailbox: Arc<tokio::sync::Semaphore>,
     until: Arc<std::sync::Mutex<Option<tokio::time::Instant>>>,
     /// when a request last came back, the queue moves as long as this changes
     last_done: Arc<std::sync::Mutex<tokio::time::Instant>>,
@@ -190,8 +228,20 @@ impl Throttle {
         Self {
             fast: Arc::new(tokio::sync::Semaphore::new(FAST_SLOTS)),
             bulk: Arc::new(tokio::sync::Semaphore::new(BULK_SLOTS)),
+            click: Arc::new(tokio::sync::Semaphore::new(CLICK_SLOTS)),
+            graph: Arc::new(tokio::sync::Semaphore::new(GRAPH_SLOTS)),
+            mailbox: Arc::new(tokio::sync::Semaphore::new(MAILBOX_SLOTS)),
             until: Arc::new(std::sync::Mutex::new(None)),
             last_done: Arc::new(std::sync::Mutex::new(tokio::time::Instant::now())),
+        }
+    }
+
+    fn queue(&self, lane: Lane) -> &tokio::sync::Semaphore {
+        match lane {
+            Lane::Fast => &self.fast,
+            Lane::Bulk => &self.bulk,
+            Lane::Click => &self.click,
+            Lane::Graph => &self.graph,
         }
     }
 
@@ -334,6 +384,14 @@ impl SessionHandle {
         }
     }
 
+    /// The same session, for what the user clicked and looks at a spinner for.
+    pub fn click(&self) -> SessionHandle {
+        SessionHandle {
+            lane: Lane::Click,
+            ..self.clone()
+        }
+    }
+
     /// The session runs outlook.live.com (a personal microsoft account). Known after
     /// its first request, false before that.
     pub fn is_personal(&self) -> bool {
@@ -349,14 +407,21 @@ impl SessionHandle {
         // 429 (too many requests) and 503 (busy): microsoft wants us to wait, so wait
         // and ask again a few times before it counts as a failure
         // in the queue of the session first
-        // a pause for 429 holds both lanes: microsoft counts the whole mailbox
-        let queue = match self.lane {
-            Lane::Fast => &self.throttle.fast,
-            Lane::Bulk => &self.throttle.bulk,
-        };
+        // a pause for 429 holds all lanes: microsoft counts the whole mailbox
+        let lane = self.lane.of(&req.path);
+        let queue = self.throttle.queue(lane);
+        let asked = tokio::time::Instant::now();
         // never wait for ever: a session that stopped taking requests hung the sync of
         // its account without one line in the log (gateway account, 0.3.227)
         let _slot = self.throttle.slot(queue).await?;
+        let _mailbox = match lane {
+            Lane::Graph => None,
+            _ => Some(self.throttle.slot(&self.throttle.mailbox).await?),
+        };
+        // bulk work always waits, that is how it is meant
+        if lane != Lane::Bulk && asked.elapsed() > SLOT_SLOW {
+            tracing::info!("a request waited {} ms in the {lane:?} queue", asked.elapsed().as_millis());
+        }
         let mut wait = Duration::from_secs(2);
         for attempt in 0..=THROTTLE_RETRIES {
             self.throttle.wait().await;
@@ -503,6 +568,10 @@ async fn run_inner(
     };
 
     let mut headless = cfg.headless;
+    // a first sign-in has no known address yet, then it comes from the token after it.
+    // Without it the hidden browser did not know which tile to click and the window came
+    // a second time
+    let mut hint = cfg.account_hint.clone();
     // the window only came for a sign-in, after it the browser goes hidden again
     let mut window_for_sign_in = !cfg.headless && cfg.sign_in_window;
     let mut signed_in_at: Option<Instant> = None;
@@ -510,6 +579,9 @@ async fn run_inner(
     let mut restarts = 0u32;
     // the user closed the sign-in window once already
     let mut window_closed = false;
+    if window_for_sign_in {
+        let _ = events.send(SessionEvent::State(SessionState::OpeningSignIn));
+    }
     loop {
         let start_url = cfg.start_url.as_deref().unwrap_or(crate::START_URL);
         // dropping `launched` kills the browser. A visible one opens the start page as
@@ -538,7 +610,7 @@ async fn run_inner(
         if !headless
             && let Some(text) = crate::sign_in_mark::bar_text(
                 cfg.account_name.as_deref(),
-                cfg.account_hint.as_deref(),
+                hint.as_deref(),
             )
         {
             crate::sign_in_mark::mark_window(&cdp, &session, &text).await;
@@ -547,7 +619,8 @@ async fn run_inner(
         let page = PageCtx {
             cdp: cdp.clone(),
             session: session.clone(),
-            account_hint: cfg.account_hint.clone(),
+            account_hint: hint.clone(),
+            own_window: !cfg.headless && !cfg.sign_in_window,
             // a new browser starts awake, its quiet time counts from here
             parker: Parker::new(start_url),
             loki,
@@ -575,10 +648,14 @@ async fn run_inner(
                 keep_window = signed_in_at.is_some_and(|t| t.elapsed() < RESIGN_WINDOW);
                 headless = false;
                 window_for_sign_in = cfg.headless;
+                // before the hidden one is closed, that takes some seconds too
+                let _ = events.send(SessionEvent::State(SessionState::OpeningSignIn));
             }
             Watch::SignedIn => {
                 tracing::info!("signed in, going on without a window");
                 window_closed = false;
+                hint = hint.or_else(|| tokens.signed_in_address());
+                tracing::info!("account known for the next sign-in page: {}", hint.is_some());
                 signed_in_at = Some(Instant::now());
                 headless = true;
                 window_for_sign_in = false;
@@ -603,6 +680,9 @@ async fn run_inner(
                     }
                     window_closed = true;
                     tracing::info!("sign-in window closed, trying on without a window");
+                    if !outlook_has_token(tokens) {
+                        let _ = events.send(SessionEvent::State(SessionState::Starting));
+                    }
                     headless = true;
                     tokio::time::sleep(Duration::from_secs(2)).await;
                     pump.abort();
@@ -662,6 +742,8 @@ struct PageCtx {
     cdp: Cdp,
     session: String,
     account_hint: Option<String>,
+    /// the user wants the browser in view always (a setting), not only to sign in
+    own_window: bool,
     /// parks the hidden tab when quiet, wakes it for requests
     parker: Parker,
     /// the regional loki host the page used, for presence
@@ -680,6 +762,7 @@ async fn watch_page(
 ) -> Result<Watch> {
     let mut login_since: Option<Instant> = None;
     let mut hidden_login_since: Option<Instant> = None;
+    let mut person_since: Option<Instant> = None;
     // outlook is open but gives no token (a page of microsoft that is no sign-in page:
     // a question, an error): after a while that needs a window too
     let mut outlook_quiet_since: Option<Instant> = None;
@@ -689,6 +772,10 @@ async fn watch_page(
     let mut key_kept = false;
     let mut key_tries = 0u32;
     let mut ready_polls = 0u32;
+    let mut to_minimize = false;
+    let opened = Instant::now();
+    // the app knows that the window waits for the user
+    let mut told = false;
     let mut commands_open = true;
     // the address went on the sign-in page once, never again (the user may change it)
     let mut hinted = false;
@@ -723,6 +810,7 @@ async fn watch_page(
         if headless {
             if !on_login {
                 hidden_login_since = None;
+                person_since = None;
                 outlook_ever_token |= outlook_has_token(tokens);
                 // also on other pages: a signed out outlook.com goes to the start page
                 // of www.microsoft.com, no login page and no outlook, and before this
@@ -750,7 +838,14 @@ async fn watch_page(
                 tracing::info!("hidden browser on the sign-in page: {step}");
                 last_step = step;
             }
-            if since.elapsed() > HIDDEN_LOGIN_GRACE {
+            if needs_person(step, &url_rx.borrow()) {
+                person_since.get_or_insert_with(Instant::now);
+            } else {
+                person_since = None;
+            }
+            if since.elapsed() > HIDDEN_LOGIN_GRACE
+                || person_since.is_some_and(|t| t.elapsed() > PERSON_GRACE)
+            {
                 tracing::info!("hidden sign-in did not finish ({step}), a window is needed");
                 return Ok(Watch::NeedsWindow);
             }
@@ -771,14 +866,28 @@ async fn watch_page(
                 continue;
             }
             ready_polls = 0;
-            // back on outlook after a sign-in, and outlook got its tokens
-            if login_since.is_some() && !tokens.hosts().is_empty() {
-                // the window stays: get it out of the way
-                minimize(page).await;
+            if !told && !page.own_window && !outlook_ready && opened.elapsed() > WINDOW_QUIET {
+                told = true;
+                tracing::info!(
+                    "the window shows no sign-in page and no outlook (page on {})",
+                    host_of(&url_rx.borrow())
+                );
+                let _ = events.send(SessionEvent::State(SessionState::NeedsSignIn));
             }
-            login_since = None;
+            // back on outlook after a sign-in: the window stays, get it out of the way. The
+            // tokens come a few polls after the page, so it waits for them. It did not wait
+            // before and then the window stayed in the middle of the screen
+            to_minimize |= login_since
+                .take()
+                .is_some_and(|t| !page.own_window || t.elapsed() > REAL_SIGN_IN);
+            if to_minimize && outlook_ready {
+                tracing::info!("the sign-in window stays for this session, minimized");
+                minimize(page).await;
+                to_minimize = false;
+            }
             continue;
         }
+        to_minimize = false;
         if !hinted {
             hinted = true;
             let url = url_rx.borrow().clone();
@@ -792,6 +901,7 @@ async fn watch_page(
                     .await;
             }
         }
+        told = true;
         let since = *login_since.get_or_insert_with(|| {
             tokens.clear();
             let _ = events.send(SessionEvent::State(SessionState::NeedsSignIn));
@@ -817,12 +927,16 @@ const LOGIN_STEP_JS: &str = r#"((hint) => {
   if (q('input[name=otc]') || q('#idTxtBx_SAOTCC_OTC')) return 'code';
   if (q('#idDiv_SAOTCAS_Title') || q('#idRichContext_DisplaySign')) return 'approve in app';
   if (q('#KmsiCheckboxField') && q('#idSIButton9')) { q('#idSIButton9').click(); return 'stay signed in (yes clicked)'; }
-  const tiles = [...document.querySelectorAll('#tilesHolder [data-test-id]')]
-    .filter(t => (t.getAttribute('data-test-id') || '').includes('@'));
-  const mine = hint ? tiles.filter(t => (t.getAttribute('data-test-id') || '').toLowerCase() === hint) : [];
-  if (mine.length === 1) { mine[0].click(); return 'pick an account (clicked)'; }
-  if (tiles.length === 1) { tiles[0].click(); return 'pick an account (clicked)'; }
-  if (tiles.length > 1) return 'pick an account (more than one)';
+  // one account can have more then one element with its address (the tile, its menu):
+  // count the addresses, and click the first one of it, that is the tile
+  const tiles = new Map();
+  for (const t of document.querySelectorAll('#tilesHolder [data-test-id]')) {
+    const at = (t.getAttribute('data-test-id') || '').toLowerCase().match(/[^\s@]+@([a-z0-9-]+\.)+[a-z]{2,}/);
+    if (at && ![...tiles.values()].some(o => o.contains(t)) && !tiles.has(at[0])) tiles.set(at[0], t);
+  }
+  const mine = (hint && tiles.get(hint)) || (tiles.size === 1 && [...tiles.values()][0]);
+  if (mine) { mine.click(); return 'pick an account (clicked)'; }
+  if (tiles.size > 1) return 'pick an account (more than one)';
   if (q('input[type=email]')) return 'user name';
   return 'unknown';
 })"#;

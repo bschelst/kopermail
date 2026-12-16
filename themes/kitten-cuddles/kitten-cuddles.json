@@ -1,0 +1,43 @@
+{
+  "name": "Kitten Cuddles",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#fff0f5",
+    "surface": "#ffffff",
+    "border": "#f3c6d7",
+    "text": "#2f1822",
+    "muted": "#74505f",
+    "accent": "#c4286a",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#ffdbe8",
+      "image": "kitten-cuddles-top.jpg",
+      "veil": 0.6
+    },
+    "rail": {
+      "background": "#ffe3ed"
+    },
+    "ribbon": {
+      "background": "#fff6f9"
+    },
+    "folders": {
+      "background": "#ffe6ef",
+      "selected": "#f9c3d7",
+      "image": "kitten-cuddles-folders.jpg",
+      "veil": 0.6
+    },
+    "list": {
+      "background": "#fffafc",
+      "selected": "#fcd5e3"
+    },
+    "reader": {
+      "background": "#fff3f7",
+      "card": "#ffffff",
+      "image": "kitten-cuddles-reader.jpg",
+      "veil": 0.6
+    }
+  }
+}

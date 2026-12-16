@@ -100,6 +100,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <string>$MACOSX_DEPLOYMENT_TARGET</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <!-- without this line macOS ends the app when Dictate opens the microphone -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Dictate types what you say in your mail. The sound stays on this Mac.</string>
     <!-- Finder lists Kopermail under Open With for saved mails (.eml) -->
     <key>CFBundleDocumentTypes</key>
     <array>

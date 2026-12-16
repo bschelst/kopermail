@@ -98,7 +98,18 @@ impl Shell {
             return;
         }
         if self.is_offline(&account, &folder) {
-            self.offline_off(account, folder, cx);
+            let name = self
+                .folder_of(&account, &folder)
+                .map_or_else(|| "this folder".into(), |f| f.name);
+            let text = self.offline_off_text();
+            self.ask(
+                format!("Stop keeping {name} offline?"),
+                text,
+                "Turn off",
+                false,
+                move |s, cx| s.offline_off(account, folder, cx),
+                cx,
+            );
             return;
         }
         let f = self.folder_of(&account, &folder);
@@ -134,29 +145,27 @@ impl Shell {
         let (a, f) = (account.clone(), folder.clone());
         self.update_settings(move |st| st.storage.set_offline(&a, &f, false), cx);
         // still offline through the whole account: its files stay
-        if !self.is_offline(&account, &folder) {
-            self.stop_offline(&account, &folder);
-        }
         self.notice = Some("No longer available offline".into());
+        if !self.is_offline(&account, &folder) {
+            let fills = self.stop_offline(&account, &folder).into_iter().collect();
+            self.clean_after_offline(&account, vec![folder], fills, cx);
+        }
         cx.notify();
     }
 
-    /// Stop the fill of a folder and drop its kept files. The mails and texts stay
-    /// for the normal cleanup.
-    fn stop_offline(&mut self, account: &str, folder: &str) {
-        let folder = folder.to_owned();
-        if let Some(p) = self.offline_jobs.remove(&key(account, &folder)) {
-            p.stop.store(true, Relaxed);
-        }
-        if let Some((store, _)) = self.account_parts(account) {
-            self.rt.spawn_blocking(move || {
-                if let Ok(mut s) = store.lock()
-                    && let Err(e) = s.drop_offline_files(&folder)
-                {
-                    tracing::warn!("offline files not removed: {e}");
-                }
-            });
-        }
+    /// What the question says when offline goes off.
+    pub(crate) fn offline_off_text(&self) -> String {
+        format!(
+            "Mail older than {} days and the downloaded files are removed from this computer, and the disk space is freed. Nothing on the server is touched.",
+            self.settings.mail.sync_days
+        )
+    }
+
+    /// Stop the fill of a folder, the files go in `clean_after_offline`.
+    fn stop_offline(&mut self, account: &str, folder: &str) -> Option<Arc<OfflineProgress>> {
+        let p = self.offline_jobs.remove(&key(account, folder))?;
+        p.stop.store(true, Relaxed);
+        Some(p)
     }
 
     /// Every offline folder of an account: fill what is missing (after a sync, new

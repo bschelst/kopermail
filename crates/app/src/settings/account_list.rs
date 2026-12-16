@@ -191,6 +191,9 @@ impl Shell {
                     None => "Waiting for sign-in in the browser window".to_string(),
                 },
                 outlook_core::SessionState::Starting => "Starting".to_string(),
+                outlook_core::SessionState::OpeningSignIn => {
+                    "Opening the sign-in window".to_string()
+                }
                 outlook_core::SessionState::Failed(_) => "Stopped, see the log".to_string(),
                 _ => "Not started".to_string(),
             };
