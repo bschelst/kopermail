@@ -121,7 +121,7 @@ impl ComposeView {
             )
             .child(
                 div()
-                    .w(gpui::px(200.))
+                    .w(crate::theme::spx(200.))
                     .child(Input::new(&self.remind.input).small()),
             )
             .child(

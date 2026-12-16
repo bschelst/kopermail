@@ -199,7 +199,7 @@ impl Shell {
         let compact = self.settings.appearance.compact;
         // a mail under a opened conversation: smaller, no preview
         let child = self.conv_children.contains_key(&m.id);
-        let mut line = h_flex().h(px(LINE_H)).items_center().overflow_hidden();
+        let mut line = h_flex().h(crate::theme::spx(LINE_H)).items_center().overflow_hidden();
         for (col, w) in fit {
             line = line.child(
                 self.column_cell(i, m, *col, selected, p, cx)
@@ -387,7 +387,7 @@ impl Shell {
         let group = SharedString::from(format!("row-{i}"));
         div()
             .relative()
-            .h(px(LINE_H))
+            .h(crate::theme::spx(LINE_H))
             .child(
                 div()
                     .absolute()
@@ -529,9 +529,9 @@ fn delete_slot(
     div()
         .id(("col-delete", i))
         .flex_none()
-        .w(px(DELETE_W))
+        .w(crate::theme::spx(DELETE_W))
         .mr(px(SCROLL_GAP))
-        .h(px(LINE_H))
+        .h(crate::theme::spx(LINE_H))
         .flex()
         .items_center()
         .justify_center()

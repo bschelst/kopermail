@@ -5,7 +5,7 @@
 //! The account groups in the folder pane: the switcher on top ("All accounts", "Work"
 //! ...) and the group headings that fold. Nothing of this shows without groups.
 
-use gpui::{Context, IntoElement, ParentElement, SharedString, Styled, div, prelude::*, px};
+use gpui::{Context, IntoElement, ParentElement, SharedString, Styled, div, prelude::*};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -260,8 +260,8 @@ fn heading_card(
                 list = list.child(line(who, *n, muted, text));
             }
             v_flex()
-                .min_w(px(260.))
-                .max_w(px(420.))
+                .min_w(crate::theme::spx(260.))
+                .max_w(crate::theme::spx(420.))
                 .py_1()
                 .child(
                     h_flex()

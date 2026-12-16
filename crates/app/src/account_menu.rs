@@ -93,7 +93,7 @@ impl Shell {
         let button = Button::new(key)
             .outline()
             .small()
-            .max_w(px(BUTTON_MAX_W))
+            .max_w(crate::theme::spx(BUTTON_MAX_W))
             .child(entry_line(&shown, &pal))
             .dropdown_caret(true)
             .tooltip(SharedString::from(shown.name.clone()));
@@ -184,7 +184,7 @@ impl Shell {
                     );
                 }
                 v_flex()
-                    .w(px(280.))
+                    .w(crate::theme::spx(280.))
                     .gap_2()
                     .child(Input::new(&input).small())
                     .child(rows)

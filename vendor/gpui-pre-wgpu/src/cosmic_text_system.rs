@@ -89,9 +89,22 @@ impl Fonts {
 
 /// all fonts of the system and the ui font of the desktop, the slow part of the start
 fn scan_system_fonts(fixed: &str) -> (FontSystem, String) {
-    let font_system = FontSystem::new();
+    let mut font_system = FontSystem::new();
     let fallback = desktop_family(font_system.db(), fixed);
+    warm_matches(&mut font_system, &fallback);
     (font_system, fallback)
+}
+
+/// The first text in a family and weight compares all faces of the system, 40 ms and more
+/// each time with 2000 fonts. The ones of the first screen are looked up here already, while
+/// the window opens. They stay in the cache of the font system.
+fn warm_matches(font_system: &mut FontSystem, family: &str) {
+    let ui = |weight| Attrs::new().family(Family::Name(family)).weight(weight);
+    // normal, semibold and bold of the ui, and the default that shaping falls back to
+    let first = [ui(Weight::NORMAL), ui(Weight::SEMIBOLD), ui(Weight::BOLD), Attrs::new()];
+    for attrs in &first {
+        font_system.get_font_matches(attrs);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

@@ -403,6 +403,6 @@ fn info_line(label: &str, value: &str, p: &Palette) -> Div {
         .flex()
         .gap_3()
         .text_sm()
-        .child(div().w(px(90.)).flex_none().text_color(p.muted).child(label.to_owned()))
+        .child(div().w(crate::theme::spx(90.)).flex_none().text_color(p.muted).child(label.to_owned()))
         .child(div().flex_1().min_w_0().truncate().child(value.to_owned()))
 }

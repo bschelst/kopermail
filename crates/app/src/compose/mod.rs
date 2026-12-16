@@ -7,6 +7,7 @@
 //! scheduled send, autosave to Drafts and undo send through the shell.
 
 mod ai;
+pub(crate) mod att_open;
 mod auto_copies;
 mod bar;
 mod checks;
@@ -242,6 +243,8 @@ pub struct ComposeView {
     spell_touched: bool,
     /// kept on this computer (the server could not take it), see local_keep.rs
     local_row: Option<i64>,
+    /// an open file of this mail, see att_open.rs
+    viewers: att_open::Viewers,
 }
 
 pub struct ComposeInit {
@@ -297,6 +300,11 @@ pub struct ComposeInit {
     /// the caches of all accounts, names for bare addresses in To and Cc
     pub name_stores: Vec<Arc<Mutex<Store>>>,
 }
+
+/// widest chip of a file, a longer name is cut
+const FILE_CHIP_W: f32 = 420.;
+/// the mail as one group, for the hint while something is dragged over it
+const DROP_GROUP: &str = "compose-drop";
 
 const SAVE_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -982,6 +990,7 @@ impl ComposeView {
             default_sig: init.signature.clone(),
             spell_touched: false,
             local_row: init.local_row,
+            viewers: att_open::Viewers::default(),
             name_stores: init.name_stores.clone(),
         };
         view.register_local_row(cx);
@@ -2093,7 +2102,7 @@ impl ComposeView {
         let mut list = v_flex()
             .id("suggestions")
             .occlude()
-            .w(px(360.))
+            .w(crate::theme::spx(360.))
             .max_h(px(320.))
             .overflow_y_scroll()
             .border_1()
@@ -2142,17 +2151,55 @@ impl ComposeView {
         list
     }
 
+    /// Over the whole mail while files are dragged on it: the colour under the fields was
+    /// hidden by them, you could not see that you can drop here.
+    fn drop_hint(p: &theme::Palette) -> gpui::Div {
+        div()
+            .absolute()
+            .inset_0()
+            .p_4()
+            .invisible()
+            .group_drag_over::<gpui::ExternalPaths>(DROP_GROUP, |s| s.visible())
+            .group_drag_over::<crate::views::drag::DraggedMails>(DROP_GROUP, |s| s.visible())
+            .child(
+                v_flex()
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .rounded_lg()
+                    .border_2()
+                    .border_dashed()
+                    .border_color(p.accent)
+                    .bg(p.surface.opacity(0.9))
+                    .text_color(p.accent)
+                    .text_lg()
+                    .child(IconName::Paperclip)
+                    .child("Drop to attach"),
+            )
+    }
+
     fn files_row(&self, p: &theme::Palette, cx: &mut Context<Self>) -> gpui::Div {
-        let chip = |label: String| {
+        let hover = p.selected;
+        // a click opens the file. A long name is cut, two of them fit on a row then
+        let chip = |id: (&'static str, usize), label: String| {
             h_flex()
+                .id(id)
+                .max_w(crate::theme::spx(FILE_CHIP_W))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .tooltip({
+                    let tip = format!("Open {label}");
+                    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
                 .gap_1()
                 .px_2()
                 .py_0p5()
                 .border_1()
                 .border_color(p.border)
                 .text_sm()
-                .child(IconName::Paperclip)
-                .child(label)
+                .child(div().flex_none().child(IconName::Paperclip))
+                .child(div().min_w_0().truncate().child(label))
         };
         let mut files = h_flex().gap_2().flex_wrap();
         // a picture in the text has no chip, like outlook: it is there in the text, and
@@ -2164,12 +2211,12 @@ impl ComposeView {
             .filter(|(_, a)| a.inline_id.is_none())
         {
             files = files.child(
-                chip(format!(
-                    "{} ({})",
-                    a.name,
-                    uploads::size_label(a.bytes.len() as u64)
-                ))
+                chip(
+                    ("open-att", i),
+                    format!("{} ({})", a.name, uploads::size_label(a.bytes.len() as u64)),
+                )
                 .relative()
+                .on_click(cx.listener(move |v, _, window, cx| v.open_local(i, window, cx)))
                 .children(uploads::server_bar(&a.name, a.bytes.len() as u64, p))
                 .child(
                     Button::new(("remove-att", i))
@@ -2177,6 +2224,7 @@ impl ComposeView {
                         .xsmall()
                         .ghost()
                         .on_click(cx.listener(move |v, _, _, cx| {
+                            cx.stop_propagation();
                             v.remove_local(i);
                             cx.notify();
                         })),
@@ -2213,13 +2261,19 @@ impl ComposeView {
             .map(|u| (u.id.clone(), u.name.clone(), u.size))
             .collect();
         for (i, (id, name, size)) in existing.into_iter().enumerate() {
+            let open = id.clone();
             files = files.child(
-                chip(format!("{name} ({} KB)", size.div_ceil(1024))).child(
+                chip(("open-existing", i), format!("{name} ({} KB)", size.div_ceil(1024)))
+                    .on_click(cx.listener(move |v, _, window, cx| {
+                        v.open_on_server(open.clone(), window, cx);
+                    }))
+                    .child(
                     Button::new(("remove-existing", i))
                         .icon(IconName::Close)
                         .xsmall()
                         .ghost()
                         .on_click(cx.listener(move |v, _, _, cx| {
+                            cx.stop_propagation();
                             v.remove_existing(&id);
                             cx.notify();
                         })),
@@ -2239,7 +2293,7 @@ impl ComposeView {
             .gap_2()
             .child(div().text_sm().text_color(p.muted).child("Link"))
             .child(div().flex_1().child(Input::new(&self.link_url).small()))
-            .child(div().w(px(180.)).child(Input::new(&self.link_name).small()))
+            .child(div().w(crate::theme::spx(180.)).child(Input::new(&self.link_name).small()))
             .child(
                 Button::new("link-add")
                     .label("Add")
@@ -2333,6 +2387,7 @@ impl ComposeView {
         let card_bg = p.surface;
         let border = p.border;
         let warm = self.emoji_warm_layer(window, cx);
+        let viewers = self.viewer_layers(cx);
         let body = v_flex()
             .relative()
             .size_full()
@@ -2342,15 +2397,12 @@ impl ComposeView {
             .children(warm)
             .child(crate::views::drag_scroll::follower(self, cx))
             .text_color(p.text)
+            .group(DROP_GROUP)
             // files dragged from the file manager become attachments
-            .drag_over::<gpui::ExternalPaths>(|s, _, _, cx| s.bg(theme::palette(cx).selected))
             .on_drop(cx.listener(|v, paths: &gpui::ExternalPaths, _, cx| {
                 v.add_files(paths.paths().to_vec(), cx);
             }))
             // mails from the list come in as .eml, the shell fetches them
-            .drag_over::<crate::views::drag::DraggedMails>(|s, _, _, cx| {
-                s.bg(theme::palette(cx).selected)
-            })
             .on_drop(cx.listener(|v, d: &crate::views::drag::DraggedMails, _, cx| {
                 v.drop_mails(&d.ids, cx);
             }))
@@ -2461,7 +2513,9 @@ impl ComposeView {
                         cx.stop_propagation();
                     }
                 }),
-            );
+            )
+            .child(Self::drop_hint(&p))
+            .children(viewers);
         // in the main window: a card with a border on the grey, like outlook
         div()
             .size_full()

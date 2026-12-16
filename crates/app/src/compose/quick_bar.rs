@@ -126,7 +126,7 @@ impl ComposeView {
         });
         let bar = h_flex()
             .flex_none()
-            .h(px(BAR_H))
+            .h(crate::theme::spx(BAR_H))
             .pl(px(8.) + crate::chrome::left_inset(window, system_bar))
             .gap_3()
             .items_center()

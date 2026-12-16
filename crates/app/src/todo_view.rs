@@ -212,7 +212,7 @@ impl Shell {
     fn todo_nav(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let mut nav = v_flex()
             .id("todo-lists")
-            .w(px(NAV_W))
+            .w(crate::theme::spx(NAV_W))
             .flex_none()
             .h_full()
             .py_3()
@@ -328,7 +328,7 @@ impl Shell {
                     .text_lg()
                     .child("To Do can not be reached from this session"),
             )
-            .child(div().text_sm().text_color(p.muted).max_w(px(560.)).child(
+            .child(div().text_sm().text_color(p.muted).max_w(crate::theme::spx(560.)).child(
                 "Microsoft did not give this session the right to read your tasks. \
                          They are still there, on the web.",
             ))
@@ -342,7 +342,7 @@ impl Shell {
 
     /// The flagged mails: the circle completes the flag, a click opens the mail.
     fn todo_flagged(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
-        let fmt = self.settings.regional.time_format;
+        let fmt = self.settings.regional.day_and_time();
         // the mail window reads the store of the open account
         let can_open = self.todo.shown.as_deref() == Some(self.active_id.as_str());
         let mut table = v_flex()
@@ -404,7 +404,7 @@ impl Shell {
                     )
                     .child(
                         div()
-                            .w(px(DUE_W))
+                            .w(crate::theme::spx(DUE_W))
                             .text_sm()
                             .text_color(p.muted)
                             .child(crate::views::list::short_date(m.received, fmt)),
@@ -468,8 +468,8 @@ impl Shell {
                     .border_color(p.border)
                     .child(div().w(px(28.)))
                     .child(col("Title").flex_1())
-                    .child(col("Due date").w(px(DUE_W)))
-                    .child(col("Importance").w(px(STAR_W))),
+                    .child(col("Due date").w(crate::theme::spx(DUE_W)))
+                    .child(col("Importance").w(crate::theme::spx(STAR_W))),
             );
         if open.is_empty() && !self.todo.loading {
             table = table.child(
@@ -578,7 +578,7 @@ impl Shell {
             )
             .child(
                 div()
-                    .w(px(DUE_W))
+                    .w(crate::theme::spx(DUE_W))
                     .text_sm()
                     .when_some(due, |d, (label, late)| {
                         d.text_color(if late { p.danger } else { p.muted })
@@ -587,7 +587,7 @@ impl Shell {
             )
             .child(
                 h_flex()
-                    .w(px(STAR_W))
+                    .w(crate::theme::spx(STAR_W))
                     .gap_1()
                     .child(
                         Button::new(("todo-star", i))

@@ -198,7 +198,7 @@ impl MailWindow {
         }
         if many {
             files = files.child(
-                div().h(gpui::px(52.)).flex().items_center().child(
+                div().h(crate::theme::spx(52.)).flex().items_center().child(
                     Button::new("w-files-all")
                         .label(format!("Show all {} attachments", self.attachments.len()))
                         .xsmall()

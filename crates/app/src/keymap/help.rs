@@ -52,7 +52,7 @@ impl Shell {
                         .py_1()
                         .pr_3()
                         .child(div().flex_1().min_w_0().text_sm().text_color(p.text).child(c.label))
-                        .child(div().w(px(260.)).child(caps)),
+                        .child(div().w(crate::theme::spx(260.)).child(caps)),
                 );
             }
         }

@@ -71,7 +71,7 @@ impl Shell {
                 .child(
                     div()
                         .flex_none()
-                        .w(px(HELP_OP_W))
+                        .w(crate::theme::spx(HELP_OP_W))
                         .text_sm()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(p.accent)
@@ -115,7 +115,7 @@ impl Shell {
             .child("All of them must match. Other words search everywhere, Enter searches the server.");
         let panel = v_flex()
             .id("search-help-panel")
-            .w(px(560.))
+            .w(crate::theme::spx(560.))
             .bg(p.surface)
             .border_1()
             .border_color(p.border)
@@ -129,7 +129,7 @@ impl Shell {
         Some(
             div()
                 .absolute()
-                .top(px(crate::views::shell::TOP_BAR_H))
+                .top(crate::theme::spx(crate::views::shell::TOP_BAR_H))
                 .left_0()
                 .right_0()
                 .flex()
@@ -177,7 +177,7 @@ impl Shell {
                 .child(
                     div()
                         .flex_none()
-                        .w(px(130.))
+                        .w(crate::theme::spx(130.))
                         .text_sm()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(p.accent)
@@ -201,7 +201,7 @@ impl Shell {
             .children(rows);
         // the AI row stays under the list, it does not scroll away
         let panel = v_flex()
-            .w(px(520.))
+            .w(crate::theme::spx(520.))
             .bg(p.surface)
             .border_1()
             .border_color(p.border)
@@ -212,7 +212,7 @@ impl Shell {
         Some(
             div()
                 .absolute()
-                .top(px(crate::views::shell::TOP_BAR_H))
+                .top(crate::theme::spx(crate::views::shell::TOP_BAR_H))
                 .left_0()
                 .right_0()
                 .flex()

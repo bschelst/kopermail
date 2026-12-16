@@ -320,6 +320,7 @@ mod tests {
         s.general.browser = Some("relative/chrome".into());
         s.mail.sync_days = 0;
         s.mail.mark_read_after_secs = 9999;
+        s.mail.text_zoom = 9999;
         s.mcp.port = 80;
         s.storage.max_cached_bodies = 1;
         s.agents.commands = vec![
@@ -340,6 +341,7 @@ mod tests {
         assert_eq!(s.general.browser, None);
         assert_eq!(s.mail.sync_days, MIN_SYNC_DAYS);
         assert_eq!(s.mail.mark_read_after_secs, MAX_MARK_READ_SECS);
+        assert_eq!(s.mail.text_zoom, MAX_TEXT_ZOOM);
         assert_eq!(s.mcp.port, DEFAULT_MCP_PORT);
         assert_eq!(s.storage.max_cached_bodies, MIN_CACHED_BODIES);
         assert_eq!(s.agents.commands.len(), 1);

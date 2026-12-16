@@ -318,7 +318,7 @@ impl Render for PictureViewer {
             .absolute()
             .inset_0()
             // the top bar free, same as the document viewer and the settings
-            .top(px(crate::views::shell::TOP_BAR_H))
+            .top(crate::theme::spx(crate::views::shell::TOP_BAR_H))
             .p(px(PAD))
             .bg(gpui::hsla(0., 0., 0., 0.6))
             .occlude()

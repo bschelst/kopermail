@@ -76,6 +76,8 @@ winresource = "0.1"
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# only to load the graphics drivers early, on a own thread (WgpuContext::warm_up)
+gpui-pre-wgpu = "0.3.8"
 ksni = { version = "0.3", features = ["blocking"] }
 # start at sign in from inside a flatpak, over the Background portal (gpui has it already)
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "background"] }

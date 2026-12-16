@@ -55,6 +55,8 @@ pub struct Drawn {
     /// the width it was drawn for; `mail.width` can be more (a wide table), comparing
     /// with that drew a wide mail again and again, it flashed
     pub asked: u32,
+    /// the size of the text it was drawn with, 1.0 is normal (mail_zoom.rs)
+    pub zoom: f32,
     pub image: Arc<Image>,
     /// the mail as own elements (new engine), then `image` is empty
     pub native: Option<Native>,
@@ -63,7 +65,7 @@ pub struct Drawn {
 }
 
 impl Drawn {
-    fn new(key: (String, bool), mut d: Drawing, asked: u32) -> Arc<Self> {
+    fn new(key: (String, bool), mut d: Drawing, asked: u32, zoom: f32) -> Arc<Self> {
         // the png bytes go into the image, not kept twice (up to 30 mails in the cache)
         let png = std::mem::take(&mut d.mail.png);
         let png = if d.native.is_some() { Vec::new() } else { png };
@@ -77,6 +79,7 @@ impl Drawn {
         Arc::new(Self {
             key,
             asked,
+            zoom,
             texts,
             image,
             mail: d.mail,
@@ -402,19 +405,27 @@ pub async fn draw(
     Ok(draw_with(cell, browser, html, opts, false, true, false).await?.mail)
 }
 
-/// Like `draw`, with `native` the new engine first tries to give elements and no picture.
-pub async fn draw_mail(
+/// `draw_with` at a size: laid out for the pane at that size, then all made bigger.
+#[allow(clippy::too_many_arguments)]
+async fn draw_zoomed(
     cell: SharedRenderer,
     browser: Option<std::path::PathBuf>,
     html: String,
     opts: RenderOptions,
-    native: bool,
+    zoom: f32,
+    touch: bool,
+    quick: bool,
 ) -> anyhow::Result<Drawing> {
-    draw_with(cell, browser, html, opts, native, true, false).await
+    let opts = RenderOptions {
+        width: crate::mail_zoom::css_width(opts.width, zoom),
+        // a sharp picture at the size it is shown
+        scale: opts.scale * zoom,
+        ..opts
+    };
+    let d = draw_with(cell, browser, html, opts, true, touch, quick).await?;
+    Ok(crate::mail_zoom::scaled(d, zoom))
 }
 
-/// Like `draw_mail`, `touch` false for drawing ahead: that does not keep the browser
-/// from its idle close. `quick`: only the top of a big mail (the browser engine).
 async fn draw_with(
     cell: SharedRenderer,
     browser: Option<std::path::PathBuf>,
@@ -549,6 +560,22 @@ impl Shell {
         cx.notify();
     }
 
+    /// The size of the text changed: the mails are drawn again, what is on screen stays
+    /// until the new one is there.
+    pub(crate) fn redraw_zoomed(&mut self, cx: &mut Context<Self>) {
+        let shown = self.mail_view.key.as_ref().is_some_and(|k| k.1);
+        self.mail_view.cache.clear();
+        self.mail_view.era += 1;
+        // the places of a selection are of the old size
+        self.mail_sel = None;
+        self.mail_pts = None;
+        self.mail_sel_cell.set(None);
+        if self.mail_view.key.is_some() {
+            self.render_mail(shown, cx);
+        }
+        cx.notify();
+    }
+
     /// Is the old mail under this one folded away? Not in a forward: there it is the
     /// mail itself.
     fn may_fold(&self, id: &str) -> bool {
@@ -652,10 +679,11 @@ impl Shell {
             .then(|| (body.clone(), handle.clone(), cell.clone(), browser.clone()));
         let kept_store = self.store.clone();
         let era = self.mail_view.era;
+        let zoom = self.mail_zoom();
         let task = self.rt.spawn(async move {
             let t = std::time::Instant::now();
             let page = mail::format::for_render(body.html.as_deref(), &body.text, &[]);
-            let out = draw_with(cell, browser, page, opts, true, true, quick).await;
+            let out = draw_zoomed(cell, browser, page, opts, zoom, true, quick).await;
             let (links, texts) = out
                 .as_ref()
                 .map(|d| (d.mail.links.len(), d.mail.text.len()))
@@ -687,7 +715,7 @@ impl Shell {
                 shell.mail_view.busy = false;
                 match outcome {
                     Ok(Ok(d)) => {
-                        let drawn = Drawn::new(key, d, width);
+                        let drawn = Drawn::new(key, d, width, zoom);
                         shell.mail_view.cache.retain(|d| d.key != drawn.key);
                         shell.mail_view.cache.push(drawn.clone());
                         if shell.mail_view.cache.len() > CACHE {
@@ -719,7 +747,7 @@ impl Shell {
                 let t = std::time::Instant::now();
                 let page = page_of(&body, handle.as_ref(), Some(&*kept_store)).await;
                 let fetched = t.elapsed().as_millis();
-                let out = draw_mail(cell, browser, page, opts, true).await;
+                let out = draw_zoomed(cell, browser, page, opts, zoom, true, false).await;
                 tracing::info!(
                     "whole mail with its pictures: {fetched} ms to get them, {} ms in all",
                     t.elapsed().as_millis()
@@ -734,7 +762,7 @@ impl Shell {
                 if shell.mail_view.era != era {
                     return;
                 }
-                let drawn = Drawn::new(key2.clone(), d, width);
+                let drawn = Drawn::new(key2.clone(), d, width, zoom);
                 shell.mail_view.cache.retain(|d| d.key != drawn.key);
                 shell.mail_view.cache.push(drawn.clone());
                 if shell.mail_view.cache.len() > CACHE {
@@ -930,12 +958,12 @@ impl Shell {
                             s.settings.general.browser.clone(),
                             s.scale,
                             s.rt.clone(),
-                            (s.settings.privacy.block_trackers, s.mail_view.era, fold),
+                            (s.settings.privacy.block_trackers, s.mail_view.era, fold, s.mail_zoom()),
                         ));
                     }
                     None
                 });
-                let Ok(Some((id, allow, width, store, handle, cell, browser, scale, rt, (no_trackers, era, fold)))) = next
+                let Ok(Some((id, allow, width, store, handle, cell, browser, scale, rt, (no_trackers, era, fold, zoom)))) = next
                 else {
                     break;
                 };
@@ -960,7 +988,7 @@ impl Shell {
                         scale,
                         allow_remote: allow,
                     };
-                    let mail = draw_with(cell, browser, page, opts, true, false, false).await?;
+                    let mail = draw_zoomed(cell, browser, page, opts, zoom, false, false).await?;
                     anyhow::Ok((body.id, mail))
                 });
                 let mail = match job.await {
@@ -978,7 +1006,7 @@ impl Shell {
                     }
                     let key = (id, allow);
                     s.mail_view.cache.retain(|d| d.key != key);
-                    s.mail_view.cache.push(Drawn::new(key, mail, width));
+                    s.mail_view.cache.push(Drawn::new(key, mail, width, zoom));
                     if s.mail_view.cache.len() > CACHE {
                         s.mail_view.cache.remove(0);
                     }

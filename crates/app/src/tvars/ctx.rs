@@ -174,7 +174,7 @@ impl Shell {
         Ctx {
             now: chrono::Local::now().naive_local(),
             h12: st.regional.time_format == settings::TimeFormat::H12,
-            date_numbers: st.regional.date_style == settings::DateStyle::Numbers,
+            date_style: st.regional.date_style,
             lang: if super::text::guess_lang(w.template) == Lang::Nl {
                 Lang::Nl
             } else {

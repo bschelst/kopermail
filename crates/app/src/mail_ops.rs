@@ -613,6 +613,10 @@ impl Shell {
             cx.notify();
             return;
         }
+        if let Some(bytes) = self.held_files.get(&mid) {
+            self.open_held_file(info.name, bytes, cx);
+            return;
+        }
         let dir = match settings::project_dirs() {
             Ok(d) => d.cache_dir().join("attachments"),
             Err(e) => {
@@ -662,7 +666,7 @@ impl Shell {
 
     /// An attachment of an offline folder, from the cache: saved (`key` set) or
     /// written to the cache folder and opened.
-    fn save_kept(
+    pub(crate) fn save_kept(
         &mut self,
         dir: PathBuf,
         name: String,

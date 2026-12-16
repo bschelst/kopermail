@@ -362,7 +362,7 @@ impl Shell {
                 .gap_3()
                 .child(
                     div()
-                        .w(gpui::px(130.))
+                        .w(crate::theme::spx(130.))
                         .text_sm()
                         .text_color(p.muted)
                         .child(label),

@@ -26,6 +26,23 @@ const MAX_THEME_SIDE: u32 = 1600;
 
 impl gpui::Global for UserThemeNow {}
 
+/// The text size the fixed sizes in the code are made for.
+const NORMAL_TEXT: f32 = 14.;
+
+/// How much bigger the text is then normal, as f32 bits. Set by `apply`, 0 is "not yet".
+static TEXT_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// 1 at the normal text size, 1.7 at size 24. Never under 1: with small text the panes
+/// and columns keep their width.
+pub fn text_scale() -> f32 {
+    f32::from_bits(TEXT_SCALE.load(std::sync::atomic::Ordering::Relaxed)).max(1.)
+}
+
+/// A fixed size that has text in it, it grows with the text size of the settings.
+pub fn spx(v: f32) -> gpui::Pixels {
+    gpui::px(v * text_scale())
+}
+
 /// The own colours of one part of the window, from a theme file. None: as the rest.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct AreaPal {
@@ -361,7 +378,12 @@ pub fn apply(appearance: &Appearance, system: WindowAppearance, cx: &mut App) {
     let s = scheme(&appearance.scheme);
     let accent = hsla(s.hue / 360.0, s.sat, if dark { 0.62 } else { 0.45 }, 1.0);
     let high_contrast = user.is_none() && appearance.shade == Shade::HighContrast;
+    let scale = appearance.font_size / NORMAL_TEXT;
+    TEXT_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
     Theme::update(cx, |t| {
+        // the rem of every window: the small text, the titles and the padding go along
+        // with the text size, before only the plain text did
+        t.font_size = gpui::px(16. * scale);
         let on_accent = if dark {
             hsla(0.0, 0.0, 0.08, 1.0)
         } else {

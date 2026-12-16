@@ -200,6 +200,8 @@ pub struct Shell {
     pub outside: Option<MessageSummary>,
     /// mails open in tabs above the reader, see mail_tabs.rs
     pub mail_tabs: crate::mail_tabs::MailTabs,
+    /// folders open in tabs above the list, see views/folder_tabs.rs
+    pub folder_tabs: crate::views::folder_tabs::FolderTabs,
     /// the scroll of the tab strip, and the (active tab, count) it was last scrolled for
     pub mail_tab_scroll: gpui::ScrollHandle,
     pub mail_tab_seen: std::cell::Cell<Option<(usize, usize)>>,
@@ -308,6 +310,10 @@ pub struct Shell {
     pub undo: crate::undo::UndoState,
     /// unread mail in Other and its newest senders, shown on top of Focused
     pub other_summary: Option<(u32, Vec<String>)>,
+    /// the list is empty but there is mail: on the other tab or behind a filter
+    pub empty_why: Option<crate::views::empty_why::EmptyWhy>,
+    /// the glow of the logo in the empty reader, it breathes while the window is in front
+    pub logo_glow: crate::ui::Glow,
     /// the address field of "find a PGP key" on the PGP page
     pub pgp_lookup_input: Option<gpui::Entity<gpui_kit::component::input::InputState>>,
     /// the account the PGP page shows, None: the open one
@@ -425,6 +431,10 @@ pub struct Shell {
     pub(crate) viewer: Option<gpui::Entity<crate::picviewer::PictureViewer>>,
     /// the preview of a PDF or text attachment, None when closed
     pub(crate) doc_viewer: Option<gpui::Entity<crate::docviewer::DocViewer>>,
+    /// files of mails being written that are open in a viewer
+    pub(crate) held_files: crate::compose::att_open::HeldFiles,
+    /// mails of the list are being dragged: the tabs show that you can drop there
+    pub(crate) rows_dragged: std::cell::Cell<bool>,
     /// the .mbox export that runs (or just ended)
     pub(crate) mbox_job: Option<crate::mbox_export::MboxJob>,
     /// the mail import that runs (or just ended)
@@ -452,6 +462,10 @@ pub struct Shell {
     pub hidden_folder_page: usize,
     /// the opened mail drawn as html
     pub mail_view: crate::mail_view::MailView,
+    /// the size of the mail text, the slider in the status bar
+    pub zoom_slider: gpui::Entity<gpui_kit::component::slider::SliderState>,
+    /// waits till the slider rests, then the mail is drawn at the new size
+    pub zoom_rest: Option<gpui::Task<()>>,
     pub(crate) renderer: crate::mail_view::SharedRenderer,
     /// window scale, the mail picture is drawn at it so it stays sharp
     pub(crate) scale: f32,
@@ -550,6 +564,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Self {
         let policy = policy_from(&settings);
+        let zoom_slider = crate::mail_zoom::slider(settings.mail.text_zoom, cx);
         let search = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Search")
@@ -565,6 +580,12 @@ impl Shell {
         });
         // each letter filters the tree at once
         cx.observe(&folder_filter, |_, _, cx| cx.notify()).detach();
+        cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+            let software = window.gpu_specs().is_some_and(|g| g.is_software_emulated);
+            this.logo_glow = this.logo_glow.after(window.is_window_active(), software);
+            cx.notify();
+        })
+        .detach();
         let storage_filter = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Filter folders")
@@ -702,6 +723,7 @@ impl Shell {
             thread: Vec::new(),
             outside: None,
             mail_tabs: Default::default(),
+            folder_tabs: Default::default(),
             mail_tab_scroll: gpui::ScrollHandle::new(),
             mail_tab_seen: std::cell::Cell::new(None),
             settings_nav_scroll: gpui::ScrollHandle::new(),
@@ -761,6 +783,8 @@ impl Shell {
             modal: crate::modal::ModalFocus::new(cx),
             undo: Default::default(),
             other_summary: None,
+            empty_why: None,
+            logo_glow: crate::ui::Glow::SHORT,
             pgp_lookup_input: None,
             pgp_account: None,
             pgp_view: None,
@@ -821,6 +845,8 @@ impl Shell {
             dots: Default::default(),
             viewer: None,
             doc_viewer: None,
+            held_files: Default::default(),
+            rows_dragged: Default::default(),
             mbox_job: None,
             mail_import: None,
             rules_busy: Default::default(),
@@ -834,6 +860,8 @@ impl Shell {
             mcp_folder_page: Default::default(),
             hidden_folder_page: 0,
             mail_view: crate::mail_view::MailView::default(),
+            zoom_slider,
+            zoom_rest: None,
             renderer: std::sync::Arc::default(),
             scale: window.scale_factor(),
             reader_width: std::rc::Rc::new(std::cell::Cell::new(
@@ -891,6 +919,7 @@ impl Shell {
     }
 
     pub fn reload_from_store(&mut self) {
+        self.empty_why = None;
         // an archive folder is not in the cache, its list comes from the server
         if self.in_archive() {
             return;
@@ -919,10 +948,14 @@ impl Shell {
                 );
                 self.inbox_id = store.folder_by_rank(0).ok().flatten();
             }
+            // the line of Other is from one inbox, it stayed here from the folder before
+            self.other_summary = None;
             self.messages = self.all_inboxes(self.shown_limit());
             self.thread_counts.clear();
             self.conv_children.clear();
+            let before = self.messages.len();
             self.apply_list_view();
+            self.note_empty_why(before);
             return;
         }
         let Ok(store) = self.store.lock() else { return };
@@ -978,7 +1011,9 @@ impl Shell {
             self.thread_counts = crate::views::conv::merge_counts(&counts, &everywhere);
         }
         drop(store);
+        let before = self.messages.len();
         self.apply_list_view();
+        self.note_empty_why(before);
         if grouped && !self.expanded_convs.is_empty() {
             // after sort and filter, so the opened mails stay right under their row
             let Ok(store) = self.store.lock() else { return };

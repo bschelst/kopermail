@@ -418,7 +418,7 @@ fn card<V: 'static>(
         .id("hover-card")
         .relative()
         .occlude()
-        .w(px(CARD_W))
+        .w(crate::theme::spx(CARD_W))
         .bg(bg)
         .text_color(p.text)
         .border_1()

@@ -160,7 +160,7 @@ impl Shell {
             .map(|(_, l)| l)
             .unwrap_or_default();
         let mut nav = v_flex()
-            .w(px(NAV_W))
+            .w(crate::theme::spx(NAV_W))
             .gap_1()
             .px_4()
             .py_5()
@@ -216,7 +216,7 @@ impl Shell {
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .max_w(px(560.))
+                    .max_w(crate::theme::spx(560.))
                     .child(e.to_owned()),
             )
             .child(
@@ -340,7 +340,7 @@ impl Shell {
                 self.drive
                     .query
                     .as_ref()
-                    .map(|q| div().w(px(260.)).child(Input::new(q).small())),
+                    .map(|q| div().w(crate::theme::spx(260.)).child(Input::new(q).small())),
             )
             .child(
                 Button::new("drive-refresh")
@@ -361,14 +361,14 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let open_f = f.clone();
-        let fmt = self.settings.regional.time_format;
+        let fmt = self.settings.regional.day_and_time();
         let who = if f.by.is_empty() {
             f.owner.clone()
         } else {
             f.by.clone()
         };
         v_flex()
-            .w(px(CARD_W))
+            .w(crate::theme::spx(CARD_W))
             .flex_none()
             .gap_3()
             .p_4()
@@ -459,9 +459,9 @@ impl Shell {
                     .border_color(p.border)
                     .child(div().w(px(22.)))
                     .child(col("Name").flex_1())
-                    .child(col("Changed").w(px(150.)))
-                    .child(col("Owner").w(px(200.)))
-                    .child(div().w(px(ACTIONS_W))),
+                    .child(col("Changed").w(crate::theme::spx(150.)))
+                    .child(col("Owner").w(crate::theme::spx(200.)))
+                    .child(div().w(crate::theme::spx(ACTIONS_W))),
             );
         if shown.is_empty() {
             table = table.child(div().p_6().text_color(p.muted).child("No files"));
@@ -479,7 +479,7 @@ impl Shell {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let fmt = self.settings.regional.time_format;
+        let fmt = self.settings.regional.day_and_time();
         let (open_f, save_f, web) = (f.clone(), f.clone(), f.url.clone());
         let key = file_key(f);
         let busy = self.drive.fetching.contains(&key);
@@ -526,7 +526,7 @@ impl Shell {
             )
             .child(
                 div()
-                    .w(px(150.))
+                    .w(crate::theme::spx(150.))
                     .text_sm()
                     .text_color(p.muted)
                     .when(f.modified > 0, |d| {
@@ -535,7 +535,7 @@ impl Shell {
             )
             .child(
                 div()
-                    .w(px(200.))
+                    .w(crate::theme::spx(200.))
                     .truncate()
                     .text_sm()
                     .text_color(p.muted)
@@ -543,7 +543,7 @@ impl Shell {
             )
             .child(
                 h_flex()
-                    .w(px(ACTIONS_W))
+                    .w(crate::theme::spx(ACTIONS_W))
                     .gap_1()
                     .items_center()
                     .justify_end()

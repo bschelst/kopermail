@@ -87,7 +87,7 @@ impl Shell {
             h_flex()
                 .id(id)
                 .h(px(32.))
-                .max_w(px(240.))
+                .max_w(crate::theme::spx(240.))
                 .px_3()
                 .gap_2()
                 .items_center()
@@ -117,19 +117,31 @@ impl Shell {
                         cx.notify();
                     })),
             );
+        // a mail of the list is dragged right now: every tab says it can be dropped there
+        let dragging = self.rows_dragged.get() && cx.has_active_drag();
+        if !dragging {
+            self.rows_dragged.set(false);
+        }
         for (i, view) in self.compose_tabs.iter().enumerate() {
             let title = view.read(cx).tab_title(cx);
+            let title = if dragging { format!("Attach to {title}") } else { title };
             let close = view.clone();
             let target = view.downgrade();
-            let lit = p.selected;
+            let accent = p.accent;
             bar = bar.child(
                 tab(("compose-tab", i), self.compose_active == Some(i), p)
                     // a mail dragged on the tab is attached to that mail, like outlook
-                    .drag_over::<crate::views::drag::DraggedMails>(move |s, _, _, _| s.bg(lit))
+                    // only a fill: the text keeps the colour it got at layout, so on a full
+                    // accent it was not readable
+                    .drag_over::<crate::views::drag::DraggedMails>(move |s, _, _, _| {
+                        s.bg(accent.opacity(0.28))
+                    })
+                    .when(dragging, |d| d.border_dashed().border_color(accent).text_color(accent))
                     .on_drop(cx.listener(move |this, d: &crate::views::drag::DraggedMails, _, cx| {
                         this.attach_mails(&d.ids, target.clone(), cx);
+                        cx.notify();
                     }))
-                    .child(div().flex_none().child(IconName::SquarePen))
+                    .child(div().flex_none().child(if dragging { IconName::Paperclip } else { IconName::SquarePen }))
                     .child(div().truncate().child(SharedString::from(title)))
                     .child(
                         Button::new(("compose-tab-close", i))

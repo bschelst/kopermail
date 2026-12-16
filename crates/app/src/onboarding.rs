@@ -197,7 +197,7 @@ impl Shell {
             );
         let card = v_flex()
             .id("onboard-card")
-            .w(px(CARD_W))
+            .w(crate::theme::spx(CARD_W))
             .overflow_hidden()
             .bg(p.surface)
             .border_1()

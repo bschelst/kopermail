@@ -201,7 +201,7 @@ impl Shell {
             .unwrap_or_default();
         let mut text = v_flex()
             .flex_1()
-            .min_w(gpui::px(200.))
+            .min_w(crate::theme::spx(200.))
             .child(format!("{who} asked for a read receipt"));
         if !ask.matches_sender {
             text = text.child(div().text_xs().text_color(p.muted).child(format!(

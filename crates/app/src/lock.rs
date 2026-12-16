@@ -456,7 +456,7 @@ impl Shell {
         v_flex()
             .items_center()
             .gap_2()
-            .child(crate::ui::glowing_logo("lock-logo", LOGO_BIG, p.accent))
+            .child(crate::ui::glowing_logo("lock-logo", LOGO_BIG, p.accent, crate::ui::Glow::SHORT))
             .child(
                 div()
                     .pt_1()
@@ -598,7 +598,7 @@ impl Shell {
         let bar = h_flex()
             .flex_none()
             .w_full()
-            .h(px(crate::views::shell::TOP_BAR_H))
+            .h(crate::theme::spx(crate::views::shell::TOP_BAR_H))
             .justify_end()
             .items_center()
             .pl(crate::chrome::left_inset(window, system_bar))

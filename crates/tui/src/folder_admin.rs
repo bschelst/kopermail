@@ -116,7 +116,7 @@ impl App {
                     Out::Done { what: format!("folder {name} deleted"), result, reload: Reload::Sync }
                 });
             }
-            Then::DeleteEvent(id) => self.delete_event(id),
+            Then::DeleteEvent(r) => self.delete_event(r),
             Then::DeleteContact(id) => self.delete_contact(id),
             Then::DeleteTask { list, id } => self.delete_task(list, id),
             Then::SendToAi(task) => self.ai_consented(task),

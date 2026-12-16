@@ -29,11 +29,6 @@ impl Shell {
         if ids.is_empty() {
             return;
         }
-        if self.demo {
-            self.notice = Some("Attaching mails does not work in the demo".into());
-            cx.notify();
-            return;
-        }
         if ids.len() > MAX_DRAGGED {
             self.notice = Some(format!("Attach at most {MAX_DRAGGED} mails at once"));
             cx.notify();
@@ -45,6 +40,10 @@ impl Shell {
             return;
         };
         for (n, id) in ids.iter().enumerate() {
+            if self.demo {
+                self.attach_demo_mail(id, dir.join(n.to_string()), to.clone(), cx);
+                continue;
+            }
             // in All inboxes the mail can be from a other account, its own session then
             let handle = match self.other_owner(id) {
                 Some(owner) => self.handle_for(&owner),
@@ -80,17 +79,45 @@ impl Shell {
                     })
                     .await?
                 },
-                move |_, path: PathBuf, cx| {
-                    // not inside this update of the shell, the mail may read the shell
-                    cx.defer(move |cx| {
-                        // closed meanwhile: the file stays behind till forget_old
-                        let _ = to.update(cx, |v, cx| v.attach_paths(vec![path], cx));
-                    });
-                },
+                move |_, path: PathBuf, cx| Self::give_mail(path, to, cx),
                 cx,
             );
         }
         cx.notify();
+    }
+
+    /// The .eml goes in the mail being written, and the main window says so: in the list
+    /// you do not see that mail, the same one was dropped three times.
+    fn give_mail(path: PathBuf, to: WeakEntity<ComposeView>, cx: &mut Context<Self>) {
+        let me = cx.entity().downgrade();
+        // not inside this update of the shell, the mail may read the shell
+        cx.defer(move |cx| {
+            // closed meanwhile: the file stays behind till forget_old
+            let title = to.update(cx, |v, cx| {
+                v.attach_paths(vec![path], cx);
+                v.tab_title(cx)
+            });
+            let _ = me.update(cx, |s, cx| {
+                s.notice = Some(match title {
+                    Ok(t) => format!("Attached to the new mail: {t}"),
+                    Err(_) => "Not attached, that mail is closed".to_owned(),
+                });
+                cx.notify();
+            });
+        });
+    }
+
+    /// The demo has no server: a small .eml made of what it shows.
+    fn attach_demo_mail(&mut self, id: &str, dir: PathBuf, to: WeakEntity<ComposeView>, cx: &mut Context<Self>) {
+        let Some(m) = self.visible_messages().iter().find(|m| m.id == id).cloned() else { return };
+        let text = crate::demo::body_for(&m).text;
+        let raw = format!("From: {}\r\nSubject: {}\r\n\r\n{text}", m.from, m.subject);
+        let name = crate::compose::eml_file_name(&m.subject);
+        let saved = make_private(&dir).and_then(|()| mail::attachments::save_to(&dir, &name, raw.as_bytes()));
+        match saved {
+            Ok(path) => Self::give_mail(path, to, cx),
+            Err(e) => self.notice = Some(format!("Attaching mail: {e:#}")),
+        }
     }
 }
 

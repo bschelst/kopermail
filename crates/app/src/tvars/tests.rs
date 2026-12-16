@@ -94,8 +94,10 @@ fn date_and_time() {
     assert_eq!(plain("{{KM_ODate}} {{KM_OTime}}"), "28 Nov 2026 16:05");
     let mut c = ctx();
     c.h12 = true;
-    c.date_numbers = true;
+    c.date_style = settings::DateStyle::Numbers;
     assert_eq!(expand("{{KM_Date}} {{KM_Time}}", &c, Mode::Plain).text, "01/12/2026 9:30 AM");
+    c.date_style = settings::DateStyle::Us;
+    assert_eq!(expand("{{KM_Date}}", &c, Mode::Plain).text, "12/01/2026");
 }
 
 #[test]

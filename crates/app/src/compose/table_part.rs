@@ -133,9 +133,9 @@ impl ComposeView {
         h_flex()
             .gap_2()
             .child(div().text_sm().text_color(p.muted).child("Table: rows"))
-            .child(div().w(px(70.)).child(Input::new(&self.table_rows).small()))
+            .child(div().w(crate::theme::spx(70.)).child(Input::new(&self.table_rows).small()))
             .child(div().text_sm().text_color(p.muted).child("columns"))
-            .child(div().w(px(70.)).child(Input::new(&self.table_cols).small()))
+            .child(div().w(crate::theme::spx(70.)).child(Input::new(&self.table_cols).small()))
             .child(
                 Button::new("table-form-insert")
                     .label("Insert")

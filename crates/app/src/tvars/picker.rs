@@ -242,7 +242,7 @@ impl Render for VarPicker {
         }
         v_flex()
             .id("var-picker")
-            .w(px(380.))
+            .w(crate::theme::spx(380.))
             .p_2()
             .text_color(p.text)
             .gap_1()

@@ -53,7 +53,7 @@ fn totals_row(s: &GatewayStats, p: &Palette) -> Div {
             line = line.child(
                 v_flex()
                     .flex_1()
-                    .min_w(px(190.))
+                    .min_w(crate::theme::spx(190.))
                     .child(ui::caption(label, p))
                     .child(
                         div()

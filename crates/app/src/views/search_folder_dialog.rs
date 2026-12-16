@@ -313,7 +313,7 @@ impl Shell {
         }
         let list = div()
             .id("sf-list")
-            .w(px(LIST_W))
+            .w(crate::theme::spx(LIST_W))
             .flex_none()
             .h_full()
             .bg(p.raised)
@@ -429,20 +429,20 @@ impl Shell {
                 Button::new("sf-cancel")
                     .outline()
                     .label("Cancel")
-                    .min_w(px(96.))
+                    .min_w(crate::theme::spx(96.))
                     .on_click(cx.listener(|this, _, _, cx| this.answer_search_folder(false, cx))),
             )
             .child(
                 Button::new("sf-ok")
                     .label("OK")
                     .primary()
-                    .min_w(px(96.))
+                    .min_w(crate::theme::spx(96.))
                     .disabled(self.search_folders.creating)
                     .on_click(cx.listener(|this, _, _, cx| this.answer_search_folder(true, cx))),
             );
         let card = v_flex()
             .id("sf-card")
-            .w(px(CARD_W))
+            .w(crate::theme::spx(CARD_W))
             .overflow_hidden()
             .bg(p.surface)
             .border_1()

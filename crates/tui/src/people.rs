@@ -81,7 +81,7 @@ impl App {
             return;
         }
         self.people.loading =
-            self.run(|api| async move { Out::Contacts(shown(mail::contacts::contacts(&api, None).await)) });
+            self.run(|api| async move { Out::Contacts(shown(everyone(&api).await)) });
     }
 
     pub fn got_contacts(&mut self, result: Result<Vec<Contact>, String>) {
@@ -230,6 +230,25 @@ impl App {
     }
 }
 
+/// The contacts of the main folder and of the folders next to it. A folder that fails
+/// does not hide the others.
+async fn everyone(api: &impl mail::MailApi) -> anyhow::Result<Vec<Contact>> {
+    let mut all = mail::contacts::contacts(api, None).await?;
+    let folders = mail::contacts::contact_folders(api).await.unwrap_or_else(|e| {
+        tracing::warn!("contact folders not loaded: {e:#}");
+        Vec::new()
+    });
+    for f in folders {
+        match mail::contacts::contacts(api, Some(&f.id)).await {
+            Ok(list) => all.extend(list),
+            Err(e) => tracing::warn!("contact folder not loaded: {e:#}"),
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|c| seen.insert(c.id.clone()));
+    Ok(all)
+}
+
 fn kind_name(k: PhoneKind) -> &'static str {
     match k {
         PhoneKind::Business => "work",
@@ -243,7 +262,7 @@ fn contact_text(c: &NewContact) -> String {
         c.phones.iter().filter(|p| p.kind == k).map(|p| p.number.clone()).collect::<Vec<_>>().join(", ")
     };
     format!(
-        "Name: {}\nGiven name: {}\nSurname: {}\nMail: {}\nMobile: {}\nWork phone: {}\nHome phone: {}\nCompany: {}\nJob title: {}\nDepartment: {}\n",
+        "Name: {}\nGiven name: {}\nSurname: {}\nMail: {}\nMobile: {}\nWork phone: {}\nHome phone: {}\nCompany: {}\nJob title: {}\nDepartment: {}\nCategories: {}\n",
         c.display_name,
         c.given_name,
         c.surname,
@@ -254,6 +273,7 @@ fn contact_text(c: &NewContact) -> String {
         c.company,
         c.job_title,
         c.department,
+        c.categories.join(", "),
     )
 }
 
@@ -277,6 +297,7 @@ fn parse_contact(text: &str) -> anyhow::Result<NewContact> {
             "company" => c.company = v,
             "job title" => c.job_title = v,
             "department" => c.department = v,
+            "categories" => c.categories = list(&v),
             other => anyhow::bail!("unknown line {other:?}"),
         }
     }

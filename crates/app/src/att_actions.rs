@@ -52,6 +52,10 @@ impl Shell {
         cx: &mut Context<Self>,
         done: impl FnOnce(Result<Vec<u8>, String>, &mut App) + 'static,
     ) {
+        if let Some(r) = self.held_files.get(&mid) {
+            cx.defer(move |cx| done(r, cx));
+            return;
+        }
         if let Some(b) = mail::offline::cached_file(&self.store, &mid, &info.id) {
             cx.defer(move |cx| done(Ok(b), cx));
             return;

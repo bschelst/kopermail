@@ -241,7 +241,7 @@ impl Shell {
                 .gap_2()
                 .items_center()
                 .pb_2()
-                .child(div().w(px(260.)).child(Input::new(input).small()))
+                .child(div().w(crate::theme::spx(260.)).child(Input::new(input).small()))
                 .child(
                     div()
                         .text_sm()

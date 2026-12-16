@@ -9,7 +9,7 @@ use chrono::{Datelike as _, NaiveDate};
 use gpui::{Div, Styled as _, div, px};
 use settings::{DAY_MINUTES, General};
 
-use super::view::HOUR;
+use super::view::hour_h;
 use crate::state::Shell;
 use crate::theme::Palette;
 
@@ -36,8 +36,8 @@ impl Shell {
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top(px(f32::from(a) / 60. * HOUR))
-                    .h(px(f32::from(b - a) / 60. * HOUR))
+                    .top(px(f32::from(a) / 60. * hour_h()))
+                    .h(px(f32::from(b - a) / 60. * hour_h()))
                     .bg(shade)
             })
             .collect()

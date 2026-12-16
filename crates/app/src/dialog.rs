@@ -356,7 +356,7 @@ impl Shell {
                     Button::new("confirm-no")
                         .outline()
                         .label("Cancel")
-                        .min_w(px(96.))
+                        .min_w(crate::theme::spx(96.))
                         .on_click(cx.listener(|this, _, _, cx| this.answer(false, cx))),
                 )
             })
@@ -364,20 +364,20 @@ impl Shell {
                 Button::new("confirm-alt")
                     .outline()
                     .label(label.clone())
-                    .min_w(px(96.))
+                    .min_w(crate::theme::spx(96.))
                     .on_click(cx.listener(|this, _, _, cx| this.answer_alt(cx)))
             }))
             .child({
                 let b = Button::new("confirm-yes")
                     .label(d.yes.clone())
-                    .min_w(px(96.))
+                    .min_w(crate::theme::spx(96.))
                     .on_click(cx.listener(|this, _, _, cx| this.answer(true, cx)));
                 // only something to read: Close is a plain button, not the big accent one
                 if d.danger { b.danger() } else if d.info { b.outline() } else { b.primary() }
             });
         let card = v_flex()
             .id("confirm-card")
-            .w(px(480.))
+            .w(crate::theme::spx(480.))
             .overflow_hidden()
             .bg(p.surface)
             .border_1()

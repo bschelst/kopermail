@@ -109,6 +109,7 @@ mod self_update;
 mod mark_many;
 mod no_account;
 mod mail_view;
+mod mail_zoom;
 mod render_pool;
 mod mail_tabs;
 mod mail_window;
@@ -916,6 +917,9 @@ fn main() -> Result<()> {
             }
         }
     };
+    // the drivers load while the settings and the mail are read, the window needs them
+    #[cfg(target_os = "linux")]
+    gpui_wgpu::WgpuContext::warm_up();
     // the demo never reads or writes the real settings: no real pin, name or accounts
     let mut settings = if demo {
         let mut s = ::settings::Settings::default();
@@ -929,6 +933,9 @@ fn main() -> Result<()> {
             );
         }
         // --demo-light: the light look, to check screens without the system theme
+        if let Some(n) = std::env::args().find_map(|a| a.strip_prefix("--demo-font=")?.parse::<f32>().ok()) {
+            s.appearance.font_size = n.clamp(::settings::MIN_FONT_SIZE, ::settings::MAX_FONT_SIZE);
+        }
         if std::env::args().any(|a| a == "--demo-light") {
             s.appearance.shade = ::settings::Shade::Light;
         }

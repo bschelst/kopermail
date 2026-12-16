@@ -7,7 +7,7 @@
 //! click still opens the wrapped link, so the check at click time stays.
 
 use gpui::prelude::FluentBuilder as _;
-use gpui::{Div, FontWeight, ParentElement as _, SharedString, Styled as _, div, px};
+use gpui::{Div, FontWeight, ParentElement as _, SharedString, Styled as _, div};
 use gpui_kit::component::h_flex;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 
@@ -127,7 +127,7 @@ pub(crate) fn status_link(link: &str, p: &Palette) -> Div {
     let (real, wrapped) = unwrap(link);
     let (before, host, after) = parts(&real);
     h_flex()
-        .max_w(px(560.))
+        .max_w(crate::theme::spx(560.))
         .min_w_0()
         .overflow_hidden()
         .text_color(p.muted)

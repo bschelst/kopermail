@@ -216,7 +216,7 @@ impl Shell {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .max_w(px(680.))
+                            .max_w(crate::theme::spx(680.))
                             .gap_1()
                             .child(ui::heading("Colour rules", p).pb_0())
                             .child(ui::caption(
@@ -398,7 +398,7 @@ impl Shell {
         let ink = hsla_of(e.colour, dark);
         let label = |t: &'static str| {
             div()
-                .w(px(130.))
+                .w(crate::theme::spx(130.))
                 .flex_none()
                 .pt(px(6.))
                 .text_sm()
@@ -512,7 +512,7 @@ impl Shell {
                             .items_center()
                             .flex_wrap()
                             .child(swatches)
-                            .child(div().w(px(260.)).child(preview)),
+                            .child(div().w(crate::theme::spx(260.)).child(preview)),
                     ),
             )
             .child(

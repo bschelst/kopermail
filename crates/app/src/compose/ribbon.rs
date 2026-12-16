@@ -642,7 +642,13 @@ impl ComposeView {
         // messages on the left, the actions on the right with Send last, like outlook
         // the error has its own line under this row, the status (saved to drafts...) is
         // at the right of the subject, like outlook
-        let row = h_flex().gap_1().px_4().py_2().items_center();
+        let row = h_flex()
+            .gap_1()
+            .px_4()
+            .py_2()
+            .items_center()
+            // with big text the last buttons go to a second line, else Discard was cut
+            .when(crate::theme::text_scale() > 1.2, |r| r.flex_wrap());
         // like outlook: Send and From on the left, the rest on the right
         let from = self.sender_picker(cx);
         // Send itself is the big button left of To, like outlook. In a tab the quick

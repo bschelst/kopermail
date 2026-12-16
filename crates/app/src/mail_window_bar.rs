@@ -50,7 +50,7 @@ impl MailWindow {
             std::rc::Rc::new(|window, _| window.remove_window());
         let bar = h_flex()
             .flex_none()
-            .h(px(BAR_H))
+            .h(crate::theme::spx(BAR_H))
             .pl(px(10.) + crate::chrome::left_inset(window, system_bar))
             .gap_2()
             .items_center()

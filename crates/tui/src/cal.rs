@@ -4,10 +4,12 @@
 
 //! The calendar (K): one week as a list, the selected event next to it. c makes an
 //! event and e changes one, both in the editor as header lines like a mail; d deletes,
-//! y / x / m answer a invitation (accept, decline, maybe).
+//! y / x / m answer a invitation (accept, decline, maybe), with shift the whole series.
+//! C shows the other calendars of the account too.
 
 use chrono::{Datelike, Duration as Days, Local, NaiveDate, NaiveDateTime, TimeZone};
-use mail::calendar::{Event, NewEvent, Response};
+use mail::calendar::{Event, NewEvent, Response, Scope, ShowAs};
+use mail::recurrence::{Recurrence, Repeat};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -48,6 +50,40 @@ pub struct Cal {
     pub mode: Mode,
     /// the selected day of the week, 0 is monday
     pub day: usize,
+    /// also the other calendars of the account, not only the own one
+    pub all: bool,
+}
+
+/// What d wants to remove, the answer of the question decides how much.
+#[derive(Clone)]
+pub struct Removal {
+    pub id: String,
+    /// the id of the whole series when the event repeats
+    pub series: Option<String>,
+    /// you organize it and there are people on it: they get a message
+    pub tell: bool,
+}
+
+impl Removal {
+    fn of(e: &Event) -> Self {
+        Self {
+            id: e.id.clone(),
+            series: if e.in_series() { e.target_id(Scope::Series).map(str::to_owned) } else { None },
+            tell: e.is_organizer && !e.is_cancelled && !e.attendees.is_empty(),
+        }
+    }
+
+    /// The same removal, but for all of the series.
+    pub fn whole(self) -> Self {
+        Self { id: self.series.clone().unwrap_or(self.id), ..self }
+    }
+
+    fn question(&self, subject: &str) -> String {
+        let what = if self.tell { "Cancel the meeting" } else { "Delete" };
+        let only = if self.series.is_some() { " It repeats, y is only this one." } else { "" };
+        let tell = if self.tell { " The people on it get a message." } else { "" };
+        format!("{what} \"{}\"?{only}{tell}", text::one_line(subject))
+    }
 }
 
 /// What the editor gives for a event: the id when it is a change.
@@ -55,10 +91,6 @@ pub struct EventJob {
     pub id: Option<String>,
     /// the text as the editor started, to see if the text part changed
     pub before: String,
-    /// what the editor does not show but the server gets on every change: busy/free and
-    /// the categories of the event as it was, else they would be wiped
-    pub show_as: mail::calendar::ShowAs,
-    pub categories: Vec<String>,
 }
 
 /// Local midnight of the monday of the week of `ts`.
@@ -152,14 +184,16 @@ impl App {
             self.reselect(None);
             return;
         }
+        let all = self.cal.all;
         self.cal.loading = self.run(move |api| async move {
-            let result = shown(mail::calendar::calendar_view(&api, start, end, None).await);
-            Out::Events { start, result }
+            let result = shown(view(&api, start, end, all).await);
+            Out::Events { start, all, result }
         });
     }
 
-    pub fn got_events(&mut self, start: i64, result: Result<Vec<Event>, String>) {
-        if start != self.cal.start {
+    /// `all` as it was asked: the answer of before a C is not for this screen anymore.
+    pub fn got_events(&mut self, start: i64, all: bool, result: Result<Vec<Event>, String>) {
+        if start != self.cal.start || all != self.cal.all {
             return;
         }
         self.cal.loading = false;
@@ -225,14 +259,23 @@ impl App {
             }
             KeyCode::Char('d') => {
                 if let Some(ev) = self.selected_event() {
-                    let question = format!("Delete \"{}\"?", text::one_line(&ev.subject));
-                    self.overlay = Some(Overlay::Ask { question, then: Then::DeleteEvent(ev.id.clone()) });
+                    let r = Removal::of(ev);
+                    let question = r.question(&ev.subject);
+                    self.overlay = Some(Overlay::Ask { question, then: Then::DeleteEvent(r) });
                 }
             }
             KeyCode::Char('i') => self.open_ai(),
-            KeyCode::Char('y') => self.answer(Response::Accepted),
-            KeyCode::Char('x') => self.answer(Response::Declined),
-            KeyCode::Char('m') => self.answer(Response::TentativelyAccepted),
+            KeyCode::Char('C') => {
+                self.cal.all = !self.cal.all;
+                self.status = if self.cal.all { "all calendars" } else { "only your own calendar" }.into();
+                self.load_calendar();
+            }
+            KeyCode::Char('y') => self.answer(Response::Accepted, Scope::This),
+            KeyCode::Char('x') => self.answer(Response::Declined, Scope::This),
+            KeyCode::Char('m') => self.answer(Response::TentativelyAccepted, Scope::This),
+            KeyCode::Char('Y') => self.answer(Response::Accepted, Scope::Series),
+            KeyCode::Char('X') => self.answer(Response::Declined, Scope::Series),
+            KeyCode::Char('M') => self.answer(Response::TentativelyAccepted, Scope::Series),
             _ => {}
         }
     }
@@ -245,7 +288,7 @@ impl App {
         self.load_calendar();
     }
 
-    fn answer(&mut self, response: Response) {
+    fn answer(&mut self, response: Response, scope: Scope) {
         let Some(ev) = self.selected_event().cloned() else { return };
         if !ev.can_answer() || ev.is_organizer {
             self.status = "this is no invitation to answer".into();
@@ -256,30 +299,44 @@ impl App {
             Response::Declined => "declined",
             _ => "answered maybe",
         };
+        let target = if scope == Scope::Series && !ev.in_series() { None } else { ev.target_id(scope) };
+        let Some(id) = target.map(str::to_owned) else {
+            self.status = "this event does not repeat, y x m answer it".into();
+            return;
+        };
+        let what = if scope == Scope::Series { format!("{what}, the whole series") } else { what.to_owned() };
         if self.demo {
-            if let Some(i) = self.cal.state.selected().filter(|&i| i < self.cal.events.len()) {
-                self.cal.events[i].response = response;
+            for e in self.cal.events.iter_mut().filter(|e| e.id == id || e.series_master_id == id) {
+                e.response = response;
             }
             self.status = format!("demo: {what}, only here");
             return;
         }
         let Some(e) = self.engine_ready() else { return };
         e.job(move |api| async move {
-            let result = shown(mail::calendar::respond(&api, &ev.id, response, "", true).await);
-            Out::Done { what: what.into(), result, reload: Reload::Calendar }
+            let result = shown(mail::calendar::respond(&api, &id, response, "", true).await);
+            Out::Done { what, result, reload: Reload::Calendar }
         });
     }
 
-    pub fn delete_event(&mut self, id: String) {
+    pub fn delete_event(&mut self, r: Removal) {
+        let Removal { id, tell, .. } = r;
         if self.demo {
-            self.cal.events.retain(|e| e.id != id);
+            // the whole series goes by the id of its first one
+            self.cal.events.retain(|e| e.id != id && e.series_master_id != id);
             self.status = "demo: deleted, only here".into();
             return;
         }
         let Some(e) = self.engine_ready() else { return };
         e.job(move |api| async move {
-            let result = shown(mail::calendar::delete_event(&api, &id).await);
-            Out::Done { what: "event deleted".into(), result, reload: Reload::Calendar }
+            // with people on it a cancel, a plain delete would leave them waiting
+            let (what, result) = if tell {
+                ("meeting cancelled", mail::calendar::cancel_event(&api, &id, "").await)
+            } else {
+                ("event deleted", mail::calendar::delete_event(&api, &id).await)
+            };
+            let result = shown(result);
+            Out::Done { what: what.into(), result, reload: Reload::Calendar }
         });
     }
 
@@ -299,8 +356,8 @@ impl App {
         };
         self.status = "event in the editor".into();
         let job = match ev {
-            Some(e) => EventJob { id: Some(e.id), before: text.clone(), show_as: e.show_as, categories: e.categories },
-            None => EventJob { id: None, before: text.clone(), show_as: Default::default(), categories: Vec::new() },
+            Some(e) => EventJob { id: Some(e.id), before: text.clone() },
+            None => EventJob { id: None, before: text.clone() },
         };
         self.edit = Some(EditJob::Event { job, text });
     }
@@ -312,12 +369,17 @@ impl App {
             return;
         }
         let new = match parse_event(text, &job.before) {
-            Ok(n) => NewEvent { show_as: job.show_as, categories: job.categories.clone(), ..n },
+            Ok(n) => n,
             Err(e) => {
                 self.status = format!("not saved: {}", text::one_line(&format!("{e:#}")));
                 return;
             }
         };
+        // the server makes a series only of a new event
+        if job.id.is_some() && new.recurrence.is_some() {
+            self.status = "not saved: repeat is only for a new event".into();
+            return;
+        }
         if self.demo {
             self.status = "demo: saved, only here".into();
             return;
@@ -346,9 +408,100 @@ fn when(ts: i64, all_day: bool) -> String {
 /// under this line the text of the event (the first part of it for a change)
 const TEXT_LINE: &str = "";
 
+/// the reminder of a event that is there: the server does not give it in the list, so it
+/// stays like it is till you type minutes or no
+const KEEP: &str = "keep";
+
+const SHOW_AS: [(&str, ShowAs); 5] = [
+    ("busy", ShowAs::Busy),
+    ("free", ShowAs::Free),
+    ("tentative", ShowAs::Tentative),
+    ("away", ShowAs::Oof),
+    ("elsewhere", ShowAs::WorkingElsewhere),
+];
+
+fn show_name(s: ShowAs) -> &'static str {
+    SHOW_AS.iter().find(|(_, v)| *v == s).map_or("", |(n, _)| n)
+}
+
+/// Nothing filled in is unknown: the server keeps what it has.
+fn show_of(v: &str) -> anyhow::Result<ShowAs> {
+    let v = v.trim().to_lowercase();
+    if v.is_empty() {
+        return Ok(ShowAs::Unknown);
+    }
+    SHOW_AS
+        .iter()
+        .find(|(n, _)| *n == v)
+        .map(|(_, s)| *s)
+        .ok_or_else(|| anyhow::anyhow!("show as busy, free, tentative, away or elsewhere, not {v:?}"))
+}
+
+fn repeat_of(v: &str) -> anyhow::Result<Repeat> {
+    Ok(match v.trim().to_lowercase().as_str() {
+        "" | "no" | "never" => Repeat::Never,
+        "daily" => Repeat::Daily,
+        "workdays" => Repeat::Workdays,
+        "weekly" => Repeat::Weekly,
+        "monthly" => Repeat::Monthly,
+        "yearly" => Repeat::Yearly,
+        other => anyhow::bail!("repeat no, daily, workdays, weekly, monthly or yearly, not {other:?}"),
+    })
+}
+
+/// The series of the Repeat and Until lines, None when it does not repeat.
+fn series_of(repeat: &str, until: &str, start: i64, end: i64, all_day: bool) -> anyhow::Result<Option<Recurrence>> {
+    let repeat = repeat_of(repeat)?;
+    let until = match until.trim() {
+        "" => None,
+        u => Some(
+            NaiveDate::parse_from_str(u, "%Y-%m-%d")
+                .map_err(|_| anyhow::anyhow!("until a date like 2026-12-31, not {u:?}"))?,
+        ),
+    };
+    if repeat == Repeat::Never {
+        if until.is_some() {
+            anyhow::bail!("there is a until date but no repeat");
+        }
+        return Ok(None);
+    }
+    // all day is utc midnight, the date itself counts
+    let at = |ts: i64| {
+        if all_day { chrono::DateTime::from_timestamp(ts, 0).unwrap_or_default().naive_utc() } else { local(ts) }
+    };
+    let (local_start, local_end) = (at(start), at(end));
+    if until.is_some_and(|u| u < local_start.date()) {
+        anyhow::bail!("the until date is before the first one");
+    }
+    let time_zone = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
+    Ok(Some(Recurrence { repeat, until, local_start, local_end, time_zone }))
+}
+
+/// The events of the own calendar, with `all` of the other ones too. A other one that
+/// fails (a shared one that is gone) does not hide the rest.
+async fn view(api: &impl mail::MailApi, start: i64, end: i64, all: bool) -> anyhow::Result<Vec<Event>> {
+    let mut out = mail::calendar::calendar_view(api, start, end, None).await?;
+    if !all {
+        return Ok(out);
+    }
+    let others = mail::calendar::calendars(api).await.unwrap_or_else(|e| {
+        tracing::warn!("list of calendars not loaded: {e:#}");
+        Vec::new()
+    });
+    for c in others.into_iter().filter(|c| !c.is_default) {
+        match mail::calendar::calendar_view(api, start, end, Some(&c.id)).await {
+            Ok(list) => out.extend(list),
+            Err(e) => tracing::warn!("calendar not loaded: {e:#}"),
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|e| seen.insert(e.id.clone()));
+    Ok(out)
+}
+
 fn new_event_text(start: i64) -> String {
     format!(
-        "Subject: \nStart: {}\nEnd: {}\nAll day: no\nLocation: \nAttendees: \nOnline meeting: no\nReminder: 15\n{TEXT_LINE}\n",
+        "Subject: \nStart: {}\nEnd: {}\nAll day: no\nLocation: \nAttendees: \nOnline meeting: no\nReminder: 15\nShow as: busy\nCategories: \nRepeat: no\nUntil: \n{TEXT_LINE}\n",
         when(start, false),
         when(start + 3600, false)
     )
@@ -359,7 +512,7 @@ fn event_text(e: &Event) -> String {
     let end = if e.all_day { e.end - DAY } else { e.end };
     let people: Vec<String> = e.attendees.iter().map(|a| a.address.clone()).collect();
     format!(
-        "Subject: {}\nStart: {}\nEnd: {}\nAll day: {}\nLocation: {}\nAttendees: {}\nOnline meeting: {}\nReminder: 15\n{TEXT_LINE}\n{}\n",
+        "Subject: {}\nStart: {}\nEnd: {}\nAll day: {}\nLocation: {}\nAttendees: {}\nOnline meeting: {}\nReminder: {KEEP}\nShow as: {}\nCategories: {}\n{TEXT_LINE}\n{}\n",
         text::one_line(&e.subject),
         when(e.start, e.all_day),
         when(end, e.all_day),
@@ -367,6 +520,8 @@ fn event_text(e: &Event) -> String {
         text::one_line(&e.location),
         people.join(", "),
         if e.online_meeting_url.is_some() { "yes" } else { "no" },
+        show_name(e.show_as),
+        e.categories.join(", "),
         e.preview
     )
 }
@@ -420,14 +575,19 @@ fn parse_event(text: &str, before: &str) -> anyhow::Result<NewEvent> {
             anyhow::bail!("not a mail address: {a}");
         }
     }
+    let keep_reminder = get("reminder").eq_ignore_ascii_case(KEEP);
     let reminder = match get("reminder").trim() {
         "" | "no" | "none" => None,
+        _ if keep_reminder => None,
         m => Some(m.parse::<u32>().map_err(|_| anyhow::anyhow!("reminder in minutes, not {m:?}"))?),
     };
+    let start = time_of(get("start"), all_day, false)?;
+    let end = time_of(get("end"), all_day, true)?;
+    let show_as = show_of(get("show as"))?;
     Ok(NewEvent {
         subject: get("subject").to_owned(),
-        start: time_of(get("start"), all_day, false)?,
-        end: time_of(get("end"), all_day, true)?,
+        start,
+        end,
         all_day,
         location: get("location").to_owned(),
         body_html: html_of(&body),
@@ -435,6 +595,10 @@ fn parse_event(text: &str, before: &str) -> anyhow::Result<NewEvent> {
         attendees,
         online_meeting: yes(get("online meeting"))?,
         reminder_minutes: reminder,
+        keep_reminder,
+        show_as,
+        categories: get("categories").split(',').map(str::trim).filter(|c| !c.is_empty()).map(str::to_owned).collect(),
+        recurrence: series_of(get("repeat"), get("until"), start, end, all_day)?,
         ..NewEvent::default()
     })
 }
@@ -464,7 +628,8 @@ fn demo_events(start: i64) -> Vec<Event> {
         ..Event::default()
     };
     vec![
-        make("d1", "Team standup", 0, 9, 1, false),
+        Event { series_master_id: "s1".into(), ..make("d1", "Team standup", 0, 9, 1, false) },
+        Event { series_master_id: "s1".into(), ..make("d8", "Team standup", 2, 9, 1, false) },
         make("d2", "Budget Q1 review", 1, 14, 1, true),
         make("d3", "Lunch with Tom", 3, 12, 1, false),
         make("d4", "Call with the supplier", 1, 14, 2, false),
@@ -620,6 +785,12 @@ pub(crate) fn detail_rows(e: &Event) -> Vec<Row> {
     if !answer.is_empty() {
         out.push(vec![label("you"), Piece::new(answer, plain)]);
     }
+    if e.in_series() {
+        out.push(vec![label("repeats"), Piece::new("yes, Y X M answer the whole series", plain)]);
+    }
+    if !e.categories.is_empty() {
+        out.push(vec![label("categories"), Piece::new(text::one_line(&e.categories.join(", ")), plain)]);
+    }
     if e.is_cancelled {
         out.push(vec![label("status"), Piece::new("cancelled", Style::default().fg(ACCENT))]);
     }
@@ -651,12 +822,12 @@ impl App {
             KeyCode::Char('k') | KeyCode::Up => keep(scroll.saturating_sub(1)),
             KeyCode::PageDown | KeyCode::Char(' ') => keep(scroll.saturating_add(10)),
             KeyCode::PageUp => keep(scroll.saturating_sub(10)),
-            KeyCode::Char('e' | 'd' | 'i' | 'y' | 'x' | 'm') => {
+            KeyCode::Char('e' | 'd' | 'i' | 'y' | 'x' | 'm' | 'Y' | 'X' | 'M') => {
                 self.calendar_key(code);
                 // d and i open their own box; an answer keeps the event open
                 match self.overlay.take() {
                     Some(o) => Some(o),
-                    None if matches!(code, KeyCode::Char('y' | 'x' | 'm')) => keep(scroll),
+                    None if matches!(code, KeyCode::Char('y' | 'x' | 'm' | 'Y' | 'X' | 'M')) => keep(scroll),
                     None => None,
                 }
             }
@@ -719,6 +890,7 @@ pub const KEYS: &[Hint] = &[
     ("y", "accept", Some(KeyCode::Char('y'))),
     ("x", "decline", Some(KeyCode::Char('x'))),
     ("m", "maybe", Some(KeyCode::Char('m'))),
+    ("C", "all calendars", Some(KeyCode::Char('C'))),
     ("esc", "mail", Some(KeyCode::Esc)),
 ];
 
@@ -754,6 +926,55 @@ mod tests {
         assert!(parse_event("Start: tomorrow\n\n", "").is_err());
         assert!(parse_event("Start: 2026-12-08 10:00\nEnd: 2026-12-08 11:00\nAttendees: jan\n\n", "").is_err());
         assert!(parse_event("Start: 2026-12-08 10:00\nEnd: 2026-12-08 11:00\nAll day: maybe\n\n", "").is_err());
+    }
+
+    #[test]
+    fn a_changed_event_keeps_its_reminder_and_labels() {
+        let e = Event {
+            subject: "Plan".into(),
+            start: midnight(NaiveDate::from_ymd_opt(2026, 12, 8).unwrap()) + 36000,
+            end: midnight(NaiveDate::from_ymd_opt(2026, 12, 8).unwrap()) + 39600,
+            show_as: ShowAs::Free,
+            categories: vec!["Red".into(), "Work".into()],
+            ..Event::default()
+        };
+        let t = event_text(&e);
+        let n = parse_event(&t, &t).unwrap();
+        assert!(n.keep_reminder && n.keep_body);
+        assert_eq!(n.show_as, ShowAs::Free);
+        assert_eq!(n.categories, ["Red", "Work"]);
+        assert!(n.recurrence.is_none());
+        let n = parse_event(&t.replace("Reminder: keep", "Reminder: 5"), &t).unwrap();
+        assert_eq!((n.keep_reminder, n.reminder_minutes), (false, Some(5)));
+    }
+
+    #[test]
+    fn repeat_makes_a_series() {
+        let t = |r: &str, u: &str| {
+            format!("Start: 2026-12-08 10:00\nEnd: 2026-12-08 11:00\nRepeat: {r}\nUntil: {u}\n\n")
+        };
+        let r = parse_event(&t("weekly", "2026-12-31"), "").unwrap().recurrence.unwrap();
+        assert_eq!(r.repeat, Repeat::Weekly);
+        assert_eq!(r.until, NaiveDate::from_ymd_opt(2026, 12, 31));
+        assert_eq!(r.local_start.to_string(), "2026-12-08 10:00:00");
+        assert!(parse_event(&t("no", ""), "").unwrap().recurrence.is_none());
+        assert!(parse_event(&t("no", "2026-12-31"), "").is_err(), "until without repeat");
+        assert!(parse_event(&t("weekly", "2026-12-01"), "").is_err(), "ends before it starts");
+        assert!(parse_event(&t("sometimes", ""), "").is_err());
+    }
+
+    #[test]
+    fn a_meeting_with_people_is_cancelled_and_a_series_can_go_whole() {
+        let mut e = Event { id: "o1".into(), series_master_id: "s1".into(), is_organizer: true, ..Event::default() };
+        assert!(!Removal::of(&e).tell, "nobody to tell");
+        e.attendees.push(mail::calendar::Attendee::default());
+        let r = Removal::of(&e);
+        assert!(r.tell);
+        assert!(r.question("Plan").contains("only this one"));
+        assert_eq!(r.id, "o1");
+        assert_eq!(r.whole().id, "s1");
+        e.is_organizer = false;
+        assert!(!Removal::of(&e).tell, "a invitation of someone else just goes");
     }
 
     #[test]

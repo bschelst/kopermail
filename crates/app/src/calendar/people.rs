@@ -243,7 +243,7 @@ impl Shell {
             .max_w_full()
             .items_center()
             .gap(px(4.))
-            .h(px(LINE_H))
+            .h(crate::theme::spx(LINE_H))
             .mr(px(3.))
             .text_sm()
             .cursor_pointer()
@@ -288,8 +288,8 @@ impl Shell {
             .items_center()
             .w_full()
             // as high as the other fields, the text where theirs starts
-            .min_h(px(LINE_H + 4.))
-            .max_h(px(LINE_H * MAX_LINES + 4.))
+            .min_h(crate::theme::spx(LINE_H + 4.))
+            .max_h(crate::theme::spx(LINE_H * MAX_LINES + 4.))
             .overflow_y_scroll()
             .px(px(1.))
             .py(px(1.))
@@ -305,7 +305,7 @@ impl Shell {
                 div()
                     .flex_1()
                     .min_w(px(100.))
-                    .h(px(LINE_H))
+                    .h(crate::theme::spx(LINE_H))
                     .flex()
                     .items_center()
                     .child(Input::new(&input).appearance(false).small()),

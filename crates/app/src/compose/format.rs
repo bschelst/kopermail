@@ -304,7 +304,7 @@ pub(crate) fn format_parts_for(
                     .dropdown_caret(true)
                     // an icon button is a small square, the caret was squeezed to a
                     // stray tick next to the icon: room for both
-                    .w(gpui::px(CARET_ICON_W))
+                    .w(crate::theme::spx(CARET_ICON_W))
                     .gap_0p5()
                     .dropdown_menu(move |menu, _, _| {
                         let mut menu = menu;

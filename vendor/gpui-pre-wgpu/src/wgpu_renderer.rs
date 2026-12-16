@@ -304,9 +304,32 @@ impl WgpuRenderer {
 
         let target = wgpu::SurfaceTargetUnsafe::RawHandle {
             // Fall back to the display handle already provided via InstanceDescriptor::display.
-            raw_display_handle: None,
+            // Kopermail: an instance of the warm up has none, then the one of the window.
+            raw_display_handle: window_display(window, gpu_context.borrow().as_ref())?,
             raw_window_handle: window_handle.as_raw(),
         };
+
+        // Kopermail: the drivers loaded at the start of the program (WgpuContext::warm_up)
+        if gpu_context.borrow().is_none()
+            && let Some(instance) = WgpuContext::take_warm()
+        {
+            match Self::warm_context(window, window_handle.as_raw(), instance, compositor_gpu) {
+                Ok((context, surface)) => {
+                    let mut ctx_ref = gpu_context.borrow_mut();
+                    let context = ctx_ref.insert(context);
+                    let atlas = Arc::new(WgpuAtlas::from_context(context));
+                    return Self::new_internal(
+                        Some(Rc::clone(&gpu_context)),
+                        context,
+                        surface,
+                        config,
+                        compositor_gpu,
+                        atlas,
+                    );
+                }
+                Err(e) => warn!("gpu warm up of no use, the normal way: {e:#}"),
+            }
+        }
 
         // Use the existing context's instance if available, otherwise create a new one.
         // The surface must be created with the same instance that will be used for
@@ -345,6 +368,29 @@ impl WgpuRenderer {
             compositor_gpu,
             atlas,
         )
+    }
+
+    /// Kopermail: surface and device on the instance of the warm up. It has no display of
+    /// its own, so the one of the window goes with the surface.
+    #[cfg(not(target_family = "wasm"))]
+    fn warm_context<W: HasDisplayHandle>(
+        window: &W,
+        raw_window_handle: raw_window_handle::RawWindowHandle,
+        instance: wgpu::Instance,
+        compositor_gpu: Option<CompositorGpuHint>,
+    ) -> anyhow::Result<(WgpuContext, wgpu::Surface<'static>)> {
+        let display = window
+            .display_handle()
+            .map_err(|e| anyhow::anyhow!("no display handle: {e}"))?;
+        let target = wgpu::SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Some(display.as_raw()),
+            raw_window_handle,
+        };
+        // Safety: the same promise as in `new`, the window lives longer than the renderer
+        let surface = unsafe { instance.create_surface_unsafe(target)? };
+        let mut context = WgpuContext::new_rejecting_software(instance, &surface, compositor_gpu)?;
+        context.no_display = true;
+        Ok((context, surface))
     }
 
     #[cfg(target_family = "wasm")]
@@ -2145,7 +2191,7 @@ impl WgpuRenderer {
             .window_handle()
             .map_err(|e| anyhow::anyhow!("Failed to get window handle: {e}"))?;
 
-        let surface = create_surface(instance, window_handle.as_raw())?;
+        let surface = create_surface(instance, window_handle.as_raw(), None)?;
 
         let width = (config.size.width.0 as u32).max(1);
         let height = (config.size.height.0 as u32).max(1);
@@ -2238,15 +2284,16 @@ impl WgpuRenderer {
             std::thread::sleep(std::time::Duration::from_millis(350));
 
             let instance = WgpuContext::instance(Some(Box::new(window.clone())));
-            let surface = create_surface(&instance, window_handle.as_raw())?;
+            let surface = create_surface(&instance, window_handle.as_raw(), None)?;
             let new_context =
                 WgpuContext::new_rejecting_software(instance, &surface, self.compositor_gpu)?;
             *gpu_context.borrow_mut() = Some(new_context);
             surface
         } else {
             let ctx_ref = gpu_context.borrow();
-            let instance = &ctx_ref.as_ref().unwrap().instance;
-            create_surface(instance, window_handle.as_raw())?
+            let context = ctx_ref.as_ref().unwrap();
+            let display = window_display(window, Some(context))?;
+            create_surface(&context.instance, window_handle.as_raw(), display)?
         };
 
         let config = WgpuSurfaceConfig {
@@ -2549,16 +2596,33 @@ fn instance_range(range: Range<usize>) -> Range<u32> {
     range.start as u32..range.end as u32
 }
 
+/// Kopermail: the display to give with a surface, only for an instance that was made
+/// without one (the warm up).
+#[cfg(not(target_family = "wasm"))]
+fn window_display<W: HasDisplayHandle>(
+    window: &W,
+    context: Option<&WgpuContext>,
+) -> anyhow::Result<Option<raw_window_handle::RawDisplayHandle>> {
+    if !context.is_some_and(|c| c.no_display) {
+        return Ok(None);
+    }
+    let display = window
+        .display_handle()
+        .map_err(|e| anyhow::anyhow!("Failed to get display handle: {e}"))?;
+    Ok(Some(display.as_raw()))
+}
+
 #[cfg(not(target_family = "wasm"))]
 fn create_surface(
     instance: &wgpu::Instance,
     raw_window_handle: raw_window_handle::RawWindowHandle,
+    raw_display_handle: Option<raw_window_handle::RawDisplayHandle>,
 ) -> anyhow::Result<wgpu::Surface<'static>> {
     unsafe {
         instance
             .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
                 // Fall back to the display handle already provided via InstanceDescriptor::display.
-                raw_display_handle: None,
+                raw_display_handle,
                 raw_window_handle,
             })
             .map_err(|e| anyhow::anyhow!("{e}"))

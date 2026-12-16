@@ -17,7 +17,7 @@ use gpui_kit::component::{h_flex, v_flex};
 
 use super::layout::{Block, More, STRIP_W};
 use super::view::time_label;
-use super::{HOUR, MoreOpen, fit};
+use super::{hour_h, MoreOpen, fit};
 use crate::state::Shell;
 use crate::theme::Palette;
 
@@ -27,11 +27,11 @@ const MORE_LIST_W: f32 = 280.;
 const MORE_LIST_MAX_H: f32 = 320.;
 
 fn top_of(min: f32) -> f32 {
-    min / 60. * HOUR
+    min / 60. * hour_h()
 }
 
 fn height_of(start: f32, end: f32) -> f32 {
-    ((end - start) / 60. * HOUR - 2.).max(14.)
+    ((end - start) / 60. * hour_h() - 2.).max(14.)
 }
 
 impl Shell {

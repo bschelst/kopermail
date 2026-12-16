@@ -5,7 +5,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2024"
-version = "0.4.131"
+version = "0.4.132"
 license = "GPL-3.0-only"
 repository = "https://github.com/bschelst/kopermail"
 publish = false
@@ -59,3 +59,6 @@ gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
 # the css engine of the new mail drawing: its ToCss derive wrote a bare Ok(())? that does
 # not infer once value-bag (log kv, through gpui) is in the build; the type is written out
 stylo_derive = { path = "vendor/stylo_derive" }
+# text shaping: remembers which fonts are variable in stead of opening all files again for
+# each family and weight
+cosmic-text = { path = "vendor/cosmic-text" }

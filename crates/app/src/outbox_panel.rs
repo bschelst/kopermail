@@ -486,7 +486,7 @@ pub(crate) fn panel_frame(
         .absolute()
         .right(px(12.))
         .bottom(px(34.))
-        .w(px(PANEL_W))
+        .w(crate::theme::spx(PANEL_W))
         .child(
             v_flex()
                 .id(ids.0)

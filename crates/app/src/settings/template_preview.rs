@@ -152,7 +152,7 @@ impl Shell {
                 .min_w_0()
                 .child(
                     div()
-                        .w(px(64.))
+                        .w(crate::theme::spx(64.))
                         .flex_none()
                         .text_color(p.muted)
                         .child(label),

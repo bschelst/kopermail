@@ -165,7 +165,7 @@ impl Shell {
         };
         out.extend((!text.is_empty()).then(|| {
             div()
-                .max_w(px(640.))
+                .max_w(crate::theme::spx(640.))
                 .truncate()
                 .text_color(color)
                 .child(text)
@@ -212,7 +212,7 @@ impl Shell {
         if !self.status_log.open || self.status_log.lines.is_empty() {
             return None;
         }
-        let fmt = self.settings.regional.time_format;
+        let fmt = self.settings.regional.day_and_time();
         let mut list = v_flex().gap_0p5().px_4().pt_1().pb_3();
         for l in self.status_log.lines.iter().rev() {
             // time, account, message in columns; a long message wraps under itself
@@ -224,14 +224,14 @@ impl Shell {
                     .text_sm()
                     .child(
                         div()
-                            .w(px(64.))
+                            .w(crate::theme::spx(64.))
                             .flex_none()
                             .text_color(p.muted)
                             .child(crate::views::list::short_date(l.at, fmt)),
                     )
                     .child(
                         div()
-                            .w(px(110.))
+                            .w(crate::theme::spx(110.))
                             .flex_none()
                             .truncate()
                             .text_color(p.muted)
@@ -248,7 +248,7 @@ impl Shell {
         }
         let body = div()
             .id("status-panel")
-            .w(px(PANEL_W))
+            .w(crate::theme::spx(PANEL_W))
             .max_h(px(PANEL_MAX_H))
             .overflow_y_scroll()
             .child(list)

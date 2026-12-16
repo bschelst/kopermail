@@ -83,6 +83,33 @@ pub fn parse_dates(bytes: &[u8]) -> HashMap<String, Dates> {
         .collect()
 }
 
+/// The dates that came with this build: offline and before the gallery is fetched the
+/// cards still show them.
+pub fn built_in(id: &str) -> Dates {
+    static OWN: std::sync::LazyLock<HashMap<String, Dates>> =
+        std::sync::LazyLock::new(|| parse_dates(include_bytes!("../../../themes/dates.json")));
+    OWN.get(id).cloned().unwrap_or_default()
+}
+
+impl Dates {
+    /// these, and what is missing from `other`
+    pub fn or(self, other: Dates) -> Dates {
+        Dates { released: self.released.or(other.released), updated: self.updated.or(other.updated) }
+    }
+
+    /// The lines on a card: ("Created", "15 Dec 2026") and ("Updated", ...).
+    pub fn lines(&self, style: settings::DateStyle) -> Vec<(&'static str, String)> {
+        let show = |d: &Option<String>| {
+            let day = chrono::NaiveDate::parse_from_str(d.as_deref()?, "%Y-%m-%d").ok()?;
+            Some(day.format(style.pattern()).to_string())
+        };
+        [("Created", show(&self.released)), ("Updated", show(&self.updated))]
+            .into_iter()
+            .filter_map(|(what, day)| Some((what, day?)))
+            .collect()
+    }
+}
+
 /// put the dates on the themes of the list
 pub fn with_dates(list: Vec<GalleryTheme>, dates: &HashMap<String, Dates>) -> Vec<GalleryTheme> {
     list.into_iter()
@@ -127,6 +154,21 @@ pub fn order<T>(items: &mut [T], sort: AddonSort, name: impl Fn(&T) -> String, d
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_card_shows_both_dates() {
+        let d = Dates { released: Some("2026-12-10".into()), updated: Some("2026-12-15".into()) };
+        assert_eq!(
+            d.lines(settings::DateStyle::Names),
+            [("Created", "10 Dec 2026".to_owned()), ("Updated", "15 Dec 2026".to_owned())]
+        );
+        assert_eq!(d.lines(settings::DateStyle::Numbers)[1].1, "15/12/2026");
+        // 31 february passes the number check, it is no day
+        let bad = Dates { released: Some("2026-02-31".into()), updated: None };
+        assert!(bad.lines(settings::DateStyle::Names).is_empty());
+        assert!(built_in("ballet-rose").released.is_some());
+        assert_eq!(built_in("not-ours"), Dates::default());
+    }
 
     #[test]
     fn only_real_dates() {

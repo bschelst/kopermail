@@ -111,7 +111,7 @@ pub(crate) fn person_row(
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(px(15.))
+                        .text_size(crate::theme::spx(15.))
                         .truncate()
                         .child(SharedString::from(name.to_owned())),
                 )
@@ -334,12 +334,12 @@ impl ComposeView {
             .flex_none()
             .items_center()
             .gap(px(4.))
-            .h(px(LINE_H))
+            .h(crate::theme::spx(LINE_H))
             .px(px(2.))
             .mr(px(3.))
             .rounded_sm()
             .cursor_pointer()
-            .text_size(px(TOKEN_TEXT))
+            .text_size(crate::theme::spx(TOKEN_TEXT))
             .when(selected, |d| d.bg(p.selected))
             // the ; right after the name, the space comes after it like outlook
             .child(
@@ -412,8 +412,8 @@ impl ComposeView {
             .flex_wrap()
             .items_center()
             .w_full()
-            .min_h(px(FIELD_H))
-            .max_h(px(LINE_H * MAX_LINES + 8.))
+            .min_h(crate::theme::spx(FIELD_H))
+            .max_h(crate::theme::spx(LINE_H * MAX_LINES + 8.))
             .overflow_y_scroll()
             .py(px(4.))
             // a token has 2 px padding, the input 8: the names start where the subject
@@ -426,11 +426,11 @@ impl ComposeView {
         wrap.child(
             div()
                 .flex_1()
-                .min_w(px(120.))
-                .h(px(LINE_H))
+                .min_w(crate::theme::spx(120.))
+                .h(crate::theme::spx(LINE_H))
                 .flex()
                 .items_center()
-                .text_size(px(TOKEN_TEXT))
+                .text_size(crate::theme::spx(TOKEN_TEXT))
                 // the padding of the input is no extra gap after a name
                 .when(!self.recips.list(f).is_empty(), |d| d.ml(px(-TOKEN_INSET)))
                 .child(Input::new(&st).appearance(false).small()),
@@ -474,8 +474,8 @@ impl ComposeView {
             .label(field_label(f))
             .small()
             .outline()
-            .w(px(BOOK_W))
-            .h(px(BOOK_H))
+            .w(crate::theme::spx(BOOK_W))
+            .h(crate::theme::spx(BOOK_H))
             // not in the Tab order, Tab hops between the fields like outlook
             .tab_stop(false)
             .tooltip("Pick people from your contacts")
@@ -573,8 +573,8 @@ impl ComposeView {
         div()
             .relative()
             .flex_none()
-            .w(px(SEND_W))
-            .h(px(SEND_H))
+            .w(crate::theme::spx(SEND_W))
+            .h(crate::theme::spx(SEND_H))
             .child(
                 v_flex()
                     .id("send-big")
@@ -598,11 +598,11 @@ impl ComposeView {
                             .gap_0p5()
                             .items_center()
                             .text_color(p.accent)
-                            .child(div().text_size(px(16.)).child(IconName::Clock))
+                            .child(div().text_size(crate::theme::spx(16.)).child(IconName::Clock))
                             .child(div().text_xs().child(w))
                             .into_any_element(),
                         None => div()
-                            .text_size(px(20.))
+                            .text_size(crate::theme::spx(20.))
                             .child(IconName::Send)
                             .into_any_element(),
                     })
@@ -654,7 +654,7 @@ impl ComposeView {
                     .py(px(3.))
                     .child(
                         div()
-                            .w(px(BOOK_W))
+                            .w(crate::theme::spx(BOOK_W))
                             .flex_none()
                             .text_sm()
                             .text_color(p.muted)
@@ -694,7 +694,7 @@ impl ComposeView {
             .py(px(4.))
             .child(
                 div()
-                    .w(px(BOOK_W))
+                    .w(crate::theme::spx(BOOK_W))
                     .flex_none()
                     .text_sm()
                     .text_color(p.muted)
@@ -705,7 +705,7 @@ impl ComposeView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(TOKEN_TEXT))
+                    .text_size(crate::theme::spx(TOKEN_TEXT))
                     .child(Input::new(&self.subject).appearance(false).small()),
             )
             .children(
@@ -728,7 +728,7 @@ impl ComposeView {
 fn sending_plane() -> AnyElement {
     use gpui::{Animation, AnimationExt as _};
     div()
-        .text_size(px(20.))
+        .text_size(crate::theme::spx(20.))
         .child(IconName::Send)
         .with_animation(
             "send-busy",

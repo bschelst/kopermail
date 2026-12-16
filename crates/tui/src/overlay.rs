@@ -13,7 +13,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, List, ListItem, ListState, Paragraph, Wrap};
 
-use crate::app::{App, Overlay, Search};
+use crate::app::{App, Overlay, Search, Then};
 use crate::text;
 use crate::ui::{ACCENT, DIM, Hint, SELECTED, STRONG, centered, pane};
 
@@ -57,6 +57,7 @@ const HELP: &[(&str, &str)] = &[
     ("H O", "html or plain text, the mail in the browser"),
     ("i", "AI: summary, draft reply, actions, translate, a question"),
     ("K P T", "calendar (v week, day, list), contacts, To Do"),
+    ("C Y X M", "in the calendar: all calendars, accept, decline or maybe for a whole series"),
     ("w", "gateways"),
     ("m", "mouse on or off: a click opens a link, a mail or a event"),
     (".", "more keys at the bottom"),
@@ -169,10 +170,12 @@ impl App {
                 None
             }
             Overlay::Ask { then, .. } => {
-                if code == KeyCode::Char('y') {
-                    self.delete_confirmed(then);
-                } else {
-                    self.status = "kept".into();
+                match (code, then) {
+                    (KeyCode::Char('y'), then) => self.delete_confirmed(then),
+                    (KeyCode::Char('s'), Then::DeleteEvent(r)) if r.series.is_some() => {
+                        self.delete_confirmed(Then::DeleteEvent(r.whole()));
+                    }
+                    _ => self.status = "kept".into(),
                 }
                 // what y did can open a next box (the AI after its yes)
                 self.overlay.take()
@@ -326,9 +329,13 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         Some(Overlay::Book(_)) => book(f, app, area),
         Some(Overlay::Ai) => crate::assist::draw(f, app, area),
         Some(Overlay::Event { .. }) => crate::cal::draw_event(f, app, area),
-        Some(Overlay::Ask { question, .. }) => {
+        Some(Overlay::Ask { question, then }) => {
             let lines = vec![Line::raw(question.clone())];
-            app.areas.box_keys = boxed(f, area, "sure?", lines, 70, YES_NO);
+            let keys = match then {
+                Then::DeleteEvent(r) if r.series.is_some() => SERIES_KEYS,
+                _ => YES_NO,
+            };
+            app.areas.box_keys = boxed(f, area, "sure?", lines, 70, keys);
         }
         Some(Overlay::Input { text, .. }) => {
             let line = Line::from(vec![
@@ -388,6 +395,13 @@ fn boxed(f: &mut Frame, area: Rect, title: &str, lines: Vec<Line>, w: u16, keys:
     let bar = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
     crate::ui::keys(f, bar, keys, 0).0
 }
+
+/// the keys when the event to delete repeats
+const SERIES_KEYS: &[Hint] = &[
+    ("y", "only this one", Some(KeyCode::Char('y'))),
+    ("s", "the whole series", Some(KeyCode::Char('s'))),
+    ("n", "no, keep it", Some(KeyCode::Char('n'))),
+];
 
 /// the keys of a yes or no question
 const YES_NO: &[Hint] = &[("y", "yes", Some(KeyCode::Char('y'))), ("n", "no, keep it", Some(KeyCode::Char('n')))];

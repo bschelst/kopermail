@@ -304,8 +304,9 @@ const SETTINGS_GRIP_W: f32 = 200.;
 /// The sizes follow the card in `settings_overlay` (90% wide up to 1280, 88% high).
 fn clamp_settings_shift((x, y): (f32, f32), (win_w, win_h): (f32, f32)) -> (f32, f32) {
     const KEEP: f32 = 120.;
-    let area_h = (win_h - crate::views::shell::TOP_BAR_H).max(0.);
-    let card_w = (win_w * 0.9).min(1280.);
+    let scale = crate::theme::text_scale();
+    let area_h = (win_h - crate::views::shell::TOP_BAR_H * scale).max(0.);
+    let card_w = (win_w * 0.9).min(1280. * scale);
     let card_h = area_h * 0.88;
     let free_x = (win_w - card_w) / 2.;
     let free_y = (area_h - card_h) / 2.;
@@ -321,7 +322,7 @@ impl Shell {
             .id("settings-nav")
             .flex()
             .flex_col()
-            .w(px(230.))
+            .w_full()
             .h_full()
             .overflow_y_scroll()
             .track_scroll(&self.settings_nav_scroll)
@@ -404,7 +405,7 @@ impl Shell {
                         .items_center()
                         .gap_2()
                         .child(div().flex_none().child(s.icon()))
-                        .child(s.label()),
+                        .child(div().min_w_0().child(s.label())),
                 );
             }
         }
@@ -456,7 +457,7 @@ impl Shell {
                         .items_center()
                         .gap_2()
                         .child(div().flex_none().child(s.icon()))
-                        .child(s.label()),
+                        .child(div().min_w_0().child(s.label())),
                 );
             }
         }
@@ -539,7 +540,9 @@ impl Shell {
         let nav = div()
             .relative()
             .flex_none()
-            .w(px(230.))
+            .w(crate::theme::spx(230.))
+            // big text in a small window: the page keeps the most room, long names wrap
+            .max_w(gpui::relative(0.38))
             .h_full()
             .child(nav)
             .child(fade)
@@ -556,7 +559,7 @@ impl Shell {
                 .px_12()
                 .py_10()
                 // the whole width up to a readable line length, the same on every page
-                .child(page.w_full().max_w(px(PAGE_MAX_W))),
+                .child(page.w_full().max_w(crate::theme::spx(PAGE_MAX_W))),
         )
     }
 
@@ -648,7 +651,7 @@ impl Shell {
                 .absolute()
                 // the top bar stays free: it is the title bar of the window too, its
                 // buttons and the drag must keep working
-                .top(px(crate::views::shell::TOP_BAR_H))
+                .top(crate::theme::spx(crate::views::shell::TOP_BAR_H))
                 .left_0()
                 .right_0()
                 .bottom_0()
@@ -673,7 +676,7 @@ impl Shell {
                         .left(px(sx))
                         .top(px(sy))
                         .w(gpui::relative(0.9))
-                        .max_w(px(1280.))
+                        .max_w(crate::theme::spx(1280.))
                         .h(gpui::relative(0.88))
                         .flex()
                         .bg(card)
@@ -737,7 +740,7 @@ impl Shell {
                                         cx.stop_propagation();
                                     }),
                                 )
-                                .child(div().w(px(40.)).h(px(4.)).rounded_full().bg(grip)),
+                                .child(div().w(crate::theme::spx(40.)).h(px(4.)).rounded_full().bg(grip)),
                         )
                         .child(
                             div().absolute().top_3().right_3().child(

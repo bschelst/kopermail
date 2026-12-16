@@ -15,7 +15,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use mail::calendar::NewEvent;
 use mail::recurrence::{Recurrence, Repeat};
-use settings::{DateStyle, TimeFormat, WeekStart};
+use settings::{TimeFormat, WeekStart};
 
 use crate::state::Shell;
 
@@ -99,14 +99,6 @@ pub fn parse_time(s: &str) -> Option<NaiveTime> {
         .or_else(|_| NaiveTime::parse_from_str(s, "%H%M"))
         .or_else(|_| NaiveTime::parse_from_str(&s.to_ascii_uppercase(), "%I:%M %p"))
         .ok()
-}
-
-/// How the day picker shows the day: "29 Nov 2026" or "29/11/2026".
-fn day_format(style: DateStyle) -> &'static str {
-    match style {
-        DateStyle::Names => "%-d %b %Y",
-        DateStyle::Numbers => "%d/%m/%Y",
-    }
 }
 
 fn local_unix(day: NaiveDate, t: NaiveTime) -> Option<i64> {
@@ -214,7 +206,7 @@ impl Shell {
         subject.update(cx, |s, cx| s.focus(window, cx));
         let day_pick = cx.new(|cx| {
             let mut s = DatePickerState::new(window, cx)
-                .date_format(day_format(style))
+                .date_format(style.pattern())
                 .first_day_of_week(first);
             s.set_date(day, window, cx);
             s
@@ -270,7 +262,7 @@ impl Shell {
         let length = (end - start).num_minutes().rem_euclid(24 * 60).max(30);
         let until = cx.new(|cx| {
             DatePickerState::new(window, cx)
-                .date_format(day_format(style))
+                .date_format(style.pattern())
                 .first_day_of_week(first)
         });
         self.cal.form = Some(EventForm {
@@ -484,6 +476,15 @@ impl Shell {
             attendees,
             online_meeting: f.teams && self.teams_allowed(&f.editing_cal),
             reminder_minutes: Some(15),
+            // the form does not show these, a change may not wipe them
+            keep_reminder: f.editing.is_some(),
+            keep_labels: f.editing.is_some(),
+            show_as: f
+                .editing
+                .as_ref()
+                .and_then(|id| self.cal.all.iter().find(|e| &e.id == id))
+                .map(|e| e.show_as)
+                .unwrap_or_default(),
             recurrence,
             ..NewEvent::default()
         })

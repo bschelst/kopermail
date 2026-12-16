@@ -198,7 +198,7 @@ impl ComposeView {
         let panel = v_flex()
             .id("contact-card")
             .occlude()
-            .w(px(CARD_W))
+            .w(crate::theme::spx(CARD_W))
             .min_h(px(CARD_MIN_H))
             .max_h(px(620.))
             .overflow_y_scroll()

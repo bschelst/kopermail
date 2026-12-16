@@ -338,7 +338,7 @@ impl Shell {
                     .child(
                         h_flex()
                             .id(("acct-name", i))
-                            .w(px(NAME_W))
+                            .w(crate::theme::spx(NAME_W))
                             .flex_shrink_1()
                             .min_w(px(COL_MIN))
                             .gap_2()
@@ -362,11 +362,11 @@ impl Shell {
                             }),
                     )
                     // the button right after the name, the user looks there first
-                    .child(div().flex_none().w(px(ACTION_W)).child(action))
+                    .child(div().flex_none().w(crate::theme::spx(ACTION_W)).child(action))
                     .when(addr_col, |row| row.child(
                         div()
                             .id(("acct-addr", i))
-                            .w(px(ADDR_W))
+                            .w(crate::theme::spx(ADDR_W))
                             .flex_shrink_1()
                             .min_w(px(COL_MIN))
                             .truncate()
@@ -379,7 +379,7 @@ impl Shell {
                     .child(
                         div()
                             .id(("acct-state", i))
-                            .w(px(STATE_W))
+                            .w(crate::theme::spx(STATE_W))
                             .flex_shrink_1()
                             .min_w(px(COL_MIN))
                             .truncate()

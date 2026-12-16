@@ -51,7 +51,7 @@ pub const TAB_ROW_H: f32 = 40.;
 pub fn tabs(p: &Palette) -> Div {
     h_flex()
         .flex_none()
-        .h(gpui::px(TAB_ROW_H))
+        .h(crate::theme::spx(TAB_ROW_H))
         .items_center()
         .gap_1()
         .px_2()
@@ -91,6 +91,8 @@ thread_local! {
     /// the ribbon labels as the font draws them: (label, small text) to px
     static TEXT_W: std::cell::RefCell<std::collections::HashMap<(String, bool), f32>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
+    /// the rem the widths were measured with
+    static TEXT_REM: std::cell::Cell<f32> = const { std::cell::Cell::new(0.) };
 }
 
 /// Measure the labels with the font of the window, once per label (the window draws
@@ -99,6 +101,10 @@ pub fn measure_labels(window: &gpui::Window, labels: &[&str]) {
     let style = window.text_style();
     let font = style.font();
     let rem = window.rem_size();
+    // an other text size: the old widths are wrong
+    if TEXT_REM.with(|r| r.replace(f32::from(rem))) != f32::from(rem) {
+        TEXT_W.with(|c| c.borrow_mut().clear());
+    }
     TEXT_W.with(|cache| {
         let mut cache = cache.borrow_mut();
         for xs in [true, false] {
@@ -137,24 +143,27 @@ fn text_w(label: &str, xs: bool) -> f32 {
 
 /// Width of a small ribbon button: padding, icon, gap, label (or not), the caret.
 pub fn est_button(label: &str, caret: bool, labeled: bool) -> f32 {
+    let scale = crate::theme::text_scale();
     let base = if labeled {
         // px_2 both sides, the 16 px icon and the 4 px gap
-        16. + 16. + 4. + text_w(label, false)
+        (16. + 16. + 4.) * scale + text_w(label, false)
     } else {
-        28.
+        28. * scale
     };
-    base + if caret { 14. } else { 0. }
+    base + if caret { 14. * scale } else { 0. }
 }
 
 /// Width of a big button: the wider of icon and its name under it.
 pub fn est_large(label: &str, caret: bool) -> f32 {
-    16. + text_w(label, true).max(28.) + if caret { 14. } else { 0. }
+    let scale = crate::theme::text_scale();
+    16. * scale + text_w(label, true).max(28.) + if caret { 14. * scale } else { 0. }
 }
 
 /// A group: its buttons side by side, the gaps and the line after it.
 pub fn est_group(buttons: &[f32]) -> f32 {
+    let scale = crate::theme::text_scale();
     let gaps = 4. * buttons.len().saturating_sub(1) as f32;
-    buttons.iter().sum::<f32>() + gaps + 14.
+    buttons.iter().sum::<f32>() + (gaps + 14.) * scale
 }
 
 /// How many groups from the left fit in `avail`, the rest goes in the "..." menu.
@@ -307,7 +316,7 @@ pub fn sized(
 pub fn large(id: impl Into<ElementId>, icon: IconName, label: impl Into<SharedString>) -> Button {
     let label: SharedString = label.into();
     let tip = crate::tips::tip(&label);
-    let b = Button::new(id).ghost().h(gpui::px(64.)).px_2().child(
+    let b = Button::new(id).ghost().h(crate::theme::spx(64.)).px_2().child(
         v_flex()
             .items_center()
             .gap_1()
@@ -325,7 +334,7 @@ pub fn big_strip(p: &Palette) -> Div {
     h_flex()
         // every tab the same height: the Message tab of a new mail has only two rows of
         // small buttons and was 12 px lower, the mail jumped by switching to Insert
-        .min_h(gpui::px(BIG_STRIP_H))
+        .min_h(crate::theme::spx(BIG_STRIP_H))
         .overflow_hidden()
         .mx_2()
         .my_1p5()

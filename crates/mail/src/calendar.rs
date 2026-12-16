@@ -587,6 +587,11 @@ pub struct NewEvent {
     /// a teams meeting
     pub online_meeting: bool,
     pub reminder_minutes: Option<u32>,
+    /// on update: the reminder on the server stays, reminder_minutes is not sent
+    pub keep_reminder: bool,
+    /// on update: the categories and busy / free on the server stay, for a form that
+    /// does not show them
+    pub keep_labels: bool,
     pub show_as: ShowAs,
     pub categories: Vec<String>,
     /// only for create, an event does not move calendars on update
@@ -684,6 +689,19 @@ fn event_json_in(e: &NewEvent, local: bool) -> Result<Value> {
         && let Some(o) = v.as_object_mut()
     {
         o.remove("Body");
+    }
+    if let Some(o) = v.as_object_mut() {
+        if e.keep_reminder {
+            o.remove("IsReminderOn");
+            o.remove("ReminderMinutesBeforeStart");
+        }
+        if e.keep_labels {
+            o.remove("Categories");
+        }
+        // unknown is only for reading, the server does not take it
+        if e.keep_labels || e.show_as == ShowAs::Unknown {
+            o.remove("ShowAs");
+        }
     }
     if e.online_meeting {
         v["OnlineMeetingProvider"] = json!("TeamsForBusiness");
@@ -804,6 +822,22 @@ mod tests {
     use super::*;
     use crate::actions::tests::block_on;
     use crate::testkit::Routes;
+
+    #[test]
+    fn a_change_does_not_wipe_what_the_form_does_not_show() {
+        let e = NewEvent {
+            subject: "Plan".into(),
+            start: 1_700_000_000,
+            end: 1_700_003_600,
+            ..NewEvent::default()
+        };
+        let v = event_json(&e).unwrap();
+        assert!(v.get("IsReminderOn").is_some() && v.get("ShowAs").is_some() && v.get("Categories").is_some());
+        let v = event_json(&NewEvent { keep_reminder: true, keep_labels: true, reminder_minutes: Some(15), ..e }).unwrap();
+        for k in ["IsReminderOn", "ReminderMinutesBeforeStart", "ShowAs", "Categories"] {
+            assert!(v.get(k).is_none(), "{k} is sent");
+        }
+    }
 
     fn fixture() -> Value {
         json!({

@@ -43,7 +43,7 @@ impl Shell {
                 .child(
                     div()
                         .flex_1()
-                        .min_w(gpui::px(160.))
+                        .min_w(crate::theme::spx(160.))
                         .text_color(p.muted)
                         .child(text),
                 )

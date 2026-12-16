@@ -153,7 +153,7 @@ impl Shell {
                 Button::new("pst-cancel")
                     .outline()
                     .label(if running { "Stop" } else if job.is_some() { "Close" } else { "Cancel" })
-                    .min_w(px(96.))
+                    .min_w(crate::theme::spx(96.))
                     .on_click(cx.listener(|this, _, _, cx| this.pst_dialog_cancel(cx))),
             )
             .when(job.is_none(), |f| {
@@ -161,14 +161,14 @@ impl Shell {
                     Button::new("pst-go")
                         .label(go_label)
                         .primary()
-                        .min_w(px(96.))
+                        .min_w(crate::theme::spx(96.))
                         .disabled(d.picked.is_empty())
                         .on_click(cx.listener(|this, _, _, cx| this.pst_dialog_go(cx))),
                 )
             });
         let card = v_flex()
             .id("pst-card")
-            .w(px(CARD_W))
+            .w(crate::theme::spx(CARD_W))
             .overflow_hidden()
             .bg(p.surface)
             .border_1()

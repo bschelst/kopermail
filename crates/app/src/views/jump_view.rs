@@ -232,7 +232,7 @@ impl Shell {
             return;
         };
         let src = self.jump_sources(o);
-        let fmt = self.settings.regional.time_format;
+        let fmt = self.settings.regional.day_and_time();
         let when = move |t: i64| crate::views::list::short_date(t, fmt);
         let can_offline =
             !self.demo && matches!(self.session, outlook_core::SessionState::Ready { .. });

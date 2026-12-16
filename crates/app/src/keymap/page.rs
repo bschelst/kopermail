@@ -210,7 +210,7 @@ impl Shell {
             .items_center()
             .pb_2()
             .children(ui_state.search.as_ref().map(|s| {
-                div().w(px(300.)).child(
+                div().w(crate::theme::spx(300.)).child(
                     Input::new(s)
                         .small()
                         .prefix(gpui_kit::assets::IconName::Search)
@@ -393,12 +393,12 @@ impl Shell {
                     .child(div().text_color(p.text).child(c.label))
                     .when(changed, |d| d.child(div().text_xs().text_color(p.accent).child("changed"))),
             )
-            .child(div().w(px(230.)).child(caps))
+            .child(div().w(crate::theme::spx(230.)).child(caps))
             // a fixed place for the buttons, a Reset that comes may not move Change.
             // Change sits at the right edge like the other settings rows
             .child(
                 gpui_kit::component::h_flex()
-                    .w(px(150.))
+                    .w(crate::theme::spx(150.))
                     .gap_2()
                     .justify_end()
                     .child(reset)

@@ -207,7 +207,7 @@ impl Shell {
                         })
                         .child(
                             div()
-                                .max_w(gpui::px(CHIP_NAME_W))
+                                .max_w(crate::theme::spx(CHIP_NAME_W))
                                 .truncate()
                                 .text_color(p.text)
                                 .child(chip_name(&w.name, &w.address)),

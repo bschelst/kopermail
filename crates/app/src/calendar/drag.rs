@@ -20,13 +20,16 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use mail::calendar::Event;
 
 use super::local_midnight;
-use super::view::HOUR;
+use super::view::hour_h;
 use crate::state::Shell;
 use crate::theme::Palette;
 
 /// half hours in a day
 pub const SLOTS: u8 = 48;
-const SLOT_H: f32 = HOUR / 2.;
+
+fn slot_h() -> f32 {
+    hour_h() / 2.
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drag {
@@ -390,8 +393,8 @@ impl Shell {
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top(px(f32::from(slot) * SLOT_H))
-                    .h(px(SLOT_H))
+                    .top(px(f32::from(slot) * slot_h()))
+                    .h(px(slot_h()))
                     .when(on, |d| d.bg(selected))
                     .hover(move |s| if on { s } else { s.bg(hover) })
                     .on_mouse_down(
@@ -479,8 +482,8 @@ impl Shell {
         if let Some((start, end)) = d.moved().filter(|_| d.locked.is_none()) {
             let midnight = local_midnight(day);
             if start >= midnight && start < midnight + 24 * 3600 {
-                let top = (start - midnight) as f32 / 3600. * HOUR;
-                let h = ((end - start) as f32 / 3600. * HOUR).min(HOUR * 24. - top);
+                let top = (start - midnight) as f32 / 3600. * hour_h();
+                let h = ((end - start) as f32 / 3600. * hour_h()).min(hour_h() * 24. - top);
                 layer = layer.child(
                     div()
                         .absolute()
@@ -507,8 +510,8 @@ impl Shell {
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top(px(f32::from(slot) * SLOT_H))
-                    .h(px(SLOT_H))
+                    .top(px(f32::from(slot) * slot_h()))
+                    .h(px(slot_h()))
                     .cursor(cursor)
                     .on_mouse_move(cx.listener(move |this, ev: &gpui::MouseMoveEvent, _, cx| {
                         let pressed = ev.pressed_button == Some(MouseButton::Left);

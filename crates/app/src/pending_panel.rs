@@ -215,7 +215,7 @@ pub(crate) fn panel(
     let more = rows.len().saturating_sub(MAX_ROWS);
     let (all, none) = (shell.clone(), shell.clone());
     v_flex()
-        .w(px(PANEL_W))
+        .w(crate::theme::spx(PANEL_W))
         .gap_2()
         .child(
             div()

@@ -54,10 +54,13 @@ pub(crate) fn browser_command(exe: &Path, pipe_fds: &[i32], grants: &[&Path]) ->
     command
 }
 
-/// `run --die-with-parent --filesystem=<grant>.. <app>`. A grant with a ':' would be
+/// `run --die-with-parent --no-documents-portal --filesystem=<grant>.. <app>`. A grant with a ':' would be
 /// read as a mode by flatpak, that one is left out (the browser then fails on it).
 fn flatpak_run_args(app: &str, grants: &[&Path]) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec!["run".into(), "--die-with-parent".into()];
+    // we never share a document with it, and when the mount of that portal is gone (an
+    // other session took it down) flatpak refuses to start: no mail was drawn anymore
+    args.push("--no-documents-portal".into());
     for g in grants {
         if g.as_os_str().to_string_lossy().contains(':') {
             continue;
@@ -154,7 +157,7 @@ mod tests {
         let args: Vec<_> = cmd.as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(
             args,
-            ["run", "--die-with-parent", "--filesystem=/home/u/.local/share/k/p", "com.vivaldi.Vivaldi"]
+            ["run", "--die-with-parent", "--no-documents-portal", "--filesystem=/home/u/.local/share/k/p", "com.vivaldi.Vivaldi"]
         );
         // a ':' would be a mode for flatpak, that grant is skipped
         let odd = browser_command(exe, &[], &[Path::new("/tmp/a:b")]);

@@ -242,9 +242,10 @@ impl Shell {
         if d.native.is_some() || d.side.started.swap(true, Ordering::Relaxed) {
             return;
         }
-        let (d, width) = (d.clone(), d.asked);
+        let (d, width) = (d.clone(), crate::mail_zoom::css_width(d.asked, d.zoom));
         self.rt.spawn_blocking(move || match htmldraw::layout(&page, width) {
-            Ok(p) => {
+            Ok(mut p) => {
+                crate::mail_zoom::scale_items(&mut p.items, d.zoom);
                 let pictures = p
                     .pictures
                     .into_iter()

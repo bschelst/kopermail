@@ -693,7 +693,7 @@ impl MailWindow {
                         .flex_wrap()
                         .items_center()
                         .text_sm()
-                        .child(div().flex_1().min_w(px(160.)).text_color(p.muted).child(
+                        .child(div().flex_1().min_w(crate::theme::spx(160.)).text_color(p.muted).child(
                             "Pictures from the internet are blocked to protect your privacy.",
                         ))
                         .child(

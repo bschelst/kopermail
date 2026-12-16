@@ -135,12 +135,8 @@ fn month_name(t: &NaiveDateTime, lang: Lang) -> &'static str {
 }
 
 /// A date as the regional setting has it: "1 Dec 2026" or "01/12/2026".
-pub fn date(t: &NaiveDateTime, numbers: bool) -> String {
-    if numbers {
-        t.format("%d/%m/%Y").to_string()
-    } else {
-        t.format("%-d %b %Y").to_string()
-    }
+pub fn date(t: &NaiveDateTime, style: settings::DateStyle) -> String {
+    t.format(style.pattern()).to_string()
 }
 
 /// A time as the regional setting has it: "14:05" or "2:05 PM".
@@ -318,8 +314,8 @@ mod tests {
     #[test]
     fn dates_and_times() {
         let t = at(14, 5);
-        assert_eq!(date(&t, false), "5 Mar 2026");
-        assert_eq!(date(&t, true), "05/03/2026");
+        assert_eq!(date(&t, settings::DateStyle::Names), "5 Mar 2026");
+        assert_eq!(date(&t, settings::DateStyle::Numbers), "05/03/2026");
         assert_eq!(time(&t, false), "14:05");
         assert_eq!(time(&t, true), "2:05 PM");
         assert_eq!(date_format(&t, "dd-MM-yyyy", Lang::En), "05-03-2026");

@@ -192,7 +192,7 @@ impl Shell {
         if g.hits.is_empty() && !(focused && ai_row.is_some()) {
             return None;
         }
-        let fmt = self.settings.regional.time_format;
+        let fmt = self.settings.regional.day_and_time();
         let hover = p.raised;
         let mut list = v_flex().py_1();
         let mut last_kind = "";
@@ -248,7 +248,7 @@ impl Shell {
                     .child(
                         div()
                             .flex_none()
-                            .max_w(px(180.))
+                            .max_w(crate::theme::spx(180.))
                             .truncate()
                             .text_xs()
                             .text_color(p.muted)
@@ -258,7 +258,7 @@ impl Shell {
         }
         let found = !g.hits.is_empty();
         let panel = v_flex()
-            .w(px(520.))
+            .w(crate::theme::spx(520.))
             .bg(p.surface)
             .border_1()
             .border_color(p.border)
@@ -303,7 +303,7 @@ impl Shell {
         Some(
             div()
                 .absolute()
-                .top(px(crate::views::shell::TOP_BAR_H))
+                .top(crate::theme::spx(crate::views::shell::TOP_BAR_H))
                 .left_0()
                 .right_0()
                 .flex()

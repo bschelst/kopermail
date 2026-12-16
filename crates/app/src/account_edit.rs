@@ -470,7 +470,7 @@ impl Shell {
         Button::new("acct-edit-owner")
             .outline()
             .small()
-            .max_w(px(320.))
+            .max_w(crate::theme::spx(320.))
             .label(self.account_name(owner))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
@@ -502,7 +502,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(div().w(px(130.)).flex_none().text_sm().text_color(p.muted).child(label))
+                .child(div().w(crate::theme::spx(130.)).flex_none().text_sm().text_color(p.muted).child(label))
                 .child(div().flex_1().min_w_0().child(e))
         };
         let input = |e: &Entity<InputState>| Input::new(e).small().into_any_element();

@@ -214,7 +214,7 @@ impl Shell {
         let view = self.mailbox_storage.view;
         let (rows, total) = table_rows(&u.folders, &filter, view);
         let filter_box = h_flex().pb_2().child(
-            div().w(px(260.)).child(
+            div().w(crate::theme::spx(260.)).child(
                 Input::new(&self.storage_filter)
                     .small()
                     .prefix(div().text_color(p.muted).child(IconName::Search))
@@ -279,7 +279,7 @@ impl Shell {
                                 .child(
                                     div()
                                         .flex_none()
-                                        .max_w(px(320.))
+                                        .max_w(crate::theme::spx(320.))
                                         .truncate()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(p.text)

@@ -31,6 +31,8 @@ const SWATCH: f32 = 14.;
 /// name, author and two lines of text: the same on every card, so the rows under it line up
 const DETAILS_H: f32 = 92.;
 const LINE_H: f32 = 20.;
+/// "Created" and "Updated", so the days stand under each other
+const DATE_LABEL_W: f32 = 56.;
 
 /// cards on one page: two full rows on the widest page
 const PER_PAGE: usize = 6;
@@ -139,7 +141,7 @@ fn card(id: String, p: &Palette) -> gpui::Stateful<Div> {
     let hover = p.accent.opacity(0.55);
     div()
         .id(gpui::SharedString::from(id))
-        .w(px(CARD_W))
+        .w(crate::theme::spx(CARD_W))
         .flex()
         .flex_col()
         .rounded_md()
@@ -153,7 +155,7 @@ fn card(id: String, p: &Palette) -> gpui::Stateful<Div> {
 /// Name, author and what it is, the same on every card.
 fn details(name: &str, author: Option<&str>, about: Option<String>, p: &Palette) -> Div {
     v_flex()
-        .h(px(DETAILS_H))
+        .h(crate::theme::spx(DETAILS_H))
         .overflow_hidden()
         .gap_1()
         .child(
@@ -172,16 +174,38 @@ fn details(name: &str, author: Option<&str>, about: Option<String>, p: &Palette)
             d.child(
                 div()
                     .text_sm()
-                    .line_height(px(LINE_H))
+                    .line_height(crate::theme::spx(LINE_H))
                     .text_color(p.muted)
-                    .max_h(px(LINE_H * 2.))
+                    .max_h(crate::theme::spx(LINE_H * 2.))
                     .overflow_hidden()
                     .child(a),
             )
         })
 }
 
+/// When the theme came out and when it was changed last.
+fn date_rows(lines: Vec<(&'static str, String)>, p: &Palette) -> Div {
+    let rows = v_flex().gap(px(2.)).text_xs().text_color(p.muted);
+    if lines.is_empty() {
+        return rows.child("From a file, no dates known");
+    }
+    rows.children(lines.into_iter().map(|(what, day)| {
+        h_flex().child(div().w(crate::theme::spx(DATE_LABEL_W)).flex_none().child(what)).child(div().text_color(p.text).child(day))
+    }))
+}
+
 impl Shell {
+    /// The dates of a theme: from the gallery, else the ones that came with this build.
+    fn dates_of(&self, id: &str) -> crate::theme_dates::Dates {
+        self.themes
+            .gallery
+            .iter()
+            .find(|g| g.id == id)
+            .map(|g| crate::theme_dates::Dates { released: g.released.clone(), updated: g.updated.clone() })
+            .unwrap_or_default()
+            .or(crate::theme_dates::built_in(id))
+    }
+
     /// The page opens: the folder is read again (a theme copied in by hand shows up).
     pub(super) fn open_addons(&mut self, cx: &mut Context<Self>) {
         self.reload_themes(cx);
@@ -244,7 +268,7 @@ impl Shell {
             .child(div().flex_1().child(ui::heading("Add-ons", p)))
             .child(add)
             .child(folder);
-        let intro = div().max_w(px(640.)).text_sm().text_color(p.muted).child(
+        let intro = div().max_w(crate::theme::spx(640.)).text_sm().text_color(p.muted).child(
             "Add-ons change how Kopermail looks and works, and hold no code that runs. For now \
              they are themes: the colours and pictures of each part of the window. Every colour \
              is checked so text stays readable, and every picture is made new before it is \
@@ -316,10 +340,11 @@ impl Shell {
             .pb_4()
             .items_center()
             .gap_3()
+            .when(crate::theme::text_scale() > 1.2, |r| r.flex_wrap())
             .child(tabs)
             .child(div().flex_1())
             .child(self.sort_button(cx))
-            .child(div().w(px(260.)).child(Input::new(&self.addon_filter).small().prefix(
+            .child(div().w(crate::theme::spx(260.)).flex_none().child(Input::new(&self.addon_filter).small().prefix(
                 gpui_kit::component::Icon::new(IconName::Search).small().text_color(p.muted),
             )))
     }
@@ -373,18 +398,11 @@ impl Shell {
             .collect();
         // an installed theme has the dates of the gallery theme with the same id, one
         // from a file has none and goes last on a date sort
-        let gallery = &self.themes.gallery;
         crate::theme_dates::order(
             &mut themes,
             self.themes.sort,
             |t| t.name.clone(),
-            |t| {
-                gallery
-                    .iter()
-                    .find(|g| g.id == t.id)
-                    .map(|g| crate::theme_dates::Dates { released: g.released.clone(), updated: g.updated.clone() })
-                    .unwrap_or_default()
-            },
+            |t| self.dates_of(&t.id),
         );
         // the built in default stays the first card
         default.into_iter().chain(themes.into_iter().map(Some)).collect()
@@ -397,10 +415,7 @@ impl Shell {
             .iter()
             .filter(|t| fits(q, &[&t.name, &t.author, &t.description, &t.id]))
             .collect();
-        crate::theme_dates::order(&mut list, self.themes.sort, |t| t.name.clone(), |t| crate::theme_dates::Dates {
-            released: t.released.clone(),
-            updated: t.updated.clone(),
-        });
+        crate::theme_dates::order(&mut list, self.themes.sort, |t| t.name.clone(), |t| self.dates_of(&t.id));
         list
     }
 
@@ -467,6 +482,10 @@ impl Shell {
                         p,
                     ))
                     .child(h_flex().gap_2().child(kind_chip(p)).child(chip("Built in", p)))
+                    .child(div().text_xs().text_color(p.muted).child(concat!(
+                        "Comes with Kopermail ",
+                        env!("CARGO_PKG_VERSION")
+                    )))
                     .child(div().flex_1())
                     .child(h_flex().justify_end().child(action)),
             )
@@ -503,6 +522,7 @@ impl Shell {
                             .child(div().flex_1())
                             .child(chip(if t.dark { "Dark" } else { "Light" }, p)),
                     )
+                    .child(date_rows(self.dates_of(&t.id).lines(self.settings.regional.date_style), p))
                     .child(div().flex_1())
                     .child(
                         h_flex()
@@ -565,6 +585,7 @@ impl Shell {
                             .child(chip("From Kopermail", p))
                             .when(have, |d| d.child(chip("Installed", p))),
                     )
+                    .child(date_rows(self.dates_of(&t.id).lines(self.settings.regional.date_style), p))
                     .child(div().flex_1())
                     .child(
                         h_flex()

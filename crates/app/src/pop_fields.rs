@@ -5,7 +5,7 @@
 //! The leave-on-server options of a pop3 account, the same in the add and the edit
 //! form: keep a copy, remove after some days, remove when deleted here.
 
-use gpui::{AppContext as _, Context, Div, Entity, ParentElement as _, Styled as _, Window, div, px};
+use gpui::{AppContext as _, Context, Div, Entity, ParentElement as _, Styled as _, Window, div};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState};
@@ -92,7 +92,7 @@ pub(crate) fn leave_view(
                     .pl_6()
                     .text_sm()
                     .child("Remove from the server after")
-                    .child(div().w(px(70.)).child(Input::new(&f.days).small()))
+                    .child(div().w(crate::theme::spx(70.)).child(Input::new(&f.days).small()))
                     .child("days"),
             )
             .child(

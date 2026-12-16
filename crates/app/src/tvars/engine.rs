@@ -165,7 +165,7 @@ impl<'a> Engine<'a> {
         let from = o.map(|o| o.from.clone()).unwrap_or_default();
         let from_names = || split_name(&from.name, &from.addr);
         let value: String = match name {
-            "date" => date(&c.now, c.date_numbers),
+            "date" => date(&c.now, c.date_style),
             "time" => time(&c.now, c.h12),
             "dayofweek" => day_name(&c.now, c.lang).to_owned(),
             "year" => c.now.year().to_string(),
@@ -173,7 +173,7 @@ impl<'a> Engine<'a> {
             "dateformat" => date_format(&c.now, arg.unwrap_or("dd-MM-yyyy"), c.lang),
             "odate" => o
                 .and_then(|o| o.received)
-                .map(|t| date(&t, c.date_numbers))
+                .map(|t| date(&t, c.date_style))
                 .unwrap_or_default(),
             "otime" => o
                 .and_then(|o| o.received)

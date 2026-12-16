@@ -39,7 +39,7 @@ impl Shell {
             .child(div().h_full().rounded_full().bg(if failed { p.danger } else { p.accent }).w(gpui::relative(part.clamp(0., 1.))));
         let card = v_flex()
             .id("mbox-card")
-            .w(px(CARD_W))
+            .w(crate::theme::spx(CARD_W))
             .gap_2()
             .p_3()
             .bg(p.surface)

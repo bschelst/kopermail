@@ -229,6 +229,7 @@ impl Shell {
         self.thread_counts.clear();
         self.conv_children.clear();
         self.other_summary = None;
+        self.empty_why = None;
         self.pst.list_loading = true;
         self.pst.list_error = None;
         self.pst.list_more = false;

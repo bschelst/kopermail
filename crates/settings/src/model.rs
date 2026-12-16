@@ -16,6 +16,9 @@ use crate::templates::{Template, TemplateDefault};
 pub const MIN_FONT_SIZE: f32 = 10.0;
 pub const MAX_FONT_SIZE: f32 = 24.0;
 pub const MAX_MARK_READ_SECS: u32 = 60;
+/// the mail text in percent
+pub const MIN_TEXT_ZOOM: u16 = 50;
+pub const MAX_TEXT_ZOOM: u16 = 200;
 pub const MIN_SYNC_DAYS: u32 = 1;
 pub const MAX_SYNC_DAYS: u32 = 365;
 pub const MIN_MCP_PORT: u16 = 1024;
@@ -896,6 +899,8 @@ pub struct Mail {
     pub conversation_view: bool,
     /// the old mail under a reply is folded away in the reader
     pub fold_quotes: bool,
+    /// size of the mail text in the reading pane in percent
+    pub text_zoom: u16,
     /// the line of text under the subject in the list
     pub list_preview: bool,
     /// a small picture under a row when the mail has one attached (costs requests)
@@ -1092,6 +1097,7 @@ impl Default for Mail {
             sync_days: 30,
             load_remote_images: false,
             fold_quotes: true,
+            text_zoom: 100,
             new_drawing: false,
             focused_inbox: true,
             undo_send_secs: 5,
@@ -1238,6 +1244,7 @@ impl Mail {
         Mail {
             signature_defaults,
             mark_read_after_secs: self.mark_read_after_secs.min(MAX_MARK_READ_SECS),
+            text_zoom: self.text_zoom.clamp(MIN_TEXT_ZOOM, MAX_TEXT_ZOOM),
             sync_days: self.sync_days.clamp(MIN_SYNC_DAYS, MAX_SYNC_DAYS),
             undo_send_secs: self.undo_send_secs.min(MAX_UNDO_SECS),
             sync_every_mins: self.sync_every_mins.min(MAX_SYNC_MINS),
@@ -1357,13 +1364,53 @@ pub enum WeekStart {
     Sunday,
 }
 
-/// How a date is written where it is short: "29 Nov 2026" or "29/11/2026".
+/// How a date is written where it is short.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DateStyle {
+    /// 29 Nov 2026
     #[default]
     Names,
+    /// 29/11/2026
     Numbers,
+    /// 11/29/2026, like in the US
+    Us,
+    /// 2026-11-29
+    Iso,
+}
+
+impl DateStyle {
+    pub const ALL: [Self; 4] = [Self::Names, Self::Numbers, Self::Us, Self::Iso];
+
+    /// The same without the year, for the mail list: a day of this year.
+    pub fn short_pattern(self) -> &'static str {
+        match self {
+            Self::Names => "%a %-d %b",
+            Self::Numbers => "%a %d/%m",
+            Self::Us => "%a %m/%d",
+            Self::Iso => "%a %m-%d",
+        }
+    }
+
+    /// The day as a chrono pattern.
+    pub const fn pattern(self) -> &'static str {
+        match self {
+            Self::Names => "%-d %b %Y",
+            Self::Numbers => "%d/%m/%Y",
+            Self::Us => "%m/%d/%Y",
+            Self::Iso => "%Y-%m-%d",
+        }
+    }
+
+    /// A day as it looks, for the buttons in the settings.
+    pub const fn example(self) -> &'static str {
+        match self {
+            Self::Names => "29 Nov 2026",
+            Self::Numbers => "29/11/2026",
+            Self::Us => "11/29/2026",
+            Self::Iso => "2026-11-29",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -1372,6 +1419,13 @@ pub struct Regional {
     pub time_format: TimeFormat,
     pub week_start: WeekStart,
     pub date_style: DateStyle,
+}
+
+impl Regional {
+    /// What a short date needs: the clock and how a day is written.
+    pub const fn day_and_time(&self) -> (TimeFormat, DateStyle) {
+        (self.time_format, self.date_style)
+    }
 }
 
 /// A coding agent cli a message can be handed to, like `claude` or `codex`.

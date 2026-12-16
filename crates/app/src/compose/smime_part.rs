@@ -211,7 +211,7 @@ impl ComposeView {
                 // buttons, chips where the names of the tokens start
                 .child(
                     div()
-                        .w(px(80.))
+                        .w(crate::theme::spx(80.))
                         .flex_none()
                         .pt(px(3.))
                         .text_sm()

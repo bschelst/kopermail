@@ -289,7 +289,7 @@ impl Shell {
                 .when(i > 0, |r| r.border_t_1().border_color(p.border))
                 .child(
                     div()
-                        .w(gpui::px(ACCOUNT_COL_W))
+                        .w(crate::theme::spx(ACCOUNT_COL_W))
                         .flex_none()
                         .truncate()
                         .when(all, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
@@ -298,7 +298,7 @@ impl Shell {
             for (k, kind) in TemplateKind::ALL.into_iter().enumerate() {
                 row = row.child(
                     div()
-                        .w(gpui::px(PICK_COL_W))
+                        .w(crate::theme::spx(PICK_COL_W))
                         .flex_none()
                         .overflow_hidden()
                         .child(self.default_pick(i * 3 + k, &id, kind, cx)),
@@ -444,7 +444,7 @@ impl Shell {
         let sig_pick = Button::new("tpl-sig")
             .outline()
             .small()
-            .max_w(gpui::px(260.))
+            .max_w(crate::theme::spx(260.))
             .label(sig_label)
             .tooltip("Its signature goes in place of the one of the account")
             .dropdown_caret(true)

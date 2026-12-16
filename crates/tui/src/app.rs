@@ -112,7 +112,7 @@ pub enum Overlay {
 /// What y on a `Overlay::Ask` does.
 pub enum Then {
     DeleteFolder { id: String, name: String },
-    DeleteEvent(String),
+    DeleteEvent(crate::cal::Removal),
     DeleteContact(String),
     DeleteTask { list: String, id: String },
     /// esc on a written mail in the form

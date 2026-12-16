@@ -172,7 +172,7 @@ impl Shell {
                     .gap_2()
                     .child(
                         div()
-                            .w(px(320.))
+                            .w(crate::theme::spx(320.))
                             .max_w_full()
                             .child(Input::new(&e.folder_name).small()),
                     )

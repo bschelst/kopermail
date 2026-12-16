@@ -225,7 +225,7 @@ impl ComposeView {
         bg.a = 1.;
         let list = v_flex()
             .occlude()
-            .w(px(LIST_W))
+            .w(crate::theme::spx(LIST_W))
             .bg(bg)
             .text_color(p.text)
             .border_1()

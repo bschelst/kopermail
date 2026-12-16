@@ -54,7 +54,7 @@ fn size_row(a: &AccountSize, biggest: u64, p: &Palette) -> Div {
     let all = a.total();
     let rest = all.saturating_sub(a.texts).saturating_sub(a.files);
     let name = v_flex()
-        .w(px(NAME_W))
+        .w(crate::theme::spx(NAME_W))
         .flex_none()
         .min_w_0()
         .child(
@@ -105,7 +105,7 @@ fn size_row(a: &AccountSize, biggest: u64, p: &Palette) -> Div {
         .child(div().flex_1().min_w_0().child(bar))
         .child(
             div()
-                .w(px(VALUE_W))
+                .w(crate::theme::spx(VALUE_W))
                 .flex_none()
                 .text_right()
                 .text_sm()
@@ -154,7 +154,7 @@ impl Shell {
                     )
                     .child(
                         div()
-                            .w(px(VALUE_W))
+                            .w(crate::theme::spx(VALUE_W))
                             .text_right()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)

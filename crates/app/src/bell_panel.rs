@@ -88,9 +88,9 @@ impl Shell {
             .id("bell-panel")
             // a popup hanging under the bell like outlook, not a full column anymore
             .absolute()
-            .top(px(crate::views::shell::TOP_BAR_H - 4.))
+            .top(crate::theme::spx(crate::views::shell::TOP_BAR_H - 4.))
             .right(px(8.))
-            .w(px(380.))
+            .w(crate::theme::spx(380.))
             .h(px(520.))
             .max_h(gpui::relative(0.85))
             .bg(p.surface)

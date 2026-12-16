@@ -159,6 +159,7 @@ impl Shell {
         self.folders = crate::folder_labels::labeled(store.folders().unwrap_or_default(), &self.active_id, &self.settings.general.folder_labels, &mut self.folder_real);
         self.inbox_id = store.folder_by_rank(0).ok().flatten();
         self.other_summary = None;
+        self.empty_why = None;
         self.thread_counts.clear();
         self.conv_children.clear();
         let Some(def) = def else {

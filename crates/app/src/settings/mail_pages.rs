@@ -240,8 +240,8 @@ impl Shell {
                     Some("Local time, like 2026-12-01 08:00"),
                     h_flex()
                         .gap_2()
-                        .child(div().w(gpui::px(170.)).child(Input::new(&f.start).small()))
-                        .child(div().w(gpui::px(170.)).child(Input::new(&f.end).small())),
+                        .child(div().w(crate::theme::spx(170.)).child(Input::new(&f.start).small()))
+                        .child(div().w(crate::theme::spx(170.)).child(Input::new(&f.end).small())),
                     p,
                 ))
             })
@@ -522,7 +522,7 @@ impl Shell {
             ui::row(
                 label,
                 None,
-                div().w(gpui::px(RULE_FIELD_W)).max_w_full().child(menu),
+                div().w(crate::theme::spx(RULE_FIELD_W)).max_w_full().child(menu),
                 p,
             )
         };
@@ -533,7 +533,7 @@ impl Shell {
                     None,
                     // wider: at 360 half of the row was empty next to a short field
                     div()
-                        .w(gpui::px(RULE_FIELD_W))
+                        .w(crate::theme::spx(RULE_FIELD_W))
                         .max_w_full()
                         .child(Input::new(input).small()),
                     p,
@@ -547,7 +547,7 @@ impl Shell {
                 label,
                 None,
                 v_flex()
-                    .w(gpui::px(RULE_FIELD_W))
+                    .w(crate::theme::spx(RULE_FIELD_W))
                     .max_w_full()
                     .child(Input::new(e.address_field(f)).small())
                     .children(list),
@@ -816,7 +816,7 @@ impl Shell {
             let choices: Vec<String> = m.signatures_for(&id).into_iter().map(|s| s.name).collect();
             let mut row = h_flex().gap_3().items_center().child(
                 div()
-                    .w(gpui::px(260.))
+                    .w(crate::theme::spx(260.))
                     .truncate()
                     .child(self.account_name(&id)),
             );

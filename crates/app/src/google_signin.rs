@@ -10,7 +10,7 @@
 use gpui::{
     AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, Styled as _,
-    Window, div, prelude::FluentBuilder as _, px,
+    Window, div, prelude::FluentBuilder as _,
 };
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -257,7 +257,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(div().w(px(130.)).flex_none().text_sm().text_color(p.muted).child(label))
+                .child(div().w(crate::theme::spx(130.)).flex_none().text_sm().text_color(p.muted).child(label))
                 .child(div().flex_1().min_w_0().child(Input::new(e).small()))
         };
         div()

@@ -31,7 +31,7 @@ pub enum Out {
     /// something done that only needs a word in the status line, and maybe a reload
     Done { what: String, result: Result<(), String>, reload: Reload },
     /// the events from `start` on
-    Events { start: i64, result: Result<Vec<Event>, String> },
+    Events { start: i64, all: bool, result: Result<Vec<Event>, String> },
     Contacts(Result<Vec<Contact>, String>),
     Lists(Result<(Vec<TaskList>, Route), String>),
     Tasks { list: String, result: Result<Vec<Task>, String> },
@@ -112,7 +112,7 @@ impl App {
             Out::Draft { result } => self.got_draft(result),
             Out::Moved { what, old_id, result } => self.moved(what, &old_id, result),
             Out::Done { what, result, reload } => self.job_done(&what, result, reload),
-            Out::Events { start, result } => self.got_events(start, result),
+            Out::Events { start, all, result } => self.got_events(start, all, result),
             Out::Contacts(result) => self.got_contacts(result),
             Out::Lists(result) => self.got_lists(result),
             Out::Tasks { list, result } => self.got_tasks(&list, result),

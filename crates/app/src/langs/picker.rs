@@ -215,7 +215,7 @@ impl Render for LangPicker {
             .id("lang-picker")
             .track_focus(&self.focus)
             .w_full()
-            .max_w(px(300.))
+            .max_w(crate::theme::spx(300.))
             .p_2()
             .gap_2()
             .bg(p.surface)

@@ -29,6 +29,8 @@ pub(crate) mod jump_view;
 pub(crate) mod list;
 mod start_anim;
 pub(crate) mod list_columns;
+pub(crate) mod empty_why;
+pub(crate) mod folder_tabs;
 mod list_header;
 pub(crate) mod menu_stats;
 pub(crate) mod menu_guard;

@@ -916,22 +916,16 @@ impl Shell {
                     }),
                 ),
             );
-        let date =
-            div()
-                .flex()
-                .gap_1()
-                .child(
-                    ui::segment("dnames", "29 Nov 2026", p, r.date_style == DateStyle::Names)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.update_settings(|s| s.regional.date_style = DateStyle::Names, cx)
-                        })),
-                )
-                .child(
-                    ui::segment("dnums", "29/11/2026", p, r.date_style == DateStyle::Numbers)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.update_settings(|s| s.regional.date_style = DateStyle::Numbers, cx)
-                        })),
-                );
+        // in two rows when they dont fit next to the name
+        let date = div().flex().flex_wrap().justify_end().gap_1().children(
+            DateStyle::ALL.into_iter().map(|d| {
+                ui::segment(d.example(), d.example(), p, r.date_style == d).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.update_settings(|s| s.regional.date_style = d, cx)
+                    },
+                ))
+            }),
+        );
         let week = div()
             .flex()
             .gap_1()
@@ -956,7 +950,7 @@ impl Shell {
             .child(ui::row("Time format", None, time, p))
             .child(ui::row(
                 "Date format",
-                Some("Month names or numbers. Used in the mail list, the reading pane and the calendar"),
+                Some("How a day is written in the mail list, the reading pane, the calendar and templates"),
                 date,
                 p,
             ))

@@ -166,7 +166,7 @@ impl Shell {
             h_flex()
                 .gap_3()
                 .items_center()
-                .child(div().w(px(130.)).text_sm().text_color(p.muted).child(label))
+                .child(div().w(crate::theme::spx(130.)).text_sm().text_color(p.muted).child(label))
                 .child(div().flex_1().child(Input::new(e).small().disabled(off)))
         };
         let linked = f.linked.is_some();
@@ -254,7 +254,7 @@ impl Shell {
             h_flex()
                 .gap_3()
                 .items_center()
-                .child(div().w(px(130.)).text_sm().text_color(p.muted).child("Login"))
+                .child(div().w(crate::theme::spx(130.)).text_sm().text_color(p.muted).child("Login"))
                 .child(
                     Button::new("dav-link")
                         .label(label)
@@ -284,7 +284,7 @@ impl Shell {
         h_flex()
             .gap_3()
             .items_center()
-            .child(div().w(px(130.)).text_sm().text_color(p.muted).child("Sync"))
+            .child(div().w(crate::theme::spx(130.)).text_sm().text_color(p.muted).child("Sync"))
             .child(
                 Button::new("dav-refresh-mins")
                     .label(refresh_label(f.refresh_mins))

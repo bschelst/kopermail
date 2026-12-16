@@ -51,10 +51,7 @@ pub(crate) fn short_full_date(unix: i64, fmt: TimeFormat, style: DateStyle) -> S
         return String::new();
     };
     let t = t.with_timezone(&Local);
-    let day = match style {
-        DateStyle::Names => t.format("%a %-d %b %Y"),
-        DateStyle::Numbers => t.format("%a %d/%m/%Y"),
-    };
+    let day = format!("{} {}", t.format("%a"), t.format(style.pattern()));
     let time = match fmt {
         TimeFormat::H24 => t.format("%H:%M"),
         TimeFormat::H12 => t.format("%-I:%M %p"),
@@ -333,6 +330,17 @@ impl Shell {
             let page = page
                 .id("mail-picture")
                 .cursor(gpui::CursorStyle::IBeam)
+                // ctrl and the wheel: bigger or smaller, like in outlook
+                .on_scroll_wheel(cx.listener(|this, ev: &gpui::ScrollWheelEvent, window, cx| {
+                    if !ev.modifiers.secondary() {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    let y = f32::from(ev.delta.pixel_delta(gpui::px(16.)).y);
+                    if y.abs() > 0.5 {
+                        this.step_mail_zoom(y > 0., window, cx);
+                    }
+                }))
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(move |this, ev: &gpui::MouseDownEvent, window, cx| {
@@ -573,6 +581,8 @@ impl Shell {
                 gpui::StyledText::new(text).with_highlights(hits.into_iter().map(|r| (r, mark))),
             )
         };
+        // the text view goes along with the zoom
+        let body = body.text_size(gpui::px(self.settings.appearance.font_size * self.mail_zoom()));
         col.child(body)
             .when(rich_cut || plain_cut, |c| {
                 c.child(div().pt_2().text_xs().text_color(p.muted).child(if waiting {
@@ -750,7 +760,7 @@ impl Shell {
                 .justify_center()
                 .gap_4()
                 .text_color(p.muted)
-                .child(crate::ui::glowing_logo("empty-logo", EMPTY_LOGO, p.accent))
+                .child(crate::ui::glowing_logo("empty-logo", EMPTY_LOGO, p.accent, self.logo_glow))
                 .child("Select a message to read it");
         };
 
@@ -1123,6 +1133,10 @@ mod date_style_tests {
         assert!(names.starts_with("Sun 29 Nov 2026 "), "{names}");
         let nums = short_full_date(t, TimeFormat::H24, DateStyle::Numbers);
         assert!(nums.starts_with("Sun 29/11/2026 "), "{nums}");
+        for s in DateStyle::ALL {
+            let shown = short_full_date(t, TimeFormat::H24, s);
+            assert!(shown.starts_with(&format!("Sun {} ", s.example())), "{shown}");
+        }
         assert_eq!(short_full_date(0, TimeFormat::H24, DateStyle::Names), "");
     }
 }

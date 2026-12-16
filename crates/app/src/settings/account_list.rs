@@ -89,7 +89,7 @@ impl Shell {
                         .flex_col()
                         .flex_1()
                         // at 800 px the buttons squeezed this to one letter per line
-                        .min_w(px(120.))
+                        .min_w(crate::theme::spx(120.))
                         .child({
                             // the name is cut off in a narrow pane; hover shows it whole
                             let full = who.clone();
@@ -135,7 +135,7 @@ impl Shell {
                 .label("Edit")
                 .small()
                 .outline()
-                .w(px(EDIT_W))
+                .w(crate::theme::spx(EDIT_W))
                 .tooltip("Change the name, the colour or the server settings")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_account_edit(id.clone(), window, cx)
@@ -154,12 +154,12 @@ impl Shell {
         // fixed slots: sign in/out, then remove. An added account is removed, the
         // first one can only sign out (same word as in its dialog)
         let open_line = if self.active_is_extra() {
-            open_line.child(div().w(px(SIGN_W)).flex_none()).child(
+            open_line.child(div().w(crate::theme::spx(SIGN_W)).flex_none()).child(
                 Button::new("acct-remove-open")
                     .label("Remove")
                     .small()
                     .danger().outline()
-                    .w(px(REMOVE_W))
+                    .w(crate::theme::spx(REMOVE_W))
                     .tooltip("Remove this account and its cache from this computer")
                     .on_click(cx.listener(|this, _, _, cx| this.ask_remove_active(cx))),
             )
@@ -170,14 +170,14 @@ impl Shell {
                         .label("Sign out")
                         .small()
                         .danger().outline()
-                        .w(px(SIGN_W))
+                        .w(crate::theme::spx(SIGN_W))
                         .tooltip("Sign out: the sign-in of this account goes from this computer")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.sign_out();
                             cx.notify();
                         })),
                 )
-                .child(div().w(px(REMOVE_W)).flex_none())
+                .child(div().w(crate::theme::spx(REMOVE_W)).flex_none())
         };
         let mut rows: Vec<(String, Div)> = vec![(self.active_id.clone(), open_line)];
         for (i, o) in self.others.iter().enumerate() {
@@ -215,7 +215,7 @@ impl Shell {
                             o.kind,
                             settings::AccountKind::Microsoft | settings::AccountKind::Personal
                         ),
-                        |row| row.child(div().w(px(SIGN_W)).flex_none()),
+                        |row| row.child(div().w(crate::theme::spx(SIGN_W)).flex_none()),
                     )
                     .when(
                         matches!(
@@ -228,7 +228,7 @@ impl Shell {
                                 matches!(o.session, outlook_core::SessionState::Ready { .. });
                             row.child(
                                 Button::new(("acct-sign", i))
-                                    .w(px(SIGN_W))
+                                    .w(crate::theme::spx(SIGN_W))
                                     .label(if signed_in { "Sign out" } else { "Sign in" })
                                     .small()
                                     .when(signed_in, |b| b.danger().outline())
@@ -248,7 +248,7 @@ impl Shell {
                         Button::new(("acct-remove", i))
                             .label("Remove")
                             .small()
-                            .w(px(REMOVE_W))
+                            .w(crate::theme::spx(REMOVE_W))
                             .danger().outline()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = rm.clone();
@@ -445,7 +445,7 @@ fn kind_badge(kind: &settings::AccountKind, p: &Palette) -> Div {
         .flex_none()
         .items_center()
         .gap_1p5()
-        .w(px(150.))
+        .w(crate::theme::spx(150.))
         .px_2()
         .py_0p5()
         .rounded_sm()

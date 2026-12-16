@@ -50,7 +50,7 @@ impl Shell {
                 .label(label)
                 .small()
                 .outline()
-                .w(px(PICK_W))
+                .w(crate::theme::spx(PICK_W))
                 .dropdown_caret(true)
                 .tooltip("The group this account is in")
                 .dropdown_menu(move |menu, _, _| {
@@ -168,7 +168,7 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .min_w(px(120.))
+                    .min_w(crate::theme::spx(120.))
                     .child(div().truncate().child(name.to_owned()))
                     .child(div().text_sm().text_color(p.muted).child(state)),
             )

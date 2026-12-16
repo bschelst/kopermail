@@ -327,7 +327,7 @@ impl Shell {
     ) -> gpui::AnyElement {
         use gpui::{
             FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _,
-            div, px,
+            div,
         };
         use gpui_kit::assets::IconName;
         use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -400,7 +400,7 @@ impl Shell {
         );
         h_flex()
             .id(("invite-pop", key as usize))
-            .w(px(380.))
+            .w(crate::theme::spx(380.))
             .gap_3()
             .p_3()
             .items_start()

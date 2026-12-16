@@ -313,7 +313,7 @@ impl Shell {
                 .gap_2()
                 .px_2()
                 .mr_2()
-                .max_w(gpui::px(320.))
+                .max_w(crate::theme::spx(320.))
                 .cursor_pointer()
                 .rounded_sm()
                 .hover(move |s| s.bg(hover))

@@ -401,7 +401,9 @@ impl Shell {
         }
         // under the tab row like the meeting panel: on 56 px it lay half over the
         // next meeting chip and the subject of it stuck out above the card
-        let top = crate::views::shell::TOP_BAR_H + crate::ribbon::TAB_ROW_H + 8.;
+        let top = (crate::views::shell::TOP_BAR_H + crate::ribbon::TAB_ROW_H)
+            * crate::theme::text_scale()
+            + 8.;
         let mut col = v_flex().absolute().top(px(top)).right(px(16.)).gap_2();
         for (id, item, extra) in &self.bell.toasts {
             let (id, target) = (*id, item.target.clone());
@@ -427,7 +429,7 @@ impl Shell {
                 col.child(
                     h_flex()
                         .id(("toast", id as usize))
-                        .w(px(380.))
+                        .w(crate::theme::spx(380.))
                         .gap_3()
                         .p_3()
                         .items_start()
@@ -578,12 +580,12 @@ impl Shell {
                 .id("meeting-overlay")
                 // under the tab row with the meeting chip, a second click on it closes
                 .absolute()
-                .top(gpui::px(
+                .top(crate::theme::spx(
                     crate::views::shell::TOP_BAR_H + crate::ribbon::TAB_ROW_H,
                 ))
                 .right_0()
                 .bottom_0()
-                .w(gpui::px(420.))
+                .w(crate::theme::spx(420.))
                 .bg(p.surface)
                 .border_l_1()
                 .border_color(p.border)

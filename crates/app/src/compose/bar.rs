@@ -331,7 +331,7 @@ impl ComposeView {
             .child(div().text_sm().text_color(p.muted).child("Send at"))
             .child(
                 div()
-                    .w(gpui::px(200.))
+                    .w(crate::theme::spx(200.))
                     .child(Input::new(&self.schedule).small()),
             )
             .child(

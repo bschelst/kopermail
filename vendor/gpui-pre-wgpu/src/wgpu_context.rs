@@ -7,6 +7,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use wgpu::TextureFormat;
 
+#[cfg(not(target_family = "wasm"))]
+static WARM: std::sync::Mutex<Option<std::thread::JoinHandle<Option<wgpu::Instance>>>> =
+    std::sync::Mutex::new(None);
+
 #[derive(Clone)]
 pub struct WgpuContext {
     pub instance: wgpu::Instance,
@@ -17,6 +21,8 @@ pub struct WgpuContext {
     dual_source_blending: bool,
     color_texture_format: wgpu::TextureFormat,
     errors: Arc<DeviceErrorState>,
+    /// Kopermail: the instance knows no display, each surface brings it
+    pub(crate) no_display: bool,
 }
 
 /// Errors reported by wgpu's device-wide callbacks.
@@ -134,6 +140,43 @@ impl WgpuContext {
         compositor_gpu: Option<CompositorGpuHint>,
     ) -> anyhow::Result<Self> {
         Self::new_with_options(instance, surface, compositor_gpu, false)
+    }
+
+    /// Kopermail: start loading the vulkan drivers on a own thread, before there is a
+    /// window. That took 130 ms and more of the time to the first frame. The first
+    /// renderer picks it up; without it, or when it is of no use, all goes as before.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn warm_up() {
+        let job = std::thread::Builder::new()
+            .name("gpu-warm-up".into())
+            .spawn(|| {
+                // no display: vulkan takes it from the surface. The GL backend needs one
+                // up front, so it is not in here
+                let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                    backends: wgpu::Backends::VULKAN,
+                    flags: wgpu::InstanceFlags::default(),
+                    backend_options: wgpu::BackendOptions::default(),
+                    memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
+                    display: None,
+                });
+                let found = gpui::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
+                // only a real gpu. With software alone the normal way looks at GL too
+                found
+                    .iter()
+                    .any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
+                    .then_some(instance)
+            });
+        match job {
+            Ok(job) => *WARM.lock().unwrap_or_else(|e| e.into_inner()) = Some(job),
+            Err(e) => log::warn!("gpu warm up not started: {e}"),
+        }
+    }
+
+    /// The instance of `warm_up`, one time.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn take_warm() -> Option<wgpu::Instance> {
+        let job = WARM.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        job.join().ok().flatten()
     }
 
     #[cfg(not(target_family = "wasm"))]
@@ -313,6 +356,7 @@ impl WgpuContext {
             dual_source_blending,
             color_texture_format,
             errors,
+            no_display: false,
         }
     }
 
@@ -411,6 +455,7 @@ impl WgpuContext {
             dual_source_blending,
             color_texture_format,
             errors,
+            no_display: false,
         };
         Ok(PreparedWebGraphics { context, surface })
     }

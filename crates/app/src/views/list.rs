@@ -58,7 +58,7 @@ impl Shell {
             || (self.in_search_folder() && self.search_folders.loading);
         let look = RowLook {
             compact: self.settings.appearance.compact,
-            fmt: self.settings.regional.time_format,
+            fmt: self.settings.regional.day_and_time(),
             show_to: self.list_shows_to(),
             preview: self.settings.mail.list_preview,
             wide: self.settings.mail.reading_pane != settings::ReadingPane::Right,
@@ -244,6 +244,8 @@ impl Shell {
         format!("{:?}", self.focus_tab).hash(&mut scope);
         let mut shape = std::collections::hash_map::DefaultHasher::new();
         (columns, look.compact, look.preview, look.wide, look.show_to).hash(&mut shape);
+        // bigger text makes every row higher
+        self.settings.appearance.font_size.to_bits().hash(&mut shape);
         let list = self.visible_messages();
         for item in items {
             match item {
@@ -430,7 +432,11 @@ impl Shell {
             return div();
         }
         // always offered in a folder: the cache first, then the server
-        let can_load_more = self.search_results.is_none()
+        // (the lists that live on this computer or in an archive have nothing older there)
+        let on_server =
+            !(self.in_local_box() || self.in_archive() || self.in_pst() || self.in_search_folder());
+        let can_load_more = on_server
+            && self.search_results.is_none()
             && (self.handle.is_some() || self.messages.len() as u32 >= self.list_limit);
         let all_loaded = self
             .selected_folder
@@ -438,6 +444,10 @@ impl Shell {
             .is_some_and(|f| self.no_older.contains(f))
             && (self.messages.len() as u32) < self.list_limit;
         if can_load_more && all_loaded {
+            // the empty list says it already
+            if self.visible_messages().is_empty() {
+                return div();
+            }
             return div().child(
                 div()
                     .p_3()
@@ -488,21 +498,29 @@ impl Shell {
         if self.session_starting() {
             return div().child(starting_state(p, crate::docviewer::mono_font(crate::emoji_look::font_names(cx))));
         }
+        if !busy
+            && self.search_results.is_none()
+            && let Some(why) = self.empty_why.clone()
+        {
+            return self.empty_why_state(&why, p, cx);
+        }
         let hint: SharedString = self
             .archive_hint()
             .or_else(|| self.pst_hint())
             .or_else(|| self.search_folder_hint())
             .map_or_else(|| self.empty_hint().into(), Into::into);
-        let mut out = v_flex().child(if busy {
-            div().p_6().child(crate::ui::busy(hint, p))
-        } else {
-            div().p_6().text_color(p.muted).child(hint)
-        });
-        // an added account that is not signed in: a way out
-        if let Some(b) = self.cancel_account_button(cx) {
-            out = out.child(div().px_6().child(b));
+        if busy {
+            let out = v_flex().child(div().p_6().child(crate::ui::busy(hint, p)));
+            return out.children(self.cancel_account_button(cx).map(|b| div().px_6().child(b)));
         }
-        out
+        let icon = match self.selected_folder.as_deref() {
+            _ if self.search_results.is_some() => IconName::Search,
+            Some(crate::accounts::OUTBOX) => IconName::Send,
+            Some(crate::accounts::LOCAL_DRAFTS) => IconName::Pencil,
+            _ => IconName::Inbox,
+        };
+        // an added account that is not signed in: a way out
+        super::empty_why::empty_box(icon, &hint, p).children(self.cancel_account_button(cx))
     }
 
     /// The column names above the wide list (reading pane below or off), like outlook.
@@ -523,13 +541,13 @@ impl Shell {
                 .border_color(p.border)
                 .child(
                     head(if to { "To" } else { "From" })
-                        .w(px(WIDE_NAME))
+                        .w(crate::theme::spx(WIDE_NAME))
                         .flex_none(),
                 )
                 .child(head("Subject").flex_1())
                 .child(
                     head(if to { "Sent" } else { "Received" })
-                        .w(px(WIDE_DATE))
+                        .w(crate::theme::spx(WIDE_DATE))
                         .flex_none()
                         .text_right(),
                 ),
@@ -560,19 +578,23 @@ impl Shell {
         // these live on this computer only, the session and the cache don't matter
         match self.selected_folder.as_deref() {
             Some(crate::accounts::OUTBOX) => {
-                return "Nothing waits to be sent. Mail that can't go out right away waits here.";
+                return "The outbox is empty. Mail that can't go out right away waits here.";
             }
             Some(crate::accounts::LOCAL_DRAFTS) => {
-                return "No local drafts. A draft the server can't take is kept here.";
+                return "No local drafts. When you write without a connection, the draft is kept here on this computer until it can go to Drafts.";
             }
             _ => {}
         }
         match self.session {
-            _ if self.demo => "Empty folder.",
+            _ if self.demo => "This folder is empty.",
             S::Idle => "Not signed in. Use Sign in in the status bar.",
             S::Starting => "Starting the browser login session...",
             S::NeedsSignIn => "Finish the sign-in in the browser window.",
             S::Ready { .. } if self.fetching_older => "Loading the mail of this folder...",
+            // the server has no older mail either: it is really empty
+            S::Ready { .. } if self.selected_folder.as_ref().is_some_and(|f| self.no_older.contains(f)) => {
+                "This folder is empty."
+            }
             S::Ready { .. } => "Nothing cached for this folder yet.",
             S::Failed(_) => "The session failed, see the status bar.",
         }
@@ -662,7 +684,7 @@ struct Face {
 fn account_tag(tag: &(SharedString, gpui::Hsla), p: &Palette) -> gpui::Div {
     h_flex()
         .flex_none()
-        .max_w(px(ACCOUNT_TAG_W))
+        .max_w(crate::theme::spx(ACCOUNT_TAG_W))
         .gap_1()
         .items_center()
         .child(div().flex_none().size_2().rounded_full().bg(tag.1))
@@ -693,7 +715,7 @@ const ACCOUNT_TAG_W: f32 = 140.;
 #[derive(Clone, Copy)]
 struct RowLook {
     compact: bool,
-    fmt: TimeFormat,
+    fmt: (TimeFormat, settings::DateStyle),
     /// Sent and Drafts: the To names instead of the sender
     show_to: bool,
     /// the text line under the subject (View > Message preview)
@@ -793,7 +815,7 @@ fn message_row(
                 .gap_3()
                 .child(
                     h_flex()
-                        .w(px(WIDE_NAME))
+                        .w(crate::theme::spx(WIDE_NAME))
                         .flex_none()
                         .min_w_0()
                         .gap_1()
@@ -829,7 +851,7 @@ fn message_row(
                 .children(face.account.as_ref().map(|t| account_tag(t, p)))
                 .child(
                     div()
-                        .w(px(WIDE_DATE))
+                        .w(crate::theme::spx(WIDE_DATE))
                         .flex_none()
                         .text_right()
                         .text_xs()
@@ -1042,7 +1064,7 @@ fn conv_child_row(
             d.child(
                 div()
                     .flex_none()
-                    .max_w(px(120.))
+                    .max_w(crate::theme::spx(120.))
                     .truncate()
                     .text_xs()
                     .text_color(p.muted)
@@ -1059,7 +1081,7 @@ fn conv_child_row(
         .child(
             div()
                 .flex_none()
-                .w(px(56.))
+                .w(crate::theme::spx(56.))
                 .text_right()
                 .text_xs()
                 .text_color(p.muted)
@@ -1133,6 +1155,7 @@ pub(super) fn row_frame(
     let hover = p.raised;
     let group = SharedString::from(format!("row-{i}"));
     let this = cx.entity().downgrade();
+    let drag_shell = this.clone();
     let columns = frame == Frame::Columns;
     let dragged = super::drag::DraggedMails {
         ids: drag_ids,
@@ -1146,7 +1169,11 @@ pub(super) fn row_frame(
         .id(("msg", i))
         .group(group)
         // drag onto a folder to move it there
-        .on_drag(dragged, |d, _, _, cx| {
+        .on_drag(dragged, move |d, _, _, cx| {
+            let _ = drag_shell.update(cx, |s, cx| {
+                s.rows_dragged.set(true);
+                cx.notify();
+            });
             let text = if d.ids.len() > 1 {
                 format!("{} messages", d.ids.len())
             } else {
@@ -1373,10 +1400,7 @@ pub(crate) fn full_date(unix: i64, fmt: TimeFormat, style: settings::DateStyle) 
         return String::new();
     };
     let t = utc.with_timezone(&Local);
-    let day = match style {
-        settings::DateStyle::Numbers => t.format("%a %d/%m/%Y"),
-        settings::DateStyle::Names => t.format("%a %-d %b %Y"),
-    };
+    let day = format!("{} {}", t.format("%a"), t.format(style.pattern()));
     let time = match fmt {
         TimeFormat::H24 => t.format("%H:%M"),
         TimeFormat::H12 => t.format("%-I:%M %p"),
@@ -1385,7 +1409,7 @@ pub(crate) fn full_date(unix: i64, fmt: TimeFormat, style: settings::DateStyle) 
 }
 
 /// Today: time. This year: day and month. Older: full date.
-pub(crate) fn short_date(unix: i64, fmt: TimeFormat) -> String {
+pub(crate) fn short_date(unix: i64, (fmt, style): (TimeFormat, settings::DateStyle)) -> String {
     let Some(utc) = DateTime::from_timestamp(unix, 0) else {
         return String::new();
     };
@@ -1400,9 +1424,9 @@ pub(crate) fn short_date(unix: i64, fmt: TimeFormat) -> String {
             TimeFormat::H12 => t.format("%-I:%M %p").to_string(),
         }
     } else if t.year() == now.year() {
-        t.format("%a %-d %b").to_string()
+        t.format(style.short_pattern()).to_string()
     } else {
-        t.format("%-d/%m/%Y").to_string()
+        t.format(style.pattern()).to_string()
     }
 }
 
@@ -1474,11 +1498,20 @@ mod tests {
 
     #[test]
     fn dates() {
-        assert_eq!(short_date(0, TimeFormat::H24), "");
+        let look = |style| (TimeFormat::H24, style);
+        assert_eq!(short_date(0, look(settings::DateStyle::Names)), "");
         let old = DateTime::parse_from_rfc3339("2010-04-19T12:00:00Z")
             .unwrap()
             .timestamp();
-        assert!(short_date(old, TimeFormat::H24).ends_with("/2010"));
+        assert_eq!(short_date(old, look(settings::DateStyle::Names)), "19 Apr 2010");
+        assert_eq!(short_date(old, look(settings::DateStyle::Us)), "04/19/2010");
+        // this year without the year, but in the same order
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+        let short = |s: settings::DateStyle| day.format(s.short_pattern()).to_string();
+        assert_eq!(short(settings::DateStyle::Names), "Tue 15 Dec");
+        assert_eq!(short(settings::DateStyle::Numbers), "Tue 15/12");
+        assert_eq!(short(settings::DateStyle::Us), "Tue 12/15");
+        assert_eq!(short(settings::DateStyle::Iso), "Tue 12-15");
     }
 }
 

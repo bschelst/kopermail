@@ -106,7 +106,7 @@ pub fn segment(
     // border says wich one is picked
     div()
         .id(id)
-        .min_w(px(56.))
+        .min_w(crate::theme::spx(56.))
         .flex()
         .justify_center()
         .px_3()
@@ -221,7 +221,7 @@ pub fn row(
         .border_color(p.border)
         // no icon tile in front any more: a tinted tile on every row was noise, and rows
         // without one started on an other edge. Name and text now share one left edge
-        .child(div().flex().flex_1().min_w(px(ROW_LABEL_MIN)).child(left))
+        .child(div().flex().flex_1().min_w(crate::theme::spx(ROW_LABEL_MIN)).child(left))
         // flex_none pushed the row wider then the dialog at 1024 px, the toggles behind
         // a long browser path were not reachable anymore
         .child(
@@ -304,7 +304,7 @@ pub fn title_row(title: impl Into<SharedString>, control: impl IntoElement) -> D
         .child(
             div()
                 .flex_1()
-                .min_w(px(ROW_LABEL_MIN))
+                .min_w(crate::theme::spx(ROW_LABEL_MIN))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(title.into()),
         )
@@ -386,7 +386,7 @@ pub fn empty_state(
         )
         .child(
             div()
-                .max_w(px(420.))
+                .max_w(crate::theme::spx(420.))
                 .text_center()
                 .text_sm()
                 .text_color(p.muted)
@@ -419,37 +419,71 @@ pub fn busy(text: impl Into<gpui::SharedString>, p: &Palette) -> gpui::Div {
 }
 
 /// The app logo at 256 px, sharp at a bigger size (lock screen, loading pages), also hidpi.
-/// Breaths of the glow, then it stands still.
-const GLOW_BREATHS: f32 = 3.;
+/// one breath of the glow
+const GLOW_BREATH_MS: u64 = 3200;
+/// the glow when it stands still
+const GLOW_STILL: f32 = 0.3;
 
-/// The logo with a soft glow in the theme colour behind it, that breathes a few times
-/// when it comes up and then stays. A glow that kept going cost 40% cpu in software
-/// rendering, for a pane nobody looks at.
-pub fn glowing_logo(id: &'static str, size: f32, glow: gpui::Hsla) -> impl IntoElement {
+/// How long the glow behind a logo breathes. Not for ever: each step draws the window
+/// again, in software rendering that cost 40% cpu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Glow {
+    /// an other number starts it again
+    pub run: usize,
+    /// 0: no movement
+    pub breaths: u16,
+}
+
+impl Glow {
+    /// a few breaths when it comes up
+    pub const SHORT: Self = Self { run: 0, breaths: 3 };
+    /// some two minutes, for who looks at it
+    const LONG: u16 = 40;
+
+    /// The window came to the front or went to the back.
+    pub fn after(self, active: bool, software: bool) -> Self {
+        let breaths = match (active, software) {
+            (false, _) => 0,
+            (true, true) => Self::SHORT.breaths,
+            (true, false) => Self::LONG,
+        };
+        Self { run: self.run.wrapping_add(1), breaths }
+    }
+}
+
+/// The logo with a soft glow in the theme colour behind it, that breathes and then stays.
+pub fn glowing_logo(id: &'static str, size: f32, glow: gpui::Hsla, how: Glow) -> impl IntoElement {
     use gpui::{Animation, AnimationExt as _, BoxShadow, point};
-    let breath = gpui::pulsating_between(0.10, 0.45);
+    let breath = gpui::pulsating_between(0.05, 0.6);
+    let breaths = f32::from(how.breaths);
+    let lit = move |d: gpui::Div, a: f32| {
+        d.shadow(vec![BoxShadow {
+            color: glow.opacity(a),
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(size * 0.5),
+            spread_radius: px(size * 0.04),
+            inset: false,
+        }])
+    };
     let halo = div()
         .absolute()
         .top_0()
         .left_0()
         .size(px(size))
-        .rounded_full()
-        .with_animation(
-            id,
-            // one run of a few breaths, not repeat(): after that no frames anymore
-            Animation::new(std::time::Duration::from_millis(3200 * GLOW_BREATHS as u64))
-                .with_easing(move |t| breath((t * GLOW_BREATHS).fract()))
-                .with_max_fps(20.),
-            move |d, a| {
-                d.shadow(vec![BoxShadow {
-                    color: glow.opacity(a),
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(size * 0.5),
-                    spread_radius: px(size * 0.04),
-                    inset: false,
-                }])
-            },
-        );
+        .rounded_full();
+    let halo = if how.breaths == 0 {
+        lit(halo, GLOW_STILL).into_any_element()
+    } else {
+        halo.with_animation(
+            (id, how.run),
+            // one run of some breaths, not repeat(): after that no frames anymore
+            Animation::new(std::time::Duration::from_millis(GLOW_BREATH_MS * u64::from(how.breaths)))
+                .with_easing(move |t| if t >= 1. { GLOW_STILL } else { breath((t * breaths).fract()) })
+                .with_max_fps(15.),
+            lit,
+        )
+        .into_any_element()
+    };
     div()
         .relative()
         .size(px(size))

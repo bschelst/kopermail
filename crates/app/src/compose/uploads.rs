@@ -557,7 +557,7 @@ impl ComposeView {
         });
         v_flex()
             .id(("upload-chip", id as usize))
-            .max_w(px(420.))
+            .max_w(crate::theme::spx(420.))
             .border_1()
             .border_color(if bad { p.danger } else { p.border })
             .child(

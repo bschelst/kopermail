@@ -266,7 +266,7 @@ impl Shell {
         };
         let accent = p.accent;
         let mut col = v_flex()
-            .w(px(220.))
+            .w(crate::theme::spx(super::table::NAV_W))
             .flex_none()
             .h_full()
             .py_3()

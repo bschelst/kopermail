@@ -206,6 +206,7 @@ impl Shell {
         // folders, like outlook
         let right = v_flex()
             .size_full()
+            .children(self.folder_tab_strip(p, cx))
             .child(div().flex_1().min_h_0().child(content))
             .children(self.compose_tab_bar(p, cx));
         let panes = if self.folders_shown() {
@@ -397,7 +398,8 @@ impl Shell {
                     })),
             );
         }
-        bar
+        // the last one, at the same place as in outlook
+        bar.children(self.zoom_control(p, cx))
     }
 
     /// Like outlook: the name left, the search in the middle, settings at the right.
@@ -453,7 +455,7 @@ impl Shell {
         // search box, only then it gets cut
         let left = h_flex()
             .flex_initial()
-            .min_w(px(240.))
+            .min_w(crate::theme::spx(240.))
             .gap_2()
             .items_center()
             .children((!self.demo).then(|| div().occlude().child(self.app_grid(p, cx))))
@@ -484,7 +486,7 @@ impl Shell {
                     // only the box itself, the room beside it still moves the window
                     d.child(
                         h_flex()
-                            .w(px(520.))
+                            .w(crate::theme::spx(520.))
                             .min_w_0()
                             .flex_shrink_1()
                             .gap_1()
@@ -556,7 +558,7 @@ impl Shell {
         let bar = h_flex()
             .relative()
             .flex_none()
-            .h(px(TOP_BAR_H))
+            .h(crate::theme::spx(TOP_BAR_H))
             .px_4()
             .items_center()
             .border_b_1()
@@ -580,7 +582,7 @@ impl Shell {
         // as wide as the left side, then the search stays in the middle
         let right = h_flex()
             .flex_none()
-            .min_w(px(240.))
+            .min_w(crate::theme::spx(240.))
             .h_full()
             .justify_end()
             .child(right);
@@ -637,6 +639,7 @@ impl Shell {
             theme::apply(&self.settings.appearance, appearance, cx);
         }
         self.scale = window.scale_factor();
+        self.sync_folder_tabs();
         if self.settings.agents.panel != "button" {
             // the AI panel is always there, its question field too
             self.ensure_ai_input(window, cx);
@@ -651,7 +654,7 @@ impl Shell {
             crate::ribbon::COMPACT_BELOW
         };
         let width = f32::from(window.viewport_size().width);
-        crate::ribbon::set_compact(width < narrow);
+        crate::ribbon::set_compact(width < narrow * crate::theme::text_scale());
         // the real label widths, once, the fitting of the ribbon uses them
         crate::ribbon::measure_labels(window, super::toolbar::RIBBON_LABELS);
         crate::ribbon::set_width(width);
@@ -709,7 +712,7 @@ impl Shell {
             self.cal.scrolled = true;
             self.cal
                 .scroll
-                .set_offset(gpui::point(px(0.), px(-8. * crate::calendar::HOUR)));
+                .set_offset(gpui::point(px(0.), px(-8. * crate::calendar::hour_h())));
         }
         let body = match self.view {
             View::Mail => self.mail_body(&p, cx),
@@ -1014,7 +1017,7 @@ fn account_menu(
         let pic = super::avatar::avatar(&big.name, big.photo.clone(), 64., big.scale);
         h_flex().gap_3().py_2().items_center().child(pic).child(
             v_flex()
-                .max_w(px(220.))
+                .max_w(crate::theme::spx(220.))
                 .child(
                     div()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -1027,7 +1030,7 @@ fn account_menu(
     let sign_out = this.clone();
     let manage = this.clone();
     let add = this.clone();
-    let mut menu = crate::ui::long_menu(menu).min_w(px(300.)).item(header).separator();
+    let mut menu = crate::ui::long_menu(menu).min_w(crate::theme::spx(300.)).item(header).separator();
     if !others.is_empty() {
         menu = menu.label("Other accounts");
         // only the name, no unread count: those big numbers said nothing usefull

@@ -11,7 +11,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, WeakEntity,
-    div, px,
+    div,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
@@ -112,7 +112,7 @@ impl Sender<'_> {
                 d.child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .min_w(px(NAME_MIN))
+                        .min_w(crate::theme::spx(NAME_MIN))
                         // the name gives way first
                         .flex_shrink(100.)
                         .truncate()

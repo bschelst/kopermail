@@ -31,6 +31,9 @@ const TITLE_LABELS_W: f32 = 330.;
 const GRIP_W: f32 = 5.;
 /// about the width of "From: " and 18 characters on the Filter button
 const FILTER_LABEL_W: f32 = 190.;
+/// letters of a folder name that fit next to the buttons, and the width of one more
+const TITLE_SHORT: usize = 6;
+const TITLE_CHAR_W: f32 = 10.;
 /// a click right after a border drag is the end of that drag, not a sort
 const AFTER_DRAG: Duration = Duration::from_millis(300);
 
@@ -59,10 +62,13 @@ impl Shell {
     ) -> Div {
         let (width, _) = self.list_title_size.get();
         // not measured yet counts as wide
-        let wide = |min: f32| width <= 0. || width >= min;
+        let wide = |min: f32| width <= 0. || width >= min * crate::theme::text_scale();
         // a sender or subject filter puts a long label on Filter: the other buttons then
         // need more room for their words, else By date and Columns were cut at the edge
         let extra = if self.list_text_filter.is_some() { FILTER_LABEL_W } else { 0. };
+        // the limits are made for a short name like Inbox, a longer one needs its own room
+        let long = self.list_title().chars().count().saturating_sub(TITLE_SHORT) as f32;
+        let extra = extra + (long * TITLE_CHAR_W).min(FILTER_LABEL_W);
         let (count, labels) = (wide(TITLE_FULL_W + extra), wide(TITLE_LABELS_W + extra));
         h_flex()
             .relative()
@@ -348,7 +354,7 @@ impl Shell {
             .relative()
             .flex_none()
             .w(px(w))
-            .h(px(HEAD_H))
+            .h(crate::theme::spx(HEAD_H))
             .px_1()
             .gap_1()
             .items_center()

@@ -25,7 +25,13 @@ use crate::state::Shell;
 use crate::theme::Palette;
 
 /// height of one hour in the grid
-pub const HOUR: f32 = 48.;
+/// height of one hour at the normal text size
+const HOUR_H: f32 = 48.;
+
+/// Height of one hour, higher with bigger text.
+pub fn hour_h() -> f32 {
+    HOUR_H * crate::theme::text_scale()
+}
 const TIME_COL: f32 = 56.;
 
 pub(super) fn time_label(unix: i64) -> String {
@@ -353,7 +359,7 @@ impl Shell {
         };
         let more = Button::new("cal-new-more").icon(IconName::ChevronDown);
         let more = if big {
-            more.ghost().h(px(64.)).w(px(20.))
+            more.ghost().h(crate::theme::spx(64.)).w(crate::theme::spx(20.))
         } else {
             more.small()
         };
@@ -453,7 +459,7 @@ impl Shell {
         let mut grid = v_flex().gap_0p5().child(h_flex().children(
             ["", "M", "T", "W", "T", "F", "S", "S"].map(|d| {
                 div()
-                    .w(px(26.))
+                    .w(crate::theme::spx(26.))
                     .text_xs()
                     .text_color(p.muted)
                     .text_center()
@@ -464,7 +470,7 @@ impl Shell {
             let week_start = start + Days::days(w * 7);
             let mut row = h_flex().child(
                 div()
-                    .w(px(26.))
+                    .w(crate::theme::spx(26.))
                     .text_xs()
                     .text_color(p.muted)
                     .text_center()
@@ -479,8 +485,8 @@ impl Shell {
                 row = row.child(
                     div()
                         .id(SharedString::from(format!("mini-{day}")))
-                        .w(px(26.))
-                        .h(px(24.))
+                        .w(crate::theme::spx(26.))
+                        .h(crate::theme::spx(24.))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -499,7 +505,8 @@ impl Shell {
         }
         v_flex()
             .id("cal-side")
-            .w(self.pane_size(settings::Pane::CalSide))
+            // the small month is 8 cells wide, with bigger text it needs more then the pane
+            .w(self.pane_size(settings::Pane::CalSide).max(crate::theme::spx(240.)))
             .flex_none()
             .h_full()
             // a long list of calendars scrolls, the grid stays where it is
@@ -1039,20 +1046,20 @@ impl Shell {
     /// width of the hours on the left: one column, two with a second time zone
     pub(super) fn cal_gutter(&self) -> f32 {
         if self.cal_zone().is_some() {
-            TIME_COL * 2.
+            TIME_COL * 2. * crate::theme::text_scale()
         } else {
-            TIME_COL
+            TIME_COL * crate::theme::text_scale()
         }
     }
 
     /// Above the hours: empty, or the names of both zones.
     fn cal_zone_head(&self, p: &Palette) -> Div {
         let Some((_, name)) = self.cal_zone() else {
-            return div().w(px(TIME_COL)).flex_none();
+            return div().w(crate::theme::spx(TIME_COL)).flex_none();
         };
         let label = |t: String| {
             div()
-                .w(px(TIME_COL))
+                .w(crate::theme::spx(TIME_COL))
                 .pr_2()
                 .text_xs()
                 .text_color(p.muted)
@@ -1073,8 +1080,8 @@ impl Shell {
         let zone = self.cal_zone();
         let cell = |t: String| {
             div()
-                .w(px(TIME_COL))
-                .h(px(HOUR))
+                .w(crate::theme::spx(TIME_COL))
+                .h(px(hour_h()))
                 .pr_2()
                 .text_xs()
                 .text_color(p.muted)
@@ -1111,7 +1118,7 @@ impl Shell {
             .relative()
             .flex_1()
             .min_w(px(fit::MIN_DAY_COL))
-            .h(px(HOUR * 24.))
+            .h(px(hour_h() * 24.))
             .border_l_1()
             .border_color(p.border)
             // outside working hours a bit darker, under the rest
@@ -1124,7 +1131,7 @@ impl Shell {
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top(px(h as f32 * HOUR))
+                    .top(px(h as f32 * hour_h()))
                     .h(px(1.))
                     .bg(p.border),
             );
@@ -1138,7 +1145,7 @@ impl Shell {
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top(px(min / 60. * HOUR))
+                    .top(px(min / 60. * hour_h()))
                     .h(px(2.))
                     .bg(p.accent),
             );

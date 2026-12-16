@@ -39,11 +39,11 @@ fn window_w() -> f32 {
 
 /// The window is narrow for the People page: no left column, a smaller card.
 pub(crate) fn narrow() -> bool {
-    window_w() < NARROW_BELOW
+    window_w() < NARROW_BELOW * crate::theme::text_scale()
 }
 
 pub(crate) fn card_w() -> f32 {
-    if narrow() { CARD_W_NARROW } else { CARD_W }
+    crate::theme::text_scale() * if narrow() { CARD_W_NARROW } else { CARD_W }
 }
 
 /// The list of rows, kept between frames: it remembers the measured heights.
@@ -130,10 +130,12 @@ impl Shell {
     }
 
     /// The room the table has, from the window width less the side columns.
+    /// Counted in normal size pixels, cell() makes them bigger again.
     fn people_table_width(&self, side: bool) -> f32 {
-        let w = window_w();
+        let scale = crate::theme::text_scale();
+        let w = window_w() / scale;
         let nav = if self.people_nav_shown() { NAV_W } else { 0. };
-        let card = if side { card_w() } else { 0. };
+        let card = if side { card_w() / scale } else { 0. };
         // the spacer gap at the end of a row and the scrollbar
         (w - RAIL_W - nav - card - 2. * layout::GAP).max(300.)
     }
@@ -323,7 +325,7 @@ impl Shell {
 /// A column cell of a set width that cuts its text with an ellipsis. It may shrink a
 /// little when the measure of the room was off, never spill over the next column.
 fn cell(w: f32) -> gpui::Div {
-    div().w(px(w)).flex_shrink_1().min_w_0().truncate()
+    div().w(crate::theme::spx(w)).flex_shrink_1().min_w_0().truncate()
 }
 
 /// A cell that can be cut: the whole text in a tooltip on hover.

@@ -40,7 +40,7 @@ impl Shell {
             )
             .child(
                 div()
-                    .max_w(px(320.))
+                    .max_w(crate::theme::spx(320.))
                     .text_sm()
                     .text_center()
                     .text_color(p.muted)

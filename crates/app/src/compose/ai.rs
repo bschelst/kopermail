@@ -8,7 +8,7 @@
 
 use gpui::{
     Context, InteractiveElement as _, IntoElement as _, ParentElement, SharedString,
-    StatefulInteractiveElement as _, Styled, div, px,
+    StatefulInteractiveElement as _, Styled, div,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -757,7 +757,7 @@ impl ComposeView {
         Some(
             div()
                 .relative()
-                .w(px(300.))
+                .w(crate::theme::spx(300.))
                 .flex_none()
                 .h_full()
                 .bg(p.surface)

@@ -57,7 +57,7 @@ impl Shell {
             ),
         ];
         let mut rail = v_flex()
-            .w(px(68.))
+            .w(crate::theme::spx(68.))
             .flex_none()
             .h_full()
             .pt_2()

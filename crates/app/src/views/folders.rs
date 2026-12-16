@@ -305,6 +305,7 @@ impl Shell {
             .is_some_and(|s| s.read(cx).kind_of(&account).is_mail_server());
         let fixed = !local.2 || server_account;
         let (look_id, look_this, look_acct) = (id.clone(), this.clone(), account.clone());
+        let (tab_id, tab_this, tab_acct) = (id.clone(), this.clone(), account.clone());
         let item =
             |label: &'static str,
              icon: IconName,
@@ -323,6 +324,14 @@ impl Shell {
         menu.item(item("Sync now", IconName::RefreshCw, |s, id, _, cx| {
             s.sync_one_folder(id, cx)
         }))
+        .item(PopupMenuItem::new("Open in new tab").icon(IconName::PanelTop).on_click(
+            move |_, _, cx| {
+                let _ = tab_this.update(cx, |s, cx| {
+                    s.open_folder_tab(&tab_acct, tab_id.clone(), cx);
+                    cx.notify();
+                });
+            },
+        ))
         .separator()
         .item(item(
             "New subfolder",
@@ -619,7 +628,7 @@ impl Shell {
             };
             h_flex()
                 .w_full()
-                .min_w(px(260.))
+                .min_w(crate::theme::spx(260.))
                 .gap_3()
                 .items_center()
                 .child(crate::views::avatar::avatar(
@@ -631,7 +640,7 @@ impl Shell {
                 .child(
                     v_flex()
                         .flex_1()
-                        .min_w(px(120.))
+                        .min_w(crate::theme::spx(120.))
                         .child(
                             div()
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -666,8 +675,8 @@ impl Shell {
             .collect();
             let grid = super::menu_stats::block(&rows, stats.map(|s| s.bytes), colors);
             v_flex()
-                .min_w(px(300.))
-                .max_w(px(TIP_MAX_W))
+                .min_w(crate::theme::spx(300.))
+                .max_w(crate::theme::spx(TIP_MAX_W))
                 .py_1()
                 .gap_2()
                 .child(who())
@@ -1461,8 +1470,8 @@ impl Shell {
             gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
                 let grid = super::menu_stats::block(&rows, local, colors);
                 v_flex()
-                    .min_w(px(300.))
-                    .max_w(px(TIP_MAX_W))
+                    .min_w(crate::theme::spx(300.))
+                    .max_w(crate::theme::spx(TIP_MAX_W))
                     .py_1()
                     .gap_2()
                     .child(
@@ -1479,7 +1488,7 @@ impl Shell {
                             .child(
                                 v_flex()
                                     .flex_1()
-                                    .min_w(px(120.))
+                                    .min_w(crate::theme::spx(120.))
                                     .child(
                                         div()
                                             .font_weight(gpui::FontWeight::SEMIBOLD)

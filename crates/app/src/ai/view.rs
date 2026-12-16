@@ -363,7 +363,7 @@ impl Shell {
                 .child(
                     div()
                         .flex_1()
-                        .min_w(px(PAGE_MIN_W))
+                        .min_w(crate::theme::spx(PAGE_MIN_W))
                         .h_full()
                         .child(body),
                 )
@@ -386,7 +386,7 @@ impl Shell {
         let set = self.settings.agents.panel.as_str();
         let side = !matches!(set, "bottom" | "floating" | "right");
         let (w, _) = self.ai.area.get();
-        if side && w > 0. && w < PAGE_MIN_W + SIDE_MIN_W {
+        if side && w > 0. && w < (PAGE_MIN_W + SIDE_MIN_W) * crate::theme::text_scale() {
             "bottom"
         } else {
             set
@@ -550,7 +550,7 @@ impl Shell {
                 })
                 .when(!bottom, |d| {
                     d.w(self.pane_size(settings::Pane::AiSide))
-                        .min_w(px(SIDE_MIN_W))
+                        .min_w(crate::theme::spx(SIDE_MIN_W))
                         .flex_shrink(1.)
                         .border_l_1()
                         .h_full()

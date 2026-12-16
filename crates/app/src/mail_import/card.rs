@@ -77,7 +77,7 @@ impl Shell {
             );
         let card = v_flex()
             .id("mail-import-card")
-            .w(px(CARD_W))
+            .w(crate::theme::spx(CARD_W))
             .p_4()
             .gap_2()
             .bg(p.surface)

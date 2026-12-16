@@ -86,9 +86,9 @@ pub type FileReader = Box<dyn Fn(&str) -> Option<String>>;
 pub struct Ctx {
     /// local time now
     pub now: NaiveDateTime,
-    /// regional settings: 12 hour clock, dates as numbers
+    /// regional settings: 12 hour clock, how a date is written
     pub h12: bool,
-    pub date_numbers: bool,
+    pub date_style: settings::DateStyle,
     /// the language of the template, for {{KM_Greeting}} and day names
     pub lang: Lang,
     pub orig: Option<Orig>,
@@ -119,7 +119,7 @@ impl Default for Ctx {
         Self {
             now: chrono::DateTime::UNIX_EPOCH.naive_utc(),
             h12: false,
-            date_numbers: false,
+            date_style: settings::DateStyle::Names,
             lang: Lang::En,
             orig: None,
             to: Vec::new(),

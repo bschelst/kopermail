@@ -9,7 +9,7 @@ mod cache;
 mod day_items;
 mod drag;
 mod fit;
-mod form;
+pub(crate) mod form;
 mod holidays;
 mod ics;
 mod layout;
@@ -22,7 +22,7 @@ mod view;
 mod work_shade;
 mod zones;
 
-pub use view::HOUR;
+pub use view::hour_h;
 pub(crate) use view::check_box;
 
 use chrono::{Datelike as _, Duration as Days, Local, NaiveDate, TimeZone as _};
