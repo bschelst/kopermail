@@ -225,6 +225,8 @@ impl Shell {
             }
             o.pump = None;
             self.others.remove(i);
+            self.mail_owner.retain(|_, o| *o != id);
+            self.whole_folders.retain(|(o, _)| *o != id);
             self.push_forget(&id);
             let lost = self.drop_outbox_of(&id);
             self.drop_local_drafts_of(&id);

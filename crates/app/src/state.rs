@@ -6,6 +6,7 @@
 
 mod create;
 mod mail_list;
+pub(crate) mod oldest_first;
 
 mod sessions;
 mod fetching;
@@ -466,6 +467,11 @@ pub struct Shell {
     pub(crate) fetching_older: bool,
     /// folders where the server had no older mail any more: no button there
     pub(crate) no_older: std::collections::HashSet<String>,
+    /// the page of "Oldest on top" is on its way
+    pub(crate) fetching_oldest: bool,
+    /// account and folder that are here from the first to the newest mail, see
+    /// oldest_first.rs. Two imap accounts have the same id for their inbox
+    pub(crate) whole_folders: std::collections::HashSet<(String, String)>,
     /// how often older mail came for a folder: each time a longer time (1, 2, 5, 10,
     /// then 30 days)
     pub(crate) older_presses: std::collections::HashMap<String, usize>,

@@ -213,7 +213,7 @@ async fn presence_of(h: &SessionHandle, who: &str, aad: &str) -> Option<mail::pr
 
 /// The profile, the out of office and the object id of one address, nothing what failed.
 async fn lookup(h: &SessionHandle, who: &str) -> (CardInfo, Option<Away>, Option<String>) {
-    let (info, aad) = match mail::org::chain(h, Some(who)).await {
+    let (info, aad) = match mail::org::card(h, who).await {
         Ok(v) if v.person.address.eq_ignore_ascii_case(who) => {
             let id = Some(v.person.id.clone()).filter(|i| !i.is_empty());
             (capped(merge_org(CardInfo::default(), &v)), id)

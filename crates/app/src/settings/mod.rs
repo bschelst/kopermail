@@ -65,7 +65,8 @@ pub enum Section {
     Addons,
     Mail,
     Compose,
-    SyncTranslate,
+    Sync,
+    Translate,
     Signatures,
     AutoReplies,
     Rules,
@@ -102,7 +103,8 @@ impl Section {
             Self::Addons => I::Palette,
             Self::Mail => I::Mail,
             Self::Compose => I::SquarePen,
-            Self::SyncTranslate => I::RefreshCw,
+            Self::Sync => I::RefreshCw,
+            Self::Translate => I::Languages,
             Self::Signatures => I::FileText,
             Self::AutoReplies => I::Reply,
             Self::Rules => I::List,
@@ -137,7 +139,7 @@ impl Section {
             }
             Self::Notifications => "sound bell popup desktop preview quiet mute",
             Self::Appearance => {
-                "theme dark light colour color scheme font size zoom compact ribbon picture header name title"
+                "theme dark light mails colour color scheme font size zoom compact ribbon picture header name title"
             }
             Self::Mail => {
                 "reading pane layout conversation focused other preview mark read fold quotes drawing engine attachments download folder save"
@@ -145,9 +147,8 @@ impl Section {
             Self::Compose => {
                 "compose write reply html plain text receipt undo send spelling spell dictionary languages emoji emoticons dictate dictation speech voice microphone"
             }
-            Self::SyncTranslate => {
-                "sync minutes push idle imap translate translation deepl libretranslate language"
-            }
+            Self::Sync => "sync minutes push idle imap download ahead fetch",
+            Self::Translate => "translate translation deepl libretranslate language key server",
             Self::Addons => "addons add-ons add on themes theme gallery github colours colors pictures background extension",
             Self::Signatures => "signature template snippet quotes cookie",
             Self::AutoReplies => "out of office away vacation holiday automatic reply",
@@ -213,7 +214,8 @@ impl Section {
             Self::Addons => "Add-ons",
             Self::Mail => "Reading & layout",
             Self::Compose => "Compose & reply",
-            Self::SyncTranslate => "Sync & translate",
+            Self::Sync => "Sync",
+            Self::Translate => "Translate",
             Self::Signatures => "Signatures & templates",
             Self::AutoReplies => "Automatic replies",
             Self::Rules => "Rules",
@@ -278,7 +280,8 @@ const GROUPS: [(&str, &[Section]); 8] = [
         &[
             Section::Mail,
             Section::Compose,
-            Section::SyncTranslate,
+            Section::Sync,
+            Section::Translate,
             Section::Signatures,
             Section::AutoReplies,
             Section::Rules,
@@ -468,7 +471,8 @@ impl Shell {
             Section::Addons => self.page_addons(p, cx),
             Section::Mail => self.page_mail(p, cx),
             Section::Compose => self.page_compose(p, cx),
-            Section::SyncTranslate => self.page_sync_translate(p, cx),
+            Section::Sync => self.page_sync(p, cx),
+            Section::Translate => self.page_translate(p, cx),
             Section::Signatures => self.page_signatures(p, cx),
             Section::AutoReplies => self.page_auto_replies(p, cx),
             Section::Rules => self.page_rules(p, cx),
@@ -886,7 +890,7 @@ mod search_tests {
         assert!(Section::DavAccounts.matches("contacts groups") && !Section::Compose.matches("distribution"));
         assert!(Section::Encryption.matches("pgp") && Section::Encryption.matches("s/mime"));
         assert!(Section::Compose.matches("spelling"));
-        assert!(Section::SyncTranslate.matches("deepl"));
+        assert!(Section::Translate.matches("deepl") && !Section::Sync.matches("deepl"));
         assert!(Section::Calendar.matches("teams meetings"));
         assert!(!Section::Calendar.matches("teams pizza"));
         assert!(!Section::Account.matches("caldav"));

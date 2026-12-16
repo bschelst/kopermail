@@ -449,10 +449,14 @@ impl Shell {
         let can_load_more = on_server
             && self.search_results.is_none()
             && (self.handle.is_some() || self.messages.len() as u32 >= self.list_limit);
-        let all_loaded = self
-            .selected_folder
-            .as_ref()
-            .is_some_and(|f| self.no_older.contains(f))
+        let oldest = self.oldest_on_top();
+        let at_end = if oldest {
+            self.folder_is_whole()
+        } else {
+            self.selected_folder.as_ref().is_some_and(|f| self.no_older.contains(f))
+        };
+        let busy = if oldest { self.fetching_oldest } else { self.fetching_older };
+        let all_loaded = at_end
             && (self.messages.len() as u32) < self.list_limit;
         if can_load_more && all_loaded {
             // the empty list says it already
@@ -469,15 +473,18 @@ impl Shell {
                     .child("That is all the mail in this folder"),
             );
         }
-        if can_load_more && self.fetching_older && !self.visible_messages().is_empty() {
+        if can_load_more && busy && !self.visible_messages().is_empty() {
             return div().child(
                 div()
                     .p_3()
                     .flex()
                     .justify_center()
-                    .child(crate::ui::busy("Loading older mail...", p)),
+                    .child(crate::ui::busy(
+                        if oldest { "Loading the oldest mail..." } else { "Loading older mail..." },
+                        p,
+                    )),
             );
-        } else if can_load_more && !self.fetching_older {
+        } else if can_load_more && !busy {
             let days = self
                 .selected_folder
                 .as_deref()
@@ -487,10 +494,14 @@ impl Shell {
                     // a real button, with a frame and an icon
                     Button::new("load-more")
                         .icon(IconName::Download)
-                        .label("Load older mail")
+                        .label(if oldest { "Load newer mail" } else { "Load older mail" })
                         .small()
                         .outline()
-                        .tooltip(older_tip(days))
+                        .tooltip(if oldest {
+                            "The next 100 mails after these".into()
+                        } else {
+                            older_tip(days)
+                        })
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.load_more(cx);
                             cx.notify();

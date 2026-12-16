@@ -6,7 +6,7 @@
 //! query on the tokio side, so a big cache does not stall the window per key. An answer
 //! of an older query (the user typed on) is thrown away.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -142,6 +142,18 @@ pub(crate) fn merge_hits(
     (all, owners)
 }
 
+/// The owner of every hit that has none yet: these were of the account that was open.
+/// Without it they would be read as a mail of the next account that opens.
+pub(crate) fn fill_owners(
+    owners: &mut HashMap<String, String>,
+    hits: &[MessageSummary],
+    account: &str,
+) {
+    for m in hits {
+        owners.entry(m.id.clone()).or_insert_with(|| account.to_owned());
+    }
+}
+
 impl Shell {
     /// The scope the box really uses, see effective_scope.
     pub(crate) fn search_scope(&self) -> SearchScope {
@@ -207,6 +219,14 @@ impl Shell {
         }
     }
 
+    /// The list is read again: who owns what starts over, but not for the hits that are
+    /// on the screen.
+    pub(crate) fn forget_owners(&mut self) {
+        let hits: HashSet<&str> =
+            self.search_results.iter().flatten().map(|m| m.id.as_str()).collect();
+        self.mail_owner.retain(|id, _| hits.contains(id.as_str()));
+    }
+
     /// A hit of another account (scope All mailboxes) opens in its account, the
     /// results stay. False when the mail is of the open account.
     pub(crate) fn open_hit_of_other(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
@@ -219,8 +239,19 @@ impl Shell {
         if owner == self.active_id || !self.others.iter().any(|o| o.id == owner) {
             return false;
         }
+        // the hits of the account that was open have no owner, they need one before an
+        // other one opens. The switch empties both lists, so they wait here
         let (results, server) = (self.search_results.take(), self.server_search);
+        let mut owners = self.mail_owner.clone();
+        fill_owners(&mut owners, results.as_deref().unwrap_or_default(), &self.active_id);
+        let combined = self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES);
         self.switch_account(&owner, cx);
+        if combined {
+            // stay in All inboxes, else Exit search ends in an other folder
+            self.selected_folder = Some(crate::accounts::ALL_INBOXES.to_owned());
+            self.reload_from_store();
+        }
+        self.mail_owner.extend(owners);
         self.search_results = results;
         self.server_search = server;
         self.open_message(id.to_owned(), cx);
@@ -295,6 +326,7 @@ impl Shell {
             self.search_reader.clone(),
             self.rt.clone(),
         );
+        let account = self.active_id.clone();
         let scope = self.search_scope();
         let folder = (scope == SearchScope::Folder)
             .then(|| self.scope_folder())
@@ -338,6 +370,10 @@ impl Shell {
                 let same = s.search.read(cx).value().trim() == asked;
                 if s.search_ticket.is_current(ticket) && !s.server_search && same {
                     s.mail_owner.extend(owners);
+                    // an other account can be open by now
+                    if s.active_id != account {
+                        fill_owners(&mut s.mail_owner, &hits, &account);
+                    }
                     s.search_results = Some(hits);
                     cx.notify();
                 }
@@ -349,7 +385,10 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{MessageSummary, SearchScope, SearchTicket, effective_scope, merge_hits};
+    use super::{
+        MessageSummary, SearchScope, SearchTicket, effective_scope, fill_owners, merge_hits,
+    };
+    use std::collections::HashMap;
 
     #[test]
     fn all_inboxes_searches_every_account_it_shows() {
@@ -399,6 +438,15 @@ mod tests {
         let ids: Vec<&str> = all.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, ["b", "c", "a"]);
         assert_eq!(owners, [("c".to_owned(), "acc2".to_owned())]);
+    }
+
+    #[test]
+    fn own_hits_keep_their_account_after_a_switch() {
+        let hits = vec![mail("a", 10), mail("c", 20)];
+        let mut owners = HashMap::from([("c".to_owned(), "acc2".to_owned())]);
+        fill_owners(&mut owners, &hits, "acc1");
+        assert_eq!(owners["a"], "acc1");
+        assert_eq!(owners["c"], "acc2");
     }
 
     #[test]

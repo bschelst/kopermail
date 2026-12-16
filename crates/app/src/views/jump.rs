@@ -366,13 +366,14 @@ pub(crate) fn all_sections() -> Vec<Section> {
     SECTIONS.to_vec()
 }
 
-const SECTIONS: [Section; 27] = [
+const SECTIONS: [Section; 28] = [
     Section::General,
     Section::Notifications,
     Section::Appearance,
     Section::Mail,
     Section::Compose,
-    Section::SyncTranslate,
+    Section::Sync,
+    Section::Translate,
     Section::Signatures,
     Section::AutoReplies,
     Section::Rules,

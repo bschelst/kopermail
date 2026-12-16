@@ -151,6 +151,8 @@ async fn list_all(
         let cached = lock(store)?.offline_count(folder_id)?.messages;
         p.total.store(server_total.max(cached), Relaxed);
         if n < PAGE as usize || (known == n && cached >= server_total) {
+            // the whole folder is here, no hole after "Oldest on top" any more
+            lock(store)?.filled_down_to(folder_id, i64::MIN)?;
             break;
         }
     }

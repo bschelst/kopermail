@@ -73,9 +73,10 @@ impl Shell {
             _ => None,
         };
         self.messages = match &self.selected_folder {
-            Some(id) => store
-                .messages_in(id, focus, self.shown_limit())
-                .unwrap_or_default(),
+            Some(id) => {
+                let oldest = self.oldest_on_top();
+                oldest_first::rows_of(&store, id, focus, self.shown_limit(), oldest)
+            }
             None => Vec::new(),
         };
         self.thread_counts.clear();

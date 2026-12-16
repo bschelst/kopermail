@@ -10,9 +10,13 @@ use crate::state::Shell;
 /// how many older mails per account, the same page as one folder gets
 const PER_ACCOUNT: u32 = 100;
 
+/// account id, its session, its cache and the folder to ask
+pub(crate) type Target =
+    (String, session::SessionHandle, std::sync::Arc<std::sync::Mutex<store::Store>>, String);
+
 impl Shell {
     /// the accounts the combined list shows, with what is needed to ask the server
-    fn older_targets(&self) -> Vec<(String, session::SessionHandle, std::sync::Arc<std::sync::Mutex<store::Store>>, String)> {
+    pub(crate) fn older_targets(&self) -> Vec<Target> {
         let mut ids = vec![self.active_id.clone()];
         ids.extend(self.others.iter().map(|o| o.id.clone()));
         ids.into_iter()

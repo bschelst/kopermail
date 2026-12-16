@@ -185,6 +185,13 @@ impl Liveness for System {
     }
 }
 
+/// Both process names are a kopermail. A copy with an other file name (kopermail-tui, a
+/// renamed download) is one too, else its browser gets killed under a running app.
+#[cfg(any(target_os = "linux", test))]
+fn same_app(own: &str, other: &str) -> bool {
+    own == other || other.starts_with("kopermail")
+}
+
 #[cfg(unix)]
 fn pid_alive(pid: u32) -> bool {
     // 0 and negative pids mean groups for kill(), never ask those
@@ -206,7 +213,7 @@ fn pid_alive(pid: u32) -> bool {
         let own = std::fs::read_to_string("/proc/self/comm");
         let other = std::fs::read_to_string(format!("/proc/{pid}/comm"));
         if let (Ok(own), Ok(other)) = (own, other) {
-            return own.trim() == other.trim();
+            return same_app(own.trim(), other.trim());
         }
     }
     true
@@ -367,6 +374,14 @@ mod tests {
         assert_eq!(classify(&name), Some(Kind::Pid(std::process::id())));
         drop(p);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_other_file_name_of_us_is_still_us() {
+        assert!(same_app("kopermail", "kopermail"));
+        assert!(same_app("k145", "kopermail"));
+        assert!(same_app("kopermail", "kopermail-0.4.1"));
+        assert!(!same_app("kopermail", "bash"));
     }
 
     #[cfg(unix)]

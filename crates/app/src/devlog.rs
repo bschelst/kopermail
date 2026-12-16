@@ -108,6 +108,17 @@ fn filter_for(level: &str) -> EnvFilter {
         "fontdb",
         "calloop",
         "smithay_client_toolkit",
+        // the new drawing engine: thousands of lines per mail, with the links of that mail
+        // in it, and the log was full in two minutes
+        "style",
+        "selectors",
+        "stylo",
+        "stylo_taffy",
+        "taffy",
+        "parley",
+        "blitz_dom",
+        "blitz_html",
+        "blitz_paint",
     ];
     let cap = match level {
         "error" => "error",
@@ -389,6 +400,8 @@ mod tests {
         // the filter prints its parts in its own order
         assert!(f.split(',').any(|d| d == "debug"), "{f}");
         assert!(f.contains("gpui=warn"), "{f}");
+        // these print the html of a mail, links and all
+        assert!(f.contains("style=warn") && f.contains("selectors=warn"), "{f}");
     }
 
     #[test]

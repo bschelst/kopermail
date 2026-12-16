@@ -190,6 +190,10 @@ impl Shell {
                         {
                             continue;
                         }
+                        // All inboxes: a mail of an other account is not in this mailbox
+                        if s.other_owner(&id).is_some() {
+                            continue;
+                        }
                         // no session yet: only what is in the cache, the rest comes when
                         // the session is there (after the first sync)
                         // also not when only opened mails may be fetched for this account

@@ -156,6 +156,24 @@ fn offline_setup(s: &mut Shell) {
 pub(crate) fn run(s: &mut Shell, open: &str, cx: &mut Context<Shell>) -> bool {
     match open {
         // a new mail with the files of KOPERMAIL_DEMO_FILES (comma list) dropped on it
+        // the contacts behind the To button, open
+        "compose-book" => {
+            s.open_compose(mail::ComposeKind::New, cx);
+            cx.spawn(async move |this, cx| {
+                for _ in 0..50 {
+                    cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+                    let tab = this.update(cx, |s, _| s.compose_tabs.last().cloned()).ok().flatten();
+                    let win = cx.update(|cx| cx.windows().first().copied());
+                    if let (Some(c), Some(w)) = (tab, win) {
+                        let _ = w.update(cx, |_, window, cx| {
+                            c.update(cx, |v, cx| v.demo_book(window, cx))
+                        });
+                        return;
+                    }
+                }
+            })
+            .detach();
+        }
         "compose-attach" => {
             s.open_compose(mail::ComposeKind::New, cx);
             let paths: Vec<std::path::PathBuf> = std::env::var("KOPERMAIL_DEMO_FILES")

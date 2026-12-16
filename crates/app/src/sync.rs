@@ -66,11 +66,14 @@ impl Shell {
         }
         // reactions only exist on work accounts (not outlook.com, imap or pop)
         let sent_reactions = self.kind_of(&self.active_id) == settings::AccountKind::Microsoft;
-        let limits = SyncLimits {
+        let mut limits = SyncLimits {
             full_tree,
             sent_reactions,
             ..if ahead { SyncLimits::default() } else { SyncLimits::only_opened() }
         };
+        if manual {
+            limits.tree_fresh_secs = 0;
+        }
         let task = self.rt.spawn(async move {
             tokio::time::sleep(delay).await;
             mail::sync(&handle, &store, limits).await

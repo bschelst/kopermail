@@ -134,6 +134,16 @@ impl Shell {
         if self.open_local_box_row(&id, cx) {
             return;
         }
+        // a mail of an other account (All inboxes, search in all): that account first. Only
+        // a click did that, the arrow keys and the next mail after a delete asked it from
+        // the wrong mailbox and got a 404. Both come back here with the right one
+        if (self.search_results.is_none()
+            && self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES)
+            && self.open_from_all(id.clone(), cx))
+            || self.open_hit_of_other(&id, cx)
+        {
+            return;
+        }
         // a other mail starts at its top: the reading pane kept the place where the mail
         // before was scrolled to
         if self.selected_message.as_deref() != Some(id.as_str()) {
@@ -205,6 +215,10 @@ impl Shell {
                 );
             } else {
                 let mid = id.clone();
+                // an other account can be open when the answer comes: the text goes in the
+                // cache it belongs to, and on the screen only when nothing changed
+                let store = self.store.clone();
+                let generation = self.account_gen;
                 self.server(
                     "Opening the message",
                     move |h| async move {
@@ -218,12 +232,24 @@ impl Shell {
                             tokio::time::sleep(OPEN_RETRY_AFTER).await;
                             body = mail::fetch_body(&h, &mid).await;
                         }
+                        if let Err(e) = &body
+                            && format!("{e:#}").contains("gave http 404")
+                        {
+                            // the answer is a long id and a server name, nobody can do a thing with it
+                            tracing::debug!("mail text: {e:#}");
+                            anyhow::bail!("it was moved or deleted in the mean time. Press Sync to refresh the list");
+                        }
                         tracing::info!("mail text fetched in {} ms", t.elapsed().as_millis());
                         body
                     },
                     move |shell, body: MessageBody, cx| {
-                        shell.with_store(|s| s.put_body(&body));
-                        if shell.selected_message.as_deref() == Some(body.id.as_str()) {
+                        let kept = store.lock().map(|mut s| s.put_body(&body));
+                        if let Ok(Err(e)) = kept {
+                            shell.notice = Some(format!("Cache: {e}"));
+                        }
+                        if shell.account_gen == generation
+                            && shell.selected_message.as_deref() == Some(body.id.as_str())
+                        {
                             let id = body.id.clone();
                             shell.body = Some(body);
                             shell.body_loading = false;
@@ -377,15 +403,17 @@ impl Shell {
         self.body = None;
         self.rich.clear();
         self.selected_message = None;
-        if let Some(next) = next {
-            self.open_message(next, cx);
-        }
+        self.notice = None;
         let folder = self.selected_folder.clone();
+        let account = self.active_id.clone();
         self.send_changes(
             what,
             vec![Change::new(id, op)],
             move |shell, sent, cx| {
+                // the next mail can have opened an other account, its server does not
+                // know this folder
                 if sent.queued == 0
+                    && shell.active_id == account
                     && let Some(f) = folder
                 {
                     shell.recount(f, cx);
@@ -394,6 +422,13 @@ impl Shell {
             },
             cx,
         );
+        // after the change is on its way: the next one can be of an other account, and
+        // that becomes the open one then
+        let note = self.notice.take();
+        if let Some(next) = next {
+            self.open_message(next, cx);
+        }
+        self.notice = note.or(self.notice.take());
     }
 
     /// The same a few seconds later, when many single requests are still on the way.

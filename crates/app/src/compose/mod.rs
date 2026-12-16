@@ -28,6 +28,7 @@ mod ai;
 pub(crate) mod att_open;
 mod auto_copies;
 mod bar;
+mod book_picker;
 mod checks;
 mod closing;
 pub(crate) mod emoji_part;
@@ -208,6 +209,8 @@ pub struct ComposeView {
     baked: Option<(Draft, usize)>,
     /// the search line of the emoji picker, its open group and the recent ones
     emoji_search: Entity<InputState>,
+    /// the contacts behind the To, Cc and Bcc buttons
+    book: book_picker::BookPicker,
     /// the field an emoji or variable goes in, see focus_field.rs
     focus_memo: focus_field::FocusMemo,
     /// Dictate runs, see dictate_bar.rs

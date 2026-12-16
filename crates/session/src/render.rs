@@ -279,6 +279,11 @@ impl Renderer {
         })
     }
 
+    /// The browser stopped (crash, killed), this one draws nothing any more.
+    pub fn is_closed(&self) -> bool {
+        self.cdp.is_closed()
+    }
+
     async fn call(&self, method: &str, params: Value) -> Result<Value> {
         self.cdp.call(method, params, Some(&self.session)).await
     }

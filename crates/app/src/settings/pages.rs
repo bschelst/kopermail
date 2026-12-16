@@ -445,6 +445,15 @@ impl Shell {
             ))
             .child(ui::row("Theme", locked_note.as_deref(), shades, p))
             .child(ui::row("Colour scheme", locked_note.as_deref(), schemes, p))
+            .child(self.toggle(
+                "dark-mail",
+                "Dark mails in a dark theme",
+                Some("The background and the text of a mail turn dark too, pictures stay as they are. Printing and replies keep the real colours"),
+                self.settings.mail.dark_mail,
+                |s| s.mail.dark_mail = !s.mail.dark_mail,
+                p,
+                cx,
+            ))
             .child(ui::row(
                 "Background picture",
                 Some(&picture.unwrap_or_else(|| {
@@ -566,15 +575,6 @@ impl Shell {
                 })),
             )
             .child(self.toggle(
-                "dark-mail",
-                "Dark mails in a dark theme",
-                Some("The background and the text of a mail turn dark too, pictures stay as they are. Printing and replies keep the real colours"),
-                m.dark_mail,
-                |s| s.mail.dark_mail = !s.mail.dark_mail,
-                p,
-                cx,
-            ))
-            .child(self.toggle(
                 "new-drawing",
                 "New drawing engine (experimental)",
                 Some("Shows mail faster and with less memory. Turn it off if a mail does not look right"),
@@ -684,13 +684,22 @@ impl Shell {
             .when(dictate::AVAILABLE, |d| d.child(self.speech_rows(p, cx)))
     }
 
-    /// How often and how mail syncs, and the translate service
-    pub(super) fn page_sync_translate(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+    /// The translate service, its key and the language
+    pub(super) fn page_translate(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .child(ui::heading("Translate", p))
+            .children(self.translate_rows(p, cx))
+    }
+
+    /// How often and how mail syncs
+    pub(super) fn page_sync(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let m = &self.settings.mail;
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Sync & translate", p))
+            .child(ui::heading("Sync", p))
             .child(ui::row(
                 "Sync by itself",
                 Some("Minutes between syncs while signed in"),
@@ -706,7 +715,6 @@ impl Shell {
                 p,
             ))
             .children(self.sync_extra_rows(p, cx))
-            .children(self.translate_rows(p, cx))
     }
 
     /// The mail rows that are about privacy, under the privacy page: pictures from the

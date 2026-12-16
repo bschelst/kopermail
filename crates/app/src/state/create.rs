@@ -317,6 +317,8 @@ impl Shell {
             attachments_all: false,
             fetching_older: false,
             no_older: Default::default(),
+            fetching_oldest: false,
+            whole_folders: Default::default(),
             older_presses: Default::default(),
             filled: std::collections::HashSet::new(),
             refreshed: std::collections::HashMap::new(),

@@ -98,6 +98,7 @@ impl ComposeView {
         let table_rows = input(window, cx, "Rows", "3");
         let table_cols = input(window, cx, "Columns", "3");
         let emoji_search = input(window, cx, "Search emoji (english name)", "");
+        let book_search = input(window, cx, "Search people", "");
         // web pictures of the quote: a content id now, the files come in the background
         let web_plan = match &init.original {
             Some((_, Some(b))) if fresh && draft.html && init.web_pictures => b
@@ -217,6 +218,7 @@ impl ComposeView {
                 }
             }),
         );
+        subs.push(Self::watch_book_search(&book_search, window, cx));
         // the picker list follows the search line
         subs.push(cx.subscribe(&emoji_search, |_, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
@@ -315,6 +317,7 @@ impl ComposeView {
             baked: None,
             send_gen: 0,
             emoji_search,
+            book: super::book_picker::BookPicker::new(book_search),
             focus_memo: Default::default(),
             uploads: Default::default(),
             page: Default::default(),

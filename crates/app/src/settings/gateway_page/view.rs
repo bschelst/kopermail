@@ -56,6 +56,25 @@ impl Shell {
         div().child(row)
     }
 
+    /// Under the add buttons and in the welcome popup: download ahead or not, so the
+    /// choice is there before the first sync of a work account.
+    pub(crate) fn new_account_ahead_row(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let row = ui::toggle_row(
+            "new-fetch-ahead",
+            "Download mail ahead for work accounts",
+            Some(
+                "Mail opens faster. Some companies lock an account that downloads a lot of mail, \
+                 so leave this off unless your IT department is fine with it.",
+            ),
+            self.settings.mail.fetch_ahead,
+            p,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.update_settings(|s| s.mail.fetch_ahead = !s.mail.fetch_ahead, cx);
+        }));
+        div().child(row)
+    }
+
     pub(in crate::settings) fn page_gateway(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let general = &self.settings.general;
         let mut page = v_flex()

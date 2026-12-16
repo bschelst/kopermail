@@ -203,15 +203,19 @@ impl Shell {
     /// The combined inbox: the active inbox and the ones of the other accounts, newest
     /// first. Remembers which account every mail is from.
     pub fn all_inboxes(&mut self, limit: u32) -> Vec<MessageSummary> {
+        use crate::state::oldest_first::rows_of;
         let mut all: Vec<MessageSummary> = Vec::new();
-        self.mail_owner.clear();
+        self.forget_owners();
         let focus = self.list_focus();
+        let oldest = self.oldest_on_top();
+        let mut ends: Vec<Option<i64>> = Vec::new();
         // only the accounts of the group the pane shows, and of the group All inboxes is set to
         if let Some(inbox) = self.inbox_id.clone()
             && self.in_combined(&self.active_id)
             && let Ok(s) = self.store.lock()
         {
-            for m in s.messages_in(&inbox, focus, limit).unwrap_or_default() {
+            ends.push(s.old_end(&inbox).ok().flatten());
+            for m in rows_of(&s, &inbox, focus, limit, oldest) {
                 self.mail_owner.insert(m.id.clone(), self.active_id.clone());
                 all.push(m);
             }
@@ -224,13 +228,17 @@ impl Shell {
                 continue;
             };
             if let Ok(s) = o.store.lock() {
-                for m in s.messages_in(&inbox, focus, limit).unwrap_or_default() {
+                ends.push(s.old_end(&inbox).ok().flatten());
+                for m in rows_of(&s, &inbox, focus, limit, oldest) {
                     self.mail_owner.insert(m.id.clone(), o.id.clone());
                     all.push(m);
                 }
             }
         }
         all.sort_by_key(|m| std::cmp::Reverse(m.received));
+        if oldest {
+            return crate::state::oldest_first::cut_oldest(all, &ends, limit as usize);
+        }
         all.truncate(limit as usize);
         all
     }
@@ -240,7 +248,8 @@ impl Shell {
         let Some(owner) = self.mail_owner.get(&id).cloned() else {
             return false;
         };
-        if owner == self.active_id {
+        // an account that was removed can not open, without this it asked itself forever
+        if owner == self.active_id || !self.others.iter().any(|o| o.id == owner) {
             return false;
         }
         self.switch_account(&owner, cx);

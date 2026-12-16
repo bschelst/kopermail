@@ -182,6 +182,9 @@ pub fn switch(on: bool, p: &Palette) -> Div {
         )
 }
 
+/// how far the explanation under the name of a setting steps in
+const DESC_INDENT: f32 = 12.;
+
 /// the label column of a settings row keeps at least this, a wider control goes under it
 const ROW_LABEL_MIN: f32 = 220.;
 
@@ -203,7 +206,9 @@ pub fn row(
         .child(div().text_color(p.text).child(label));
     if let Some(d) = desc {
         left = left.child(
+            // a step in, so you see it belongs to the name above it
             div()
+                .pl(crate::theme::spx(DESC_INDENT))
                 .text_sm()
                 .text_color(p.muted)
                 .child(SharedString::from(d.to_owned())),
@@ -367,7 +372,13 @@ pub fn section_title_with(
                 .text_color(p.text)
                 .child(text.into()),
         )
-        .child(div().text_sm().text_color(p.muted).child(explain.into()))
+        .child(
+            div()
+                .pl(crate::theme::spx(DESC_INDENT))
+                .text_sm()
+                .text_color(p.muted)
+                .child(explain.into()),
+        )
 }
 
 /// Helper text under or between rows: the same size as the text of a row, else two

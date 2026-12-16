@@ -331,6 +331,9 @@ impl Shell {
             .collect();
         let jobs: Vec<(String, session::SessionHandle, bool, Vec<Folder>)> = ids
             .into_iter()
+            // a size per folder is a lot of requests for only a bar, so not for a account
+            // where only opened things are fetched. The page itself still shows it
+            .filter(|id| self.fetches_ahead(id))
             .filter_map(|id| {
                 let h = self.handle_for(&id)?;
                 let imap = self.kind_of(&id).is_mail_server();
@@ -342,8 +345,16 @@ impl Shell {
         let job = self.rt.spawn(async move {
             let mut out = Vec::new();
             for (id, h, imap, folders) in jobs {
-                match tokio::time::timeout(LOAD_TIMEOUT, ask_usage(&h, imap, &folders)).await {
-                    Ok(Ok(u)) => out.push((id, u.used, u.limit)),
+                let ask = async {
+                    // no limit known: no bar, so no need to walk all the folders
+                    if !imap && mail::microsoft_quota(&h).await.is_none() {
+                        return Ok(None);
+                    }
+                    ask_usage(&h, imap, &folders).await.map(Some)
+                };
+                match tokio::time::timeout(LOAD_TIMEOUT, ask).await {
+                    Ok(Ok(None)) => {}
+                    Ok(Ok(Some(u))) => out.push((id, u.used, u.limit)),
                     Ok(Err(e)) => tracing::info!("quota check of {id}: {e:#}"),
                     Err(_) => tracing::info!("quota check of {id}: no answer in time"),
                 }

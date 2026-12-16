@@ -12,7 +12,14 @@ impl Shell {
         let before = self.messages.len();
         self.list_limit = (self.list_limit + PAGE).min(store::MAX_LIST);
         self.reload_from_store();
-        if self.messages.len() <= before {
+        if self.messages.len() > before {
+            return;
+        }
+        if self.oldest_on_top() {
+            if !self.folder_is_whole() {
+                self.fetch_oldest(cx);
+            }
+        } else {
             self.fetch_older(cx);
         }
     }
@@ -224,6 +231,10 @@ impl Shell {
             return;
         };
         self.refresh_opened(&folder, cx);
+        if self.oldest_on_top() {
+            self.want_oldest(cx);
+            return;
+        }
         if self.search_results.is_some() || self.messages.len() >= ENOUGH || self.fetching_older {
             return;
         }

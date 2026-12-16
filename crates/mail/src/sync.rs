@@ -40,6 +40,9 @@ pub struct SyncLimits {
     /// walk the whole folder tree. Without it the cached tree is used, a big mailbox
     /// has hundreds of folders and that is one request per folder with subfolders.
     pub full_tree: bool,
+    /// not when a whole walk was done less then this many seconds ago, also when that
+    /// was before the app started. 0: always walk
+    pub tree_fresh_secs: i64,
     /// ask the reaction count of the mails in Sent Items (work accounts only)
     pub sent_reactions: bool,
 }
@@ -54,6 +57,7 @@ impl Default for SyncLimits {
             inbox_messages: store::MAX_PAGE,
             depth: 6,
             full_tree: true,
+            tree_fresh_secs: 0,
             sent_reactions: false,
         }
     }
@@ -66,6 +70,7 @@ impl SyncLimits {
         Self {
             message_folders: 1,
             inbox_messages: 50,
+            tree_fresh_secs: 12 * 3600,
             ..Self::default()
         }
     }
@@ -352,7 +357,11 @@ pub async fn fetch_older(
     }
     let body = list_json(api, &path).await?;
     let msgs = parse_messages(&body, folder_id)?;
-    lock(store)?.upsert_messages(&msgs)?;
+    let mut st = lock(store)?;
+    st.upsert_messages(&msgs)?;
+    // nothing older at all: then the list goes down to the first mail
+    let down_to = msgs.iter().map(|m| m.received).min().unwrap_or(i64::MIN);
+    st.filled_down_to(folder_id, down_to)?;
     Ok(msgs.len())
 }
 
@@ -401,6 +410,7 @@ pub async fn fetch_older_days(
     let page = store::MAX_PAGE;
     let mut cursor = before;
     let mut got = 0;
+    let mut down_to = before;
     while got < cap {
         let to_t = chrono::DateTime::from_timestamp(cursor, 0).context("bad date")?;
         let filter = format!(
@@ -414,7 +424,12 @@ pub async fn fetch_older_days(
         got += msgs.len();
         let oldest = msgs.iter().map(|m| m.received).min().unwrap_or(cursor);
         // a short page is the end of the time, a cursor that does not move would loop
-        if msgs.len() < page as usize || oldest >= cursor {
+        if msgs.len() < page as usize {
+            down_to = from;
+            break;
+        }
+        down_to = oldest.min(cursor);
+        if oldest >= cursor {
             break;
         }
         cursor = oldest;
@@ -422,7 +437,70 @@ pub async fn fetch_older_days(
     if got == 0 {
         return fetch_older(api, store, folder_id, from, 100).await;
     }
+    lock(store)?.filled_down_to(folder_id, down_to)?;
     Ok(got)
+}
+
+/// The oldest mails of a folder, for "Oldest on top": a page at the far end of the list,
+/// each next call the page after it. The count of the server says where the end is, so
+/// this works the same for outlook and imap. True when the whole folder is here now.
+pub async fn fetch_oldest(
+    api: &impl MailApi,
+    store: &Mutex<Store>,
+    folder_id: &str,
+) -> Result<bool> {
+    const PAGE: u64 = 100;
+    /// asked double, so a mail that was deleted in between leaves no hole
+    const OVERLAP: u64 = 5;
+    /// at most this many pages more when the count of the server is not right
+    const TRIES: usize = 5;
+    let path = format!(
+        "{API}/mailfolders/{}?$select=Id,TotalItemCount",
+        encode_segment(folder_id)
+    );
+    let body = api.get_json(&path).await?;
+    let total = body
+        .as_object()
+        .and_then(|o| o.iter().find(|(k, _)| k.eq_ignore_ascii_case("totalitemcount")))
+        .and_then(|(_, v)| v.as_u64())
+        .context("the server gave no count for this folder")?;
+    let (have, end) = {
+        let st = lock(store)?;
+        (u64::from(st.old_have(folder_id)?), st.old_end(folder_id)?)
+    };
+    let left = total.saturating_sub(have);
+    let mut skip = left.saturating_sub(PAGE);
+    let top = (left - skip + OVERLAP).min(u64::from(store::MAX_PAGE));
+    let mut after = skip + top;
+    let page = async |skip: u64, top: u64| -> Result<Vec<outlook_core::MessageSummary>> {
+        let path = format!("{}&$skip={skip}", messages_path(folder_id, top as u32));
+        parse_messages(&list_json(api, &path).await?, folder_id)
+    };
+    let mut msgs = page(skip, top).await?;
+    for _ in 0..TRIES {
+        // the server counts mails it does not list: nothing new here, closer to the newest
+        let new = msgs.iter().any(|m| end.is_none_or(|e| m.received > e));
+        if new || skip == 0 {
+            break;
+        }
+        after = skip;
+        skip = skip.saturating_sub(PAGE);
+        msgs = page(skip, after - skip).await?;
+    }
+    for _ in 0..TRIES {
+        // old mails were deleted on the server: the page stops before the part we have
+        let gap = msgs.iter().map(|m| m.received).min().is_some_and(|t| end.is_some_and(|e| t > e));
+        if !gap {
+            break;
+        }
+        let more = page(after, PAGE).await?;
+        if more.is_empty() {
+            break;
+        }
+        after += PAGE;
+        msgs.extend(more);
+    }
+    Ok(lock(store)?.add_oldest(folder_id, &msgs, total, skip == 0)?)
 }
 
 /// How many days the n-th "Load older mail" of a folder asks: first one day, then
@@ -481,12 +559,21 @@ fn keep_known_ranks(
     out
 }
 
+/// When the whole tree was read last, kept in the cache of the account.
+const TREE_READ: &str = "folder_tree_read";
+
+fn tree_is_fresh(store: &Mutex<Store>, secs: i64) -> Result<bool> {
+    let read = lock(store)?.get_kv(TREE_READ)?.map(|(_, at)| at);
+    // a clock that went back gives a age below zero, that is not fresh
+    Ok(read.is_some_and(|at| (0..secs).contains(&crate::mime_out::now().timestamp().saturating_sub(at))))
+}
+
 pub async fn sync(
     api: &impl MailApi,
     store: &Mutex<Store>,
     limits: SyncLimits,
 ) -> Result<SyncReport> {
-    let cached = if limits.full_tree {
+    let cached = if limits.full_tree && !tree_is_fresh(store, limits.tree_fresh_secs)? {
         Vec::new()
     } else {
         lock(store)?.folders()?
@@ -544,6 +631,9 @@ pub async fn sync(
     }
 
     lock(store)?.set_folder_ranks(&ranks)?;
+    if complete {
+        lock(store)?.put_kv(TREE_READ, b"1", crate::mime_out::now().timestamp())?;
+    }
     sync_messages(api, store, limits, folders).await
 }
 
@@ -723,6 +813,50 @@ mod tests {
         let lists: Vec<String> = api.paths().into_iter().filter(|p| p.contains("/messages?")).collect();
         assert_eq!(lists.len(), 1, "{lists:?}");
         assert!(lists[0].contains("/in/messages?$top=50"), "{lists:?}");
+        // the next start of the app does not read the whole tree again
+        let walks = |api: &crate::testkit::Routes| {
+            api.paths().iter().filter(|p| p.contains("/mailfolders/inbox?")).count()
+        };
+        assert_eq!(walks(&api), 1);
+        block_on(sync(&api, &store, SyncLimits::only_opened())).unwrap();
+        assert_eq!(walks(&api), 1);
+        // the Sync button does
+        let all = SyncLimits { tree_fresh_secs: 0, ..SyncLimits::only_opened() };
+        block_on(sync(&api, &store, all)).unwrap();
+        assert_eq!(walks(&api), 2);
+    }
+
+    #[test]
+    fn the_oldest_page_is_at_the_far_end() {
+        let old = json!({"value": [
+            {"Id": "b", "ReceivedDateTime": "2019-01-02T11:00:00Z"},
+            {"Id": "a", "ReceivedDateTime": "2019-01-01T11:00:00Z"}
+        ]});
+        let api = crate::testkit::Routes::new(vec![
+            ("/api/beta/me/mailfolders/f?", Ok(json!({"Id": "f", "TotalItemCount": 1000}))),
+            ("/api/beta/me/mailfolders/f/messages", Ok(old)),
+        ]);
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let new = json!({"value": [{"Id": "n", "ReceivedDateTime": "2026-11-20T11:00:00Z"}]});
+        let new = parse_messages(&new, "f").unwrap();
+        lock(&store).unwrap().upsert_messages(&new).unwrap();
+        assert!(!block_on(fetch_oldest(&api, &store, "f")).unwrap());
+        let last = api.paths().pop().unwrap();
+        assert!(last.contains("$top=105&") && last.ends_with("&$skip=900"), "{last}");
+        // the normal list does not show them, and goes on from its own oldest
+        assert_eq!(store.lock().unwrap().messages("f", 10).unwrap().len(), 1);
+        // the next page starts before the two we have
+        assert!(!block_on(fetch_oldest(&api, &store, "f")).unwrap());
+        assert!(api.paths().iter().any(|p| p.ends_with("&$skip=898")), "{:?}", api.paths());
+        // it gets the same two again, so it looks closer to the newest, not forever
+        assert!(api.paths().pop().unwrap().ends_with("&$skip=398"), "{:?}", api.paths());
+        // a small folder comes whole
+        let api = crate::testkit::Routes::new(vec![
+            ("/api/beta/me/mailfolders/f?", Ok(json!({"Id": "f", "TotalItemCount": 3}))),
+            ("/api/beta/me/mailfolders/f/messages", Ok(json!({"value": []}))),
+        ]);
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        assert!(block_on(fetch_oldest(&api, &store, "f")).unwrap());
     }
 
     #[test]

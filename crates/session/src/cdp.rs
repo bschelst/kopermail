@@ -203,6 +203,11 @@ impl Cdp {
         (cdp, ev_rx, [reader, writer])
     }
 
+    /// The browser on the other side is gone, every call fails from now on.
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
     pub async fn call(&self, method: &str, params: Value, session: Option<&str>) -> Result<Value> {
         self.call_with_timeout(method, params, session, CALL_TIMEOUT)
             .await
@@ -226,23 +231,20 @@ impl Cdp {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(id, tx);
+        // also when the caller stops waiting (a aborted task): nothing stays in the list
+        let _waiting = Waiting { cdp: self, id };
         // after the insert: the reader sets the flag before it clears the waiting calls,
         // so a call is either cleared or sees the flag
         if self.closed.load(Ordering::SeqCst) {
-            self.forget(id);
             bail!("browser connection closed during {method}");
         }
         if self.out.send(msg.to_string()).is_err() {
-            self.forget(id);
             bail!("browser connection closed");
         }
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(result)) => result.with_context(|| format!("{method} failed")),
             Ok(Err(_)) => bail!("browser connection closed during {method}"),
-            Err(_) => {
-                self.forget(id);
-                bail!("{method} timed out")
-            }
+            Err(_) => bail!("{method} timed out"),
         }
     }
 
@@ -251,6 +253,18 @@ impl Cdp {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&id);
+    }
+}
+
+/// A call that waits for its answer.
+struct Waiting<'a> {
+    cdp: &'a Cdp,
+    id: u64,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.cdp.forget(self.id);
     }
 }
 
@@ -320,13 +334,40 @@ mod tests {
         assert!(matches!(classify(ev), Incoming::Event(_)));
     }
 
+    /// A browser that never says anything, till the sender goes.
+    struct Silent(std::sync::mpsc::Receiver<()>);
+
+    impl std::io::Read for Silent {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            let _ = self.0.recv();
+            Ok(0)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_nobody_waits_for_is_not_kept() {
+        let (keep, quiet) = std::sync::mpsc::channel();
+        let (cdp, _events) = Cdp::over_pipe(Silent(quiet), std::io::sink());
+        let waiting = || cdp.pending.lock().unwrap().len();
+        {
+            let call = cdp.call("Page.enable", json!({}), None);
+            // stopped half way, like a aborted task
+            assert!(tokio::time::timeout(Duration::from_millis(50), call).await.is_err());
+        }
+        assert_eq!(waiting(), 0);
+        let short = Duration::from_millis(20);
+        assert!(cdp.call_with_timeout("Page.enable", json!({}), None, short).await.is_err());
+        assert_eq!(waiting(), 0);
+        drop(keep);
+    }
+
     #[tokio::test]
     async fn a_call_after_the_browser_went_fails_at_once() {
         // the reader ends at once, like a pipe of a browser that is gone
         let (cdp, _events) = Cdp::over_pipe(std::io::empty(), std::io::sink());
         // give the reader thread its moment to see the end
         for _ in 0..100 {
-            if cdp.closed.load(Ordering::SeqCst) {
+            if cdp.is_closed() {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;

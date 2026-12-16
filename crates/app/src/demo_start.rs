@@ -430,7 +430,8 @@ pub(super) fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
         "signatures" => settings::Section::Signatures,
         "mail-settings" => settings::Section::Mail,
         "dict-picker" | "section-compose" | "speech-getting" => settings::Section::Compose,
-        "section-sync" => settings::Section::SyncTranslate,
+        "section-sync" => settings::Section::Sync,
+        "section-translate" => settings::Section::Translate,
         "agents" | "agents-off" | "agents-langs" => settings::Section::Agents,
         "smime-settings" => settings::Section::Encryption,
         // the rest of the pages, so a visual check can see every page

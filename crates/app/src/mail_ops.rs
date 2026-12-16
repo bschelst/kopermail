@@ -111,6 +111,7 @@ impl Shell {
         // a mail of another account in the combined inbox: that account first
         if !ctrl
             && !shift
+            && self.search_results.is_none()
             && self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES)
             && self.open_from_all(id.clone(), cx)
         {
@@ -318,6 +319,7 @@ impl Shell {
         }
         let asked = text.trim().to_owned();
         let before = self.server_search_start(&asked);
+        let account = self.active_id.clone();
         let failed = asked.clone();
         self.server_or(
             "Search",
@@ -325,7 +327,7 @@ impl Shell {
             move |shell, hits: Vec<outlook_core::MessageSummary>, cx| {
                 // the box was cleared (or changed) while the server looked: the answer
                 // is for a search that is over, it put the results back after the x
-                if shell.search.read(cx).value().trim() != asked {
+                if shell.search.read(cx).value().trim() != asked || shell.active_id != account {
                     shell.server_search_end(&asked, Ok((hits.len(), 0)));
                     return;
                 }

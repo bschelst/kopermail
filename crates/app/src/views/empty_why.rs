@@ -155,7 +155,7 @@ impl Shell {
             let now = std::mem::replace(&mut self.focus_tab, show);
             let n = self.all_inboxes(COUNT_MAX).len();
             self.focus_tab = now;
-            self.mail_owner.clear();
+            self.forget_owners();
             n
         } else {
             let id = self.selected_folder.as_deref()?;

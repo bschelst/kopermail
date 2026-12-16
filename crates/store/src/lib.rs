@@ -6,6 +6,7 @@
 
 mod folder_rows;
 mod message_rows;
+mod old_end;
 mod people;
 mod upkeep;
 

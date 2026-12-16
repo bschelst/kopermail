@@ -7,11 +7,13 @@
 use super::*;
 
 impl Store {
-    /// Oldest received time in a folder, where "load older" goes on from.
+    /// Oldest received time in a folder, where "load older" goes on from. The part that
+    /// "Oldest on top" fetched does not count, see old_end.rs
     pub fn oldest(&self, folder_id: &str) -> Result<i64> {
+        let after = self.old_end(folder_id)?.unwrap_or(i64::MIN);
         Ok(self.conn.query_row(
-            "SELECT COALESCE(MIN(received), 0) FROM messages WHERE folder_id = ?1",
-            params![folder_id],
+            "SELECT COALESCE(MIN(received), 0) FROM messages WHERE folder_id = ?1 AND received > ?2",
+            params![folder_id, after],
             |r| r.get(0),
         )?)
     }
@@ -111,7 +113,33 @@ impl Store {
         focus: Focus,
         limit: u32,
     ) -> Result<Vec<MessageSummary>> {
+        self.messages_from(folder_id, focus, limit, false)
+    }
+
+    /// The oldest mails of a folder, for "Oldest on top". Also given newest first, the
+    /// callers group and sort the list after this.
+    pub fn messages_oldest(
+        &self,
+        folder_id: &str,
+        focus: Focus,
+        limit: u32,
+    ) -> Result<Vec<MessageSummary>> {
+        self.messages_from(folder_id, focus, limit, true)
+    }
+
+    fn messages_from(
+        &self,
+        folder_id: &str,
+        focus: Focus,
+        limit: u32,
+        oldest: bool,
+    ) -> Result<Vec<MessageSummary>> {
         let limit = limit.clamp(1, MAX_LIST);
+        // a hole between the oldest and the newest mails: only the part of this side
+        let (order, from, till) = match (oldest, self.old_end(folder_id)?) {
+            (false, end) => ("DESC", end.map_or(i64::MIN, |e| e.saturating_add(1)), i64::MAX),
+            (true, end) => ("ASC", i64::MIN, end.unwrap_or(i64::MAX)),
+        };
         let focus_sql = match focus {
             Focus::All => "",
             Focus::Focused => " AND m.focused = 1",
@@ -133,13 +161,16 @@ impl Store {
         }
         let mut st = self.conn.prepare(&format!(
             "{SELECT} WHERE m.folder_id = ?1 AND {VISIBLE}{focus_sql}
-               AND COALESCE(l.pinned, 0) = 0
-             ORDER BY m.received DESC LIMIT ?2"
+               AND COALESCE(l.pinned, 0) = 0 AND m.received BETWEEN ?3 AND ?4
+             ORDER BY m.received {order} LIMIT ?2"
         ))?;
-        let rows = st.query_map(params![folder_id, rest], row_to_message)?;
-        for r in rows {
-            out.push(r?);
+        let mut rows = st
+            .query_map(params![folder_id, rest, from, till], row_to_message)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if oldest {
+            rows.reverse();
         }
+        out.extend(rows);
         Ok(out)
     }
 

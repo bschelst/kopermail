@@ -274,7 +274,7 @@ pub async fn chain_via(
     graph_first: bool,
 ) -> Result<(OrgView, bool)> {
     if graph_first {
-        match chain_on(api, Route::Graph, who).await {
+        match chain_on(api, Route::Graph, who, true).await {
             Ok(v) => return Ok((v, true)),
             Err(e) => tracing::info!("org chart over graph first: {e:#}"),
         }
@@ -283,12 +283,12 @@ pub async fn chain_via(
 }
 
 async fn chain_both(api: &impl MailApi, who: Option<&str>) -> Result<(OrgView, bool)> {
-    match chain_on(api, Route::Outlook, who).await {
+    match chain_on(api, Route::Outlook, who, true).await {
         Err(e) if e.downcast_ref::<OrgUnavailable>().is_some() => {
             // the outlook api has no directory here: graph, with the token the web app
             // has for it; still nothing, then the first answer stays
             tracing::info!("org chart: outlook has none, trying graph");
-            match chain_on(api, Route::Graph, who).await {
+            match chain_on(api, Route::Graph, who, true).await {
                 Ok(v) => {
                     tracing::info!(
                         "org chart over graph: {} managers, {} peers, {} reports",
@@ -308,20 +308,40 @@ async fn chain_both(api: &impl MailApi, who: Option<&str>) -> Result<(OrgView, b
     }
 }
 
-async fn chain_on(api: &impl MailApi, route: Route, who: Option<&str>) -> Result<OrgView> {
+/// Only the person and the first manager, for a contact card. The whole chain with
+/// everybody under that manager was a dozen requests for one line on the card.
+pub async fn card(api: &impl MailApi, who: &str) -> Result<OrgView> {
+    match chain_on(api, Route::Outlook, Some(who), false).await {
+        Err(e) if e.downcast_ref::<OrgUnavailable>().is_some() => {
+            chain_on(api, Route::Graph, Some(who), false).await.map_err(|g| {
+                tracing::debug!("contact card over graph: {g:#}");
+                e
+            })
+        }
+        other => other,
+    }
+}
+
+/// `wide`: all managers, the peers and the reports too, else only the first manager.
+async fn chain_on(api: &impl MailApi, route: Route, who: Option<&str>, wide: bool) -> Result<OrgView> {
     let base = base_on(route, who)?;
     let person = person(api, route, &base)
         .await
         .map_err(typed)?;
     // directreports first: an empty list when it exists, so after this a 404 on the
     // manager means top of the org and not "no such endpoint"
-    let reports = reports_of(api, route, &base).await.map_err(typed)?;
+    // (graph always has it, so a card does not ask it there)
+    let reports = if wide || route == Route::Outlook {
+        reports_of(api, route, &base).await.map_err(typed)?
+    } else {
+        Vec::new()
+    };
 
     let mut managers: Vec<Person> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     seen.insert(person.key().to_ascii_lowercase());
     let mut current = base;
-    for level in 0..MAX_LEVELS {
+    for level in 0..if wide { MAX_LEVELS } else { 1 } {
         let found = match manager_of(api, &current).await {
             Ok(m) => m,
             Err(e) if level == 0 => return Err(typed(e)),
@@ -344,7 +364,7 @@ async fn chain_on(api: &impl MailApi, route: Route, who: Option<&str>) -> Result
         }
     }
 
-    let peers = match managers.first() {
+    let peers = match managers.first().filter(|_| wide) {
         Some(m) => match base_on(route, Some(m.key())) {
             Ok(b) => reports_of(api, route, &b).await.unwrap_or_else(|e| {
                 tracing::debug!("no peers: {e:#}");
@@ -480,6 +500,21 @@ mod tests {
         ]);
         let v = block_on(chain(&api, None)).unwrap();
         assert!(v.managers.is_empty() && v.peers.is_empty());
+    }
+
+    #[test]
+    fn a_card_asks_the_person_and_one_manager() {
+        let p = |id: &str, name: &str| json!({"Id": id, "DisplayName": name, "Mail": format!("{id}@x.com")});
+        let api = Routes::new(vec![
+            ("/api/beta/users/", Err(404)),
+            ("https://graph.microsoft.com/v1.0/users/a%40x.com/manager", Ok(p("m1", "Mia"))),
+            ("https://graph.microsoft.com/v1.0/users/a%40x.com", Ok(p("a", "Ann"))),
+        ]);
+        let v = block_on(card(&api, "a@x.com")).unwrap();
+        assert_eq!((v.person.name.as_str(), v.managers.len()), ("Ann", 1));
+        assert!(v.peers.is_empty() && v.reports.is_empty());
+        let graph = api.paths().iter().filter(|p| p.contains("/v1.0/")).count();
+        assert_eq!(graph, 2, "{:?}", api.paths());
     }
 
     #[test]

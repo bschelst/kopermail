@@ -207,7 +207,8 @@ impl Shell {
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(head)
             .child(choices)
-            .child(div().px_10().pb_6().child(self.new_account_gateway_row(p, cx)))
+            .child(div().px_10().child(self.new_account_ahead_row(p, cx)))
+            .child(div().px_10().pt_3().pb_6().child(self.new_account_gateway_row(p, cx)))
             .child(footer);
         // no close on a click next to it: the first start needs a real answer or Later
         let layer = div()

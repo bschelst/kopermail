@@ -44,7 +44,7 @@ fn group_members(groups: &[settings::ContactGroup], line: &str) -> Option<Vec<St
 }
 
 /// The people of a group in one short line: the names, else the addresses.
-fn group_line(members: &[String]) -> String {
+pub(super) fn group_line(members: &[String]) -> String {
     let names: Vec<String> = members
         .iter()
         .take(4)
@@ -234,20 +234,6 @@ impl ComposeView {
                 cx.notify();
             });
         }));
-    }
-
-    /// Add an address from the address book to a field, after what is there.
-    pub(crate) fn add_address(
-        &mut self,
-        field: AddressField,
-        address: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let _ = window;
-        self.recips.add(field, &address);
-        self.recipients_changed(cx);
-        cx.notify();
     }
 
     /// The contacts of the main window, "Name <address>", for the address book menu.

@@ -166,6 +166,6 @@ pub(crate) fn with_window(s: &mut Shell, open: &str, window: &mut Window, cx: &m
         s.open_section(Section::Account, window, cx);
     }
     if open == "groups-sync" {
-        s.open_section(Section::SyncTranslate, window, cx);
+        s.open_section(Section::Sync, window, cx);
     }
 }

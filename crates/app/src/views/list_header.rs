@@ -225,6 +225,7 @@ impl Shell {
                     }
                     s.collapsed_groups.clear();
                     s.reload_from_store();
+                    s.want_oldest(cx);
                     cx.notify();
                 });
             }
@@ -377,7 +378,7 @@ impl Shell {
                     return;
                 }
                 let (by, desc) = header_click(this.list_sort, this.list_desc, by);
-                set_sort(this, by, desc);
+                set_sort(this, by, desc, cx);
                 cx.notify();
             }))
             // drag a header onto a other one to move the column there, like outlook;
@@ -596,11 +597,12 @@ fn sort_triangle(up: bool) -> impl IntoElement {
 }
 
 /// Sort the list like the sort menu does it.
-fn set_sort(s: &mut Shell, by: SortBy, desc: bool) {
+fn set_sort(s: &mut Shell, by: SortBy, desc: bool, cx: &mut Context<Shell>) {
     s.list_sort = by;
     s.list_desc = desc;
     s.collapsed_groups.clear();
     s.reload_from_store();
+    s.want_oldest(cx);
 }
 
 fn act(
@@ -646,12 +648,12 @@ fn header_menu(
                 SortBy::From if show_to => "To",
                 b => b.label(),
             };
-            m.item(act(&arrange_this, label, move |s, _| set_sort(s, by, true)).checked(by == sort))
+            m.item(act(&arrange_this, label, move |s, cx| set_sort(s, by, true, cx)).checked(by == sort))
         })
     })
-    .item(act(this, "Reverse Sort", |s, _| {
+    .item(act(this, "Reverse Sort", |s, cx| {
         let (by, desc) = (s.list_sort, !s.list_desc);
-        set_sort(s, by, desc);
+        set_sort(s, by, desc, cx);
     }))
     .separator()
     .submenu("Field Chooser", window, cx, move |m, _, _| {

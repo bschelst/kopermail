@@ -57,7 +57,15 @@ impl Slot {
         let mut st = self.state.lock().await;
         let now = Instant::now();
         if let Some(r) = &st.renderer {
-            return Ok(r.clone());
+            if !r.is_closed() {
+                return Ok(r.clone());
+            }
+            // it crashed or was killed: before this each mail got the dead one and an
+            // error, till the idle close
+            tracing::warn!("the render browser is gone, a new one starts");
+            let dead = st.renderer.take();
+            // the drop waits on the process and removes its dir
+            drop(tokio::task::spawn_blocking(move || drop(dead)));
         }
         if !st.backoff.ready(now) {
             anyhow::bail!(
@@ -203,6 +211,34 @@ mod tests {
         assert!(fresh(Some(now), now + Duration::from_secs(9 * 60), IDLE_CLOSE));
         assert!(!fresh(Some(now), now + Duration::from_secs(11 * 60), IDLE_CLOSE));
         assert!(IDLE_CHECK < IDLE_CLOSE);
+    }
+
+    /// needs a real browser: cargo test -p app a_killed_browser -- --ignored
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn a_killed_browser_is_replaced() {
+        let pool = Renderers::default();
+        let first = pool.get(None, false, true).await.unwrap();
+        // only the browser of this test, our pid is in its profile dir
+        let mine = format!("kopermail-render-p{}-", std::process::id());
+        std::process::Command::new("pkill").args(["-KILL", "-f", &mine]).status().unwrap();
+        for _ in 0..100 {
+            if first.is_closed() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(first.is_closed());
+        let second = pool.get(None, false, true).await.unwrap();
+        assert!(!Arc::ptr_eq(&first, &second) && !second.is_closed());
+        let opts = session::RenderOptions {
+            width: 600,
+            scale: 1.0,
+            allow_remote: false,
+            dark: false,
+        };
+        assert!(second.render("<p>again</p>", opts).await.is_ok());
     }
 
     #[test]

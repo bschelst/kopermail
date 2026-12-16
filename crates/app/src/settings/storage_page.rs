@@ -36,6 +36,20 @@ pub(crate) fn human_size(bytes: u64) -> String {
     }
 }
 
+/// The next number for + and −: small steps for a small number, bigger ones later, and
+/// always on a round one. With 500 each time 100 went to 600.
+fn next_count(v: u32, up: bool) -> u32 {
+    // going down from 1000 takes the small step again
+    let step = match if up { v } else { v.saturating_sub(1) } {
+        0..1_000 => 100,
+        1_000..5_000 => 500,
+        5_000..10_000 => 1_000,
+        _ => 5_000,
+    };
+    let next = if up { v / step * step + step } else { v.saturating_sub(1) / step * step };
+    next.clamp(MIN_CACHED_BODIES, MAX_CACHED_BODIES)
+}
+
 /// a block of a storage page: its title and one line what it is for
 fn block(title: &str, explain: &str, p: &Palette) -> Div {
     ui::section_title_with(title.to_owned(), explain.to_owned(), p)
@@ -241,12 +255,7 @@ impl Shell {
             "max-bodies",
             st.max_cached_bodies.to_string(),
             |s, up| {
-                let v = s.storage.max_cached_bodies;
-                s.storage.max_cached_bodies = if up {
-                    v.saturating_add(500)
-                } else {
-                    v.saturating_sub(500)
-                };
+                s.storage.max_cached_bodies = next_count(s.storage.max_cached_bodies, up);
             },
             p,
             cx,
@@ -421,5 +430,33 @@ mod tests {
         assert_eq!(share(1, 0), 0.);
         assert_eq!(share(3, 4), 0.75);
         assert_eq!(share(9, 4), 1.);
+    }
+}
+
+#[cfg(test)]
+mod count_tests {
+    use super::*;
+
+    #[test]
+    fn the_steps_grow_with_the_number_and_go_back_the_same_way() {
+        let mut v = MIN_CACHED_BODIES;
+        let mut seen = vec![v];
+        while v < MAX_CACHED_BODIES {
+            v = next_count(v, true);
+            seen.push(v);
+        }
+        assert_eq!(seen[..4], [100, 200, 300, 400]);
+        assert!(seen.contains(&1_500) && seen.contains(&6_000) && seen.contains(&15_000));
+        let mut back = vec![v];
+        while v > MIN_CACHED_BODIES {
+            v = next_count(v, false);
+            back.push(v);
+        }
+        back.reverse();
+        assert_eq!(seen, back);
+        // a odd number from an old settings file goes to a round one
+        assert_eq!((next_count(550, true), next_count(550, false)), (600, 500));
+        assert_eq!(next_count(MAX_CACHED_BODIES, true), MAX_CACHED_BODIES);
+        assert_eq!(next_count(MIN_CACHED_BODIES, false), MIN_CACHED_BODIES);
     }
 }

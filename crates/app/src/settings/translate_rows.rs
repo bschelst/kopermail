@@ -2,7 +2,7 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Settings > Mail, Translate: which service (off by default), its key in the keyring
+//! Settings > Translate: which service (off by default), its key in the keyring
 //! or the LibreTranslate address, and the language to translate into.
 
 use gpui::{Context, Div, ParentElement, Styled, div, prelude::*};

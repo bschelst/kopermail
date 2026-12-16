@@ -143,7 +143,7 @@ impl ComposeView {
                 let who = addr.clone();
                 let task = self
                     .rt
-                    .spawn(async move { mail::org::chain(&h, Some(&who)).await });
+                    .spawn(async move { mail::org::card(&h, &who).await });
                 Some(cx.spawn(async move |this, cx| {
                     let found = match task.await {
                         Ok(Ok(v)) => Some(v),

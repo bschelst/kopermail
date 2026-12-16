@@ -30,8 +30,8 @@ use crate::views::avatar::Pic;
 const LINE_H: f32 = 22.;
 const MAX_LINES: f32 = 4.;
 /// the To / Cc buttons, the Subject label is as wide
-const BOOK_W: f32 = 80.;
-const BOOK_H: f32 = 30.;
+pub(super) const BOOK_W: f32 = 80.;
+pub(super) const BOOK_H: f32 = 30.;
 /// the big Send at the left, over the To and Cc lines
 const SEND_W: f32 = 60.;
 /// above and under each address line
@@ -52,8 +52,6 @@ const SEND_H: f32 = {
 const TOKEN_TEXT: f32 = 13.;
 /// the first token in so its name lines up with the text of the subject input
 const TOKEN_INSET: f32 = 6.;
-/// the address book menu lists at most this many
-const BOOK_MAX: usize = 200;
 
 /// A token on the move to another line.
 #[derive(Clone)]
@@ -72,7 +70,7 @@ fn field_no(f: AddressField) -> usize {
     }
 }
 
-fn field_label(f: AddressField) -> &'static str {
+pub(super) fn field_label(f: AddressField) -> &'static str {
     match f {
         AddressField::To => "To",
         AddressField::Cc => "Cc",
@@ -273,22 +271,28 @@ impl ComposeView {
         if !back {
             return false;
         }
-        // backspace in an empty input takes the last token
-        let empty = self.field_input(f).read(cx).value().is_empty();
+        // backspace at the start of the line takes the last token
         let n = self.recips.list(f).len();
-        if !empty || n == 0 {
+        if !self.at_start(f, cx) || n == 0 {
             return false;
         }
         self.remove_token(f, n - 1, cx);
         true
     }
 
-    /// Left and right walk over the tokens when nothing is typed. True when handled.
+    /// The cursor stands before the typed text (or nothing is typed), no text selected.
+    fn at_start(&self, f: AddressField, cx: &gpui::App) -> bool {
+        let st = self.field_input(f);
+        let sel = st.read(cx).selected_range();
+        sel.start == 0 && sel.end == 0
+    }
+
+    /// Left at the start of the line goes to the last token, from there left and right
+    /// walk over them. True when handled.
     fn token_arrow(&mut self, f: AddressField, left: bool, cx: &mut Context<Self>) -> bool {
-        let empty = self.field_input(f).read(cx).value().is_empty();
         let n = self.recips.list(f).len();
         let sel = self.tok_sel.filter(|s| s.0 == f).map(|s| s.1);
-        if n == 0 || (!empty && sel.is_none()) {
+        if n == 0 || (sel.is_none() && !self.at_start(f, cx)) {
             return false;
         }
         let next = match (sel, left) {
@@ -460,49 +464,6 @@ impl ComposeView {
             }
         }))
         .into_any_element()
-    }
-
-    /// The To / Cc / Bcc button: opens the contacts to pick from, like outlook.
-    fn book_button(&self, f: AddressField, cx: &mut Context<Self>) -> AnyElement {
-        let view = cx.entity().downgrade();
-        let id = match f {
-            AddressField::To => "book-to",
-            AddressField::Cc => "book-cc",
-            AddressField::Bcc => "book-bcc",
-        };
-        Button::new(id)
-            .label(field_label(f))
-            .small()
-            .outline()
-            .w(crate::theme::spx(BOOK_W))
-            .h(crate::theme::spx(BOOK_H))
-            // not in the Tab order, Tab hops between the fields like outlook
-            .tab_stop(false)
-            .tooltip("Pick people from your contacts")
-            .dropdown_menu(move |menu, _, cx| {
-                let Some(v) = view.upgrade() else {
-                    return menu;
-                };
-                let people = v.update(cx, |v, cx| v.address_book(cx));
-                if people.is_empty() {
-                    return menu.item(
-                        PopupMenuItem::new("Loading your contacts, open this again in a moment")
-                            .disabled(true),
-                    );
-                }
-                people.into_iter().take(BOOK_MAX).fold(
-                    menu.max_h(px(360.)).scrollable(true),
-                    |m, who| {
-                        let v = view.clone();
-                        let pick = who.clone();
-                        m.item(PopupMenuItem::new(who).on_click(move |_, window, cx| {
-                            let _ =
-                                v.update(cx, |v, cx| v.add_address(f, pick.clone(), window, cx));
-                        }))
-                    },
-                )
-            })
-            .into_any_element()
     }
 
     /// One line: the button, then the tokens with a thin rule under them. A token

@@ -398,6 +398,7 @@ impl Shell {
                         ),
                 ),
         )
+        .child(div().pt_2().child(self.new_account_ahead_row(p, cx)))
         .child(div().pt_2().child(self.new_account_gateway_row(p, cx)))
         .children(self.imap_form_view(p, cx))
     }

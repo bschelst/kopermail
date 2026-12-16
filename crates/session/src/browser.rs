@@ -10,6 +10,7 @@ mod events;
 mod start;
 mod fetching;
 mod live_watch;
+mod our_requests;
 
 use login_step::{keep_msal_cache_key, login_step, maybe_park, minimize, needs_person, on_login_page, outlook_has_token, renew_tokens};
 use events::pump_events;
@@ -221,6 +222,8 @@ struct Throttle {
     until: Arc<std::sync::Mutex<Option<tokio::time::Instant>>>,
     /// when a request last came back, the queue moves as long as this changes
     last_done: Arc<std::sync::Mutex<tokio::time::Instant>>,
+    /// what was asked, for the log
+    asked: Arc<our_requests::OurRequests>,
 }
 
 impl Throttle {
@@ -233,6 +236,7 @@ impl Throttle {
             mailbox: Arc::new(tokio::sync::Semaphore::new(MAILBOX_SLOTS)),
             until: Arc::new(std::sync::Mutex::new(None)),
             last_done: Arc::new(std::sync::Mutex::new(tokio::time::Instant::now())),
+            asked: Arc::new(our_requests::OurRequests::new()),
         }
     }
 
@@ -425,6 +429,7 @@ impl SessionHandle {
         let mut wait = Duration::from_secs(2);
         for attempt in 0..=THROTTLE_RETRIES {
             self.throttle.wait().await;
+            self.throttle.asked.count(&req);
             let resp = self.fetch_once(req.clone()).await?;
             if !matches!(resp.status, 429 | 503) || attempt == THROTTLE_RETRIES {
                 return Ok(resp);

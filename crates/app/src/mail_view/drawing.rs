@@ -108,12 +108,31 @@ async fn draw_with(
     }
     let online = opts.allow_remote;
     let r = cell.get(browser.as_deref(), online, touch).await?;
-    let mail = if quick {
-        r.render_first(&html, opts).await?
-    } else {
-        r.render(&html, opts).await?
+    let mail = match shoot(&r, &html, opts, quick).await {
+        // the browser went away under a mail somebody looks at: one more time with a new one.
+        // Not for drawing ahead, a mail that crashes it would do that twice for nothing
+        Err(e) if touch && r.is_closed() => {
+            tracing::info!("the render browser stopped while drawing, again: {e:#}");
+            drop(r);
+            let r = cell.get(browser.as_deref(), online, touch).await?;
+            shoot(&r, &html, opts, quick).await?
+        }
+        out => out?,
     };
     Ok(Drawing { mail, native: None, page: crate::views::mail_pictures::keep_page(&html) })
+}
+
+async fn shoot(
+    r: &session::Renderer,
+    html: &str,
+    opts: RenderOptions,
+    quick: bool,
+) -> anyhow::Result<RenderedMail> {
+    if quick {
+        r.render_first(html, opts).await
+    } else {
+        r.render(html, opts).await
+    }
 }
 
 /// A page of the app (the print page) to a pdf, with the offline render browser: the

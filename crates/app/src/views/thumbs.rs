@@ -109,6 +109,8 @@ impl Shell {
             if self.thumbs.known.contains_key(id)
                 || self.thumbs.queue.iter().any(|q| q == id)
                 || self.thumbs.queue.len() >= MAX_QUEUE
+                // in an other mailbox, this session can not read it
+                || self.other_owner(id).is_some()
             {
                 continue;
             }

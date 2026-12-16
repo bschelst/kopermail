@@ -91,6 +91,7 @@ impl Shell {
         let text = text.to_owned();
         let asked = text.trim().to_owned();
         let before = self.server_search_start(&asked);
+        let account = self.active_id.clone();
         let failed = asked.clone();
         let ask = q.clone();
         self.server_or(
@@ -98,7 +99,7 @@ impl Shell {
             move |h| async move { mail::kql::search(&h, &text, &ask, imap, 100).await },
             move |shell, hits: Vec<MessageSummary>, cx| {
                 // a search that is over (box cleared or changed) does not come back
-                if shell.search.read(cx).value().trim() != asked {
+                if shell.search.read(cx).value().trim() != asked || shell.active_id != account {
                     shell.server_search_end(&asked, Ok((hits.len(), 0)));
                     return;
                 }
