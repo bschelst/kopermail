@@ -96,10 +96,14 @@ impl Shell {
             .ok()
             .and_then(|s| s.unread_since(&inbox, since, 20).ok())
             .unwrap_or_default();
-        let new = self.not_yet_announced(new);
+        let me = self.active_id.clone();
+        let new = self.not_yet_announced(&me, new);
+        // an other account can have had news with the same id
+        for m in &new {
+            self.news_owner.remove(&m.id);
+        }
         if self.mail_may_notify(&self.active_id) {
             self.announce_mail(&new, None, cx);
-            let me = self.active_id.clone();
             self.invite_popups_for(&new, &me, cx);
         }
     }
@@ -108,13 +112,14 @@ impl Shell {
     /// mail older than the last few hundred is not new any more anyway.
     pub(crate) fn not_yet_announced(
         &mut self,
+        account: &str,
         new: Vec<outlook_core::MessageSummary>,
     ) -> Vec<outlook_core::MessageSummary> {
         const KEEP: usize = 500;
         if self.announced.len() > KEEP {
             self.announced.clear();
         }
-        new.into_iter().filter(|m| self.announced.insert(m.id.clone())).collect()
+        new.into_iter().filter(|m| self.announced.insert(format!("{account} {}", m.id))).collect()
     }
 
     /// Bell, cards and the desktop notification for new mail. `account` is set for mail

@@ -33,8 +33,7 @@ fn policy(a: settings::ReceiptAnswer) -> Policy {
 impl Shell {
     /// The account a shown mail belongs to: All inboxes and a search mix them.
     pub(crate) fn account_of_mail(&self, mail: &str) -> String {
-        self.mail_owner
-            .get(mail)
+        self.listed_owner(mail)
             .cloned()
             .unwrap_or_else(|| self.active_id.clone())
     }

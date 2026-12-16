@@ -55,7 +55,8 @@ impl Shell {
 
     /// "Open in new tab" makes sense for this mail
     pub(crate) fn can_tab(&self, id: &str) -> bool {
-        self.tab_for(id).is_some()
+        // a row of an other account opens that account first
+        self.other_owner(id).is_some() || self.tab_for(id).is_some()
     }
 
     /// the strip shows: two tabs or more, and the mail view on a normal folder
@@ -85,6 +86,10 @@ impl Shell {
         keep: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        let before = self.active_id.clone();
+        let id = self.bring_row(id, cx);
+        // the tab that stays was of the account before
+        let keep = keep.filter(|_| self.active_id == before);
         let Some(new) = self.tab_for(&id) else {
             self.notice = Some("This mail can not open in a tab".into());
             return;

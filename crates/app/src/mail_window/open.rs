@@ -9,6 +9,7 @@ use super::*;
 impl Shell {
     /// Double click in the list: the mail in its own window.
     pub fn open_mail_window(&mut self, id: String, cx: &mut Context<Self>) {
+        let id = self.bring_row(id, cx);
         let msg = self
             .visible_messages()
             .iter()
@@ -53,6 +54,7 @@ impl Shell {
             drawn_width: 0,
             _redraw: None,
             shell: cx.entity().downgrade(),
+            account: self.active_id.clone(),
             handle: self.handle.clone(),
             rt: self.rt.clone(),
             renderer: self.renderer.clone(),

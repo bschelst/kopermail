@@ -64,7 +64,7 @@ impl Shell {
             let name = crate::compose::eml_file_name(&subject);
             // a folder per mail: two with the same subject fetched at once cannot
             // pick the same free name
-            let (id, dir, to) = (id.clone(), dir.join(n.to_string()), to.clone());
+            let (id, dir, to) = (crate::row_owner::real_id(id).to_owned(), dir.join(n.to_string()), to.clone());
             self.server_via(
                 handle,
                 "Attaching mail",

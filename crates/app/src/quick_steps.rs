@@ -47,7 +47,7 @@ impl Shell {
             QuickStep::FlagRead => {
                 let mut changes = Vec::with_capacity(ids.len());
                 for id in ids {
-                    self.with_store(|s| s.set_flagged(&id, true));
+                    self.local_each(std::slice::from_ref(&id), |s, id| s.set_flagged(id, true));
                     changes.push(crate::pending::Change::new(id, store::PendingOp::Flag(true)));
                 }
                 self.refresh_lists(cx);

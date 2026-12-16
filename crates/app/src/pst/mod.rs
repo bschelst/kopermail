@@ -367,7 +367,10 @@ impl Shell {
                     return;
                 }
                 match out {
-                    Ok(hits) => s.search_results = Some(hits),
+                    Ok(hits) => {
+                        s.hit_owner.clear();
+                        s.search_results = Some(hits);
+                    }
                     Err(e) => s.notice = Some(format!("Search in the data file failed: {e:#}")),
                 }
             },

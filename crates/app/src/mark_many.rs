@@ -55,17 +55,11 @@ impl Shell {
             return;
         }
         let on = new_state(&current);
-        if let Ok(mut s) = self.store.lock() {
-            for id in &ids {
-                let done = match what {
-                    Mark::Read => s.set_read(id, on),
-                    Mark::Flag => s.set_flagged(id, on),
-                };
-                if let Err(e) = done {
-                    self.notice = Some(format!("Cache: {e}"));
-                }
-            }
-        }
+        // each one in the cache of its own account
+        self.local_each(&ids, |s, id| match what {
+            Mark::Read => s.set_read(id, on),
+            Mark::Flag => s.set_flagged(id, on),
+        });
         self.refresh_lists(cx);
         let label = match what {
             Mark::Read => "Marking read",

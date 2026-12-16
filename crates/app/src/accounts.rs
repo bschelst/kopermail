@@ -185,8 +185,12 @@ impl Shell {
 
     /// The account a mail belongs to when it is not in the active one.
     pub(crate) fn owner_of(&self, mail_id: &str) -> Option<String> {
-        if let Some(o) = self.mail_owner.get(mail_id) {
+        if let Some(o) = self.news_owner.get(mail_id) {
             return Some(o.clone());
+        }
+        // the open account first: a id can be in more accounts
+        if self.store.lock().ok().and_then(|s| s.message(mail_id).ok().flatten()).is_some() {
+            return None;
         }
         self.others
             .iter()
@@ -205,7 +209,7 @@ impl Shell {
     pub fn all_inboxes(&mut self, limit: u32) -> Vec<MessageSummary> {
         use crate::state::oldest_first::rows_of;
         let mut all: Vec<MessageSummary> = Vec::new();
-        self.forget_owners();
+        let mut owners = std::collections::HashMap::new();
         let focus = self.list_focus();
         let oldest = self.oldest_on_top();
         let mut ends: Vec<Option<i64>> = Vec::new();
@@ -216,8 +220,7 @@ impl Shell {
         {
             ends.push(s.old_end(&inbox).ok().flatten());
             for m in rows_of(&s, &inbox, focus, limit, oldest) {
-                self.mail_owner.insert(m.id.clone(), self.active_id.clone());
-                all.push(m);
+                all.push(crate::row_owner::own_row(&mut owners, &self.active_id, m));
             }
         }
         for o in &self.others {
@@ -230,11 +233,11 @@ impl Shell {
             if let Ok(s) = o.store.lock() {
                 ends.push(s.old_end(&inbox).ok().flatten());
                 for m in rows_of(&s, &inbox, focus, limit, oldest) {
-                    self.mail_owner.insert(m.id.clone(), o.id.clone());
-                    all.push(m);
+                    all.push(crate::row_owner::own_row(&mut owners, &o.id, m));
                 }
             }
         }
+        self.mail_owner = owners;
         all.sort_by_key(|m| std::cmp::Reverse(m.received));
         if oldest {
             return crate::state::oldest_first::cut_oldest(all, &ends, limit as usize);
@@ -244,19 +247,15 @@ impl Shell {
     }
 
     /// Open a mail of the combined inbox: its account becomes active first.
-    pub fn open_from_all(&mut self, id: String, cx: &mut Context<Self>) -> bool {
-        let Some(owner) = self.mail_owner.get(&id).cloned() else {
+    pub(crate) fn open_from_all(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let Some(owner) = self.other_owner(id) else {
             return false;
         };
-        // an account that was removed can not open, without this it asked itself forever
-        if owner == self.active_id || !self.others.iter().any(|o| o.id == owner) {
-            return false;
-        }
         self.switch_account(&owner, cx);
         // stay in the combined view, now with the right account behind it
         self.selected_folder = Some(ALL_INBOXES.to_owned());
         self.reload_from_store();
-        self.open_message(id, cx);
+        self.open_message_here(crate::row_owner::real_id(id).to_owned(), cx);
         true
     }
 

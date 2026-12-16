@@ -70,7 +70,7 @@ impl Shell {
 
     /// The whole mail as a .eml file in a new mail, as it came in.
     pub(crate) fn forward_as_attachment(&mut self, id: String, cx: &mut Context<Self>) {
-        let account = self.owner_of(&id).unwrap_or_else(|| self.active_id.clone());
+        let account = self.account_of_mail(&id);
         let Some(m) = self
             .visible_messages()
             .iter()
@@ -96,6 +96,7 @@ impl Shell {
             return;
         };
         let subject = m.subject;
+        let id = crate::row_owner::real_id(&id).to_owned();
         self.notice = Some("Getting the mail to forward...".into());
         self.server_via(
             h,

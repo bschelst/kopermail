@@ -169,6 +169,7 @@ impl MailWindow {
         let list = Rc::new(self.attachments.clone());
         let me = cx.entity().downgrade();
         let (m2, l2, sh) = (mid.clone(), list.clone(), self.shell.clone());
+        let account = self.account.clone();
         let saved = self
             .shell
             .upgrade()
@@ -182,6 +183,7 @@ impl MailWindow {
             shell: self.shell.clone(),
             saved: Rc::new(saved),
             on_preview: Rc::new(move |a, window, cx| {
+                let account = account.clone();
                 let (mid, list) = (m2.clone(), l2.clone());
                 if crate::att_actions::has_bytes(&a) && crate::picviewer::is_picture_name(&a.name) {
                     let (row, ix) = crate::att_actions::picture_row(&mid, &list, &a.id);
@@ -189,7 +191,11 @@ impl MailWindow {
                 } else if crate::docviewer::can_preview(&a) {
                     let _ = me.update(cx, |w, cx| w.open_doc(mid, a, window, cx));
                 } else {
-                    let _ = sh.update(cx, |s, cx| s.open_attachment_of(mid, a, cx));
+                    let _ = sh.update(cx, |s, cx| {
+                        if crate::eml_open::is_eml(&mid) || s.back_to_account(&account, &mid, cx) {
+                            s.open_attachment_of(mid, a, cx);
+                        }
+                    });
                 }
             }),
         };

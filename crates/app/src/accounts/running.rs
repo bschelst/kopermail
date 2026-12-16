@@ -289,10 +289,10 @@ impl Shell {
             .and_then(|s| s.unread_since(&inbox, since, 20).ok())
             .unwrap_or_default();
         for m in &new {
-            self.mail_owner.insert(m.id.clone(), id.to_owned());
+            self.news_owner.insert(m.id.clone(), id.to_owned());
         }
         let label = o.label();
-        let new = self.not_yet_announced(new);
+        let new = self.not_yet_announced(id, new);
         // muted (or a quiet group): the mail is there, but no notification, card or sound
         if !self.mail_may_notify(id) {
             return;

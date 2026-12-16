@@ -108,19 +108,6 @@ impl Shell {
     /// ctrl adds or removes one, shift takes the range from the opened one.
     pub fn click_message(&mut self, id: String, ctrl: bool, shift: bool, cx: &mut Context<Self>) {
         self.keys_on_list = true;
-        // a mail of another account in the combined inbox: that account first
-        if !ctrl
-            && !shift
-            && self.search_results.is_none()
-            && self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES)
-            && self.open_from_all(id.clone(), cx)
-        {
-            return;
-        }
-        // a hit of another account (all mailboxes): in its own account
-        if !ctrl && !shift && self.open_hit_of_other(&id, cx) {
-            return;
-        }
         if !ctrl && !shift {
             self.selection.clear();
             self.open_message(id, cx);
@@ -169,7 +156,7 @@ impl Shell {
         }
     }
 
-    fn local_each(
+    pub(crate) fn local_each(
         &mut self,
         ids: &[String],
         f: impl Fn(&mut store::Store, &str) -> store::Result<()>,
@@ -178,7 +165,7 @@ impl Shell {
             // in All inboxes a mail can be of an other account: its own cache
             let store = self.other_owner(id).and_then(|o| self.store_for(&o)).unwrap_or_else(|| self.store.clone());
             let Ok(mut s) = store.lock() else { continue };
-            if let Err(e) = f(&mut s, id) {
+            if let Err(e) = f(&mut s, crate::row_owner::real_id(id)) {
                 self.notice = Some(format!("Cache: {e}"));
             }
         }
@@ -187,8 +174,7 @@ impl Shell {
     /// The account of a mail when that is not the open one (All inboxes, search over
     /// all accounts), None for a mail of the open account.
     pub(crate) fn other_owner(&self, id: &str) -> Option<String> {
-        self.mail_owner
-            .get(id)
+        self.listed_owner(id)
             .filter(|o| **o != self.active_id && self.others.iter().any(|x| &x.id == *o))
             .cloned()
     }
@@ -250,10 +236,8 @@ impl Shell {
         let mut changes = Vec::with_capacity(ids.len());
         for id in ids {
             let current = self
-                .store
-                .lock()
-                .ok()
-                .and_then(|s| s.message(&id).ok().flatten())
+                .store_for(&self.account_of_mail(&id))
+                .and_then(|s| s.lock().ok()?.message(crate::row_owner::real_id(&id)).ok().flatten())
                 .map(|m| m.categories)
                 .unwrap_or_default();
             let mut next: Vec<String> = current.into_iter().filter(|c| c != &name).collect();

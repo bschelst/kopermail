@@ -44,6 +44,8 @@ const WARN_READ: std::time::Duration = std::time::Duration::from_millis(600);
 
 pub struct MailWindow {
     pub(crate) msg: MessageSummary,
+    /// the account of the mail, not always the one open in the main window
+    account: String,
     body: Option<MessageBody>,
     drawn: Option<(Arc<Image>, RenderedMail)>,
     attachments: Vec<AttachmentInfo>,
@@ -277,11 +279,16 @@ impl MailWindow {
         ribbon::button(id, icon, label)
             .on_click(cx.listener(move |w, _, window, cx| {
                 let mid = mid.clone();
-                let _ = w.shell.update(cx, |s, cx| {
-                    f(s, mid, cx);
+                let account = w.account.clone();
+                let done = w.shell.update(cx, |s, cx| {
+                    let ok = s.back_to_account(&account, &mid, cx);
+                    if ok {
+                        f(s, mid, cx);
+                    }
                     cx.notify();
+                    ok
                 });
-                if close {
+                if close && matches!(done, Ok(true)) {
                     window.remove_window();
                 }
             }))

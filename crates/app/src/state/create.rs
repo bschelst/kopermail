@@ -226,6 +226,8 @@ impl Shell {
             active_id: crate::accounts::PRIMARY.to_owned(),
             others: Vec::new(),
             mail_owner: Default::default(),
+            hit_owner: Default::default(),
+            news_owner: Default::default(),
             emls: Vec::new(),
             eml_seq: 0,
             eml_waits: None,

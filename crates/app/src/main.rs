@@ -121,6 +121,7 @@ mod search_ai;
 mod search_folders;
 mod search_ops;
 mod search_run;
+mod row_owner;
 mod mailbox_ui;
 mod org;
 mod outbox;

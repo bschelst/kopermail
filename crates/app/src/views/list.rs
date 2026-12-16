@@ -371,7 +371,7 @@ impl Shell {
             cache.as_ref().map(|(_, s)| s.clone())?
         };
         // All inboxes knows the account of each mail, else it is the open account
-        let owner = self.mail_owner.get(&m.id).unwrap_or(&self.active_id);
+        let owner = self.listed_owner(&m.id).unwrap_or(&self.active_id);
         let dark_list = p.bg.l < 0.5;
         set.colour_of(m, owner)
             .map(|c| crate::colour_rules::hsla_of(c, dark_list))
@@ -383,7 +383,7 @@ impl Shell {
         if self.selected_folder.as_deref() != Some(crate::accounts::ALL_INBOXES) {
             return None;
         }
-        let owner = self.mail_owner.get(id)?;
+        let owner = self.listed_owner(id)?;
         let color = self
             .account_own_color(owner)
             .unwrap_or_else(|| fallback_account_color(owner));

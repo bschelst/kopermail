@@ -136,14 +136,20 @@ impl Shell {
         }
         // a mail of an other account (All inboxes, search in all): that account first. Only
         // a click did that, the arrow keys and the next mail after a delete asked it from
-        // the wrong mailbox and got a 404. Both come back here with the right one
-        if (self.search_results.is_none()
-            && self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES)
-            && self.open_from_all(id.clone(), cx))
-            || self.open_hit_of_other(&id, cx)
-        {
-            return;
+        // the wrong mailbox and got a 404
+        let opened = if self.search_results.is_some() {
+            self.open_hit_of_other(&id, cx)
+        } else {
+            self.combined_open() && self.open_from_all(&id, cx)
+        };
+        if !opened {
+            self.open_message_here(id, cx);
         }
+    }
+
+    /// Open a mail of the open account. It never goes to an other account, so the two
+    /// above can not call each other around.
+    pub(crate) fn open_message_here(&mut self, id: String, cx: &mut Context<Self>) {
         // a other mail starts at its top: the reading pane kept the place where the mail
         // before was scrolled to
         if self.selected_message.as_deref() != Some(id.as_str()) {
@@ -311,9 +317,11 @@ impl Shell {
         if self.archive_read_only() {
             return;
         }
-        self.with_store(|s| s.set_read(id, read));
+        self.local_each(&[id.to_owned()], |s, id| s.set_read(id, read));
         self.refresh_lists(cx);
-        let back = id.to_owned();
+        // the cache it was changed in, an other account can be open when the answer comes
+        let store = self.store_for(&self.account_of_mail(id));
+        let back = crate::row_owner::real_id(id).to_owned();
         self.send_changes(
             "Marking read",
             vec![Change::new(id, PendingOp::Read(read))],
@@ -321,7 +329,11 @@ impl Shell {
                 if !sent.refused.is_empty() {
                     // refused by the server: the cache says what the server has again,
                     // else the list and the count of the folder do not agree
-                    shell.with_store(|s| s.set_read(&back, !read));
+                    if let Some(Ok(mut s)) = store.as_ref().map(|s| s.lock())
+                        && let Err(e) = s.set_read(&back, !read)
+                    {
+                        tracing::warn!("read mark not put back: {e}");
+                    }
                     shell.refresh_lists(cx);
                 }
             },
@@ -354,7 +366,7 @@ impl Shell {
         else {
             return;
         };
-        self.with_store(|s| s.set_flagged(&id, !flagged));
+        self.local_each(std::slice::from_ref(&id), |s, id| s.set_flagged(id, !flagged));
         self.refresh_lists(cx);
         self.send_changes(
             "Flagging",

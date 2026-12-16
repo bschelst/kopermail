@@ -6,6 +6,17 @@
 
 use super::*;
 
+/// The same change on mails of one cache. Goes on after a mail that fails, the last
+/// error comes back.
+fn in_cache(
+    cache: &std::sync::Mutex<store::Store>,
+    ids: &[String],
+    f: impl Fn(&mut store::Store, &str) -> store::Result<()>,
+) -> store::Result<()> {
+    let Ok(mut s) = cache.lock() else { return Ok(()) };
+    ids.iter().fold(Ok(()), |last, id| f(&mut s, id).and(last))
+}
+
 impl Shell {
     pub(crate) fn run_bulk(
         &mut self,
@@ -26,6 +37,8 @@ impl Shell {
         self.bulk_busy.insert(folder.clone());
         let progress = std::sync::Arc::new(mail::folders::BulkProgress::default());
         let counted = progress.clone();
+        // the cache of this account, an other one can be open when it is done
+        let cache = self.store.clone();
         self.watch_bulk(what, progress.clone(), count_folder.clone(), removes, cx);
         self.server(
             what,
@@ -39,9 +52,12 @@ impl Shell {
                 progress
                     .handled
                     .store(usize::MAX, std::sync::atomic::Ordering::Relaxed);
-                shell.recount(count_folder, cx);
+                // folder ids repeat too, the count is only for the account it ran in
+                if std::sync::Arc::ptr_eq(&shell.store, &cache) {
+                    shell.recount(count_folder, cx);
+                }
                 let done = r.done.clone();
-                shell.local_each(&done, |s, id| {
+                let kept = in_cache(&cache, &done, |s, id| {
                     if removes {
                         s.remove_message(id)
                     } else if marks_read {
@@ -50,6 +66,9 @@ impl Shell {
                         Ok(())
                     }
                 });
+                if let Err(e) = kept {
+                    tracing::warn!("{what}: cache: {e}");
+                }
                 shell.notice = Some(match r.first_error {
                     None => format!("{what}: {} done", r.done.len()),
                     Some(e) => format!("{what}: {} done, {} failed ({e})", r.done.len(), r.failed),
@@ -71,6 +90,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         use std::sync::atomic::Ordering;
+        let cache = self.store.clone();
         cx.spawn(async move |this, cx| {
             // a run that failed never says it is done: stop when nothing moved for a while
             const STILL_TICKS: u32 = 300;
@@ -102,8 +122,7 @@ impl Shell {
                         // the unread ones among them lower the count right away, here in the
                         // cache; the server count comes once at the end (a request a second
                         // while microsoft throttles would only make it slower)
-                        let unread_gone = s
-                            .store
+                        let unread_gone = cache
                             .lock()
                             .map(|st| {
                                 fresh
@@ -114,14 +133,18 @@ impl Shell {
                                     .count() as u32
                             })
                             .unwrap_or(0);
-                        s.local_each(&fresh, |st, id| {
+                        let kept = in_cache(&cache, &fresh, |st, id| {
                             if removes {
                                 st.remove_message(id)
                             } else {
                                 st.set_read(id, true)
                             }
                         });
-                        if unread_gone > 0 {
+                        if let Err(e) = kept {
+                            tracing::warn!("bulk: cache: {e}");
+                        }
+                        // the folders on screen can be of an other account by now
+                        if unread_gone > 0 && std::sync::Arc::ptr_eq(&s.store, &cache) {
                             let now = s
                                 .folders
                                 .iter()
