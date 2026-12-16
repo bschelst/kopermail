@@ -252,6 +252,10 @@ mod tests {
     fn the_list_is_what_the_session_sends() {
         const SESSION: &[&str] = &[
             include_str!("../../session/src/browser.rs"),
+            include_str!("../../session/src/browser/events.rs"),
+            include_str!("../../session/src/browser/fetching.rs"),
+            include_str!("../../session/src/browser/login_step.rs"),
+            include_str!("../../session/src/browser/start.rs"),
             include_str!("../../session/src/page.rs"),
             include_str!("../../session/src/park.rs"),
             include_str!("../../session/src/sign_in_mark.rs"),

@@ -10,6 +10,7 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use gpui::Context;
+use outlook_core::text::hex;
 use sha2::{Digest, Sha256};
 
 use crate::state::Shell;
@@ -63,10 +64,6 @@ fn font_dir_for(
 
 pub(crate) fn can_install() -> bool {
     cfg!(any(target_os = "linux", target_os = "macos")) && font_dir().is_some()
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// only the exact file we pinned is kept

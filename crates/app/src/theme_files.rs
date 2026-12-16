@@ -11,6 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
+use outlook_core::text::hex;
 use serde::Deserialize;
 use settings::{ThemeArea, UserTheme};
 use sha2::{Digest, Sha256};
@@ -119,10 +120,6 @@ struct RawEntry {
 struct RawFile {
     name: String,
     sha256: String,
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn sum_ok(s: &str) -> bool {

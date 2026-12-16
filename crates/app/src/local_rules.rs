@@ -13,6 +13,7 @@ use gpui::{Context, StatefulInteractiveElement as _};
 use mail::local_rules::{Facts, Plan, RuleSet, needs_body, needs_cc};
 use mail::mailbox::{Rule, SentMe};
 use outlook_core::MessageSummary;
+use outlook_core::clock::unix_now as now;
 use settings::{LocalRule, RuleMe};
 use store::{PendingOp, Place, Store};
 
@@ -255,10 +256,6 @@ fn plan_changes(s: &mut Store, m: &MessageSummary, p: &Plan) -> Vec<Change> {
         out.push(Change::new(&id, op));
     }
     out
-}
-
-fn now() -> i64 {
-    chrono::Utc::now().timestamp()
 }
 
 /// How a pass of the rules was started.

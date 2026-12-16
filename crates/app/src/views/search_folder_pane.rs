@@ -15,19 +15,9 @@ use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 
 use crate::state::Shell;
 use crate::theme::Palette;
+use crate::ui::{ARROW, arrow_slot};
 
 const INDENT: f32 = 14.;
-const ARROW: f32 = 18.;
-
-fn arrow_slot() -> gpui::Div {
-    div()
-        .w(px(ARROW))
-        .h(px(ARROW))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-}
 
 impl Shell {
     /// The node of one account and, when open, its search folders.

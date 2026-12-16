@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use gpui::Context;
 use mail::search_folders::{self as server, ServerFilter};
 use outlook_core::MessageSummary;
+use outlook_core::clock::unix_now as now;
 use settings::{AccountKind, SearchFolder, SearchKind};
 use store::LocalFilter;
 
@@ -90,12 +91,6 @@ pub fn local_filter(def: &SearchFolder, me: &str, now: i64) -> Option<LocalFilte
         SearchKind::Attachments => LocalFilter::Attachments,
         SearchKind::Words => LocalFilter::Words(def.terms.clone()),
     })
-}
-
-fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// A new definition id: letters and digits, not one in use.

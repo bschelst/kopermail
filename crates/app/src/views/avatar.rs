@@ -9,6 +9,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use outlook_core::clock::unix_now;
+
 use gpui::{
     AnyElement, Context, FontWeight, Image, ImageFormat, IntoElement, ParentElement, Styled, div,
     px,
@@ -430,10 +432,6 @@ fn verdict(c: &store::CachedPhoto, now: i64) -> Verdict {
     }
 }
 
-fn now_secs() -> i64 {
-    chrono::Utc::now().timestamp()
-}
-
 /// The photo of one address: the disk when it is fresh, else the server (and that
 /// answer is kept). When the server fails, an older photo from the disk is still
 /// better then the initials. Reading, decoding and writing all off the UI thread.
@@ -443,7 +441,7 @@ async fn fetch(h: &session::SessionHandle, addr: &str, disk: Option<Disk>) -> Fe
         None => None,
     };
     if let Some(c) = &cached {
-        match verdict(c, now_secs()) {
+        match verdict(c, unix_now()) {
             Verdict::Photo => {
                 if let Some(p) = decode(c.bytes.clone().unwrap_or_default()).await {
                     return Fetched::Pic(p);
@@ -506,7 +504,7 @@ async fn read_disk(reader: Reader, addr: String) -> Option<store::CachedPhoto> {
                 .ok()
         });
         match st {
-            Some(st) => st.get_photo(&addr, now_secs()).map_err(|e| e.to_string()),
+            Some(st) => st.get_photo(&addr, unix_now()).map_err(|e| e.to_string()),
             None => Ok(None),
         }
     })
@@ -538,7 +536,7 @@ fn write_disk(writer: Shared, addr: String, bytes: Option<Vec<u8>>) {
             .lock()
             .map_err(|_| "store poisoned".to_owned())
             .and_then(|mut st| {
-                st.put_photo(&addr, bytes.as_deref(), now_secs())
+                st.put_photo(&addr, bytes.as_deref(), unix_now())
                     .map_err(|e| e.to_string())
             });
         if let Err(e) = res {

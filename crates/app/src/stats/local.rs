@@ -16,6 +16,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use super::AccountStats;
 use crate::settings::human_size;
 use crate::theme::Palette;
+use crate::ui::share;
 
 /// the name column, the bars take the rest
 const NAME_W: f32 = 260.;
@@ -37,15 +38,6 @@ pub(super) fn parts(a: &AccountStats) -> (u64, u64, u64) {
 pub(super) fn local_total(a: &AccountStats) -> u64 {
     let (t, f, r) = parts(a);
     t + f + r
-}
-
-/// share of `part` in `whole` as a width, 0 when there is nothing
-fn share(part: u64, whole: u64) -> f32 {
-    if whole == 0 {
-        0.
-    } else {
-        (part as f64 / whole as f64).clamp(0., 1.) as f32
-    }
 }
 
 fn swatch(color: gpui::Hsla, label: &str, p: &Palette) -> Div {

@@ -16,6 +16,7 @@ use serde_json::json;
 use tokio::sync::watch;
 use url::Url;
 
+use crate::browser::host_of;
 use crate::cdp::Cdp;
 use crate::filter::{behind_cloud_app_proxy, is_login_host, is_outlook_host};
 
@@ -538,7 +539,7 @@ impl Parker {
         let current = url_rx.borrow().clone();
         let target =
             wake_url(&current, &self.start_url).unwrap_or_else(|| self.start_url.to_string());
-        let host = host_only(&target);
+        let host = host_of(&target);
         tracing::info!("waking the hidden outlook tab ({host})");
         let started = Instant::now();
         let outcome = async {
@@ -578,7 +579,7 @@ impl Parker {
         if !self.with_clock(|c| c.start_park(Instant::now(), kind, signed_in)) {
             return;
         }
-        let host = host_only(&target);
+        let host = host_of(&target);
         let outcome = async {
             navigate(cdp, session, &target).await?;
             wait_for(cdp, session, url_rx, PARK_WAIT, |k| k == PageKind::Parked).await
@@ -622,13 +623,6 @@ impl Parker {
 
 /// the error of a navigation that the browser turned in a download
 const CAME_AS_DOWNLOAD: &str = "the page came as a download";
-
-fn host_only(url: &str) -> String {
-    Url::parse(url)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_owned))
-        .unwrap_or_else(|| "-".into())
-}
 
 async fn navigate(cdp: &Cdp, session: &str, url: &str) -> Result<()> {
     let out = cdp

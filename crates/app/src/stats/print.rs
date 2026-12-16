@@ -11,6 +11,7 @@ use std::fmt::Write as _;
 
 use chrono::{Local, TimeZone as _};
 use gpui::Context;
+pub(crate) use outlook_core::text::html_escape as esc;
 
 use super::view::{folders_title, hero_line, pct, senders_title};
 use super::{AccountStats, DAYS, StatsData, TOP_FOLDERS, count_text, merge};
@@ -22,22 +23,6 @@ const INK: [&str; 7] = ["#c2571a", "#2f6fb3", "#1f8a7a", "#b08a12", "#7a4fb0", "
 /// the "rest" part
 const REST: &str = "#c9c9c9";
 const PIE_PARTS: usize = 5;
-
-/// Text for html: the five characters that can break out of text or an attribute.
-pub(crate) fn esc(t: &str) -> String {
-    let mut out = String::with_capacity(t.len());
-    for c in t.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            c => out.push(c),
-        }
-    }
-    out
-}
 
 /// (start, end) of each part as a part of the turn; the last one ends at exactly 1
 fn turns(values: &[u64]) -> Vec<(f64, f64)> {

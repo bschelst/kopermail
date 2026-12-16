@@ -1,0 +1,437 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Make, save, send and load a draft on the server.
+
+use super::*;
+
+/// Make the server draft. For a reply outlook fills recipients, subject and the quote.
+pub async fn create(api: &impl MailApi, kind: &ComposeKind) -> Result<DraftRef> {
+    let (path, body) = match kind {
+        ComposeKind::New => (format!("{API}/messages"), json!({ "Subject": "" })),
+        ComposeKind::Reply(id) => (format!("{}/createreply", message_path(id)), json!({})),
+        ComposeKind::ReplyAll(id) => (format!("{}/createreplyall", message_path(id)), json!({})),
+        ComposeKind::Forward(id) => (format!("{}/createforward", message_path(id)), json!({})),
+    };
+    let answer = api
+        .request(post(path, body))
+        .await?
+        .context("outlook made no draft")?;
+    let id = id_of(&answer).context("the new draft has no id")?;
+    let is_new = matches!(kind, ComposeKind::New);
+    Ok(DraftRef {
+        id,
+        quoted_html: if is_new {
+            String::new()
+        } else {
+            html_of(&answer)
+        },
+        server_to: recipients(&answer, "ToRecipients"),
+        server_cc: recipients(&answer, "CcRecipients"),
+        server_subject: if is_new {
+            String::new()
+        } else {
+            field(&answer, "Subject")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        },
+        uploaded: Vec::new(),
+        remove: Vec::new(),
+    })
+}
+
+/// Write the draft to the server: fields, removed and new attachments.
+/// The new files of `draft` are on the server afterwards and listed in `r.uploaded`.
+pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Result<()> {
+    check_attachments(&draft.attachments, &r.uploaded)?;
+    let patch = FetchRequest {
+        method: Method::Patch,
+        path: message_path(&r.id),
+        body: Some(patch_json(draft, r)?),
+        prefer: None,
+        binary: false,
+        chunk: None,
+        text_body: false,
+        image: None,
+    };
+    api.request(patch).await?;
+    for id in std::mem::take(&mut r.remove) {
+        let path = format!(
+            "{}/attachments/{}",
+            message_path(&r.id),
+            crate::sync::encode_segment(&id)
+        );
+        let del = FetchRequest {
+            method: Method::Delete,
+            path,
+            body: None,
+            prefer: None,
+            binary: false,
+            chunk: None,
+            text_body: false,
+            image: None,
+        };
+        api.request(del).await?;
+        r.uploaded.retain(|u| u.id != id);
+    }
+    for a in &draft.attachments {
+        let done = r
+            .uploaded
+            .iter()
+            .any(|u| u.name == clean_file_name(&a.name) && u.size == a.bytes.len() as u64);
+        if !done {
+            let up = upload(api, &r.id, a, draft.html).await?;
+            r.uploaded.push(up);
+        }
+    }
+    let mut not_taken = Vec::new();
+    for l in &draft.links {
+        let done = r.uploaded.iter().any(|u| u.name == l.name && u.size == 0);
+        if done {
+            continue;
+        }
+        match upload_link(api, &r.id, l).await {
+            Ok(up) => r.uploaded.push(up),
+            Err(e) => {
+                tracing::debug!("link attachment refused: {e:#}");
+                not_taken.push(l);
+            }
+        }
+    }
+    if !not_taken.is_empty() {
+        let d = with_link_list(draft, &not_taken);
+        let body = json!({ "Body": body_json(&d, &r.quoted_html)? });
+        let patch = FetchRequest {
+            method: Method::Patch,
+            path: message_path(&r.id),
+            body: Some(body),
+            prefer: None,
+            binary: false,
+            chunk: None,
+            text_body: false,
+            image: None,
+        };
+        api.request(patch).await?;
+    }
+    Ok(())
+}
+
+/// Create when needed, then write. Returns the draft so the next save updates it.
+pub async fn save(
+    api: &impl MailApi,
+    kind: &ComposeKind,
+    draft: &Draft,
+    existing: Option<DraftRef>,
+) -> Result<DraftRef> {
+    // check before the server has a half draft
+    check_attachments(
+        &draft.attachments,
+        existing.as_ref().map_or(&[], |r| &r.uploaded),
+    )?;
+    if api.personal() {
+        let base = existing.clone().unwrap_or_default();
+        let f = owa_parts(draft, &base)?;
+        return crate::owa_calls::save(api, kind, draft, &f.parts(), existing).await;
+    }
+    // a forward with its own quote is a new mail: createforward would put the files of
+    // the original on it a second time, compose has them as files of its own already
+    let make = if matches!(kind, ComposeKind::Forward(_)) && draft.own_quote {
+        &ComposeKind::New
+    } else {
+        kind
+    };
+    let mut r = match existing {
+        Some(r) => r,
+        None => create(api, make).await?,
+    };
+    update(api, &mut r, draft).await?;
+    Ok(r)
+}
+
+pub(super) fn can_send(kind: &ComposeKind, draft: &Draft, r: &DraftRef) -> Result<()> {
+    let (to, cc) = final_recipients(draft, r);
+    let any = !(to.is_empty() && cc.is_empty() && draft.bcc.is_empty());
+    match kind {
+        ComposeKind::Forward(_) if to.is_empty() => {
+            bail!("a forward needs at least one To recipient")
+        }
+        _ if !any => bail!("add at least one recipient"),
+        _ => Ok(()),
+    }
+}
+
+/// Send a saved draft. With a send time exchange holds it until then.
+pub async fn send_draft(api: &impl MailApi, draft_id: &str) -> Result<()> {
+    api.request(post(format!("{}/send", message_path(draft_id)), json!({})))
+        .await?;
+    Ok(())
+}
+
+/// Save and send in one go. When the send fails the draft stays in Drafts.
+pub async fn send(
+    api: &impl MailApi,
+    kind: &ComposeKind,
+    draft: &Draft,
+    existing: Option<DraftRef>,
+) -> Result<()> {
+    if api.personal() {
+        let base = existing.clone().unwrap_or_default();
+        // a ReplyToItem gets its people from the original on the server, the rest
+        // must have them here
+        let server_fills = matches!(kind, ComposeKind::Reply(_) | ComposeKind::ReplyAll(_))
+            && !draft.own_quote;
+        if !server_fills {
+            can_send(kind, draft, &base)?;
+        }
+        let f = owa_parts(draft, &base)?;
+        return crate::owa_calls::send(api, kind, draft, &f.parts(), existing).await;
+    }
+    let r = save(api, kind, draft, existing).await?;
+    can_send(kind, draft, &r)?;
+    send_draft(api, &r.id).await
+}
+
+/// Throw a draft away (it goes to Deleted Items like in outlook).
+pub async fn discard(api: &impl MailApi, draft_id: &str) -> Result<()> {
+    crate::actions::delete(api, draft_id, false).await
+}
+
+/// Open a draft from the Drafts folder again. The html body comes back as plain text
+/// to edit, formatting is lost then.
+pub async fn load_draft(api: &impl MailApi, id: &str) -> Result<(Draft, DraftRef)> {
+    let path = format!(
+        "{}?$select=Subject,ToRecipients,CcRecipients,BccRecipients,ReplyTo,From,Body,Importance,IsReadReceiptRequested,IsDeliveryReceiptRequested,Categories",
+        message_path(id)
+    );
+    let v = api
+        .request(FetchRequest::get(path))
+        .await?
+        .context("the draft came back empty")?;
+    // the editor takes the html as it is, formatting stays
+    let body = html_of(&v);
+    let flag = |k: &str| field(&v, k).and_then(Value::as_bool).unwrap_or(false);
+    let draft = Draft {
+        to: recipients(&v, "ToRecipients"),
+        cc: recipients(&v, "CcRecipients"),
+        bcc: recipients(&v, "BccRecipients"),
+        reply_to: recipients(&v, "ReplyTo"),
+        subject: field(&v, "Subject")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        body,
+        html: true,
+        importance: Importance::parse(
+            field(&v, "Importance")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        ),
+        read_receipt: flag("IsReadReceiptRequested"),
+        delivery_receipt: flag("IsDeliveryReceiptRequested"),
+        categories: field(&v, "Categories")
+            .and_then(Value::as_array)
+            .map(|l| {
+                l.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        // an alias stays the From when the draft is opened again; the compose window
+        // keeps it only when it is still an address of the account
+        from: {
+            let one = json!({ "From": [field(&v, "From").cloned().unwrap_or(Value::Null)] });
+            crate::parse::recipients(&one, "From").into_iter().next().filter(|f| !f.is_empty())
+        },
+        ..Draft::default()
+    };
+    // the id it answers with: the same on outlook, on imap a draft made from the
+    // copy in Drafts (that one is written on from here)
+    let id = field(&v, "Id")
+        .and_then(Value::as_str)
+        .filter(|i| !i.is_empty() && i.len() <= 1000 && !i.chars().any(char::is_control))
+        .unwrap_or(id);
+    let list = crate::attachments::list(api, id).await.unwrap_or_default();
+    // the pictures in the text (a drawing, a pasted one) come back with their bytes,
+    // without them the editor dropped the <img> and the mail went without
+    let pictures = crate::attachments::inline_files(api, id, &list).await;
+    let (draft, uploaded) = with_pictures(draft, list, pictures);
+    let r = DraftRef {
+        id: id.to_owned(),
+        uploaded,
+        ..DraftRef::default()
+    };
+    Ok((draft, r))
+}
+
+pub(super) fn post(path: String, body: Value) -> FetchRequest {
+    FetchRequest {
+        method: Method::Post,
+        path,
+        body: Some(body),
+        prefer: None,
+        binary: false,
+        chunk: None,
+        text_body: false,
+        image: None,
+    }
+}
+
+pub(super) fn id_of(v: &Value) -> Option<String> {
+    field(v, "Id").and_then(Value::as_str).map(str::to_owned)
+}
+
+fn html_of(v: &Value) -> String {
+    let body = field(v, "Body");
+    let is_html = body
+        .and_then(|b| field(b, "ContentType"))
+        .and_then(Value::as_str)
+        .is_some_and(|t| t.eq_ignore_ascii_case("html"));
+    let content = body
+        .and_then(|b| field(b, "Content"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if is_html {
+        content.to_owned()
+    } else {
+        text_to_html(content)
+    }
+}
+
+/// The patch for the draft: everything the user can set in the compose window.
+pub(crate) fn patch_json(d: &Draft, r: &DraftRef) -> Result<Value> {
+    let (to, cc) = final_recipients(d, r);
+    let subject = if d.subject.trim().is_empty() && !r.server_subject.is_empty() {
+        r.server_subject.clone()
+    } else {
+        d.subject.chars().take(MAX_SUBJECT).collect()
+    };
+    let mut props = vec![json!({
+        "PropertyId": "Integer 0x0036",
+        "Value": d.sensitivity.mapi().to_string(),
+    })];
+    if let Some(at) = d.send_at {
+        props.push(json!({ "PropertyId": "SystemTime 0x3FEF", "Value": utc_iso(at)? }));
+    }
+    if let Some(mark) = d.outbox_id.as_deref().filter(|m| crate::valid_mark(m)) {
+        props.push(json!({ "PropertyId": crate::OUTBOX_MARK_PROP, "Value": mark }));
+    }
+    let categories: Vec<&str> = d
+        .categories
+        .iter()
+        .map(String::as_str)
+        .take(MAX_CATEGORIES)
+        .collect();
+    let mut v = json!({
+        "Subject": subject,
+        "Body": body_json(d, &r.quoted_html)?,
+        "ToRecipients": recipient_list(&to, "To")?,
+        "CcRecipients": recipient_list(&cc, "Cc")?,
+        "BccRecipients": recipient_list(&d.bcc, "Bcc")?,
+        "ReplyTo": recipient_list(&d.reply_to, "Reply to")?,
+        "Importance": d.importance.as_str(),
+        "IsReadReceiptRequested": d.read_receipt,
+        "IsDeliveryReceiptRequested": d.delivery_receipt,
+        "Categories": categories,
+        "SingleValueExtendedProperties": props,
+    });
+    // an alias or send as: the server says no when the account may not use it
+    if let Some(f) = d.from.as_deref().filter(|f| !f.trim().is_empty()) {
+        v["From"] = from_json(f)?;
+    }
+    Ok(v)
+}
+
+fn body_json(d: &Draft, quoted: &str) -> Result<Value> {
+    let quoted = if d.own_quote { "" } else { quoted };
+    if d.body.len() > MAX_BODY_BYTES {
+        bail!("the text is too long");
+    }
+    let html = if d.html {
+        // the body is html from the editor already
+        crate::format::mail_font(&d.body)
+    } else {
+        text_to_html(&d.body)
+    };
+    Ok(if !quoted.is_empty() {
+        json!({ "ContentType": "HTML", "Content": insert_before_quote(&html, quoted) })
+    } else if d.html {
+        json!({ "ContentType": "HTML", "Content": format!("<html><body>{html}</body></html>") })
+    } else {
+        json!({ "ContentType": "Text", "Content": d.body })
+    })
+}
+
+fn utc_iso(ts: i64) -> Result<String> {
+    let t = chrono::DateTime::from_timestamp(ts, 0).context("send time is out of range")?;
+    Ok(t.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+}
+
+/// Subject, body (html or text), To and Cc as the owa route sends them, the same rules
+/// as the patch of the rest route.
+fn owa_parts(d: &Draft, r: &DraftRef) -> Result<OwaFields> {
+    let fields = patch_json(d, r)?;
+    let (to, cc) = final_recipients(d, r);
+    Ok(OwaFields {
+        subject: fields["Subject"].as_str().unwrap_or_default().to_owned(),
+        body: fields["Body"]["Content"].as_str().unwrap_or_default().to_owned(),
+        html: fields["Body"]["ContentType"].as_str() == Some("HTML"),
+        to,
+        cc,
+    })
+}
+
+/// The pictures go in the draft as inline files. They stay listed as uploaded, with
+/// their own byte size: a save matches on name and size, so they are not sent twice.
+pub(super) fn with_pictures(
+    mut draft: Draft,
+    list: Vec<crate::attachments::AttachmentInfo>,
+    pictures: Vec<crate::attachments::InlineFile>,
+) -> (Draft, Vec<UploadedAttachment>) {
+    let uploaded = list
+        .into_iter()
+        .map(|a| {
+            let pic = pictures
+                .iter()
+                .find(|p| a.content_id.as_deref() == Some(p.cid.as_str()));
+            UploadedAttachment {
+                size: pic.map_or(a.size, |p| p.bytes.len() as u64),
+                id: a.id,
+                name: a.name,
+            }
+        })
+        .collect();
+    draft.attachments = pictures
+        .into_iter()
+        .map(|p| Attachment {
+            name: p.name,
+            content_type: p.content_type,
+            bytes: p.bytes,
+            inline_id: Some(p.cid),
+        })
+        .collect();
+    (draft, uploaded)
+}
+
+/// What `owa_parts` gives, owned, `parts()` lends it to the owa json.
+struct OwaFields {
+    subject: String,
+    body: String,
+    html: bool,
+    to: Vec<String>,
+    cc: Vec<String>,
+}
+
+impl OwaFields {
+    fn parts(&self) -> crate::owa::Parts<'_> {
+        crate::owa::Parts {
+            subject: &self.subject,
+            body: &self.body,
+            body_html: self.html,
+            to: &self.to,
+            cc: &self.cc,
+        }
+    }
+}

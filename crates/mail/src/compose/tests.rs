@@ -1,0 +1,402 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+use super::recipients::pick_reply_recipients;
+use super::uploads::file_json;
+use super::server::{can_send, with_pictures};
+use crate::actions::tests::{Recorder, block_on};
+
+#[test]
+fn an_alias_goes_along_as_from() {
+    let d = Draft { from: Some("\"Info Desk\" <info@example.com>".into()), ..Draft::default() };
+    let p = patch_json(&d, &DraftRef::default()).unwrap();
+    assert_eq!(p["From"]["EmailAddress"]["Address"], "info@example.com");
+    assert_eq!(p["From"]["EmailAddress"]["Name"], "Info Desk");
+    assert!(patch_json(&Draft::default(), &DraftRef::default()).unwrap().get("From").is_none());
+    let bad = Draft { from: Some("not an address".into()), ..Draft::default() };
+    assert!(patch_json(&bad, &DraftRef::default()).is_err());
+}
+
+#[test]
+fn a_reopened_draft_gets_its_pictures_back() {
+    let info = |id: &str, name: &str, size: u64, cid: Option<&str>| {
+        crate::attachments::AttachmentInfo {
+            id: id.into(),
+            name: name.into(),
+            content_type: "image/png".into(),
+            size,
+            inline: cid.is_some(),
+            is_item: false,
+            content_id: cid.map(str::to_owned),
+            link: None,
+        }
+    };
+    let list = vec![
+        info("a1", "drawing1.png", 900, Some("drawing1.5@kopermail")),
+        info("a2", "plan.pdf", 5000, None),
+    ];
+    let pics = vec![crate::attachments::InlineFile {
+        cid: "drawing1.5@kopermail".into(),
+        name: "drawing1.png".into(),
+        content_type: "image/png".into(),
+        bytes: vec![1; 700],
+    }];
+    let (d, up) = with_pictures(Draft::default(), list, pics);
+    assert_eq!(d.attachments.len(), 1);
+    assert_eq!(d.attachments[0].inline_id.as_deref(), Some("drawing1.5@kopermail"));
+    // the server size of the picture is its byte size now, so a save does not
+    // upload it again, the pdf keeps the size the server gave
+    assert_eq!(up.iter().map(|u| u.size).collect::<Vec<_>>(), vec![700, 5000]);
+}
+
+#[test]
+fn a_save_skips_what_is_no_address_yet() {
+    let d = Draft {
+        to: vec!["Ann <ann@x.com>".into(), "bart".into()],
+        cc: vec!["half@".into()],
+        bcc: vec!["bob@y.org".into()],
+        ..Draft::default()
+    }
+    .for_saving();
+    assert_eq!(d.to, vec!["Ann <ann@x.com>".to_owned()]);
+    assert!(d.cc.is_empty());
+    assert_eq!(d.bcc, vec!["bob@y.org".to_owned()]);
+}
+
+fn draft() -> Draft {
+    Draft {
+        to: vec!["Ann <ann@example.com>".into()],
+        cc: vec!["bob@example.com".into()],
+        subject: "Hi".into(),
+        body: "<b>Hello</b>".into(),
+        html: true,
+        importance: Importance::High,
+        read_receipt: true,
+        ..Draft::default()
+    }
+}
+
+fn file(name: &str, size: usize) -> Attachment {
+    Attachment {
+        name: name.into(),
+        content_type: "application/octet-stream".into(),
+        bytes: vec![0; size],
+        inline_id: None,
+    }
+}
+
+#[test]
+fn address_parsing() {
+    assert_eq!(
+        bare_address("Ann <ann@example.com>"),
+        Some("ann@example.com")
+    );
+    assert_eq!(bare_address(" bob@example.com "), Some("bob@example.com"));
+    for bad in [
+        "bob",
+        "@x.com",
+        "a@b",
+        "a@.com",
+        "a b@x.com",
+        "a@x.com>",
+        "a@x\u{7}.com",
+    ] {
+        assert_eq!(bare_address(bad), None, "{bad}");
+    }
+    assert_eq!(
+        split_addresses("a@x.com; b@x.com, ,"),
+        ["a@x.com", "b@x.com"]
+    );
+}
+
+#[test]
+fn reply_goes_to_sender_and_reply_all_skips_me() {
+    let v = json!({
+        "From": {"EmailAddress": {"Name": "Ann", "Address": "ann@x.com"}},
+        "ToRecipients": [
+            {"EmailAddress": {"Name": "Me", "Address": "ME@x.com"}},
+            {"EmailAddress": {"Name": "Bob", "Address": "bob@x.com"}}
+        ],
+        "CcRecipients": [
+            {"EmailAddress": {"Name": "Cy", "Address": "cy@x.com"}},
+            {"EmailAddress": {"Name": "Bob", "Address": "bob@x.com"}}
+        ],
+        "ReplyTo": []
+    });
+    let (to, cc) = pick_reply_recipients(&v, false, "me@x.com");
+    assert_eq!(to, vec!["Ann <ann@x.com>"]);
+    assert!(cc.is_empty());
+    let (to, cc) = pick_reply_recipients(&v, true, "me@x.com");
+    assert_eq!(to, vec!["Ann <ann@x.com>", "Bob <bob@x.com>"]);
+    assert_eq!(cc, vec!["Cy <cy@x.com>"]);
+    let with_reply_to = json!({
+        "From": {"EmailAddress": {"Address": "noreply@x.com"}},
+        "ReplyTo": [{"EmailAddress": {"Name": "Desk", "Address": "desk@x.com"}}]
+    });
+    assert_eq!(
+        pick_reply_recipients(&with_reply_to, false, "").0,
+        vec!["Desk <desk@x.com>"]
+    );
+}
+
+#[test]
+fn patch_has_html_options_and_merged_recipients() {
+    let r = DraftRef {
+        server_to: vec!["Ann <ANN@example.com>".into(), "zed@example.com".into()],
+        server_subject: "RE: x".into(),
+        ..DraftRef::default()
+    };
+    let d = Draft {
+        subject: String::new(),
+        sensitivity: Sensitivity::Confidential,
+        send_at: Some(1_800_000_000),
+        categories: vec!["Red".into()],
+        ..draft()
+    };
+    let p = patch_json(&d, &r).unwrap();
+    let to: Vec<_> = p["ToRecipients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["EmailAddress"]["Address"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(to, ["ANN@example.com", "zed@example.com"]);
+    assert_eq!(p["Subject"], "RE: x");
+    assert_eq!(p["Body"]["ContentType"], "HTML");
+    assert!(
+        p["Body"]["Content"]
+            .as_str()
+            .unwrap()
+            .contains("<b>Hello</b>")
+    );
+    assert_eq!(p["Importance"], "High");
+    assert_eq!(p["Categories"][0], "Red");
+    let props = p["SingleValueExtendedProperties"].as_array().unwrap();
+    assert_eq!(props[0]["Value"], "3");
+    assert_eq!(props[1]["Value"], "2027-01-15T08:00:00Z");
+}
+
+#[test]
+fn text_mail_stays_text_and_reply_quotes() {
+    let plain = Draft {
+        html: false,
+        body: "a<b".into(),
+        ..draft()
+    };
+    let p = patch_json(&plain, &DraftRef::default()).unwrap();
+    assert_eq!(p["Body"], json!({"ContentType": "Text", "Content": "a<b"}));
+    let r = DraftRef {
+        quoted_html: "<html><body><p>old</p></body></html>".into(),
+        ..DraftRef::default()
+    };
+    let p = patch_json(&plain, &r).unwrap();
+    let html = p["Body"]["Content"].as_str().unwrap();
+    assert!(html.contains("a&lt;b") && html.find("a&lt;b") < html.find("old"));
+}
+
+#[test]
+fn a_big_file_goes_in_pieces() {
+    let api = crate::testkit::Routes::new(vec![
+        (
+            "/api/beta/me/messages/d1/attachments/createUploadSession",
+            Ok(json!({"UploadUrl": "https://outlook.office.com/api/up/1"})),
+        ),
+        ("https://outlook.office.com/api/up/1", Ok(Value::Null)),
+    ]);
+    let a = file("big.bin", 4_500_000);
+    let up = block_on(upload(&api, "d1", &a, true)).unwrap();
+    assert_eq!(up.size, 4_500_000);
+    let calls = api.calls.lock().unwrap();
+    let pieces: Vec<&String> = calls
+        .iter()
+        .filter(|c| c.method == Method::Put)
+        .map(|c| &c.path)
+        .collect();
+    // 4.5 MB in pieces of 1966080: three pieces
+    assert_eq!(pieces.len(), 3);
+}
+
+#[test]
+fn bad_input_is_refused() {
+    let bad = Draft {
+        to: vec!["nope".into()],
+        ..draft()
+    };
+    assert!(patch_json(&bad, &DraftRef::default()).is_err());
+    // a big file is fine (it goes in pieces), too much together is not
+    assert!(check_attachments(&[file("big", MAX_ATTACHMENT_BYTES + 1)], &[]).is_ok());
+    let many: Vec<_> = (0..9)
+        .map(|i| file(&format!("f{i}"), MAX_ATTACHMENT_BYTES))
+        .collect();
+    assert!(check_attachments(&many, &[]).is_err());
+    assert!(check_attachments(&[file("ok", 10)], &[]).is_ok());
+    let empty = Draft {
+        to: vec![],
+        cc: vec![],
+        ..draft()
+    };
+    assert!(can_send(&ComposeKind::New, &empty, &DraftRef::default()).is_err());
+    assert!(
+        can_send(
+            &ComposeKind::Forward("m".into()),
+            &empty,
+            &DraftRef::default()
+        )
+        .is_err()
+    );
+    let reply = DraftRef {
+        server_to: vec!["a@x.com".into()],
+        ..DraftRef::default()
+    };
+    assert!(can_send(&ComposeKind::Reply("m".into()), &empty, &reply).is_ok());
+}
+
+#[test]
+fn send_flow_creates_patches_uploads_and_sends() {
+    let api = Recorder {
+        answer: Some(
+            json!({"Id": "d/1", "Body": {"ContentType": "HTML", "Content": "<body>q</body>"},
+            "ToRecipients": [{"EmailAddress": {"Address": "s@x.com"}}], "Subject": "RE: hi"}),
+        ),
+        ..Default::default()
+    };
+    let d = Draft {
+        attachments: vec![file("../a.txt", 2)],
+        ..draft()
+    };
+    block_on(send(&api, &ComposeKind::Reply("m1".into()), &d, None)).unwrap();
+    let calls = api.calls.lock().unwrap();
+    let paths: Vec<_> = calls.iter().map(|c| (c.method, c.path.as_str())).collect();
+    assert_eq!(
+        paths,
+        [
+            (Method::Post, "/api/beta/me/messages/m1/createreply"),
+            (Method::Patch, "/api/beta/me/messages/d%2F1"),
+            (Method::Post, "/api/beta/me/messages/d%2F1/attachments"),
+            (Method::Post, "/api/beta/me/messages/d%2F1/send"),
+        ]
+    );
+    assert_eq!(calls[2].body.as_ref().unwrap()["Name"], "a.txt");
+    assert_eq!(calls[2].body.as_ref().unwrap()["ContentBytes"], "AAA=");
+}
+
+#[test]
+fn inline_pictures_and_links() {
+    let pic = Attachment {
+        name: "logo.png".into(),
+        content_type: "image/png".into(),
+        bytes: vec![1],
+        inline_id: Some("img1@kopermail".into()),
+    };
+    let j = file_json(&pic, true);
+    assert_eq!(
+        (j["IsInline"].clone(), j["ContentId"].clone()),
+        (json!(true), json!("img1@kopermail"))
+    );
+    assert!(file_json(&pic, false).get("IsInline").is_none());
+
+    let l = LinkAttachment::new(
+        "https://contoso-my.sharepoint.com/personal/a/Doc.docx?web=1",
+        "",
+    )
+    .unwrap();
+    assert_eq!(
+        (l.name.as_str(), l.provider()),
+        ("Doc.docx", "oneDriveBusiness")
+    );
+    assert!(LinkAttachment::new("http://x/y", "y").is_err());
+    assert!(LinkAttachment::new("javascript:alert(1)", "y").is_err());
+    let d = with_link_list(&draft(), &[&l]);
+    assert!(d.body.contains("<a href=\"https://contoso-my"));
+
+    let api = Recorder {
+        answer: Some(json!({"Id": "d1"})),
+        ..Default::default()
+    };
+    let d = Draft {
+        links: vec![l],
+        ..draft()
+    };
+    block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
+    let calls = api.calls.lock().unwrap();
+    let link = calls.iter().find(|c| {
+        c.body.as_ref().is_some_and(|b| {
+            b["@odata.type"] == "#Microsoft.OutlookServices.ReferenceAttachment"
+        })
+    });
+    assert_eq!(link.unwrap().body.as_ref().unwrap()["Permission"], "view");
+}
+
+#[test]
+fn second_save_does_not_upload_again_and_removes() {
+    let api = Recorder {
+        answer: Some(json!({"Id": "att1"})),
+        ..Default::default()
+    };
+    let d = Draft {
+        attachments: vec![file("a.txt", 2)],
+        ..draft()
+    };
+    let mut r = block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
+    r.remove.push("old".into());
+    let r = block_on(save(&api, &ComposeKind::New, &d, Some(r))).unwrap();
+    let calls = api.calls.lock().unwrap();
+    let uploads = calls
+        .iter()
+        .filter(|c| c.path.ends_with("/attachments"))
+        .count();
+    assert_eq!(uploads, 1);
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.method == Method::Delete && c.path.ends_with("/attachments/old"))
+    );
+    assert_eq!(r.uploaded.len(), 1);
+}
+
+#[test]
+fn a_comma_in_a_name_does_not_split_the_address() {
+    assert_eq!(
+        split_addresses(
+            "Van Wijhe, Ingrid <ingrid@x.com>; Walter <walter@y.com>, c@z.com"
+        ),
+        vec![
+            "Van Wijhe, Ingrid <ingrid@x.com>",
+            "Walter <walter@y.com>",
+            "c@z.com"
+        ]
+    );
+    assert_eq!(
+        split_addresses("\"Peeters, An\" <an@x.com>, b@x.com"),
+        vec!["\"Peeters, An\" <an@x.com>", "b@x.com"]
+    );
+    assert_eq!(split_addresses("a@x.com,b@x.com"), vec!["a@x.com", "b@x.com"]);
+}
+
+#[test]
+fn the_outbox_mark_goes_on_the_draft() {
+    let mark = "6b1f8f3e-2c4a-4d8e-9a57-3f1c0e7d5b21";
+    let d = Draft {
+        outbox_id: Some(mark.into()),
+        ..Draft::default()
+    };
+    let p = patch_json(&d, &DraftRef::default()).unwrap();
+    let props = p["SingleValueExtendedProperties"].as_array().unwrap();
+    assert!(
+        props
+            .iter()
+            .any(|x| x["PropertyId"] == crate::OUTBOX_MARK_PROP && x["Value"] == mark)
+    );
+    // a odd mark never goes to the server
+    let bad = Draft {
+        outbox_id: Some("x'".into()),
+        ..Draft::default()
+    };
+    let p = patch_json(&bad, &DraftRef::default()).unwrap();
+    assert_eq!(
+        p["SingleValueExtendedProperties"].as_array().unwrap().len(),
+        1
+    );
+}

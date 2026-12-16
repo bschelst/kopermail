@@ -1,0 +1,175 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Why a send failed and if it may be tried again.
+
+use super::*;
+
+/// What a failed send means for the mail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Failure {
+    /// nothing reached the server (no session, the session stopped): wait and try again
+    NotSent,
+    /// it broke on the way (timeout, connection, 5xx, throttled): try again later. After
+    /// a timeout the server may have sent it anyway, a retry can make a second copy
+    Transient,
+    /// the server said no (bad address, 4xx, mail too big) or the app can not build it:
+    /// the user must fix it, no retry
+    Rejected,
+}
+
+/// What to do with a mail after the look in Sent Items.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CheckStep {
+    /// it went out already: the row goes, these leftover drafts too
+    Done { remove: Vec<String> },
+    /// not there: send it (again), drafts of the broken try go first
+    Send { remove: Vec<String> },
+    /// the check itself broke (still offline): do not send, keep waiting
+    Wait,
+}
+
+/// What a broken look in Sent Items means.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CheckFailure {
+    /// nothing answered (no session): wait, it is not a try
+    Wait,
+    /// a timeout or 5xx while the session is there: wait, but it counts as a try
+    CountAndWait,
+    /// the account can not answer it (a 4xx, or MAX_TRIES of them): send without
+    GoBlind,
+}
+
+/// The rule, kept simple on purpose:
+/// - an http status in the text (the session writes "... gave http 404: ..."):
+///   408, 425, 429 and 5xx except 501 are transient, every other status is refused.
+///   An imap account puts its smtp/imap errors under 502, so those are retried
+///   (MAX_TRIES stops a smtp "no" from going on for ever).
+/// - no status: the known texts of the session for "not running" are NotSent, the ones
+///   for timeouts and a broken connection Transient. Anything else (a check of the
+///   draft, a PGP error) is refused, a retry would give the same answer.
+pub(crate) fn classify(e: &anyhow::Error) -> Failure {
+    let text = format!("{e:#}");
+    if let Some(status) = http_status(&text) {
+        return match status {
+            408 | 425 | 429 | 500 | 502..=599 => Failure::Transient,
+            _ => Failure::Rejected,
+        };
+    }
+    let lower = text.to_ascii_lowercase();
+    const NOT_SENT: [&str; 2] = ["session is not running", "wants a sign-in"];
+    const TRANSIENT: [&str; 7] = [
+        "stopped before it answered",
+        "no answer within",
+        "timed out",
+        "timeout",
+        "connection closed",
+        "fetch in page failed",
+        "connection reset",
+    ];
+    if NOT_SENT.iter().any(|t| lower.contains(t)) {
+        Failure::NotSent
+    } else if TRANSIENT.iter().any(|t| lower.contains(t)) {
+        Failure::Transient
+    } else {
+        Failure::Rejected
+    }
+}
+
+/// After these the server may have the mail already, a retry can send it twice.
+pub(super) fn ambiguous(e: &anyhow::Error) -> bool {
+    let lower = format!("{e:#}").to_ascii_lowercase();
+    // the files of the original did not come: it stopped before the send
+    if lower.starts_with(crate::compose::orig_files::ORIGINALS_NOT_IN) {
+        return false;
+    }
+    [
+        "no answer within",
+        "timed out",
+        "timeout",
+        "stopped before it answered",
+    ]
+    .iter()
+    .any(|t| lower.contains(t))
+        || http_status(&lower).is_some_and(|s| s >= 500)
+}
+
+/// "... gave http 404: ..." or "http 404" to 404.
+fn http_status(text: &str) -> Option<u16> {
+    let mut rest = text;
+    while let Some(i) = rest.find("http ") {
+        let tail = &rest[i + 5..];
+        let digits: String = tail.chars().take_while(char::is_ascii_digit).collect();
+        if digits.len() == 3 {
+            return digits.parse().ok();
+        }
+        rest = tail;
+    }
+    None
+}
+
+/// The draft of the compose (`keep`) is the one the retry uses, that one never goes.
+pub(crate) fn after_check(res: &anyhow::Result<mail::SentCheck>, keep: Option<&str>) -> CheckStep {
+    match res {
+        Err(_) => CheckStep::Wait,
+        Ok(c) if c.sent => CheckStep::Done {
+            remove: c.drafts.clone(),
+        },
+        Ok(c) => CheckStep::Send {
+            remove: c
+                .drafts
+                .iter()
+                .filter(|d| Some(d.as_str()) != keep)
+                .cloned()
+                .collect(),
+        },
+    }
+}
+
+pub(crate) fn check_failure(e: &anyhow::Error, tries: u32) -> CheckFailure {
+    match classify(e) {
+        Failure::NotSent => CheckFailure::Wait,
+        Failure::Transient if tries + 1 < MAX_TRIES => CheckFailure::CountAndWait,
+        Failure::Transient | Failure::Rejected => CheckFailure::GoBlind,
+    }
+}
+
+/// The bell line of a refused mail. A known server code gets plain words, the code
+/// self goes to the detail line (see refused_text)
+pub(crate) fn refused_title(why: &str) -> String {
+    match plain_reason(why) {
+        Some(plain) => format!("1 mail not sent: {plain}"),
+        None => format!("1 mail not sent: {}", short_why(why)),
+    }
+}
+
+/// The detail line under refused_title: where the mail waits, and the raw answer of
+/// the server when the title shows the plain words in stead
+pub(crate) fn refused_text(from: &str, why: &str) -> String {
+    match plain_reason(why) {
+        Some(_) => format!("From {from}, it waits in the Local outbox. Server: {}", short_why(why)),
+        None => format!("From {from}, it waits in the Local outbox"),
+    }
+}
+
+fn short_why(why: &str) -> String {
+    why.chars().take(120).collect()
+}
+
+/// Plain words for the answers a user sees most, None for the rest
+fn plain_reason(why: &str) -> Option<&'static str> {
+    let w = why.to_ascii_lowercase();
+    let has = |k: &[&str]| k.iter().any(|k| w.contains(k));
+    if has(&["http 403", "accessdenied", "access denied"]) {
+        Some("the server refused access")
+    } else if has(&["http 401", "unauthorized", "authentication failed"]) {
+        Some("sign in again")
+    } else if has(&["quota", "mailbox full", "552 "]) {
+        Some("the mailbox is full")
+    } else if has(&["timed out", "timeout"]) {
+        Some("the server did not answer in time")
+    } else {
+        None
+    }
+}

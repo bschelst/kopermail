@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use outlook_core::SessionState;
+use outlook_core::clock::unix_now as now;
 use serde_json::{Value, json};
 use session::{CommandReceiver, SessionEvent};
 use tokio::net::TcpStream;
@@ -125,10 +126,6 @@ fn role_of(id: &str) -> Result<&'static str> {
         .find(|(r, _)| *r == name)
         .map(|(r, _)| *r)
         .with_context(|| format!("this account has no {name} folder"))
-}
-
-fn now() -> i64 {
-    chrono::Utc::now().timestamp()
 }
 
 fn row_json(r: &Row) -> Value {

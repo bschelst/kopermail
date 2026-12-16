@@ -12,7 +12,8 @@ use std::path::Path;
 #[cfg(not(windows))]
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
+use outlook_core::start_command;
 
 use crate::config::Paths;
 
@@ -25,52 +26,12 @@ fn command(paths: &Paths) -> Result<Vec<String>> {
     let exe = std::env::current_exe().context("cannot find the gateway program")?;
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
     Ok(vec![
-        path_text(&exe)?,
+        start_command::path_text(&exe).map_err(anyhow::Error::msg)?,
         "serve".into(),
         "--background".into(),
         "--data-dir".into(),
-        path_text(&paths.root)?,
+        start_command::path_text(&paths.root).map_err(anyhow::Error::msg)?,
     ])
-}
-
-fn path_text(p: &Path) -> Result<String> {
-    let s = p
-        .to_str()
-        .with_context(|| format!("{} is not valid text", p.display()))?;
-    if s.chars().any(char::is_control) || s.contains('"') {
-        bail!(
-            "{} has characters that can not go in a start command",
-            p.display()
-        );
-    }
-    Ok(s.to_owned())
-}
-
-/// The command line of a .desktop file: every argument quoted, the specials escaped.
-/// The spec first unescapes the value as a string (`\\` to `\`), the quoting after:
-/// so every backslash of the quoting is doubled once more, `\\$` for a `$`.
-#[cfg(any(all(unix, not(target_os = "macos")), test))]
-pub fn desktop_command_line(args: &[String]) -> String {
-    let quoted = args
-        .iter()
-        .map(|a| {
-            let mut q = String::from("\"");
-            for c in a.chars() {
-                match c {
-                    '"' | '`' | '$' | '\\' => {
-                        q.push('\\');
-                        q.push(c);
-                    }
-                    '%' => q.push_str("%%"),
-                    _ => q.push(c),
-                }
-            }
-            q.push('"');
-            q
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    quoted.replace('\\', "\\\\")
 }
 
 #[cfg(any(all(unix, not(target_os = "macos")), test))]
@@ -80,27 +41,18 @@ pub fn desktop_entry(args: &[String]) -> String {
         "[Desktop Entry]\nType=Application\nName=kopermail-gateway\n\
          Comment=Runs the kopermail session browser for a other machine\n\
          {key}={}\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
-        desktop_command_line(args)
+        start_command::desktop_command_line(args)
     )
 }
 
 // only the mac uses these, the tests run them everywhere
 #[cfg(any(target_os = "macos", test))]
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
-}
-
-#[cfg(any(target_os = "macos", test))]
 pub fn launch_agent(label: &str, args: &[String], log: &Path) -> String {
     let args: String = args
         .iter()
-        .map(|a| format!("    <string>{}</string>\n", xml_escape(a)))
+        .map(|a| format!("    <string>{}</string>\n", start_command::xml_escape(a)))
         .collect();
-    let log = xml_escape(&log.display().to_string());
+    let log = start_command::xml_escape(&log.display().to_string());
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
@@ -115,32 +67,11 @@ pub fn launch_agent(label: &str, args: &[String], log: &Path) -> String {
     )
 }
 
-/// One argument in double quotes the way CommandLineToArgvW reads it back: backslashes
-/// before a quote (also the closing one) are doubled, else `C:\data\` eats its quote.
-#[cfg(any(windows, test))]
-fn windows_quote(a: &str) -> String {
-    let mut q = String::from("\"");
-    let mut slashes = 0;
-    for c in a.chars() {
-        if c == '\\' {
-            slashes += 1;
-            continue;
-        }
-        let n = if c == '"' { slashes * 2 + 1 } else { slashes };
-        q.extend(std::iter::repeat_n('\\', n));
-        q.push(c);
-        slashes = 0;
-    }
-    q.extend(std::iter::repeat_n('\\', slashes * 2));
-    q.push('"');
-    q
-}
-
 /// One windows command line: every argument in double quotes.
 #[cfg(any(windows, test))]
 pub fn windows_command(args: &[String]) -> String {
     args.iter()
-        .map(|a| windows_quote(a))
+        .map(|a| start_command::windows_quote(a))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -364,20 +295,14 @@ mod tests {
         let cmd = windows_command(&["C:\\Program Files\\gw.exe".into(), "serve".into()]);
         assert_eq!(cmd, "\"C:\\Program Files\\gw.exe\" \"serve\"");
         // a trailing backslash is doubled, else it escapes the closing quote
-        assert_eq!(windows_quote("C:\\gw data\\"), "\"C:\\gw data\\\\\"");
-        assert_eq!(windows_quote("a\\\"b"), "\"a\\\\\\\"b\"");
+        assert_eq!(start_command::windows_quote("C:\\gw data\\"), "\"C:\\gw data\\\\\"");
+        assert_eq!(start_command::windows_quote("a\\\"b"), "\"a\\\\\\\"b\"");
     }
 
     #[test]
     fn desktop_backslash_is_doubled_twice() {
-        let line = desktop_command_line(&["/a\\b".into()]);
+        let line = start_command::desktop_command_line(&["/a\\b".into()]);
         assert_eq!(line, "\"/a\\\\\\\\b\"");
     }
 
-    #[test]
-    fn bad_paths_are_refused() {
-        assert!(path_text(Path::new("/a\nb")).is_err());
-        assert!(path_text(Path::new("/a\"b")).is_err());
-        assert!(path_text(Path::new("/ok/path")).is_ok());
-    }
 }

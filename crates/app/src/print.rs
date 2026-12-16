@@ -13,6 +13,7 @@ use std::path::PathBuf;
 
 use base64::Engine as _;
 use gpui::Context;
+pub(crate) use outlook_core::text::html_escape as esc;
 use outlook_core::{MessageBody, MessageSummary};
 use session::{RenderOptions, SessionHandle};
 
@@ -29,14 +30,6 @@ const CUT_LINE: &str = "The mail is longer than this print, see the rest in Kope
 const NO_BROWSER: &str = "Save as PDF needs Edge, Chrome or Chromium; Print still works";
 /// a file name longer then this is cut
 const NAME_MAX_CHARS: usize = 100;
-
-pub(crate) fn esc(t: &str) -> String {
-    t.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
-}
 
 /// The lines above the mail on paper.
 pub(crate) struct Header {

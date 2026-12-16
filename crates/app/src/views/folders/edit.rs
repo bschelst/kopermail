@@ -1,0 +1,127 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Make, rename and delete a folder.
+
+use super::*;
+
+impl Shell {
+    pub fn begin_folder_edit(
+        &mut self,
+        target: FolderEditTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = match &target {
+            FolderEditTarget::Rename { id } => self
+                .real_folder_name(&self.active_id, id)
+                .map(str::to_owned)
+                .or_else(|| {
+                    self.folders
+                        .iter()
+                        .find(|f| &f.id == id)
+                        .map(|f| f.name.clone())
+                })
+                .unwrap_or_default(),
+            FolderEditTarget::New { .. } => String::new(),
+        };
+        let input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx).placeholder("Folder name, Enter to save");
+            s.set_value(value, window, cx);
+            s
+        });
+        input.update(cx, |s, cx| s.focus(window, cx));
+        let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                this.commit_folder_edit(cx);
+            }
+        });
+        // the subscription lives as long as the edit, stored with the rest
+        self.folder_edit_sub = Some(sub);
+        self.folder_edit = Some(FolderEdit { target, input });
+        cx.notify();
+    }
+
+    pub fn cancel_folder_edit(&mut self, cx: &mut Context<Self>) {
+        self.folder_edit = None;
+        self.folder_edit_sub = None;
+        cx.notify();
+    }
+
+    pub fn commit_folder_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(edit) = self.folder_edit.take() else {
+            return;
+        };
+        self.folder_edit_sub = None;
+        let name = edit.input.read(cx).value().trim().to_string();
+        if name.is_empty() {
+            cx.notify();
+            return;
+        }
+        if self.demo {
+            self.notice = Some("Demo mode: folders are not changed".into());
+            cx.notify();
+            return;
+        }
+        match edit.target {
+            FolderEditTarget::New { parent } => {
+                self.server(
+                    "Making the folder",
+                    move |h| async move {
+                        mail::folders::create_folder(&h, parent.as_deref(), &name).await
+                    },
+                    |shell, _, cx| {
+                        shell.notice = Some("Folder made".into());
+                        shell.start_sync(std::time::Duration::ZERO, cx);
+                    },
+                    cx,
+                )
+            }
+            FolderEditTarget::Rename { id } => {
+                let local = (id.clone(), name.clone());
+                self.server(
+                    "Renaming the folder",
+                    move |h| async move { mail::folders::rename_folder(&h, &id, &name).await },
+                    move |shell, _, _| {
+                        if let Ok(mut s) = shell.store.lock() {
+                            let _ = s.rename_folder(&local.0, &local.1);
+                        }
+                        shell.reload_from_store();
+                    },
+                    cx,
+                );
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn delete_folder(&mut self, id: String, cx: &mut Context<Self>) {
+        let name = self
+            .folders
+            .iter()
+            .find(|f| f.id == id)
+            .map(|f| f.name.clone())
+            .unwrap_or_default();
+        self.ask(
+            format!("Delete the folder \"{name}\"?"),
+            "The folder and its mail go to Deleted Items.",
+            "Delete",
+            true,
+            move |s, cx| s.delete_folder_now(id, cx),
+            cx,
+        );
+    }
+
+    fn delete_folder_now(&mut self, id: String, cx: &mut Context<Self>) {
+        self.server(
+            "Deleting the folder",
+            move |h| async move { mail::folders::delete_folder(&h, &id).await },
+            |shell, _, cx| {
+                shell.notice = Some("Folder moved to Deleted Items".into());
+                shell.start_sync(std::time::Duration::ZERO, cx);
+            },
+            cx,
+        );
+    }
+}

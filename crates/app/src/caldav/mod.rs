@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use dav::{CollState, DavClient, Kind, Login};
 use gpui::Context;
+pub(crate) use outlook_core::clock::unix_now as now;
 use settings::{DavAccount, DavCollection};
 
 use crate::state::Shell;
@@ -48,12 +49,6 @@ pub(crate) fn is_dav(id: &str) -> bool {
 
 pub(crate) fn secret_name(id: &str) -> String {
     format!("dav-password:{id}")
-}
-
-pub(crate) fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Where an event or contact lives on the server.

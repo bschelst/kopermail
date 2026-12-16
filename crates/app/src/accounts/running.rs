@@ -1,0 +1,292 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The sessions of the accounts that are not open: start, events and sync.
+
+use super::*;
+
+impl Shell {
+    /// At start: the extra accounts from the settings run in the background.
+    pub fn start_other_accounts(&mut self, cx: &mut Context<Self>) {
+        if self.demo {
+            return;
+        }
+        let data = data_dir(self);
+        for e in self.settings.accounts.clone() {
+            let dir = account_dir(&data, &e.id);
+            let database = dir.join("mail.db");
+            let store = match open_cache(self, &database) {
+                Ok(s) => s,
+                Err(err) => {
+                    tracing::warn!("account cache not opened: {err:#}");
+                    continue;
+                }
+            };
+            let mut rt = AccountRt {
+                id: e.id.clone(),
+                name: e.name.clone(),
+                address: e.address.clone(),
+                store: Arc::new(Mutex::new(store)),
+                handle: None,
+                tokens: TokenCache::default(),
+                session: SessionState::Idle,
+                profile: dir.join("browser-profile"),
+                database,
+                task: None,
+                pump: None,
+                syncing: false,
+                photo: None,
+                unread_count: 0,
+                kind: e.kind.clone(),
+                folders: Vec::new(),
+                ranks: Default::default(),
+            };
+            rt.unread_count = rt.unread();
+            rt.refresh_folders(&self.settings.general.folder_labels, &mut self.folder_real);
+            self.start_account_session(&mut rt, cx);
+            let id = rt.id.clone();
+            self.others.push(rt);
+            // mails that waited in its cache from before a restart
+            self.load_outbox(&id, cx);
+            self.load_pending(&id, cx);
+            self.load_local_drafts(&id, cx);
+            self.refresh_mcp_accounts();
+        }
+        // a shared mailbox listed before its owner gets the session now
+        self.bind_shared_all();
+    }
+
+    /// The session of a background account, its events come back with its id.
+    pub(crate) fn start_account_session(&mut self, rt: &mut AccountRt, cx: &mut Context<Self>) {
+        if rt.kind.is_mail_server() {
+            self.start_server_session(rt, cx);
+            return;
+        }
+        // a shared mailbox has no browser: it rides on the session of its owner
+        if let settings::AccountKind::Shared { owner, address } = &rt.kind {
+            if let Some((h, tokens, state)) = self.owner_session(owner, address) {
+                rt.handle = Some(h);
+                rt.tokens = tokens;
+                rt.session = state;
+            }
+            return;
+        }
+        // a new account (no address yet) has no sign-in at all: the browser shows at
+        // once, hidden first and visible later did not work for a second browser
+        let fresh = rt.address.is_empty();
+        if fresh {
+            tracing::info!("account {}: sign-in window opens now", rt.id);
+        }
+        let cfg = SessionConfig {
+            browser: self.settings.general.browser.clone(),
+            profile_dir: rt.profile.clone(),
+            headless: self.settings.general.headless && !fresh,
+            account_hint: Some(rt.address.clone()).filter(|a| !a.is_empty()),
+            account_name: self
+                .custom_label(&rt.id)
+                .or_else(|| Some(rt.name.clone()))
+                .filter(|n| !n.is_empty()),
+            // a personal microsoft account lives on outlook.live.com, also when it was
+            // added as a work account (the address tells it)
+            start_url: (rt.kind == settings::AccountKind::Personal
+                || session::is_personal_address(&rt.address))
+            .then(|| session::PERSONAL_START_URL.to_owned()),
+            sign_in_window: fresh,
+            label: rt.id.clone(),
+            gateway: crate::gateway::target_for(
+                &self.settings.general,
+                &rt.id,
+                &self.account_name(&rt.id),
+            ),
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let tokens = rt.tokens.clone();
+        let (handle, commands) = session::handle();
+        rt.handle = Some(handle);
+        rt.task = Some(self.rt.spawn(async move {
+            if let Err(e) = session::run(cfg, tokens, tx, commands).await {
+                tracing::warn!("account session ended: {e:#}");
+            }
+        }));
+        let id = rt.id.clone();
+        rt.pump = Some(cx.spawn(async move |this, cx| {
+            while let Some(ev) = rx.recv().await {
+                let alive = this.update(cx, |shell, cx| {
+                    shell.account_event(&id, ev, cx);
+                    // its shared mailboxes follow the owner (signed in, new handle)
+                    shell.repair_shared_owners(cx);
+                    shell.bind_shared_all();
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// An event of some account's session: the active one goes the usual way.
+    pub fn account_event(&mut self, id: &str, ev: SessionEvent, cx: &mut Context<Self>) {
+        self.on_account_event(id, ev, cx);
+        // the terminal version sees the new state (signed in, a new session) at once
+        self.publish_link();
+    }
+
+    fn on_account_event(&mut self, id: &str, ev: SessionEvent, cx: &mut Context<Self>) {
+        if id == self.active_id {
+            self.on_session_event_pub(ev, cx);
+            return;
+        }
+        let Some(i) = self.others.iter().position(|o| o.id == id) else {
+            return;
+        };
+        if let SessionEvent::State(s) = ev {
+            let ready = matches!(s, SessionState::Ready { .. });
+            self.others[i].session = s;
+            if ready {
+                self.sign_in_hidden.remove(id);
+                self.sync_other(i, cx);
+                // what waited for this account goes now, also when it is not the open one
+                self.flush_outbox_for(id, cx);
+                self.replay_pending(id, cx);
+                self.upload_local_drafts_for(id, cx);
+            }
+        }
+    }
+
+    /// Background sync of an account that is not active, then its name and address.
+    pub(crate) fn sync_other(&mut self, i: usize, cx: &mut Context<Self>) {
+        let o = &mut self.others[i];
+        let (Some(h), false) = (o.handle.clone(), o.syncing) else {
+            return;
+        };
+        o.syncing = true;
+        // newest mail before the sync: what comes after is new
+        let inbox = o.inbox();
+        let since = inbox
+            .as_ref()
+            .and_then(|f| o.store.lock().ok().and_then(|s| s.newest(f).ok()))
+            .unwrap_or(0);
+        let store = o.store.clone();
+        let id = o.id.clone();
+        // a new account has no name yet: ask it at once, the label said "New account
+        // (signing in)" until the whole first sync was done, minutes for a big mailbox
+        let nameless = o.name.is_empty() && o.address.is_empty();
+        let quick = nameless.then(|| {
+            let h = h.clone();
+            self.rt.spawn(async move { mail::me(&h).await.ok() })
+        });
+        let job = self.rt.spawn(async move {
+            let who = mail::me(&h).await.ok();
+            let report = mail::sync(&h, &store, mail::SyncLimits::default()).await;
+            (who, report)
+        });
+        if let Some(quick) = quick {
+            let id = id.clone();
+            cx.spawn(async move |this, cx| {
+                let Ok(Some((name, addr))) = quick.await else {
+                    return;
+                };
+                let _ = this.update(cx, |s, cx| {
+                    if let Some(o) = s.others.iter_mut().find(|o| o.id == id)
+                        && o.name.is_empty()
+                        && o.address.is_empty()
+                    {
+                        o.name = name;
+                        o.address = addr.to_ascii_lowercase();
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        cx.spawn(async move |this, cx| {
+            let Ok((who, report)) = job.await else {
+                return;
+            };
+            let _ = this.update(cx, |s, cx| {
+                if let Some(o) = s.others.iter_mut().find(|o| o.id == id) {
+                    o.syncing = false;
+                    o.unread_count = o.unread();
+                    o.refresh_folders(&s.settings.general.folder_labels, &mut s.folder_real);
+                    if let Some((name, addr)) = who {
+                        o.name = name.clone();
+                        o.address = addr.to_ascii_lowercase();
+                        let (n, a) = (name, o.address.clone());
+                        let id2 = id.clone();
+                        s.update_settings(
+                            move |st| {
+                                if let Some(e) = st.accounts.iter_mut().find(|e| e.id == id2) {
+                                    // an outlook.com address added as a work account:
+                                    // from now on it starts on outlook.live.com
+                                    if e.kind == settings::AccountKind::Microsoft
+                                        && session::is_personal_address(&a)
+                                    {
+                                        e.kind = settings::AccountKind::Personal;
+                                    }
+                                    e.name = n;
+                                    e.address = a;
+                                }
+                            },
+                            cx,
+                        );
+                    }
+                }
+                match report {
+                    Err(e) => {
+                        tracing::warn!("background account sync: {e:#}");
+                        s.explain_shared_error(&id, &format!("{e:#}"));
+                    }
+                    Ok(r) => {
+                        // reply reminders due before now may be judged, only when no folder failed
+                        if r.failed_folders == 0 {
+                            s.synced_this_run
+                                .insert(id.clone(), chrono::Utc::now().timestamp());
+                        }
+                        s.after_local_sync(&id, cx);
+                        s.announce_other(&id, since, cx);
+                        s.fill_offline_folders(&id, cx);
+                    }
+                }
+                if s.selected_folder.as_deref() == Some(ALL_INBOXES) {
+                    s.reload_from_store();
+                }
+                // a push ping that came during the sync
+                s.push_followup(&id, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// New mail of a background account into the bell and notifications.
+    pub(crate) fn announce_other(&mut self, id: &str, since: i64, cx: &mut Context<Self>) {
+        if since == 0 {
+            return; // first sync: everything is "new", no flood of cards
+        }
+        let Some(o) = self.others.iter().find(|o| o.id == id) else {
+            return;
+        };
+        let Some(inbox) = o.inbox() else {
+            return;
+        };
+        let new = o
+            .store
+            .lock()
+            .ok()
+            .and_then(|s| s.unread_since(&inbox, since, 20).ok())
+            .unwrap_or_default();
+        for m in &new {
+            self.mail_owner.insert(m.id.clone(), id.to_owned());
+        }
+        let label = o.label();
+        let new = self.not_yet_announced(new);
+        // muted (or a quiet group): the mail is there, but no notification, card or sound
+        if !self.mail_may_notify(id) {
+            return;
+        }
+        self.announce_mail(&new, Some(&label), cx);
+        self.invite_popups_for(&new, id, cx);
+    }
+}

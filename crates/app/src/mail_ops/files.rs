@@ -1,0 +1,260 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Attachments and mails to disk, and links out of a mail.
+
+use super::*;
+
+/// The key of one attachment of one mail in the saved list.
+pub(crate) fn saved_key(message_id: &str, attachment_id: &str) -> String {
+    format!("{message_id}:{attachment_id}")
+}
+
+/// The Save button of an attachment, it shows what happened: saving, then saved with
+/// a click that opens the file.
+pub(crate) fn save_state(
+    shell: &Shell,
+    message_id: &str,
+    attachment_id: &str,
+) -> (Option<PathBuf>, bool) {
+    let key = saved_key(message_id, attachment_id);
+    (
+        shell.saved_files.get(&key).cloned(),
+        shell.saving_files.contains(&key),
+    )
+}
+
+impl Shell {
+    pub fn download_dir(&self) -> PathBuf {
+        self.settings
+            .mail
+            .download_dir
+            .clone()
+            .or_else(|| directories::UserDirs::new().and_then(|d| d.download_dir().map(Into::into)))
+            .or_else(|| directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf()))
+            .unwrap_or_else(std::env::temp_dir)
+    }
+
+    /// Save an attachment of any message, a mail window uses this for its own mail.
+    pub fn save_attachment_of(
+        &mut self,
+        mid: String,
+        info: AttachmentInfo,
+        cx: &mut Context<Self>,
+    ) {
+        if mid.starts_with(pstmail::FOLDER_PREFIX) {
+            self.pst_attachment(mid, info.id, false, cx);
+            return;
+        }
+        if crate::eml_open::is_eml(&mid) {
+            self.eml_attachment(mid, info, false, cx);
+            return;
+        }
+        let dir = self.download_dir();
+        let name = info.name.clone();
+        let key = saved_key(&mid, &info.id);
+        self.saving_files.insert(key.clone());
+        self.notice = Some(format!("Saving {name}..."));
+        cx.notify();
+        if let Some(bytes) = mail::offline::cached_file(&self.store, &mid, &info.id) {
+            self.save_kept(dir, info.name.clone(), bytes, Some(key), cx);
+            return;
+        }
+        self.server(
+            "Saving the attachment",
+            move |h| async move {
+                let bytes = mail::attachments::download(&h, &mid, &info).await?;
+                tokio::task::spawn_blocking(move || {
+                    mail::attachments::save_to(&dir, &info.name, &bytes)
+                })
+                .await?
+            },
+            move |shell, path: PathBuf, cx| {
+                shell.notice = Some(format!("Saved to {}", path.display()));
+                shell.saving_files.remove(&key);
+                shell.saved_files.insert(key, path);
+                cx.notify();
+            },
+            cx,
+        );
+    }
+
+    /// Open an attachment with the program of the system, like outlook: downloaded
+    /// into the cache of the app (not Downloads), then opened. Files that can run code
+    /// never open this way, those can only be saved.
+    pub fn open_attachment_of(
+        &mut self,
+        mid: String,
+        info: AttachmentInfo,
+        cx: &mut Context<Self>,
+    ) {
+        if crate::eml_open::is_eml(&mid) {
+            self.eml_attachment(mid, info, true, cx);
+            return;
+        }
+        // an attached mail has no file name with an extension, it is no program:
+        // it is fetched as a .eml and opened like that
+        if info.is_item && !mid.starts_with(pstmail::FOLDER_PREFIX) {
+            self.open_attached_item(mid, info, cx);
+            return;
+        }
+        if mid.starts_with(pstmail::FOLDER_PREFIX) && !is_risky_file(&info.name) {
+            self.pst_attachment(mid, info.id, true, cx);
+            return;
+        }
+        if is_risky_file(&info.name) {
+            self.notice = Some(format!(
+                "{} can run code: save it and check it first",
+                info.name
+            ));
+            cx.notify();
+            return;
+        }
+        if let Some(bytes) = self.held_files.get(&mid) {
+            self.open_held_file(info.name, bytes, cx);
+            return;
+        }
+        let dir = match settings::project_dirs() {
+            Ok(d) => d.cache_dir().join("attachments"),
+            Err(e) => {
+                self.notice = Some(format!("Cannot open: {e}"));
+                return;
+            }
+        };
+        self.notice = Some(format!("Opening {}...", info.name));
+        cx.notify();
+        if let Some(bytes) = mail::offline::cached_file(&self.store, &mid, &info.id) {
+            self.save_kept(dir, info.name.clone(), bytes, None, cx);
+            return;
+        }
+        self.server(
+            "Opening the attachment",
+            move |h| async move {
+                let bytes = mail::attachments::download(&h, &mid, &info).await?;
+                tokio::task::spawn_blocking(move || {
+                    mail::attachments::save_to(&dir, &info.name, &bytes)
+                })
+                .await?
+            },
+            |shell, path: PathBuf, cx| {
+                shell.notice = None;
+                cx.open_with_system(&path);
+            },
+            cx,
+        );
+    }
+
+    /// An attached mail: its MIME from the server, shown in a mail window of Kopermail
+    /// (no outside program needed, there was none for .eml on some systems).
+    fn open_attached_item(&mut self, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
+        self.notice = Some(format!("Opening {}...", info.name));
+        cx.notify();
+        let name = crate::compose::eml_file_name(&info.name);
+        self.server(
+            "Opening the attached mail",
+            move |h| async move { mail::attachments::item_mime(&h, &mid, &info).await },
+            move |shell, mime: String, cx| {
+                shell.notice = None;
+                shell.open_eml_bytes(name, mime.into_bytes(), cx);
+            },
+            cx,
+        );
+    }
+
+    /// An attachment of an offline folder, from the cache: saved (`key` set) or
+    /// written to the cache folder and opened.
+    pub(crate) fn save_kept(
+        &mut self,
+        dir: PathBuf,
+        name: String,
+        bytes: Vec<u8>,
+        key: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let task = self
+            .rt
+            .spawn_blocking(move || mail::attachments::save_to(&dir, &name, &bytes));
+        cx.spawn(async move |this, cx| {
+            let out = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                match out {
+                    Ok(Ok(path)) => match key {
+                        Some(key) => {
+                            shell.notice = Some(format!("Saved to {}", path.display()));
+                            shell.saving_files.remove(&key);
+                            shell.saved_files.insert(key, path);
+                        }
+                        None => {
+                            shell.notice = None;
+                            cx.open_with_system(&path);
+                        }
+                    },
+                    Ok(Err(e)) => shell.notice = Some(format!("Saving failed: {e:#}")),
+                    Err(e) => shell.notice = Some(format!("Saving crashed: {e}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn save_as_eml(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.selected().cloned() else {
+            return;
+        };
+        let dir = self.download_dir();
+        let name = format!(
+            "{}.eml",
+            if m.subject.trim().is_empty() {
+                "mail"
+            } else {
+                m.subject.trim()
+            }
+        );
+        self.server(
+            "Saving as .eml",
+            move |h| async move {
+                let text = mail::folders::mime(&h, &m.id).await?;
+                tokio::task::spawn_blocking(move || {
+                    mail::attachments::save_to(&dir, &name, text.as_bytes())
+                })
+                .await?
+            },
+            |shell, path: PathBuf, _| shell.notice = Some(format!("Saved to {}", path.display())),
+            cx,
+        );
+    }
+
+    /// Only links that passed format::safe_link get here. A meeting is of the open
+    /// account.
+    pub fn open_link(&mut self, url: &str, cx: &mut Context<Self>) {
+        let account = self.active_id.clone();
+        self.open_link_of(url, &account, cx);
+    }
+
+    /// The same, for a link of an other account (a meeting in the combined calendar):
+    /// Rusty Teams gets the Teams account of that one.
+    pub fn open_link_of(&mut self, url: &str, account: &str, cx: &mut Context<Self>) {
+        // tracker protection: utm_ and click ids out before the browser sees it
+        let url = if self.settings.privacy.clean_links {
+            mail::trackers::clean_link(url)
+        } else {
+            url.to_owned()
+        };
+        let Some(u) = mail::format::safe_link(&url) else {
+            self.notice = Some("That link was blocked".into());
+            cx.notify();
+            return;
+        };
+        // a teams meeting goes where the setting says
+        let teams = settings::teams_account_of(&self.settings.general.teams_accounts, account)
+            .map(str::to_owned);
+        let how = self.settings.general.teams_meetings;
+        let program = self.settings.general.teams_program.as_deref();
+        if let Some(line) = crate::teams_app::open(&u, how, program, teams.as_deref(), cx) {
+            self.notice = Some(line);
+            cx.notify();
+        }
+    }
+}

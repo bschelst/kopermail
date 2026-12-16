@@ -249,6 +249,29 @@ pub fn middle_ellipsis(text: &str, max: usize) -> String {
     format!("{start}…{end}")
 }
 
+/// The width of the open/close arrow in front of a folder group.
+pub const ARROW: f32 = 18.;
+
+/// The box for that arrow, empty it keeps the names in one line.
+pub fn arrow_slot() -> Div {
+    div()
+        .w(px(ARROW))
+        .h(px(ARROW))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+}
+
+/// How much of the whole a part is, 0 to 1, for a bar.
+pub fn share(part: u64, whole: u64) -> f32 {
+    if whole == 0 {
+        0.
+    } else {
+        (part as f64 / whole as f64).clamp(0., 1.) as f32
+    }
+}
+
 /// A path as muted text, cut in the middle when long, the whole one in a tooltip.
 pub fn path_text(id: impl Into<ElementId>, path: &str, max: usize, p: &Palette) -> Stateful<Div> {
     let shown = middle_ellipsis(path, max);

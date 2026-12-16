@@ -1,0 +1,218 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Get more or newer mail of a folder.
+
+use super::*;
+
+impl Shell {
+    /// More rows: first what the cache has, then older mail from the server.
+    pub fn load_more(&mut self, cx: &mut Context<Self>) {
+        let before = self.messages.len();
+        self.list_limit = (self.list_limit + PAGE).min(store::MAX_LIST);
+        self.reload_from_store();
+        if self.messages.len() <= before {
+            self.fetch_older(cx);
+        }
+    }
+
+    /// How many days the next "Load older mail" of this folder asks.
+    pub(crate) fn older_days(&self, folder: &str) -> u32 {
+        mail::older_days(self.older_presses.get(folder).copied().unwrap_or(0))
+    }
+
+    /// The mail before the oldest one in the cache, for the shown folder: a time of
+    /// days, longer each time.
+    pub fn fetch_older(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = self.selected_folder.clone() else {
+            return;
+        };
+        // all inboxes is no folder on a server, every account fetches its own inbox
+        if folder == crate::accounts::ALL_INBOXES {
+            self.fetch_older_all(cx);
+            return;
+        }
+        if self.handle.is_none()
+            || self.fetching_older
+            || self.in_archive()
+            || self.in_search_folder()
+        {
+            return;
+        }
+        let oldest = self
+            .store
+            .lock()
+            .ok()
+            .and_then(|s| s.oldest(&folder).ok())
+            .unwrap_or(0);
+        let store = self.store.clone();
+        let Some(h) = self.handle.clone() else {
+            return;
+        };
+        self.fetching_older = true;
+        let asked = folder.clone();
+        let days = self.older_days(&folder);
+        // the first fill of a empty folder is no time window, it does not count as a step
+        let windowed = oldest > 0;
+        let task = self.rt.spawn(async move {
+            mail::fetch_older_days(&h, &store, &folder, oldest, days, OLDER_CAP).await
+        });
+        // not through server(): that one only calls back on success, and then a failure
+        // (no token yet) left the button on "Loading older mail..." for good
+        cx.spawn(async move |this, cx| {
+            let out = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.fetching_older = false;
+                match out {
+                    Ok(Ok(0)) => {
+                        shell.no_older.insert(asked);
+                    }
+                    Ok(Ok(n)) => {
+                        if windowed {
+                            *shell.older_presses.entry(asked).or_default() += 1;
+                        }
+                        let n = u32::try_from(n).unwrap_or(u32::MAX);
+                        shell.list_limit = shell.list_limit.saturating_add(n).min(store::MAX_LIST);
+                        shell.reload_from_store();
+                    }
+                    Ok(Err(e)) => shell.notice = Some(format!("Older mail not loaded: {e:#}")),
+                    Err(e) => shell.notice = Some(format!("Older mail not loaded: {e}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// "Sync now" on one folder: only its newest page from the server, not the whole
+    /// mailbox. The status bar says how it went.
+    pub(crate) fn sync_one_folder(&mut self, folder: String, cx: &mut Context<Self>) {
+        if self.demo {
+            self.notice = Some("Demo mode, nothing to sync".into());
+            return;
+        }
+        let Some(h) = self.handle.clone() else {
+            self.notice = Some("Sign in first".into());
+            return;
+        };
+        let name = self
+            .folders
+            .iter()
+            .find(|f| f.id == folder)
+            .map_or_else(|| "the folder".to_owned(), |f| f.name.clone());
+        self.notice = Some(format!("Syncing {name}..."));
+        let store = self.store.clone();
+        let asked = folder.clone();
+        let task = self
+            .rt
+            .spawn(async move { mail::fetch_older(&h, &store, &folder, 0, store::MAX_PAGE).await });
+        cx.spawn(async move |this, cx| {
+            let out = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.notice = Some(match out {
+                    Ok(Ok(n)) => format!("{name} synced, newest {n} mails checked"),
+                    Ok(Err(e)) => format!("{name} not synced: {e:#}"),
+                    Err(e) => format!("{name} not synced: {e}"),
+                });
+                shell.reload_from_store();
+                // imap and pop: Focused/Other and the local rules on what came new
+                if shell.inbox_id.as_deref() == Some(asked.as_str()) {
+                    let open = shell.active_id.clone();
+                    shell.after_local_sync(&open, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The caches of every account, for the names of bare addresses in a mail window.
+    pub(crate) fn name_stores(&self) -> Vec<Arc<Mutex<Store>>> {
+        std::iter::once(self.store.clone())
+            .chain(self.others.iter().map(|o| o.store.clone()))
+            .collect()
+    }
+
+    /// The newest page of one folder of the open account, no status line: for after a
+    /// export, the status bar has the result of that one.
+    pub(crate) fn refresh_folder_quietly(&mut self, folder: String, cx: &mut Context<Self>) {
+        let Some(h) = self.handle.clone() else { return };
+        let store = self.store.clone();
+        let task = self
+            .rt
+            .spawn(async move { mail::fetch_older(&h, &store, &folder, 0, store::MAX_PAGE).await });
+        cx.spawn(async move |this, cx| {
+            let out = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                match out {
+                    Ok(Ok(_)) => shell.reload_from_store(),
+                    Ok(Err(e)) => tracing::warn!("folder after export: {e:#}"),
+                    Err(e) => tracing::warn!("folder after export crashed: {e}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// After a send: Sent Items of that account fetched again, quietly, so the mail is
+    /// there when you look. The server puts its copy there a moment later, so it waits a
+    /// bit first and looks once more after that. Only the open account has its cache here.
+    pub(crate) fn refresh_sent_items(&mut self, account: &str, cx: &mut Context<Self>) {
+        if self.demo || account != self.active_id {
+            return;
+        }
+        let Some(h) = self.handle.clone() else { return };
+        // rank 2 is Sent Items, see the well known folders of the sync
+        let Some(sent) = self
+            .store
+            .lock()
+            .ok()
+            .and_then(|s| s.folder_by_rank(2).ok().flatten())
+        else {
+            return;
+        };
+        let store = self.store.clone();
+        let task = self.rt.spawn(async move {
+            let mut got = Ok(0);
+            for wait in [3u64, 10] {
+                tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                got = mail::fetch_older(&h, &store, &sent, 0, 25).await;
+            }
+            got
+        });
+        cx.spawn(async move |this, cx| {
+            let out = task.await;
+            let _ = this.update(cx, |shell, cx| {
+                match out {
+                    Ok(Ok(_)) => shell.reload_from_store(),
+                    Ok(Err(e)) => tracing::warn!("sent items after send: {e:#}"),
+                    Err(e) => tracing::warn!("sent items after send crashed: {e}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// A folder that shows only a few mails (focused inbox, long threads) gets older
+    /// mail once, so the list is not near empty.
+    pub(crate) fn fill_short_list(&mut self, cx: &mut Context<Self>) {
+        const ENOUGH: usize = 25;
+        // a folder was opened: its newest mails get drawn ahead
+        self.predraw_recent(cx);
+        let Some(folder) = self.selected_folder.clone() else {
+            return;
+        };
+        if self.search_results.is_some() || self.messages.len() >= ENOUGH || self.fetching_older {
+            return;
+        }
+        // an empty folder always asks the server, also when an earlier try failed
+        // (the session was not ready yet); a short list only once per session
+        let first_time = self.filled.insert(folder);
+        if self.messages.is_empty() || first_time {
+            self.fetch_older(cx);
+        }
+    }
+}

@@ -1,0 +1,203 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Work on a whole folder or many mails at once.
+
+use super::*;
+
+impl Shell {
+    pub(crate) fn run_bulk(
+        &mut self,
+        what: &'static str,
+        folder: String,
+        pick: Pick,
+        action: BulkAction,
+        cx: &mut Context<Self>,
+    ) {
+        if self.demo {
+            self.notice = Some("Demo mode: nothing changed on a server".into());
+            return;
+        }
+        let removes = !matches!(action, BulkAction::MarkRead);
+        let marks_read = matches!(action, BulkAction::MarkRead);
+        self.notice = Some(format!("{what}..."));
+        let count_folder = folder.clone();
+        self.bulk_busy.insert(folder.clone());
+        let progress = std::sync::Arc::new(mail::folders::BulkProgress::default());
+        let counted = progress.clone();
+        self.watch_bulk(what, progress.clone(), count_folder.clone(), removes, cx);
+        self.server(
+            what,
+            move |h| async move {
+                // the bulk lane: a sweep of thousands does not hold up sending or reading
+                mail::folders::bulk_counted(&h.bulk(), &folder, &pick, &action, &counted).await
+            },
+            move |shell, r: BulkReport, cx| {
+                shell.bulk_busy.remove(&count_folder);
+                // the watcher stops at this: handled is set to the end
+                progress
+                    .handled
+                    .store(usize::MAX, std::sync::atomic::Ordering::Relaxed);
+                shell.recount(count_folder, cx);
+                let done = r.done.clone();
+                shell.local_each(&done, |s, id| {
+                    if removes {
+                        s.remove_message(id)
+                    } else if marks_read {
+                        s.set_read(id, true)
+                    } else {
+                        Ok(())
+                    }
+                });
+                shell.notice = Some(match r.first_error {
+                    None => format!("{what}: {} done", r.done.len()),
+                    Some(e) => format!("{what}: {} done, {} failed ({e})", r.done.len(), r.failed),
+                });
+                shell.refresh_lists(cx);
+            },
+            cx,
+        );
+    }
+
+    /// "Empty folder: 300 of 1245" in the status bar while a bulk action runs, once a
+    /// second, so a long one shows it is busy.
+    fn watch_bulk(
+        &mut self,
+        what: &'static str,
+        progress: std::sync::Arc<mail::folders::BulkProgress>,
+        folder: String,
+        removes: bool,
+        cx: &mut Context<Self>,
+    ) {
+        use std::sync::atomic::Ordering;
+        cx.spawn(async move |this, cx| {
+            // a run that failed never says it is done: stop when nothing moved for a while
+            const STILL_TICKS: u32 = 300;
+            let (mut still, mut last) = (0u32, 0usize);
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                let handled = progress.handled.load(Ordering::Relaxed);
+                let total = progress.total.load(Ordering::Relaxed);
+                if handled == usize::MAX {
+                    return;
+                }
+                still = if handled == last { still + 1 } else { 0 };
+                last = handled;
+                if still > STILL_TICKS {
+                    let f = folder.clone();
+                    let _ = this.update(cx, |s, cx| {
+                        s.bulk_busy.remove(&f);
+                        cx.notify();
+                    });
+                    return;
+                }
+                let alive = this.update(cx, |s, cx| {
+                    // what is done so far leaves the list (or turns read) and the count
+                    // of the folder follows, not only at the end
+                    let fresh = progress.take_fresh();
+                    if !fresh.is_empty() {
+                        // the unread ones among them lower the count right away, here in the
+                        // cache; the server count comes once at the end (a request a second
+                        // while microsoft throttles would only make it slower)
+                        let unread_gone = s
+                            .store
+                            .lock()
+                            .map(|st| {
+                                fresh
+                                    .iter()
+                                    .filter(|id| {
+                                        st.message(id).ok().flatten().is_some_and(|m| !m.is_read)
+                                    })
+                                    .count() as u32
+                            })
+                            .unwrap_or(0);
+                        s.local_each(&fresh, |st, id| {
+                            if removes {
+                                st.remove_message(id)
+                            } else {
+                                st.set_read(id, true)
+                            }
+                        });
+                        if unread_gone > 0 {
+                            let now = s
+                                .folders
+                                .iter()
+                                .find(|f| f.id == folder)
+                                .map_or(0, |f| f.unread);
+                            let left = now.saturating_sub(unread_gone);
+                            s.with_store(|st| st.set_unread(&folder, left));
+                        }
+                        s.refresh_lists(cx);
+                    }
+                    if total > 0 {
+                        s.notice = Some(format!("{what}: {handled} of {total}"));
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn mark_folder_read(&mut self, folder: String, cx: &mut Context<Self>) {
+        self.run_bulk(
+            "Mark all read",
+            folder,
+            Pick::Unread,
+            BulkAction::MarkRead,
+            cx,
+        );
+    }
+
+    /// Everything in the folder away for good. Meant for Deleted Items and Junk.
+    pub fn empty_folder(&mut self, folder: String, cx: &mut Context<Self>) {
+        let name = self
+            .folders
+            .iter()
+            .find(|f| f.id == folder)
+            .map_or_else(|| "this folder".to_owned(), |f| format!("\"{}\"", f.name));
+        self.ask(
+            format!("Empty {name}?"),
+            "Every mail in it is deleted for good. This can not be undone.",
+            "Empty folder",
+            true,
+            move |s, cx| {
+                s.run_bulk(
+                    "Empty folder",
+                    folder,
+                    Pick::All,
+                    BulkAction::Delete { permanent: true },
+                    cx,
+                )
+            },
+            cx,
+        );
+    }
+
+    /// Sweep: everything from the sender of the opened mail in this folder.
+    pub fn sweep(&mut self, action: BulkAction, cx: &mut Context<Self>) {
+        let (Some(folder), Some(sender)) = (
+            self.selected_folder.clone(),
+            self.selected()
+                .map(|m| m.from_address.clone())
+                .filter(|a| !a.is_empty()),
+        ) else {
+            self.notice = Some("Open a mail of the sender first".into());
+            return;
+        };
+        self.ask(
+            "Sweep this folder?",
+            format!("Every mail from {sender} in this folder is handled at once."),
+            "Sweep",
+            true,
+            move |s, cx| s.run_bulk("Sweep", folder, Pick::From(sender), action, cx),
+            cx,
+        );
+    }
+}

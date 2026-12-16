@@ -15,6 +15,7 @@ use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use mail::ComposeKind;
 use settings::{DateStyle, TimeFormat};
 
+use super::list_columns::size_label;
 use crate::state::Shell;
 use crate::theme::Palette;
 
@@ -107,13 +108,6 @@ const ATT_FIRST: usize = 6;
 /// a subject longer than this gets a tooltip with all of it
 const SUBJECT_TIP_FROM: usize = 60;
 
-
-fn size_label(bytes: u64) -> String {
-    match bytes {
-        b if b >= 1024 * 1024 => format!("{:.1} MB", b as f64 / (1024.0 * 1024.0)),
-        b => format!("{} KB", b.div_ceil(1024).max(1)),
-    }
-}
 
 /// Outlook preset colors, preset0 is red and so on. Unknown ones get the accent.
 pub(crate) fn category_color(
@@ -626,7 +620,7 @@ impl Shell {
                     .label(format!(
                         "Show all {} attachments ({})",
                         self.attachments.len(),
-                        size_label(total)
+                        size_label(total.max(1))
                     ))
                     .xsmall()
                     .ghost()

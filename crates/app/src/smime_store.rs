@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use gpui::Context;
+pub(crate) use outlook_core::clock::unix_now as now_secs;
 
 use crate::state::Shell;
 
@@ -25,13 +26,6 @@ pub struct SmimeState {
     pub view: Option<crate::smime_ui::SmimeView>,
     /// demo mode only: made up identities, the keyring is never touched
     pub demo_ids: HashMap<String, smimemail::Identity>,
-}
-
-pub(crate) fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
 }
 
 /// Keyring name of the identity of an account, None for a strange id.

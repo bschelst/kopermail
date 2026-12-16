@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use richtext::{Block, Border, Doc, IMAGE_CHAR, ImageFx, Kind, Pos, Run, SCALES, Style};
 
 use super::picture_bar::SWATCHES;
+use crate::tvars::escape as esc;
 
 /// stand-ins for the tokens while the answer goes through the importer, private use
 /// chars that are taken out of the answer first
@@ -73,13 +74,6 @@ pub(crate) fn slice(doc: &Doc, a: Pos, b: Pos) -> Doc {
     part.delete(Pos::new(last, b.offset), end);
     part.delete(Pos::new(0, 0), Pos::new(0, a.offset));
     part
-}
-
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 fn colour_name(c: u32) -> String {

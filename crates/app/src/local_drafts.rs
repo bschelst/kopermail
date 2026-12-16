@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use gpui::{Context, Task, WeakEntity};
 use mail::{ComposeKind, Draft, DraftRef};
+use outlook_core::clock::unix_now as now;
 use serde::{Deserialize, Serialize};
 
 use crate::compose::ComposeView;
@@ -105,10 +106,6 @@ pub(crate) fn saved_notice(n: usize) -> String {
         1 => "1 local draft saved to Drafts".to_owned(),
         n => format!("{n} local drafts saved to Drafts"),
     }
-}
-
-fn now() -> i64 {
-    chrono::Utc::now().timestamp()
 }
 
 /// Would the save to the server drop a recipient that is no address (yet)?

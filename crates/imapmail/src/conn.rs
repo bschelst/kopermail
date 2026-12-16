@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+pub use outlook_core::text::valid_host;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
@@ -30,16 +31,6 @@ pub struct Account {
     pub smtp_host: String,
     pub smtp_port: u16,
     pub username: String,
-}
-
-/// A host name only: letters, digits, dots and dashes. Nothing that could be a url.
-pub fn valid_host(h: &str) -> bool {
-    !h.is_empty()
-        && h.len() <= 253
-        && h.contains('.')
-        && h.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
-        && !h.starts_with(['.', '-'])
 }
 
 impl Account {

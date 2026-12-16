@@ -1,0 +1,187 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Run one request in the page and give the answer back.
+
+use super::*;
+
+/// The page did not answer at all: even its own abort in the fetch did not come.
+/// Only the devtools timeout of Runtime.evaluate, not a server text with "timed out".
+pub(super) fn is_hang(e: &anyhow::Error) -> bool {
+    e.chain()
+        .any(|c| c.to_string() == "Runtime.evaluate timed out")
+}
+
+pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<String>, cmd: Command) {
+    let (cdp, session, parker) = (page.cdp.clone(), page.session.clone(), page.parker.clone());
+    let loki_host = page.loki.clone();
+    spawn_here(async move {
+        // the tab may not navigate while this runs. With a fresh token of the cache
+        // it goes in the parked tab too, only without one outlook must wake (below)
+        let _light = parker.hold_light();
+        let mut woke: Option<crate::park::Hold> = None;
+        let result = async {
+            // a piece of an upload goes to a whole url and without the token: any
+            // api token of the page is fine to pass the wait below
+            // the owa routes of outlook.live.com take the same ticket as its api
+            let scope = if cmd.req.chunk.is_some() || crate::page::owa_action(&cmd.req.path).is_some() {
+                "api".to_owned()
+            } else {
+                scope_of(&cmd.req.path)
+            };
+            let page_host = || {
+                Url::parse(&url_rx.borrow())
+                    .ok()
+                    .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+                    .filter(|h| is_outlook_host(h))
+            };
+            let graph = crate::page::graph_path(&cmd.req.path).is_some();
+            // a broken presence query still only gets a loki token, fetch_in_page refuses it
+            let loki = cmd.req.path.starts_with(crate::page::LOKI);
+            let ready = || {
+                let host = page_host()?;
+                // graph: a token of the graph host, the request goes from the page there.
+                // loki the same: only a token harvested from a loki host, never another
+                let (bearer, loki_target) = if graph {
+                    (tokens.get_any_fresh(&crate::page::graph_host(&host), unix_now())?, None)
+                } else if loki {
+                    let target = loki_host.for_page(&host)?;
+                    let bearer = crate::page::loki_token_hosts(&target)
+                        .iter()
+                        .find_map(|h| tokens.get_any_fresh(h, unix_now()))?;
+                    (bearer, Some(target))
+                } else {
+                    (tokens.get_fresh(&host, &scope, unix_now())?, None)
+                };
+                Some((host, bearer, loki_target))
+            };
+            // a 401: the token is over. Once more with a new one, the page gets it
+            for attempt in 0..2 {
+                // no fresh token, or it was refused (401): the outlook app must run for
+                // a new one. That keeps it awake for the quiet period after
+                // Behind the defender proxy the parked page (olkerror.html) can not
+                // fetch: every request there hung till Runtime.evaluate timed out, and
+                // drafts, archive and people search all failed. There it wakes always
+                // the same when a request in this parked tab hung before (a gateway browser)
+                let parked_behind_proxy = || {
+                    page_kind(&url_rx.borrow()) == crate::park::PageKind::Parked
+                        && (parker.parked_fetch_broken()
+                            || page_host().is_some_and(|h| behind_cloud_app_proxy(&h).is_some()))
+                };
+                if woke.is_none() && (attempt > 0 || ready().is_none() || parked_behind_proxy()) {
+                    woke = Some(parker.hold());
+                    parker.ensure_awake(&cdp, &session, &url_rx).await;
+                }
+                // at start the page is still loading: wait for it instead of failing.
+                // Only stale tokens there: the page loads again and makes new ones
+                let start = Instant::now();
+                let (host, bearer, loki_target) = loop {
+                    if let Some(found) = ready() {
+                        break found;
+                    }
+                    // presence waits for nothing: the page did not ask loki yet
+                    if loki && page_host().is_some() {
+                        bail!("presence not available yet");
+                    }
+                    // graph: the token only comes when the page itself calls graph, and that
+                    // is only while outlook loads. The one of the start is over after an
+                    // hour, then outlook must load again for a new one (wake or reload)
+                    if graph && page_host().is_some() {
+                        if !parker.loaded_within(GRAPH_AFTER_LOAD)
+                            && parker.graph_renew_due(GRAPH_RENEW_EVERY)
+                        {
+                            renew_tokens(&cdp, &session, &parker, &url_rx).await;
+                        }
+                        // not 90 seconds: behind the defender proxy it comes sometimes never
+                        if start.elapsed() > GRAPH_WAIT && !parker.loaded_within(GRAPH_AFTER_LOAD) {
+                            bail!("no graph token in this session, outlook did not finish loading the parts that use graph");
+                        }
+                    }
+                    if !graph
+                        && !loki
+                        && page_host().is_some_and(|h| tokens.get_or_sibling(&h, &scope).is_some())
+                    {
+                        renew_tokens(&cdp, &session, &parker, &url_rx).await;
+                    }
+                    if start.elapsed() > READY_WAIT {
+                        bail!(
+                            "outlook did not finish loading in the session, no token for /{scope}"
+                        );
+                    }
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                };
+                cmd.personal.store(
+                    crate::filter::is_personal_host(&host),
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+                parker.thaw_if_due(&cdp, &session).await;
+                let resp = match fetch_in_page(
+                    &cdp,
+                    &session,
+                    &cmd.req,
+                    bearer.expose(),
+                    &host,
+                    loki_target.as_deref(),
+                )
+                .await
+                {
+                    Ok(r) => r,
+                    Err(e) => {
+                        if is_hang(&e) {
+                            parker.reload_hung(&cdp, &session, &url_rx, RENEW_EVERY).await;
+                        }
+                        return Err(e);
+                    }
+                };
+                // presence on the host without region is refused: ask the config there
+                // which region this tenant has, keep it, and once more to that host
+                if let Some(target) = &loki_target
+                    && attempt == 0
+                    && resp.status == 403
+                    && resp.body.contains(crate::page::LOKI_NEEDS_REGION)
+                    && !crate::page::is_regional_loki(target)
+                {
+                    let conf = FetchRequest::get(crate::page::LOKI_CONFIG);
+                    let got = fetch_in_page(&cdp, &session, &conf, bearer.expose(), &host, Some(target)).await;
+                    match got.map(|c| crate::page::regional_loki_in(&c.body, &host)) {
+                        Ok(Some(regional)) if loki_host.learn(&regional) => {
+                            tracing::info!("loki host for presence, from the config: {regional}");
+                            continue;
+                        }
+                        Ok(Some(_)) => continue,
+                        Ok(None) => tracing::info!("loki config named no regional host"),
+                        Err(e) => tracing::info!("loki config: {e:#}"),
+                    }
+                }
+                // a loki token that is over: away with it, no reload of the page for it
+                if let Some(target) = &loki_target {
+                    if resp.status == 401 {
+                        for h in crate::page::loki_token_hosts(target) {
+                            tokens.forget(&h, &bearer);
+                        }
+                    }
+                    return Ok(resp);
+                }
+                if resp.status != 401 || attempt == 1 || cmd.req.chunk.is_some() {
+                    return Ok(resp);
+                }
+                tracing::info!("http 401 on /{scope}: the token is over, a new one is asked");
+                tokens.forget(&host, &bearer);
+                renew_tokens(&cdp, &session, &parker, &url_rx).await;
+            }
+            bail!("no working token for /{scope}")
+        }
+        .await;
+        let _ = cmd.reply.send(result);
+    });
+}
+
+/// tokio::spawn in the span of the session, so its lines say which account they are.
+pub(super) fn spawn_here<F>(future: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    tokio::spawn(future.in_current_span())
+}

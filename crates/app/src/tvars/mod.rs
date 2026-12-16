@@ -21,7 +21,7 @@ pub(crate) mod ui;
 mod tests;
 
 pub use scan::{typed_token, var_len};
-pub use text::strip_subject;
+pub use text::{escape, strip_subject};
 
 use chrono::NaiveDateTime;
 

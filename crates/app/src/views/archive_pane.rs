@@ -13,19 +13,9 @@ use gpui_kit::component::h_flex;
 
 use crate::state::Shell;
 use crate::theme::Palette;
+use crate::ui::{ARROW, arrow_slot};
 
 const INDENT: f32 = 14.;
-const ARROW: f32 = 18.;
-
-fn arrow_slot() -> gpui::Div {
-    div()
-        .w(px(ARROW))
-        .h(px(ARROW))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-}
 
 impl Shell {
     /// The archive node and its open folders. None when the account has no archive

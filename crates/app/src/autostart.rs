@@ -6,15 +6,17 @@
 //! Linux: a XDG autostart entry. Mac: a LaunchAgent. Windows: the Run key of the user.
 //! In a flatpak the Background portal makes the entry, we never write in the
 //! ~/.config/autostart of the user from the sandbox.
-//! The same way as the gateway does it (crates/gateway/src/autostart.rs), a copy in
-//! stead of a shared crate because the gateway has its own command line.
+//! The same way as the gateway does it (crates/gateway/src/autostart.rs), only the
+//! quoting is shared (outlook_core::start_command), each has its own command line.
 //! The switch in the settings shows what is on disk, not a saved setting.
 
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
 use std::path::Path;
 #[cfg(any(not(windows), test))]
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use outlook_core::start_command;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 const FILE_NAME: &str = "kopermail.desktop";
@@ -82,7 +84,7 @@ fn command() -> Result<Vec<String>> {
         Some(p) => p,
         None => std::env::current_exe().context("cannot find the Kopermail program")?,
     };
-    let text = path_text(&exe)?;
+    let text = start_command::path_text(&exe).map_err(anyhow::Error::msg)?;
     #[cfg(windows)]
     let text = without_verbatim(&text).to_owned();
     if let Some(why) = exe_refusal(&text, exe.is_file()) {
@@ -91,69 +93,21 @@ fn command() -> Result<Vec<String>> {
     Ok(vec![text])
 }
 
-fn path_text(p: &Path) -> Result<String> {
-    let s = p
-        .to_str()
-        .with_context(|| format!("{} is not valid text", p.display()))?;
-    if s.chars().any(char::is_control) || s.contains('"') {
-        bail!(
-            "{} has characters that can not go in a start command",
-            p.display()
-        );
-    }
-    Ok(s.to_owned())
-}
-
-/// The command line of a .desktop file: every argument quoted, the specials escaped,
-/// then every backslash doubled once more (the spec unescapes the value first).
-#[cfg(any(all(unix, not(target_os = "macos")), test))]
-fn desktop_command_line(args: &[String]) -> String {
-    let quoted = args
-        .iter()
-        .map(|a| {
-            let mut q = String::from("\"");
-            for c in a.chars() {
-                match c {
-                    '"' | '`' | '$' | '\\' => {
-                        q.push('\\');
-                        q.push(c);
-                    }
-                    '%' => q.push_str("%%"),
-                    _ => q.push(c),
-                }
-            }
-            q.push('"');
-            q
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    quoted.replace('\\', "\\\\")
-}
-
 #[cfg(any(all(unix, not(target_os = "macos")), test))]
 fn desktop_entry(args: &[String]) -> String {
     format!(
         "[Desktop Entry]\nType=Application\nName=Kopermail\n\
          Comment=Mail client\nExec={}\nIcon=kopermail\nTerminal=false\n\
          X-GNOME-Autostart-enabled=true\n",
-        desktop_command_line(args)
+        start_command::desktop_command_line(args)
     )
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
 }
 
 #[cfg(any(target_os = "macos", test))]
 fn launch_agent(label: &str, args: &[String]) -> String {
     let args: String = args
         .iter()
-        .map(|a| format!("    <string>{}</string>\n", xml_escape(a)))
+        .map(|a| format!("    <string>{}</string>\n", start_command::xml_escape(a)))
         .collect();
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
@@ -165,26 +119,6 @@ fn launch_agent(label: &str, args: &[String]) -> String {
   <key>ProcessType</key>\n  <string>Interactive</string>\n\
 </dict>\n</plist>\n"
     )
-}
-
-/// One argument in double quotes the way CommandLineToArgvW reads it back.
-#[cfg(any(windows, test))]
-fn windows_quote(a: &str) -> String {
-    let mut q = String::from("\"");
-    let mut slashes = 0;
-    for c in a.chars() {
-        if c == '\\' {
-            slashes += 1;
-            continue;
-        }
-        let n = if c == '"' { slashes * 2 + 1 } else { slashes };
-        q.extend(std::iter::repeat_n('\\', n));
-        q.push(c);
-        slashes = 0;
-    }
-    q.extend(std::iter::repeat_n('\\', slashes * 2));
-    q.push('"');
-    q
 }
 
 #[cfg(not(windows))]
@@ -385,7 +319,7 @@ pub fn set(on: bool) -> Result<()> {
     }
     let line = command()?
         .iter()
-        .map(|a| windows_quote(a))
+        .map(|a| start_command::windows_quote(a))
         .collect::<Vec<_>>()
         .join(" ");
     win::set(RUN_NAME, &line)
@@ -401,7 +335,7 @@ mod tests {
         assert!(text.starts_with("[Desktop Entry]\n"));
         let line = text.lines().find(|l| l.starts_with("Exec=")).unwrap();
         assert_eq!(line, "Exec=\"/opt/my apps/kopermail\"");
-        let odd = desktop_command_line(&["/a\\b/100%$x".into()]);
+        let odd = start_command::desktop_command_line(&["/a\\b/100%$x".into()]);
         assert_eq!(odd, "\"/a\\\\\\\\b/100%%\\\\$x\"");
     }
 
@@ -436,10 +370,10 @@ mod tests {
         assert!(text.contains("<string>/Apps/&lt;K&gt;&amp;.app/k</string>"));
         assert!(text.contains("<key>RunAtLoad</key>\n  <true/>"));
         assert_eq!(
-            windows_quote("C:\\Program Files\\k.exe"),
+            start_command::windows_quote("C:\\Program Files\\k.exe"),
             "\"C:\\Program Files\\k.exe\""
         );
-        assert_eq!(windows_quote("C:\\k dir\\"), "\"C:\\k dir\\\\\"");
+        assert_eq!(start_command::windows_quote("C:\\k dir\\"), "\"C:\\k dir\\\\\"");
     }
 
     #[test]
@@ -468,10 +402,4 @@ mod tests {
         assert_eq!(without_verbatim(r"\\?\"), r"\\?\");
     }
 
-    #[test]
-    fn bad_paths_are_refused() {
-        assert!(path_text(Path::new("/a\nb")).is_err());
-        assert!(path_text(Path::new("/a\"b")).is_err());
-        assert!(path_text(Path::new("/ok/path")).is_ok());
-    }
 }

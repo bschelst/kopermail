@@ -14,6 +14,7 @@ use crate::state::Shell;
 use crate::storage::AccountSize;
 use crate::theme::Palette;
 use crate::ui;
+use crate::ui::share;
 
 /// the name column of the per account list
 const NAME_W: f32 = 240.;
@@ -38,15 +39,6 @@ pub(crate) fn human_size(bytes: u64) -> String {
 /// a block of a storage page: its title and one line what it is for
 fn block(title: &str, explain: &str, p: &Palette) -> Div {
     ui::section_title_with(title.to_owned(), explain.to_owned(), p)
-}
-
-/// the share of `part` in `whole` as a width
-fn share(part: u64, whole: u64) -> f32 {
-    if whole == 0 {
-        0.
-    } else {
-        (part as f64 / whole as f64).clamp(0., 1.) as f32
-    }
 }
 
 /// one account of the disk usage list: name, a bar against the biggest, the size

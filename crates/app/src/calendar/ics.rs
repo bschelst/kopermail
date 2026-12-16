@@ -5,27 +5,11 @@
 //! An event as an .ics file (RFC 5545), for "Save as .ics".
 
 use chrono::DateTime;
+use dav::text::escape as esc;
 use gpui::Context;
 use mail::calendar::Event;
 
 use crate::state::Shell;
-
-/// text values escape \ ; , and new lines
-fn esc(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            ';' => out.push_str("\\;"),
-            ',' => out.push_str("\\,"),
-            '\n' => out.push_str("\\n"),
-            '\r' => {}
-            c if c.is_control() => {}
-            c => out.push(c),
-        }
-    }
-    out
-}
 
 /// Lines longer than 75 octets go on the next line after a space, on a char boundary.
 fn fold(line: &str) -> String {

@@ -6,9 +6,12 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod clock;
 pub mod focus;
 pub mod search_query;
 pub mod sender_auth;
+pub mod start_command;
+pub mod text;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Folder {
