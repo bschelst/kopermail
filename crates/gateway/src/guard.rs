@@ -29,6 +29,8 @@ const ALLOWED: &[&str] = &[
     "Network.getAllCookies",
     "Network.setCookies",
     "Network.setUserAgentOverride",
+    // reads the notification stream of outlook, no more power then Runtime.evaluate
+    "Network.streamResourceContent",
     // the sign-in bar (sign_in_mark.rs), no more power then Runtime.evaluate
     "Page.addScriptToEvaluateOnNewDocument",
     // rusty-teams turns events off again, that takes power away only

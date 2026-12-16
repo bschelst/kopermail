@@ -29,6 +29,11 @@ use crate::filter::{behind_cloud_app_proxy, is_login_host, is_outlook_host};
 
 /// quiet this long (no request, no wake) before the tab is parked
 pub(crate) const PARK_DELAY: Duration = Duration::from_secs(90);
+/// the same after a sleep that was hardly one. A mail check every 2 min woke the tab
+/// each time after 20 s: outlook loaded the whole evening again, and a click had to wait
+pub(crate) const PARK_DELAY_BUSY: Duration = Duration::from_secs(4 * 60);
+/// a shorter sleep saves nothing
+const SHORT_SLEEP: Duration = Duration::from_secs(60);
 /// how often a page is unfrozen before a request, see `Parker::thaw_if_due`
 const THAW_EVERY: Duration = Duration::from_secs(30);
 /// the static page the tab parks on: the icon of owa, a plain image of 8 kB without
@@ -169,6 +174,15 @@ impl Parker {
 
     pub(crate) fn graph_renew_due(&self, every: Duration) -> bool {
         self.with_clock(|c| c.graph_renew_due(Instant::now(), every))
+    }
+
+    /// A request waited for a graph token for nothing.
+    pub(crate) fn graph_missed(&self) {
+        self.with_clock(|c| c.graph_missed = Some(Instant::now()));
+    }
+
+    pub(crate) fn graph_missed_within(&self, within: Duration) -> bool {
+        self.with_clock(|c| c.graph_missed_within(Instant::now(), within))
     }
 
     /// Says in the log once when the tab stays awake long, and why.

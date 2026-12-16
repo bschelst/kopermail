@@ -28,6 +28,9 @@ const MUTED_LATER: Duration = Duration::from_secs(20);
 /// quieter than the smallest step of a 16 bit sound card, so really nothing
 const ZERO: f32 = 1e-5;
 
+/// so many words can be in a part that it repeats
+const MAX_STUCK: usize = 12;
+
 /// Sees that a microphone is open but gives only zeros. A muted one still "records".
 struct Muted {
     since: Instant,
@@ -236,7 +239,39 @@ pub(crate) fn tidy(text: &str) -> String {
     if note('[', ']') || note('(', ')') || note('*', '*') || line.chars().all(|c| !c.is_alphanumeric()) {
         return String::new();
     }
-    line
+    once(&line)
+}
+
+/// The model can get stuck and write the same words until it is full. One time is enough.
+/// "nee nee nee" stays, somebody can really say that.
+fn once(line: &str) -> String {
+    let words: Vec<&str> = line.split(' ').collect();
+    let bare: Vec<String> = words.iter().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).collect();
+    let mut out: Vec<&str> = Vec::new();
+    let mut at = 0;
+    while at < words.len() {
+        let stuck = (1..=MAX_STUCK).find_map(|n| {
+            let part = bare.get(at..at + n)?;
+            // a number read out loud can have the same digits many times
+            if part.iter().all(|w| w.chars().all(char::is_numeric)) {
+                return None;
+            }
+            let same = bare[at..].iter().zip(part.iter().cycle()).take_while(|(a, b)| a == b).count();
+            (same >= n * if n == 1 { 8 } else { 4 }).then_some((n, same))
+        });
+        let Some((n, same)) = stuck else {
+            out.push(words[at]);
+            at += 1;
+            continue;
+        };
+        out.extend(&words[at..at + n]);
+        at += same;
+        // it stops in the middle of a word when it is full
+        if bare.get(at).is_some_and(|w| !w.is_empty() && at + 1 == words.len() && bare[at - n].starts_with(w.as_str())) {
+            at += 1;
+        }
+    }
+    out.join(" ")
 }
 
 #[cfg(test)]
@@ -250,6 +285,17 @@ mod tests {
         assert_eq!(tidy(" ..."), "");
         assert_eq!(tidy("Ondertitels ingediend door de Amara.org gemeenschap"), "");
         assert_eq!(tidy(" Dag Jan,\n ik kom\tmorgen (denk ik)."), "Dag Jan, ik kom morgen (denk ik).");
+    }
+
+    #[test]
+    fn a_stuck_model_says_it_once() {
+        let stuck = format!("Ah. Ik heb {}een koff", "een koffie van ".repeat(40));
+        assert_eq!(tidy(&stuck), "Ah. Ik heb een koffie van");
+        assert_eq!(tidy(&format!("{}En toen?", "Dank je wel. ".repeat(9))), "Dank je wel. En toen?");
+        assert_eq!(tidy(&"ja ".repeat(60)), "ja");
+        for real in ["Nee, nee, nee, dat is heel heel goed", "keer op keer op keer", "a", "0 0 0 0 0 0 0 0 0", "1 2 1 2 1 2 1 2 1 2"] {
+            assert_eq!(tidy(real), real);
+        }
     }
 
     #[test]

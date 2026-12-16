@@ -55,6 +55,16 @@ const AHEAD: usize = 3;
 pub use crate::render_pool::SharedRenderer;
 use crate::render_pool::IDLE_CHECK;
 
+/// Mails in dark colours: only when the user wants it and the theme is dark.
+pub(crate) fn wants_dark(setting: bool, cx: &gpui::App) -> bool {
+    setting && crate::theme::palette(cx).bg.l < 0.5
+}
+
+/// The colour behind a drawn mail. The new engine only knows the real colours.
+pub(crate) fn page_color(dark: bool, native: bool) -> gpui::Hsla {
+    if dark && !native { gpui::rgb(session::DARK_PAGE).into() } else { gpui::white() }
+}
+
 pub struct Drawn {
     pub key: (String, bool),
     /// the drawn mail; its `png` and `text` are moved out to `image` and `texts`
@@ -143,6 +153,8 @@ pub struct MailView {
     /// message id and remote pictures on/off of what is shown or being drawn
     pub key: Option<(String, bool)>,
     pub drawn: Option<Arc<Drawn>>,
+    /// the mails are drawn with dark colours now (`follow_dark`)
+    pub dark: bool,
     pub busy: bool,
     pub error: Option<String>,
     /// the mail has pictures from the internet that are blocked now
@@ -217,6 +229,15 @@ impl Shell {
         self.mail_view.key = None;
         self.mail_view.drawn = None;
         self.mail_view.era += 1;
+    }
+
+    /// Each frame: the theme or the setting can have changed, then all is drawn again.
+    pub(crate) fn follow_dark(&mut self, cx: &mut Context<Self>) {
+        let dark = wants_dark(self.settings.mail.dark_mail, cx);
+        if self.mail_view.dark != dark {
+            self.mail_view.dark = dark;
+            self.redraw_mail(cx);
+        }
     }
 
     /// Draw the open mail again after a setting changed.
@@ -334,6 +355,7 @@ impl Shell {
             width,
             scale: self.scale,
             allow_remote: allow,
+            dark: self.mail_view.dark,
         };
         // first without the pictures in the text (they come over the session, that can
         // take seconds behind the company proxy), then again with them

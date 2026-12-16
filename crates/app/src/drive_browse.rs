@@ -179,7 +179,8 @@ impl Shell {
                     Ok(Ok(files)) => lazy.files = files,
                     Ok(Err(e)) => {
                         tracing::warn!("onedrive {which:?}: {e:#}");
-                        lazy.error = Some(format!("{e:#}").chars().take(200).collect());
+                        let text = s.drive_error_text(&e);
+                        s.drive.browse.list_mut(which).error = Some(text);
                     }
                     Err(e) => lazy.error = Some(format!("{e}")),
                 }
@@ -234,7 +235,8 @@ impl Shell {
                         } else {
                             tracing::warn!("onedrive sites: {text}");
                         }
-                        b.sites_error = Some(format!("{e:#}").chars().take(160).collect());
+                        let text = s.drive_error_text(&e);
+                        s.drive.browse.sites_error = Some(text);
                     }
                     Err(e) => b.sites_error = Some(format!("{e}")),
                 }

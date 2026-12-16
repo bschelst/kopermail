@@ -337,6 +337,7 @@ impl Shell {
             task: None,
             pump: None,
             syncing: false,
+            last_full_tree: None,
             photo: None,
             unread_count: 0,
             kind,

@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The render browsers, each started the first time a mail needs it: the offline one
-//! for every mail, the online one only after Show pictures. Nothing starts them at app
-//! start. A browser no mail was opened with for IDLE_CLOSE is closed again (it costs
-//! some 450 MB with its helpers), the next opened mail starts it again.
+//! for every mail (or a bit before, when the window comes in front), the online one only
+//! after Show pictures. A browser no mail was opened with for IDLE_CLOSE is closed again
+//! (it costs some 450 MB with its helpers), the next opened mail starts it again.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,11 +18,14 @@ pub struct Renderers {
     online: Slot,
     /// the last time the user opened (or printed) a mail, not drawing ahead
     used: std::sync::Mutex<Option<Instant>>,
+    /// the app stops, nothing may start any more
+    closed: std::sync::atomic::AtomicBool,
 }
 
-/// a render browser no mail was opened with this long is closed. Short: it holds
-/// some 450 MB and starts again in about a second
-pub(crate) const IDLE_CLOSE: Duration = Duration::from_secs(60);
+/// a render browser no mail was opened with this long is closed, it holds some 450 MB.
+/// Not shorter: starting again takes 2 to 3 s on a busy laptop, with a minute here that
+/// was the wait for almost every mail
+pub(crate) const IDLE_CLOSE: Duration = Duration::from_secs(10 * 60);
 /// how often the idle check looks
 pub(crate) const IDLE_CHECK: Duration = Duration::from_secs(15);
 
@@ -110,7 +113,17 @@ impl Renderers {
         if touch {
             self.touch();
         }
-        self.slot(online).get(browser, online).await
+        let closed = || self.closed.load(std::sync::atomic::Ordering::SeqCst);
+        anyhow::ensure!(!closed(), "the app is closing");
+        let slot = self.slot(online);
+        let got = slot.get(browser, online).await?;
+        // it started while the app was closing: shutdown could not see it yet
+        if closed() {
+            drop(got);
+            drop(slot.state.lock().await.renderer.take());
+            anyhow::bail!("the app is closing");
+        }
+        Ok(got)
     }
 
     /// The user opens a mail now, keeps the browsers from the idle close.
@@ -128,6 +141,7 @@ impl Renderers {
     /// Close the browsers now (app quit): kills them and removes their profile dirs.
     /// A browser that is drawing right now keeps going, its drop cleans up later.
     pub fn shutdown(&self) {
+        self.closed.store(true, std::sync::atomic::Ordering::SeqCst);
         for r in [self.offline.take(), self.online.take()].into_iter().flatten() {
             drop(r);
         }
@@ -184,10 +198,10 @@ mod tests {
     }
 
     #[test]
-    fn the_idle_close_is_about_a_minute() {
+    fn reading_a_long_mail_keeps_the_browser() {
         let now = Instant::now();
-        assert!(fresh(Some(now), now + Duration::from_secs(59), IDLE_CLOSE));
-        assert!(!fresh(Some(now), now + Duration::from_secs(61), IDLE_CLOSE));
+        assert!(fresh(Some(now), now + Duration::from_secs(9 * 60), IDLE_CLOSE));
+        assert!(!fresh(Some(now), now + Duration::from_secs(11 * 60), IDLE_CLOSE));
         assert!(IDLE_CHECK < IDLE_CLOSE);
     }
 

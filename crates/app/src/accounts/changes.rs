@@ -60,6 +60,7 @@ impl Shell {
             task: None,
             pump: None,
             syncing: false,
+            last_full_tree: None,
             photo: None,
             unread_count: 0,
             kind,
@@ -132,6 +133,8 @@ impl Shell {
             task: std::mem::replace(&mut self.session_task, next.task.take()),
             pump: std::mem::replace(&mut self.pump, next.pump.take()),
             syncing: false,
+            // goes along with its account, else every switch reads the whole tree again
+            last_full_tree: std::mem::replace(&mut self.last_full_tree, next.last_full_tree),
             photo: std::mem::replace(&mut self.account_photo, next.photo.take()),
             unread_count: 0,
             // the kind of the account that was open (the first one is microsoft)
@@ -156,7 +159,7 @@ impl Shell {
         self.body = None;
         self.search_results = None;
         self.filled.clear();
-        self.last_full_tree = None;
+        self.refreshed.clear();
         self.cal = Default::default();
         // the account picked on People stays picked, its list loads again
         self.people = crate::people::PeopleState {

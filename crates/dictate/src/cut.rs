@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Cuts the sound of the microphone in sentences: a piece starts when somebody speaks and
-//! ends at a pause. The model gets only those, on silence it makes up words.
+//! ends at a pause. This only listens how loud it is, `voice` looks if it is a voice.
 
 use std::collections::VecDeque;
 

@@ -32,6 +32,20 @@ impl Shell {
             .map(|(k, g)| self.group_sync_row(k, &g.id, &g.name, g.sync_every_mins, p, cx))
             .collect();
         rows.push(self.inbox_check_row(p, cx));
+        rows.push(div().child(self.toggle(
+            "fetch-ahead",
+            "Download mail ahead for work accounts",
+            Some(
+                "Mail opens faster, and more of it is there offline. Some companies lock an account that \
+                 downloads a lot of mail, so ask your IT department first. Off: Kopermail only gets the inbox \
+                 list and what you open, without small pictures in the list or reactions on sent mail. \
+                 Folders you keep offline are still downloaded",
+            ),
+            self.settings.mail.fetch_ahead,
+            |s| s.mail.fetch_ahead = !s.mail.fetch_ahead,
+            p,
+            cx,
+        )));
         // idle is imap only, without an imap account the switch did nothing
         if self.has_imap() {
             rows.push(self.push_row(p, cx));

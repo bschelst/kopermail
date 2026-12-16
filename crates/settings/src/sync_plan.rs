@@ -5,7 +5,7 @@
 //! When an account syncs by itself: the general interval, the one of its group, and
 //! the quick look at the inbox in between. Plain functions, the timer in the app asks them.
 
-use crate::{AccountGroups, Settings};
+use crate::{AccountGroups, AccountKind, Settings};
 
 /// the minutes Sync by itself offers, 0 = only by hand
 pub const SYNC_CHOICES: [u32; 5] = [0, 5, 15, 30, 60];
@@ -64,6 +64,12 @@ impl AccountGroups {
 }
 
 impl Settings {
+    /// May more be fetched for this kind of account then what is on screen. Personal,
+    /// imap and pop accounts: always, there is no company that watches it.
+    pub fn fetches_ahead(&self, kind: &AccountKind) -> bool {
+        self.mail.fetch_ahead || !matches!(kind, AccountKind::Microsoft | AccountKind::Shared { .. })
+    }
+
     /// Minutes between full syncs of this account, 0 = only by hand.
     pub fn sync_every_of(&self, account: &str) -> u32 {
         self.account_groups

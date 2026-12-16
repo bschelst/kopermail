@@ -194,7 +194,7 @@ impl Shell {
                     }
                     Ok(Err(e)) => {
                         tracing::warn!("onedrive: {e:#}");
-                        s.drive.error = Some(format!("{e:#}").chars().take(200).collect());
+                        s.drive.error = Some(s.drive_error_text(&e));
                     }
                     Err(e) => s.drive.error = Some(format!("{e}")),
                 }
@@ -346,7 +346,7 @@ impl Shell {
                     Ok(Err(e)) => {
                         tracing::warn!("onedrive folder: {e:#}");
                         s.drive.mine_of = None;
-                        s.notice = Some(format!("Folder not loaded: {e:#}"));
+                        s.notice = Some(format!("Folder not loaded: {}", s.drive_error_text(&e)));
                     }
                     Err(e) => s.notice = Some(format!("Folder not loaded: {e}")),
                 }
@@ -357,9 +357,45 @@ impl Shell {
     }
 }
 
+impl Shell {
+    /// The text for a onedrive call that failed, for the account that is shown.
+    pub(crate) fn drive_error_text(&self, e: &anyhow::Error) -> String {
+        let acct = self.drive.shown.as_deref().unwrap_or(&self.active_id);
+        error_text(&format!("{e:#}"), self.gateway_name(acct).as_deref())
+    }
+}
+
+/// Plain words when the session has no graph token. On a phone gateway that stays
+/// so: it gets the mobile outlook page and that one never asks for a graph token.
+fn error_text(raw: &str, gateway: Option<&str>) -> String {
+    if !raw.contains("no graph token") {
+        return raw.chars().take(200).collect();
+    }
+    match gateway {
+        Some(name) => {
+            let on = if name.is_empty() { "a gateway".into() } else { format!("the gateway {name}") };
+            format!(
+                "This account runs on {on}, and Outlook gave no access to OneDrive there. \
+                 On a phone it never does. Mail and calendar are not affected."
+            )
+        }
+        None => "Outlook gave no access to OneDrive yet. Try Refresh in a minute.".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_graph_token_is_told_in_plain_words() {
+        let raw = "no graph token in this session, outlook did not finish loading";
+        assert!(error_text(raw, Some("Phone")).contains("the gateway Phone"));
+        assert!(error_text(raw, Some("")).contains("runs on a gateway,"));
+        assert!(error_text(raw, None).contains("Try Refresh"));
+        assert_eq!(error_text("http 403", Some("Phone")), "http 403");
+        assert_eq!(error_text(&"é".repeat(300), None).chars().count(), 200);
+    }
 
     #[test]
     fn filter_looks_at_name_people_and_place() {

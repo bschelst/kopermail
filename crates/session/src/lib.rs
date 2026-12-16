@@ -37,6 +37,7 @@ pub use launch::{
 };
 pub use page::{Chunk, FetchRequest, FetchResponse, GRAPH, ImageBody, LOKI, Method, owa_path};
 pub use render::{
+    DARK_PAGE,
     LinkBox, MAX_HEIGHT, PictureBox, QUICK_FROM, RenderOptions, RenderedMail, Renderer, TextBox, wants_remote,
 };
 pub use tokens::{Secret, TokenCache, scope_of};

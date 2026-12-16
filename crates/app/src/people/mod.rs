@@ -768,6 +768,11 @@ impl Shell {
     }
 }
 
+/// A empty line looks like a fault, so say that the contact has no name.
+pub(crate) fn shown_name(c: &Contact) -> &str {
+    if c.display_name.trim().is_empty() { "(No name)" } else { &c.display_name }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

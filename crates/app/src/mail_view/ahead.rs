@@ -6,6 +6,9 @@
 
 use super::*;
 
+/// the app is busy with itself this long after the start
+const WARM_AFTER: std::time::Duration = std::time::Duration::from_secs(6);
+
 impl Shell {
     /// The engine setting to the drawing side. A switch empties the drawn mails, so the
     /// next look shows the other engine.
@@ -20,9 +23,8 @@ impl Shell {
     }
 
     /// After the window is up: old render profiles of dead copies away, and the idle
-    /// check that closes an unused browser. The browser itself starts only when the
-    /// first mail is opened (warm_renderer), not here: it costs memory for nothing
-    /// while the user only looks at the list or the calendar.
+    /// check that closes an unused browser. The browser itself starts a bit later, see
+    /// warm_renderer_soon.
     pub(crate) fn start_renderer_upkeep(&mut self) {
         let weak = Arc::downgrade(&self.renderer);
         self.rt.spawn(async move {
@@ -52,6 +54,23 @@ impl Shell {
         let cell = self.renderer.clone();
         let browser = self.settings.general.browser.clone();
         self.rt.spawn(async move {
+            if let Err(e) = cell.get(browser.as_deref(), false, true).await {
+                tracing::debug!("render browser not started early: {e:#}");
+            }
+        });
+    }
+
+    /// The window is in front, so a mail is opened soon: have the browser ready. Not in the
+    /// first seconds of the app, the window and the sign-in need the processor then.
+    pub(crate) fn warm_renderer_soon(&mut self) {
+        if self.demo || self.settings.mail.new_drawing || self.lock.locked {
+            return;
+        }
+        let cell = self.renderer.clone();
+        let browser = self.settings.general.browser.clone();
+        let wait = WARM_AFTER.saturating_sub(self.created.elapsed());
+        self.rt.spawn(async move {
+            tokio::time::sleep(wait).await;
             if let Err(e) = cell.get(browser.as_deref(), false, true).await {
                 tracing::debug!("render browser not started early: {e:#}");
             }
@@ -173,7 +192,9 @@ impl Shell {
                         }
                         // no session yet: only what is in the cache, the rest comes when
                         // the session is there (after the first sync)
-                        let h = s.handle.as_ref().map(|h| h.bulk());
+                        // also not when only opened mails may be fetched for this account
+                        let ahead = s.fetches_ahead(&s.active_id);
+                        let h = s.handle.as_ref().filter(|_| ahead).map(|h| h.bulk());
                         if h.is_none() && !s.body_cached(&id) {
                             continue;
                         }
@@ -187,12 +208,12 @@ impl Shell {
                             s.settings.general.browser.clone(),
                             s.scale,
                             s.rt.clone(),
-                            (s.settings.privacy.block_trackers, s.mail_view.era, fold, s.mail_zoom()),
+                            (s.settings.privacy.block_trackers, s.mail_view.era, fold, s.mail_zoom(), s.mail_view.dark),
                         ));
                     }
                     None
                 });
-                let Ok(Some((id, allow, width, store, handle, cell, browser, scale, rt, (no_trackers, era, fold, zoom)))) = next
+                let Ok(Some((id, allow, width, store, handle, cell, browser, scale, rt, (no_trackers, era, fold, zoom, dark)))) = next
                 else {
                     break;
                 };
@@ -216,6 +237,7 @@ impl Shell {
                         width,
                         scale,
                         allow_remote: allow,
+                        dark,
                     };
                     let mail = draw_zoomed(cell, browser, page, opts, zoom, false, false).await?;
                     anyhow::Ok((body.id, mail))

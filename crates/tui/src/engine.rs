@@ -8,6 +8,7 @@
 //! else the tui starts its own, local browser or gateway. All of it runs on the
 //! runtime, the screen only gets a [`Msg`] back, so it never waits on the network.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -25,6 +26,13 @@ use tokio::task::JoinHandle;
 use crate::accounts::Account;
 use crate::server::Own;
 
+/// the whole folder tree is a request per folder with subfolders, so not each sync
+const TREE_EVERY: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
+/// a opened folder is listed when you stay on it this long
+const LIST_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
+/// and not again within this time
+const LIST_AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// What comes back from the background, always tagged with the account: a answer of a
 /// account the user already left is dropped by the screen.
 pub enum Msg {
@@ -37,6 +45,8 @@ pub enum Msg {
         account: String,
         state: SessionState,
     },
+    /// the newest page of a opened folder is in the cache
+    Listed { account: String },
     Synced {
         account: String,
         result: Result<(), String>,
@@ -179,6 +189,12 @@ pub struct Engine {
     store: Arc<Mutex<Store>>,
     rt: Handle,
     tx: UnboundedSender<Msg>,
+    /// more may be fetched then what is opened
+    ahead: bool,
+    /// was the whole folder tree read in this run
+    tree_read: Mutex<Option<std::time::Instant>>,
+    /// the folder that was opened last, and when each one got its newest page
+    opened: Arc<Mutex<(String, HashMap<String, std::time::Instant>)>>,
     /// the session and its event pump, stopped when the account is left
     tasks: Vec<JoinHandle<()>>,
 }
@@ -244,6 +260,9 @@ impl Engine {
             store,
             rt,
             tx,
+            ahead: acc.ahead,
+            tree_read: Default::default(),
+            opened: Default::default(),
             tasks: vec![task],
         }
     }
@@ -251,12 +270,57 @@ impl Engine {
     /// Folders and the newest mails into the cache; the screen reads them from there.
     pub fn sync(&self) {
         let (h, store, tx, account) = self.parts();
+        let full_tree = {
+            let mut last = self.tree_read.lock().unwrap_or_else(|e| e.into_inner());
+            let due = last.is_none_or(|t| t.elapsed() > TREE_EVERY);
+            if due {
+                *last = Some(std::time::Instant::now());
+            }
+            due
+        };
+        let limits = if self.ahead {
+            SyncLimits::default()
+        } else {
+            SyncLimits { full_tree, ..SyncLimits::only_opened() }
+        };
         self.rt.spawn(async move {
-            let result = mail::sync(&h, &store, SyncLimits::default())
+            let result = mail::sync(&h, &store, limits)
                 .await
                 .map(|_| ())
                 .map_err(|e| text(&e));
             let _ = tx.send(Msg::Synced { account, result });
+        });
+    }
+
+    /// A folder is opened: its newest page, when the sync only does the inbox.
+    pub fn list_folder(&self, folder: String) {
+        if self.ahead {
+            return;
+        }
+        let (h, store, tx, account) = self.parts();
+        let opened = self.opened.clone();
+        opened.lock().unwrap_or_else(|e| e.into_inner()).0 = folder.clone();
+        // the sync does the inbox already
+        let inbox = store.lock().ok().and_then(|s| s.folder_ranks().ok());
+        if inbox.is_some_and(|r| r.iter().any(|(id, n)| *n == 0 && *id == folder)) {
+            return;
+        }
+        self.rt.spawn(async move {
+            // walking over the folders with the arrow keys asks nothing
+            tokio::time::sleep(LIST_AFTER).await;
+            {
+                let mut o = opened.lock().unwrap_or_else(|e| e.into_inner());
+                if o.0 != folder || o.1.get(&folder).is_some_and(|t| t.elapsed() < LIST_AGAIN) {
+                    return;
+                }
+                o.1.insert(folder.clone(), std::time::Instant::now());
+            }
+            match mail::fetch_older(&h, &store, &folder, 0, 50).await {
+                Ok(_) => {
+                    let _ = tx.send(Msg::Listed { account });
+                }
+                Err(e) => tracing::warn!("folder not refreshed: {e:#}"),
+            }
         });
     }
 

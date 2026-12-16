@@ -37,7 +37,7 @@ pub const MAX_VCARD_BYTES: usize = 4 * 1024 * 1024;
 
 /// no phone fields here: the beta api names them Phones, v2.0 BusinessPhones and so on,
 /// and a name the server does not know refuses the whole list
-const CONTACT_FIELDS: &str = "DisplayName,GivenName,Surname,EmailAddresses,CompanyName,JobTitle,Department,Categories,ParentFolderId";
+const CONTACT_FIELDS: &str = "DisplayName,FileAs,GivenName,Surname,EmailAddresses,CompanyName,JobTitle,Department,Categories,ParentFolderId";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PhoneKind {
@@ -143,6 +143,21 @@ fn phones_of(c: &Value) -> Vec<Phone> {
         .collect()
 }
 
+/// The name to show. A contact can have a empty DisplayName (made by another program, or
+/// a person who left the company), then the other places where a name can be.
+fn name_of(c: &Value) -> String {
+    let get = |key| clean_field(c, key, MAX_TEXT).trim().to_owned();
+    let both = || format!("{} {}", get("GivenName"), get("Surname")).trim().to_owned();
+    let from_mail = || {
+        let list = field(c, "EmailAddresses").and_then(Value::as_array);
+        let first = |key| {
+            list.into_iter().flatten().map(|e| clean_field(e, key, MAX_TEXT).trim().to_owned()).find(|n| !n.is_empty())
+        };
+        first("Name").or_else(|| first("Address")).unwrap_or_default()
+    };
+    [get("DisplayName"), both(), get("FileAs"), from_mail()].into_iter().find(|n| !n.is_empty()).unwrap_or_default()
+}
+
 pub(crate) fn parse_contact(c: &Value) -> Option<Contact> {
     let id = clean_field(c, "Id", MAX_ID);
     if id.is_empty() {
@@ -160,7 +175,7 @@ pub(crate) fn parse_contact(c: &Value) -> Option<Contact> {
         .unwrap_or_default();
     Some(Contact {
         id,
-        display_name: clean_field(c, "DisplayName", MAX_TEXT),
+        display_name: name_of(c),
         given_name: clean_field(c, "GivenName", MAX_TEXT),
         surname: clean_field(c, "Surname", MAX_TEXT),
         emails,

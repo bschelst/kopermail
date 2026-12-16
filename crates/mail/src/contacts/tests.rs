@@ -241,3 +241,14 @@ fn photo_types_come_from_the_first_bytes() {
     assert_eq!(image_type(b"<html>"), None);
     assert_eq!(image_type(&[]), None);
 }
+
+#[test]
+fn a_contact_without_display_name_still_has_a_name() {
+    let name = |v: Value| parse_contact(&v).unwrap().display_name;
+    assert_eq!(name(json!({"Id": "1", "DisplayName": "Ann", "FileAs": "x"})), "Ann");
+    assert_eq!(name(json!({"Id": "1", "DisplayName": " ", "GivenName": "Ann", "Surname": "Peeters"})), "Ann Peeters");
+    assert_eq!(name(json!({"Id": "1", "DisplayName": null, "FileAs": "Peeters, Ann"})), "Peeters, Ann");
+    let mail = json!({"Id": "1", "EmailAddresses": [{"Name": "", "Address": null}, {"Name": "Ann P", "Address": "a@x.com"}]});
+    assert_eq!(name(mail), "Ann P");
+    assert_eq!(name(json!({"Id": "1", "CompanyName": "X"})), "");
+}

@@ -13,6 +13,9 @@ pub(crate) struct ParkClock {
     /// requests that need the page right now
     pub(super) holds: usize,
     pub(super) last_use: Instant,
+    /// asleep since this, and how long it must be quiet before the next sleep
+    pub(super) parked_at: Option<Instant>,
+    pub(super) delay: Duration,
     pub(super) fails: u32,
     pub(super) retry_at: Option<Instant>,
     /// awake since this, and if that long stretch was told in the log already
@@ -27,6 +30,8 @@ pub(crate) struct ParkClock {
     /// the last load just for a graph token: behind the defender proxy it comes some
     /// times never, then not every 90 s a reload of the mail tab for nothing
     pub(super) graph_renewed: Option<Instant>,
+    /// the last time no graph token came at all
+    pub(super) graph_missed: Option<Instant>,
     /// the last reload of a page that hung: a own clock, a token reload just before
     /// may not stop it (then every waiting request hung its 90 s again)
     pub(super) unstuck: Option<Instant>,
@@ -47,6 +52,8 @@ impl ParkClock {
             parked: false,
             holds: 0,
             last_use: now,
+            parked_at: None,
+            delay: PARK_DELAY,
             fails: 0,
             retry_at: None,
             awake_since: now,
@@ -54,6 +61,7 @@ impl ParkClock {
             renewed: None,
             loaded: now,
             graph_renewed: None,
+            graph_missed: None,
             unstuck: None,
             parked_fetch_broken: false,
             thawed: None,
@@ -97,6 +105,10 @@ impl ParkClock {
         }
         self.graph_renewed = Some(now);
         true
+    }
+
+    pub(crate) fn graph_missed_within(&self, now: Instant, within: Duration) -> bool {
+        self.graph_missed.is_some_and(|t| now.saturating_duration_since(t) < within)
     }
 
     /// True when a thaw may go now, and counts it.
@@ -146,7 +158,7 @@ impl ParkClock {
             )
         } else if self.retry_at.is_some_and(|t| now < t) {
             "waiting to try again after a failed park".into()
-        } else if now.saturating_duration_since(self.last_use) < PARK_DELAY {
+        } else if now.saturating_duration_since(self.last_use) < self.delay {
             "requests keep coming".into()
         } else {
             return None;
@@ -210,7 +222,7 @@ impl ParkClock {
             && page == PageKind::App
             && self.fails <= MAX_PARK_FAILS
             && self.retry_at.is_none_or(|t| now >= t)
-            && now.saturating_duration_since(self.last_use) >= PARK_DELAY
+            && now.saturating_duration_since(self.last_use) >= self.delay
     }
 
     /// Checks `due` and takes the park in one step, so no request slips in between.
@@ -218,6 +230,7 @@ impl ParkClock {
         let go = self.due(now, page, signed_in);
         if go {
             self.parked = true;
+            self.parked_at = Some(now);
         }
         go
     }
@@ -230,6 +243,7 @@ impl ParkClock {
     /// The park page did not come (a proxy that blocks it): the app stays, try much later.
     pub(crate) fn park_failed(&mut self, now: Instant) {
         self.parked = false;
+        self.parked_at = None;
         self.fails += 1;
         self.last_use = now;
         self.retry_at = Some(now + PARK_RETRY * self.fails);
@@ -240,6 +254,7 @@ impl ParkClock {
     /// else no tries anymore this session.
     pub(crate) fn park_refused(&mut self, now: Instant) -> bool {
         self.parked = false;
+        self.parked_at = None;
         if self.page + 1 < PARK_PATHS.len() {
             self.page += 1;
             self.last_use = now;
@@ -255,6 +270,10 @@ impl ParkClock {
 
     /// The tab is the app again, the quiet period starts now.
     pub(crate) fn woke(&mut self, now: Instant) {
+        if let Some(t) = self.parked_at.take() {
+            let short = now.saturating_duration_since(t) < SHORT_SLEEP;
+            self.delay = if short { PARK_DELAY_BUSY } else { PARK_DELAY };
+        }
         self.parked = false;
         self.last_use = now;
         self.awake_since = now;

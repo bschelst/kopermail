@@ -258,7 +258,6 @@ pub struct Shell {
     pub(crate) pending_timer: Option<Task<()>>,
     pub folder_edit: Option<FolderEdit>,
     pub(crate) folder_edit_sub: Option<Subscription>,
-    pub collapsed: BTreeSet<String>,
     /// the open confirmation dialog
     pub dialog: Option<crate::dialog::Confirm>,
     /// sign out was asked without a cx, the observer turns it in the confirm dialog
@@ -329,6 +328,8 @@ pub struct Shell {
     pub logo_glow: crate::ui::Glow,
     /// when the window in front last woke the outlook tab, see wake_session
     pub(crate) session_woken: Option<std::time::Instant>,
+    /// when the app started
+    pub(crate) created: std::time::Instant,
     /// the address field of "find a PGP key" on the PGP page
     pub pgp_lookup_input: Option<gpui::Entity<gpui_kit::component::input::InputState>>,
     /// the account the PGP page shows, None: the open one
@@ -470,6 +471,8 @@ pub struct Shell {
     pub(crate) older_presses: std::collections::HashMap<String, usize>,
     /// folders that got their one automatic "load older" already
     pub(crate) filled: std::collections::HashSet<String>,
+    /// folders that got their newest page because they were opened, and when
+    pub(crate) refreshed: std::collections::HashMap<String, std::time::Instant>,
     /// page of the folder list on the MCP settings page
     /// per account the page of its folder list in Settings > MCP
     pub mcp_folder_page: std::collections::HashMap<String, usize>,

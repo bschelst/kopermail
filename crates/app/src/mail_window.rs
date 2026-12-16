@@ -64,6 +64,8 @@ pub struct MailWindow {
     load_remote: bool,
     /// tracker protection: no spy pixels in this window either
     no_trackers: bool,
+    /// drawn with dark colours, as the main window did when this one opened
+    dark: bool,
     /// a link whose text says an other site: (its url, the warning). A second click on
     /// the same link opens it, this window has no ask dialog of its own
     link_warned: Option<(String, String, std::time::Instant)>,
@@ -198,6 +200,7 @@ impl MailWindow {
             width: self.mark_drawn_width(),
             scale: self.scale,
             allow_remote: allow,
+            dark: self.dark,
         };
         let (cell, browser, handle) = (
             self.renderer.clone(),

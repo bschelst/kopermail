@@ -117,7 +117,7 @@ impl Shell {
                 .h(gpui::px(h))
                 .flex_none()
                 // no frame of its own, the card around the mail is the only border
-                .bg(gpui::white());
+                .bg(crate::mail_view::page_color(view.dark, d.native.is_some()));
             page = match &d.native {
                 Some(n) => page.children(super::super::native_page::elements(n, w, h)),
                 None => page.child(gpui::img(d.image.clone()).size_full()),

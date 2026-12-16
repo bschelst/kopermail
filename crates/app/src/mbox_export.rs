@@ -325,7 +325,7 @@ impl Shell {
                     j.result = Some((text, failed));
                 }
                 if let Some(folder) = refresh {
-                    s.refresh_folder_quietly(folder, cx);
+                    s.refresh_folder_quietly(folder, store::MAX_PAGE, cx);
                 }
                 cx.notify();
             });

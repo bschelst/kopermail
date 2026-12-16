@@ -59,6 +59,7 @@ impl Shell {
             browser: self.settings.general.browser.clone(),
             load_remote: self.settings.mail.load_remote_images,
             no_trackers: self.settings.privacy.block_trackers,
+            dark: self.mail_view.dark,
             link_warned: None,
             scale: self.scale,
             time_fmt: self.settings.regional.time_format,

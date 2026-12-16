@@ -27,7 +27,7 @@ impl MailWindow {
             .w(px(w))
             .h(px(h))
             .flex_none()
-            .bg(gpui::white())
+            .bg(crate::mail_view::page_color(self.dark, false))
             .border_1()
             .border_color(p.border)
             .child(gpui::img(img.clone()).size_full())

@@ -60,7 +60,9 @@ async fn draw_with(
 ) -> anyhow::Result<Drawing> {
     // the new engine draws here in the app; pictures from the internet stay with the
     // browser and its rules. Any trouble: the browser draws it after all
-    if NEW_DRAWING.load(std::sync::atomic::Ordering::Relaxed) {
+    // dark colours are only known by the browser, so that one draws them when it is there
+    let for_browser = opts.dark && session::find_browser(browser.as_deref()).is_some();
+    if !for_browser && NEW_DRAWING.load(std::sync::atomic::Ordering::Relaxed) {
         // pictures from the internet: fetched here first, through the same checked way
         // out the browser uses (public addresses only), then drawn like inside pictures
         let page = if opts.allow_remote {

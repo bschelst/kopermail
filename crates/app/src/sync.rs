@@ -10,6 +10,14 @@ use gpui::Context;
 use mail::SyncLimits;
 
 const FULL_TREE_EVERY: Duration = Duration::from_secs(30 * 60);
+/// the same when only what is opened gets fetched: a big mailbox is a request per folder
+const FULL_TREE_EVERY_LESS: Duration = Duration::from_secs(12 * 60 * 60);
+
+/// Is the whole folder tree read in this sync. `last`: when that was done before.
+pub(crate) fn tree_due(last: Option<std::time::Instant>, ahead: bool) -> bool {
+    let every = if ahead { FULL_TREE_EVERY } else { FULL_TREE_EVERY_LESS };
+    last.is_none_or(|t| t.elapsed() > every)
+}
 
 use crate::state::Shell;
 
@@ -49,21 +57,19 @@ impl Shell {
         // the account can change before the sync ends
         let synced_id = self.active_id.clone();
         let push_id = synced_id.clone();
+        let ahead = self.fetches_ahead(&self.active_id);
         // the whole folder tree on the first sync, on the Sync button and every half hour
         let full_tree = manual
-            || self
-                .last_full_tree
-                .is_none_or(|t| t.elapsed() > FULL_TREE_EVERY);
+            || tree_due(self.last_full_tree, ahead);
         if full_tree {
             self.last_full_tree = Some(std::time::Instant::now());
         }
         // reactions only exist on work accounts (not outlook.com, imap or pop)
         let sent_reactions = self.kind_of(&self.active_id) == settings::AccountKind::Microsoft;
         let limits = SyncLimits {
-            messages_per_folder: 50,
             full_tree,
             sent_reactions,
-            ..SyncLimits::default()
+            ..if ahead { SyncLimits::default() } else { SyncLimits::only_opened() }
         };
         let task = self.rt.spawn(async move {
             tokio::time::sleep(delay).await;

@@ -50,6 +50,11 @@ impl Page {
 const PREFETCH_AFTER: std::time::Duration = std::time::Duration::from_secs(20);
 
 impl Shell {
+    /// May more be fetched for this account then what is opened.
+    pub(crate) fn fetches_ahead(&self, id: &str) -> bool {
+        self.settings.fetches_ahead(&self.kind_of(id))
+    }
+
     /// The kind of an account: the first one is microsoft 365.
     pub(crate) fn kind_of(&self, id: &str) -> settings::AccountKind {
         self.settings
@@ -104,11 +109,13 @@ impl Shell {
                 };
                 let org_mine = mine(Page::Org, s.org.account.as_deref());
                 let drive_mine = mine(Page::Drive, s.drive.account.as_deref());
-                if org_empty && org_mine {
+                // these wait till the page is opened when only that may be fetched
+                let ahead = s.fetches_ahead(&acct);
+                if ahead && org_empty && org_mine {
                     tracing::debug!("org chart: loading in the background");
                     s.load_org(None, false, cx);
                 }
-                if !s.drive.loaded && !s.drive.loading && drive_mine {
+                if ahead && !s.drive.loaded && !s.drive.loading && drive_mine {
                     tracing::debug!("onedrive: loading in the background");
                     s.load_drive(cx);
                 }

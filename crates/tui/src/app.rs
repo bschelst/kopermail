@@ -442,6 +442,14 @@ impl App {
         self.files = None;
         self.marked.clear();
         self.reload_messages();
+        self.list_opened();
+    }
+
+    /// The newest mails of the open folder from the server, when the sync skips it.
+    fn list_opened(&self) {
+        if let (Some(e), Some(f)) = (&self.engine, self.folder_id()) {
+            e.list_folder(f);
+        }
     }
 
     pub fn reload_messages(&mut self) {
@@ -567,7 +575,9 @@ impl App {
                     Err(e) => format!("sync failed: {}", text::one_line(&e)),
                 };
                 self.reload_folders();
+                self.list_opened();
             }
+            Msg::Listed { account } if account == active => self.reload_messages(),
             Msg::Body { account, id, result } if account == active => {
                 let Some(r) = self.reading.as_mut().filter(|r| r.id == id) else {
                     return;

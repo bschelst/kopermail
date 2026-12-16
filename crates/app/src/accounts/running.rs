@@ -36,6 +36,7 @@ impl Shell {
                 task: None,
                 pump: None,
                 syncing: false,
+                last_full_tree: None,
                 photo: None,
                 unread_count: 0,
                 kind: e.kind.clone(),
@@ -157,11 +158,21 @@ impl Shell {
 
     /// Background sync of an account that is not active, then its name and address.
     pub(crate) fn sync_other(&mut self, i: usize, cx: &mut Context<Self>) {
+        let ahead = self.fetches_ahead(&self.others[i].id);
         let o = &mut self.others[i];
         let (Some(h), false) = (o.handle.clone(), o.syncing) else {
             return;
         };
         o.syncing = true;
+        // each sync did the whole tree here, with 1500 folders that is a lot of requests
+        let full_tree = crate::sync::tree_due(o.last_full_tree, ahead);
+        if full_tree {
+            o.last_full_tree = Some(std::time::Instant::now());
+        }
+        let limits = mail::SyncLimits {
+            full_tree,
+            ..if ahead { mail::SyncLimits::default() } else { mail::SyncLimits::only_opened() }
+        };
         // newest mail before the sync: what comes after is new
         let inbox = o.inbox();
         let since = inbox
@@ -179,7 +190,7 @@ impl Shell {
         });
         let job = self.rt.spawn(async move {
             let who = mail::me(&h).await.ok();
-            let report = mail::sync(&h, &store, mail::SyncLimits::default()).await;
+            let report = mail::sync(&h, &store, limits).await;
             (who, report)
         });
         if let Some(quick) = quick {

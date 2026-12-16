@@ -6,9 +6,13 @@
 //! tells the web page about new mail). Only looking: no request of ours. The log gets
 //! the kind of connection, the status and the names of the messages, never what is in
 //! them, no address and no token.
+//!
+//! Outlook reads the channel with a plain fetch, there the browser only tells the size.
+//! `stream_to_read` gives the one to ask the text of (Network.streamResourceContent).
 
 use std::collections::{HashMap, HashSet};
 
+use base64::Engine as _;
 use serde_json::Value;
 
 const CHANNEL: &str = "notificationchannel";
@@ -19,6 +23,10 @@ const MAX_CONNECTIONS: usize = 16;
 const MAX_NAMES: usize = 40;
 /// a longer name is no name of a message kind but something with data in it
 const MAX_NAME_LEN: usize = 48;
+/// news (type 1) is told each time, so the time of it can be compared with the mail check
+const MAX_NEWS: usize = 300;
+/// half a message may wait this long for its other half
+const MAX_PART: usize = 256 * 1024;
 
 #[derive(Default)]
 pub(super) struct LiveWatch {
@@ -27,6 +35,9 @@ pub(super) struct LiveWatch {
     names: HashSet<String>,
     /// streams where data came in, told once each
     streaming: HashSet<String>,
+    /// streams of which the browser gives the text, with what is not a whole line yet
+    parts: HashMap<String, Vec<u8>>,
+    news: usize,
 }
 
 impl LiveWatch {
@@ -37,8 +48,15 @@ impl LiveWatch {
             "Network.requestWillBeSent" => {
                 let step = channel_step(params["request"]["url"].as_str()?)?;
                 let kind = params["type"].as_str().and_then(name).unwrap_or("request").to_owned();
+                // a program file of outlook has the same word in its name
+                if kind == "Script" {
+                    return None;
+                }
                 let verb = params["request"]["method"].as_str().and_then(name).unwrap_or("?");
                 self.follow(id, &kind);
+                if verb == "GET" && step == "stream" && kind != "EventSource" {
+                    self.parts.insert(id.to_owned(), Vec::new());
+                }
                 Some(format!("{verb} {step} as {kind}"))
             }
             "Network.webSocketCreated" => {
@@ -53,10 +71,19 @@ impl LiveWatch {
             "Network.webSocketClosed" | "Network.loadingFailed" => {
                 let kind = self.open.remove(id)?;
                 self.streaming.remove(id);
+                self.parts.remove(id);
                 Some(format!("{kind} closed"))
             }
-            // a stream read with fetch: only the size shows here, once is enough
+            "Network.loadingFinished" => {
+                let kind = self.open.remove(id)?;
+                self.streaming.remove(id);
+                self.parts.remove(id).map(|_| format!("{kind} ended"))
+            }
+            // with the text when the browser streams it to us, else only that it came
             "Network.dataReceived" => {
+                if let Some(text) = params["data"].as_str() {
+                    return self.text(id, text);
+                }
                 let kind = self.open.get(id)?;
                 self.streaming
                     .insert(id.to_owned())
@@ -68,9 +95,32 @@ impl LiveWatch {
         }
     }
 
+    /// The answer of this request is the live channel, ask the browser for its text.
+    pub(super) fn stream_to_read(&self, method: &str, params: &Value) -> Option<String> {
+        let id = params["requestId"].as_str().filter(|_| method == "Network.responseReceived")?;
+        self.parts.contains_key(id).then(|| id.to_owned())
+    }
+
+    /// A piece of the stream (base64). It can stop in the middle of a message.
+    pub(super) fn text(&mut self, id: &str, base64: &str) -> Option<String> {
+        let more = base64::engine::general_purpose::STANDARD.decode(base64).ok()?;
+        let part = self.parts.get_mut(id)?;
+        part.extend(more);
+        let end = part.iter().rposition(|b| matches!(*b, b'\n' | b'\x1e'));
+        let Some(end) = end else {
+            if part.len() > MAX_PART {
+                part.clear();
+            }
+            return None;
+        };
+        let whole: Vec<u8> = part.drain(..=end).collect();
+        self.message(id, &String::from_utf8_lossy(&whole))
+    }
+
     fn follow(&mut self, id: &str, kind: &str) {
         if self.open.len() >= MAX_CONNECTIONS {
             self.open.clear();
+            self.parts.clear();
             self.streaming.clear();
         }
         self.open.insert(id.to_owned(), kind.to_owned());
@@ -80,10 +130,18 @@ impl LiveWatch {
     fn message(&mut self, id: &str, data: &str) -> Option<String> {
         let kind = self.open.get(id)?.clone();
         let fresh: Vec<String> = data
-            .split(RECORD_SEPARATOR)
-            .filter_map(|part| serde_json::from_str::<Value>(part.trim()).ok())
-            .map(|v| describe(&v))
-            .filter(|n| self.names.len() < MAX_NAMES && self.names.insert(n.clone()))
+            .split([RECORD_SEPARATOR, '\n'])
+            .map(|part| part.trim().trim_start_matches("data:").trim())
+            .filter_map(|part| serde_json::from_str::<Value>(part).ok())
+            .filter(Value::is_object)
+            .map(|v| (v["type"] == 1, describe(&v)))
+            .filter(|(news, n)| {
+                let first = self.names.len() < MAX_NAMES && self.names.insert(n.clone());
+                let again = *news && self.news < MAX_NEWS;
+                self.news += usize::from(*news);
+                first || again
+            })
+            .map(|(_, n)| n)
             .collect();
         (!fresh.is_empty()).then(|| format!("{kind} message: {}", fresh.join("; ")))
     }
@@ -150,7 +208,36 @@ mod tests {
         let ev = json!({"requestId": "1", "response": {"payloadData": data}});
         let line = w.see("Network.webSocketFrameReceived", &ev).unwrap();
         assert_eq!(line, "websocket message: type 1 NewMail [Subject]; type 6 - []");
-        assert_eq!(w.see("Network.webSocketFrameReceived", &ev), None);
+        // news each time, the ping only once
+        let line = w.see("Network.webSocketFrameReceived", &ev).unwrap();
+        assert_eq!(line, "websocket message: type 1 NewMail [Subject]");
+    }
+
+    #[test]
+    fn a_fetched_stream_is_read_in_pieces() {
+        let mut w = LiveWatch::default();
+        let url = "https://outlook.office.com/owa/notificationchannel/?id=SECRET";
+        let ask = json!({"requestId": "7", "type": "Fetch", "request": {"method": "GET", "url": url}});
+        assert_eq!(w.see("Network.requestWillBeSent", &ask).as_deref(), Some("GET stream as Fetch"));
+        let answer = json!({"requestId": "7", "response": {"status": 200}});
+        assert_eq!(w.stream_to_read("Network.responseReceived", &answer).as_deref(), Some("7"));
+        let mut piece = |text: &str| {
+            let data = base64::engine::general_purpose::STANDARD.encode(text);
+            w.see("Network.dataReceived", &json!({"requestId": "7", "dataLength": 1, "data": data}))
+        };
+        assert_eq!(piece("data: {\"type\":1,\"target\":\"New"), None);
+        let line = piece("Mail\",\"arguments\":[{\"Subject\":\"pay\"}]}\x1e\n\ndata: {\"ty");
+        assert_eq!(line.as_deref(), Some("Fetch message: type 1 NewMail [Subject]"));
+        assert_eq!(w.see("Network.loadingFinished", &json!({"requestId": "7"})).as_deref(), Some("Fetch ended"));
+    }
+
+    #[test]
+    fn a_program_file_is_not_the_channel() {
+        let mut w = LiveWatch::default();
+        let url = "https://res.cdn.office.net/owamail/notificationchannel.js";
+        let ask = json!({"requestId": "8", "type": "Script", "request": {"method": "GET", "url": url}});
+        assert_eq!(w.see("Network.requestWillBeSent", &ask), None);
+        assert_eq!(w.stream_to_read("Network.responseReceived", &json!({"requestId": "8"})), None);
     }
 
     #[test]

@@ -566,6 +566,15 @@ impl Shell {
                 })),
             )
             .child(self.toggle(
+                "dark-mail",
+                "Dark mails in a dark theme",
+                Some("The background and the text of a mail turn dark too, pictures stay as they are. Printing and replies keep the real colours"),
+                m.dark_mail,
+                |s| s.mail.dark_mail = !s.mail.dark_mail,
+                p,
+                cx,
+            ))
+            .child(self.toggle(
                 "new-drawing",
                 "New drawing engine (experimental)",
                 Some("Shows mail faster and with less memory. Turn it off if a mail does not look right"),

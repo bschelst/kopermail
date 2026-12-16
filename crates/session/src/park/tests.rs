@@ -244,8 +244,32 @@ fn a_good_park_clears_the_failures() {
     let later = now + PARK_RETRY;
     assert!(clock.start_park(later, PageKind::App, true));
     clock.park_done();
-    clock.woke(later);
-    assert!(clock.due(later + PARK_DELAY, PageKind::App, true));
+    let awake = later + SHORT_SLEEP;
+    clock.woke(awake);
+    assert!(clock.due(awake + PARK_DELAY, PageKind::App, true));
+}
+
+#[test]
+fn a_mail_check_every_two_minutes_does_not_load_outlook_each_time() {
+    let check = Duration::from_secs(120);
+    let (mut clock, mut now) = quiet_clock();
+    assert!(clock.start_park(now, PageKind::App, true));
+    now += Duration::from_secs(20);
+    assert!(clock.hold(now));
+    clock.woke(now);
+    clock.release(now);
+    for _ in 0..5 {
+        assert!(!clock.due(now + check, PageKind::App, true));
+        now += check;
+        assert!(!clock.hold(now), "still awake");
+        clock.release(now);
+    }
+    // the checks stop: it sleeps, and after a long sleep the short wait is back
+    now += PARK_DELAY_BUSY;
+    assert!(clock.start_park(now, PageKind::App, true));
+    now += Duration::from_secs(600);
+    clock.woke(now);
+    assert!(clock.due(now + PARK_DELAY, PageKind::App, true));
 }
 
 #[test]
@@ -292,6 +316,17 @@ fn graph_reloads_only_now_and_then() {
     assert!(c.graph_renew_due(t0, every));
     assert!(!c.graph_renew_due(t0 + Duration::from_secs(90), every));
     assert!(c.graph_renew_due(t0 + every, every));
+}
+
+#[test]
+fn a_missing_graph_token_is_remembered_for_a_while() {
+    let t0 = Instant::now();
+    let keep = Duration::from_secs(300);
+    let mut c = ParkClock::new(t0);
+    assert!(!c.graph_missed_within(t0, keep));
+    c.graph_missed = Some(t0);
+    assert!(c.graph_missed_within(t0 + Duration::from_secs(299), keep));
+    assert!(!c.graph_missed_within(t0 + keep, keep));
 }
 
 #[test]

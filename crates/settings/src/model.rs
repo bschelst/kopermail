@@ -305,6 +305,12 @@ impl Mail {
                 f.truncate(50);
                 f
             }),
+            open_folders: self
+                .open_folders
+                .into_iter()
+                .filter(|id| !id.is_empty() && id.len() < 1024)
+                .take(2000)
+                .collect(),
             trusted_senders: trusted(self.trusted_senders),
             emoji_recent: recent_emoji(self.emoji_recent),
             speech_model: short_code(self.speech_model),
@@ -693,6 +699,8 @@ mod popup_secs_tests;
 
 #[cfg(test)]
 mod ai_switch_tests;
+#[cfg(test)]
+mod open_folders_tests;
 
 /// Most people get mail in one language, a few thousand is plenty.
 pub const MAX_SPELL_RECIPIENTS: usize = 2000;

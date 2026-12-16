@@ -13,6 +13,8 @@ pub(super) fn is_hang(e: &anyhow::Error) -> bool {
         .any(|c| c.to_string() == "Runtime.evaluate timed out")
 }
 
+const NO_GRAPH_TOKEN: &str = "no graph token in this session, outlook did not finish loading the parts that use graph";
+
 pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<String>, cmd: Command) {
     let (cdp, session, parker) = (page.cdp.clone(), page.session.clone(), page.parker.clone());
     let loki_host = page.loki.clone();
@@ -57,6 +59,9 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                 Some((host, bearer, loki_target))
             };
             // a 401: the token is over. Once more with a new one, the page gets it
+            if graph && ready().is_none() && page_host().is_some() && parker.graph_missed_within(GRAPH_MISSED_FOR) {
+                bail!(NO_GRAPH_TOKEN);
+            }
             for attempt in 0..2 {
                 // no fresh token, or it was refused (401): the outlook app must run for
                 // a new one. That keeps it awake for the quiet period after
@@ -95,7 +100,8 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                         }
                         // not 90 seconds: behind the defender proxy it comes sometimes never
                         if start.elapsed() > GRAPH_WAIT && !parker.loaded_within(GRAPH_AFTER_LOAD) {
-                            bail!("no graph token in this session, outlook did not finish loading the parts that use graph");
+                            parker.graph_missed();
+                            bail!(NO_GRAPH_TOKEN);
                         }
                     }
                     if !graph

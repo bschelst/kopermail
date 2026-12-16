@@ -427,7 +427,7 @@ impl Shell {
                 }
                 hidden_below = None;
             }
-            let collapsed = self.collapsed.contains(&f.id);
+            let collapsed = !self.settings.mail.open_folders.contains(&f.id);
             if collapsed {
                 hidden_below = Some(*depth);
             }
@@ -493,10 +493,7 @@ impl Shell {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // the arrow only folds, it does not open the folder
                         cx.stop_propagation();
-                        if !this.collapsed.remove(&toggle_id) {
-                            this.collapsed.insert(toggle_id.clone());
-                        }
-                        cx.notify();
+                        this.toggle_folder_open(&toggle_id, cx);
                     }))
                     .into_any_element()
             };

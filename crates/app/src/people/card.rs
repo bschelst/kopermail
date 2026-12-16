@@ -116,7 +116,7 @@ impl Shell {
                             .text_xl()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_center()
-                            .child(c.display_name.clone()),
+                            .child(super::shown_name(c).to_owned()),
                     )
                     .when(!sub.is_empty(), |d| {
                         d.child(div().text_sm().text_color(p.muted).text_center().child(sub))

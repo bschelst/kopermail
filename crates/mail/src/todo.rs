@@ -103,6 +103,11 @@ fn unavailable(e: anyhow::Error) -> anyhow::Error {
             tracing::info!("to do: graph said {:?}", http_status(&e));
             anyhow::Error::new(TodoUnavailable)
         }
+        // this account gets no graph token, the outlook tasks need none
+        _ if format!("{e:#}").contains("no graph token") => {
+            tracing::info!("to do: no graph token, trying outlook");
+            anyhow::Error::new(TodoUnavailable)
+        }
         _ => e,
     }
 }

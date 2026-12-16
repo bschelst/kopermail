@@ -61,12 +61,10 @@ pub(super) async fn pump_events(
     let mut schemes: std::collections::HashSet<String> = std::collections::HashSet::new();
     // Ready was sent in this session already
     let mut announced = false;
-    let mut live = super::live_watch::LiveWatch::default();
+    let live = std::sync::Arc::new(std::sync::Mutex::new(super::live_watch::LiveWatch::default()));
     while let Some(ev) = rx.recv().await {
         tracing::trace!(session = ?ev.session_id, "cdp event {}", ev.method);
-        if let Some(line) = live.see(&ev.method, &ev.params) {
-            tracing::info!("live channel of outlook: {line}");
-        }
+        watch_live(&cdp, &live, &ev);
         match ev.method.as_str() {
             "Network.requestWillBeSent" => {
                 note_unused_token_host(&ev.params["request"], &mut token_hosts);
@@ -137,6 +135,33 @@ pub(super) async fn pump_events(
             _ => {}
         }
     }
+}
+
+/// The live channel of outlook, only looking: see `live_watch`.
+fn watch_live(cdp: &Cdp, live: &std::sync::Arc<std::sync::Mutex<super::live_watch::LiveWatch>>, ev: &CdpEvent) {
+    let tell = |line: Option<String>| {
+        if let Some(line) = line {
+            tracing::info!("live channel of outlook: {line}");
+        }
+    };
+    let (line, read) = {
+        let mut live = live.lock().unwrap_or_else(|e| e.into_inner());
+        (live.see(&ev.method, &ev.params), live.stream_to_read(&ev.method, &ev.params))
+    };
+    tell(line);
+    let Some(id) = read else { return };
+    let (cdp, live, session) = (cdp.clone(), live.clone(), ev.session_id.clone());
+    spawn_here(async move {
+        let ask = json!({ "requestId": &id });
+        match cdp.call("Network.streamResourceContent", ask, session.as_deref()).await {
+            Ok(got) => {
+                let before = got["bufferedData"].as_str().unwrap_or_default();
+                tell(live.lock().unwrap_or_else(|e| e.into_inner()).text(&id, before));
+            }
+            // a older browser does not know it, then only the size is told
+            Err(e) => tracing::debug!("live channel of outlook: no text of it: {e:#}"),
+        }
+    });
 }
 
 /// Which kind of Authorization an outlook host gets (Bearer, MSAuth1.0 or none), once

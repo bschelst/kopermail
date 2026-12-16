@@ -8,10 +8,12 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use whisper_rs::{
-    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState,
+    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperSegment,
+    WhisperState,
 };
 
 use crate::RATE;
+use crate::voice::Voice;
 
 /// the model looks at 50 parts a second, 1500 of them is its 30 s window. Only the part
 /// with speech is looked at, that is 4 times faster on a laptop
@@ -21,11 +23,14 @@ const MIN_PARTS: usize = 256;
 const MAX_PARTS: usize = 1500;
 /// more threads make it slower, they wait for the memory
 const MAX_THREADS: usize = 8;
-/// the model thinks it heard nothing
-const NO_SPEECH: f32 = 0.8;
+/// how sure the model is of its words (the mean of the logs). Measured: speech stays over
+/// -1.1, what it makes of noise is mostly under -1.5. Its own "no speech" is always 0 here
+const MIN_SURE: f32 = -1.5;
 
 pub(crate) struct Engine {
     state: WhisperState,
+    /// None when it could not start, then only the loudness decides
+    voice: Option<Voice>,
     threads: i32,
 }
 
@@ -52,10 +57,17 @@ impl Engine {
         let state = context.create_state().context("not enough memory for the speech model")?;
         // half of them: the other half are mostly the same cores again
         let cores = std::thread::available_parallelism().map_or(4, usize::from);
-        Ok(Self { state, threads: (cores / 2).clamp(1, MAX_THREADS) as i32 })
+        let voice = model.parent().and_then(|dir| Voice::load(dir).ok());
+        Ok(Self { state, voice, threads: (cores / 2).clamp(1, MAX_THREADS) as i32 })
     }
 
+    /// The words in it, empty when nobody speaks.
     pub(crate) fn text(&mut self, sound: &[f32], language: &str) -> Result<String> {
+        let sound = match self.voice.as_mut().map(|v| v.find(sound)) {
+            Some(Ok(None)) => return Ok(String::new()),
+            Some(Ok(Some(part))) => &sound[part],
+            Some(Err(_)) | None => sound,
+        };
         let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         p.set_n_threads(self.threads);
         p.set_language(Some(language));
@@ -75,9 +87,17 @@ impl Engine {
         self.state.full(p, sound).context("the speech could not be read")?;
         let text = (0..self.state.full_n_segments())
             .filter_map(|i| self.state.get_segment(i))
-            .filter(|s| s.no_speech_probability() < NO_SPEECH)
+            .filter(|s| sure(s) >= MIN_SURE)
             .filter_map(|s| s.to_str_lossy().ok().map(|t| t.into_owned()))
             .collect::<String>();
         Ok(crate::worker::tidy(&text))
     }
+}
+
+fn sure(segment: &WhisperSegment) -> f32 {
+    let words: Vec<f32> = (0..segment.n_tokens())
+        .filter_map(|i| segment.get_token(i))
+        .map(|t| t.token_probability().max(1e-6).ln())
+        .collect();
+    words.iter().sum::<f32>() / words.len().max(1) as f32
 }

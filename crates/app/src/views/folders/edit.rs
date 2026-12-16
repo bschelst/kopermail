@@ -7,12 +7,31 @@
 use super::*;
 
 impl Shell {
+    /// The arrow of a folder in the tree: open or closed, kept for the next start.
+    pub(super) fn toggle_folder_open(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.update_settings(
+            |s| {
+                if !s.mail.open_folders.remove(id) {
+                    s.mail.open_folders.insert(id.to_owned());
+                }
+            },
+            cx,
+        );
+        cx.notify();
+    }
+
     pub fn begin_folder_edit(
         &mut self,
         target: FolderEditTarget,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // the box for a new folder stands under its parent, so that one must be open
+        if let FolderEditTarget::New { parent: Some(id) } = &target
+            && !self.settings.mail.open_folders.contains(id)
+        {
+            self.toggle_folder_open(id, cx);
+        }
         let value = match &target {
             FolderEditTarget::Rename { id } => self
                 .real_folder_name(&self.active_id, id)

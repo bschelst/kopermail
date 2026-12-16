@@ -135,20 +135,20 @@ impl Shell {
     }
 
     /// The newest page of one folder of the open account, no status line: for after a
-    /// export, the status bar has the result of that one.
-    pub(crate) fn refresh_folder_quietly(&mut self, folder: String, cx: &mut Context<Self>) {
+    /// export or a open, the status bar has the result of that one.
+    pub(crate) fn refresh_folder_quietly(&mut self, folder: String, top: u32, cx: &mut Context<Self>) {
         let Some(h) = self.handle.clone() else { return };
         let store = self.store.clone();
         let task = self
             .rt
-            .spawn(async move { mail::fetch_older(&h, &store, &folder, 0, store::MAX_PAGE).await });
+            .spawn(async move { mail::fetch_older(&h, &store, &folder, 0, top).await });
         cx.spawn(async move |this, cx| {
             let out = task.await;
             let _ = this.update(cx, |shell, cx| {
                 match out {
                     Ok(Ok(_)) => shell.reload_from_store(),
-                    Ok(Err(e)) => tracing::warn!("folder after export: {e:#}"),
-                    Err(e) => tracing::warn!("folder after export crashed: {e}"),
+                    Ok(Err(e)) => tracing::warn!("folder not refreshed: {e:#}"),
+                    Err(e) => tracing::warn!("folder refresh crashed: {e}"),
                 }
                 cx.notify();
             });
@@ -196,6 +196,24 @@ impl Shell {
         .detach();
     }
 
+    /// A folder of a account where the sync only does the inbox: its newest page when it
+    /// is opened, and again with each sync while it stays open.
+    fn refresh_opened(&mut self, folder: &str, cx: &mut Context<Self>) {
+        const AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
+        let listed = self.folders.iter().any(|f| f.id == folder);
+        if self.demo
+            || self.handle.is_none()
+            || self.fetches_ahead(&self.active_id)
+            || self.inbox_id.as_deref() == Some(folder)
+            || !listed
+            || self.refreshed.get(folder).is_some_and(|t| t.elapsed() < AGAIN)
+        {
+            return;
+        }
+        self.refreshed.insert(folder.to_owned(), std::time::Instant::now());
+        self.refresh_folder_quietly(folder.to_owned(), 50, cx);
+    }
+
     /// A folder that shows only a few mails (focused inbox, long threads) gets older
     /// mail once, so the list is not near empty.
     pub(crate) fn fill_short_list(&mut self, cx: &mut Context<Self>) {
@@ -205,6 +223,7 @@ impl Shell {
         let Some(folder) = self.selected_folder.clone() else {
             return;
         };
+        self.refresh_opened(&folder, cx);
         if self.search_results.is_some() || self.messages.len() >= ENOUGH || self.fetching_older {
             return;
         }

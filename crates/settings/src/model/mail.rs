@@ -46,8 +46,15 @@ pub struct Mail {
     pub sync_days: u32,
     /// load remote images in mail, off by default for tracking pixels
     pub load_remote_images: bool,
+    /// work accounts: lists of many folders and texts of mails before they are opened.
+    /// Off: only what you look at. Some companies lock a account that reads a lot of mail
+    #[serde(default)]
+    pub fetch_ahead: bool,
     /// draw html mail in the app itself (experimental), off: the hidden browser draws it
     pub new_drawing: bool,
+    /// mails get a dark background too in a dark theme
+    #[serde(default)]
+    pub dark_mail: bool,
     /// Focused and Other tabs in the inbox
     pub focused_inbox: bool,
     /// seconds a sent mail waits so Undo still works, 0 = off
@@ -75,6 +82,9 @@ pub struct Mail {
     pub download_dir: Option<PathBuf>,
     /// folder ids in Favorites. None: the default ones (inbox, sent, drafts)
     pub favorites: Option<Vec<String>>,
+    /// folder ids the user opened in the tree, of all accounts. The rest is closed
+    #[serde(default)]
+    pub open_folders: std::collections::BTreeSet<String>,
     /// senders (lowercase address) whose pictures from the internet always load
     pub trusted_senders: Vec<String>,
     /// new mail and replies in a window of their own, false: a tab in the main window
@@ -244,7 +254,9 @@ impl Default for Mail {
             load_remote_images: false,
             fold_quotes: true,
             text_zoom: 100,
+            fetch_ahead: false,
             new_drawing: false,
+            dark_mail: false,
             focused_inbox: true,
             undo_send_secs: 5,
             sync_every_mins: 5,
@@ -258,6 +270,7 @@ impl Default for Mail {
             template_defaults: Vec::new(),
             download_dir: None,
             favorites: None,
+            open_folders: Default::default(),
             trusted_senders: Vec::new(),
             compose_in_window: false,
             spell_check: true,

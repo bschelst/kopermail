@@ -17,6 +17,8 @@ mod mic;
 #[cfg(any(windows, target_os = "macos", test))]
 mod resample;
 pub mod models;
+#[cfg(speech)]
+mod voice;
 mod worker;
 
 pub use client::Dictation;

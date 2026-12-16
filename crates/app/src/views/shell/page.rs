@@ -74,6 +74,7 @@ impl Shell {
             self.system_appearance = appearance;
             theme::apply(&self.settings.appearance, appearance, cx);
         }
+        self.follow_dark(cx);
         self.scale = window.scale_factor();
         self.sync_folder_tabs();
         if self.settings.agents.panel != "button" {

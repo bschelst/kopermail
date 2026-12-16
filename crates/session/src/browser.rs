@@ -1003,6 +1003,9 @@ const GRAPH_WAIT: Duration = Duration::from_secs(10);
 const GRAPH_AFTER_LOAD: Duration = Duration::from_secs(45);
 /// not more loads of outlook just for a graph token than this: it can stay away
 const GRAPH_RENEW_EVERY: Duration = Duration::from_secs(600);
+/// some accounts never get one. After one wait for nothing the next requests say no at
+/// once for this long, else they wait in line 10 s each and the page hangs for minutes
+const GRAPH_MISSED_FOR: Duration = Duration::from_secs(300);
 
 /// not more reloads than this for new tokens
 const RENEW_EVERY: Duration = Duration::from_secs(90);

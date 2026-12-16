@@ -104,7 +104,12 @@ pub struct RenderOptions {
     /// device pixels per css pixel, the window scale for a sharp picture
     pub scale: f32,
     pub allow_remote: bool,
+    /// the browser turns the colours of the mail dark, pictures stay as they are
+    pub dark: bool,
 }
+
+/// What a white page becomes in a dark drawn mail.
+pub const DARK_PAGE: u32 = 0x121212;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LinkBox {
@@ -324,6 +329,7 @@ impl Renderer {
         // and snapshot, a part of it gives the same picture
         let (html, trimmed) = trim_for_shot(html, trim_at);
         let html = strip_hints(html);
+        self.dark(opts.dark).await;
         // pictures that can not load now (blocked or still coming) would show the broken
         // picture icon with a frame, they stay invisible but keep their place
         let html = if opts.allow_remote {
@@ -395,6 +401,15 @@ impl Renderer {
         })
     }
 
+    /// Dark colours on or off for the next page. It stays on in the browser, so each
+    /// drawing says what it wants.
+    async fn dark(&self, on: bool) {
+        let ask = json!({ "enabled": on });
+        if let Err(e) = self.call("Emulation.setAutoDarkModeOverride", ask).await {
+            tracing::debug!("dark colours not set: {e:#}");
+        }
+    }
+
     /// A page the app made itself (the print page) to a pdf on A4. Same page, same rules
     /// as a mail: no scripts, nothing from the network. Waits on a drawing like `render`.
     pub async fn print_pdf(&self, html: &str) -> Result<Vec<u8>> {
@@ -404,6 +419,8 @@ impl Renderer {
         let _one_at_a_time = self.busy.lock().await;
         self.call("Network.setBlockedURLs", json!({ "urls": BLOCK_ALL }))
             .await?;
+        // paper is white, also after a dark drawn mail
+        self.dark(false).await;
         // the paper gives the size, not the window of the last drawn mail
         self.call("Emulation.clearDeviceMetricsOverride", json!({}))
             .await?;
@@ -574,6 +591,7 @@ mod live {
             width: 800,
             scale: 1.0,
             allow_remote: false,
+            dark: false,
         };
         let out = r.render(html, opts).await.unwrap();
         assert!(out.png.starts_with(b"\x89PNG"));
@@ -620,6 +638,7 @@ mod live_network {
                 width: 600,
                 scale: 1.0,
                 allow_remote: online,
+                dark: false,
             };
             r.render(&html, opts).await.unwrap();
             tokio::time::sleep(Duration::from_millis(800)).await;

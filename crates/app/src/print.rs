@@ -251,6 +251,7 @@ async fn mail_body(
         width: PRINT_WIDTH,
         scale: PRINT_SCALE,
         allow_remote,
+        dark: false,
     };
     match draw(cell, browser, html, opts).await {
         Ok(m) if !m.png.is_empty() => Body::Picture {

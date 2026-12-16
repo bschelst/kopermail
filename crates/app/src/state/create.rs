@@ -41,6 +41,7 @@ impl Shell {
             this.logo_glow = this.logo_glow.after(window.is_window_active(), software);
             if window.is_window_active() {
                 this.wake_session();
+                this.warm_renderer_soon();
             }
             cx.notify();
         })
@@ -207,7 +208,6 @@ impl Shell {
             pending_timer: None,
             folder_edit: None,
             folder_edit_sub: None,
-            collapsed: BTreeSet::new(),
             dialog: None,
             sign_out_asked: false,
             onboarding: false,
@@ -246,6 +246,7 @@ impl Shell {
             empty_why: None,
             logo_glow: crate::ui::Glow::SHORT,
             session_woken: None,
+            created: std::time::Instant::now(),
             pgp_lookup_input: None,
             pgp_account: None,
             pgp_view: None,
@@ -318,6 +319,7 @@ impl Shell {
             no_older: Default::default(),
             older_presses: Default::default(),
             filled: std::collections::HashSet::new(),
+            refreshed: std::collections::HashMap::new(),
             mcp_folder_page: Default::default(),
             hidden_folder_page: 0,
             mail_view: crate::mail_view::MailView::default(),

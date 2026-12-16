@@ -81,6 +81,7 @@ impl Shell {
             width: PREVIEW_W,
             scale: self.scale,
             allow_remote: false,
+            dark: false,
         };
         if let Some(e) = self.snippet_edit.as_mut() {
             e.big = Some(BigPreview {

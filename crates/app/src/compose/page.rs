@@ -66,6 +66,7 @@ impl ComposeView {
             e.set_dark(dark_page, cx);
             e.popup_open = popup;
         });
+        let typing = !self.preview_on && self.editor.read(cx).focus.is_focused(window);
         let page = div()
             .id("compose-page")
             .on_hover(cx.listener(|v, over: &bool, _, cx| {
@@ -83,7 +84,9 @@ impl ComposeView {
                 gpui::white()
             })
             .border_1()
-            .border_color(p.border)
+            .border_color(if typing { p.accent } else { p.border })
+            // the same line as under the address fields, so you see the cursor is here
+            .when(typing, |d| d.border_b_2())
             .overflow_y_scrollbar()
             .track_scroll(&self.page.handle)
             // PgUp and PgDn: the page scrolls and the cursor goes along, like in outlook

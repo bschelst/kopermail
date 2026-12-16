@@ -45,6 +45,8 @@ pub struct AccountRt {
     pub task: Option<tokio::task::JoinHandle<()>>,
     pub pump: Option<Task<()>>,
     pub syncing: bool,
+    /// when its whole folder tree was read in this run
+    pub last_full_tree: Option<std::time::Instant>,
     pub photo: Option<Arc<crate::views::avatar::Pic>>,
     /// unread mail in its inbox, kept after every sync (not asked per frame)
     pub unread_count: u32,

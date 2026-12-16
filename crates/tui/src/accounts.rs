@@ -28,6 +28,8 @@ pub struct Account {
     pub gateway: Option<GatewayTarget>,
     /// the google client id of the settings, for a imap account with google sign-in
     pub google_client: String,
+    /// more may be fetched then what is opened (a setting, for work accounts)
+    pub ahead: bool,
 }
 
 /// Parts of the tui that need a microsoft account: a imap or pop server does not
@@ -142,6 +144,7 @@ pub fn list(s: &Settings, data: &Path) -> Vec<Account> {
         database: data.join("mail.db"),
         profile: data.join("browser-profile"),
         google_client: String::new(),
+        ahead: s.fetches_ahead(&AccountKind::Microsoft),
     }];
     for e in &s.accounts {
         if !safe_id(&e.id) {
@@ -163,6 +166,7 @@ pub fn list(s: &Settings, data: &Path) -> Vec<Account> {
             database: dir.join("mail.db"),
             profile: dir.join("browser-profile"),
             google_client: s.google.client_id.clone(),
+            ahead: s.fetches_ahead(&e.kind),
         });
     }
     out
@@ -179,6 +183,7 @@ pub fn demo() -> Account {
         profile: PathBuf::new(),
         gateway: None,
         google_client: String::new(),
+        ahead: true,
     }
 }
 

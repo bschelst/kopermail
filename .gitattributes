@@ -8,3 +8,5 @@ packaging/linux/AppRun text eol=lf
 # the theme list is signed and has sums: not one byte may change, also not on Windows
 # also the files in the folder of each theme, their sums are in the list
 themes/** -text
+# a speech model, inside the program byte for byte
+crates/dictate/assets/*.bin binary

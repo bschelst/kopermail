@@ -33,6 +33,8 @@ pub struct SyncLimits {
     /// how many of them get their messages pulled, well-known ones first
     pub message_folders: usize,
     pub messages_per_folder: u32,
+    /// the same for the inbox, people look there first
+    pub inbox_messages: u32,
     /// subfolder levels below the top
     pub depth: u32,
     /// walk the whole folder tree. Without it the cached tree is used, a big mailbox
@@ -49,9 +51,22 @@ impl Default for SyncLimits {
             folders: 5000,
             message_folders: 30,
             messages_per_folder: 50,
+            inbox_messages: store::MAX_PAGE,
             depth: 6,
             full_tree: true,
             sent_reactions: false,
+        }
+    }
+}
+
+impl SyncLimits {
+    /// Only the folder names and one page of the inbox, like outlook in a browser does.
+    /// A other folder gets its list when it is opened, a mail its text.
+    pub fn only_opened() -> Self {
+        Self {
+            message_folders: 1,
+            inbox_messages: 50,
+            ..Self::default()
         }
     }
 }
@@ -323,8 +338,13 @@ pub async fn fetch_older(
     before: i64,
     top: u32,
 ) -> Result<usize> {
+    if before <= 0 {
+        let msgs = newest_page(api, store, folder_id, top).await?;
+        lock(store)?.upsert_messages(&msgs)?;
+        return Ok(msgs.len());
+    }
     let mut path = messages_path(folder_id, top.clamp(1, store::MAX_PAGE));
-    if before > 0 {
+    {
         let t = chrono::DateTime::from_timestamp(before, 0).context("bad date")?;
         let filter = format!("ReceivedDateTime lt {}", t.format("%Y-%m-%dT%H:%M:%SZ"));
         path.push_str("&$filter=");
@@ -334,6 +354,28 @@ pub async fn fetch_older(
     let msgs = parse_messages(&body, folder_id)?;
     lock(store)?.upsert_messages(&msgs)?;
     Ok(msgs.len())
+}
+
+/// The newest mails of a folder. When more then `top` came in since the cache was filled
+/// there would stay a hole that "load older" never fills, so then a big page is asked.
+async fn newest_page(
+    api: &impl MailApi,
+    store: &Mutex<Store>,
+    folder_id: &str,
+    top: u32,
+) -> Result<Vec<outlook_core::MessageSummary>> {
+    let top = top.clamp(1, store::MAX_PAGE);
+    let known = lock(store)?.newest(folder_id)?;
+    let msgs = parse_messages(&list_json(api, &messages_path(folder_id, top)).await?, folder_id)?;
+    let hole = known > 0
+        && top < store::MAX_PAGE
+        && msgs.len() >= top as usize
+        && msgs.iter().all(|m| m.received > known);
+    if !hole {
+        return Ok(msgs);
+    }
+    let path = messages_path(folder_id, store::MAX_PAGE);
+    parse_messages(&list_json(api, &path).await?, folder_id)
 }
 
 /// Older mail of one folder by time: all mail of `days` days before `before` (unix
@@ -530,23 +572,21 @@ async fn sync_messages(
     };
     let top = limits.messages_per_folder.clamp(1, store::MAX_PAGE);
     for folder in order {
-        // the inbox gets a full page, that is where people look first
         let top = if rank_of(&folder.id) == 0 {
-            store::MAX_PAGE
+            limits.inbox_messages.clamp(1, store::MAX_PAGE)
         } else {
             top
         };
         let sent = limits.sent_reactions && rank_of(&folder.id) == SENT_RANK;
-        let path = if sent {
-            sent_messages_path(&folder.id, top)
+        let parsed = if sent {
+            let listed = list_json(api, &sent_messages_path(&folder.id, top)).await;
+            if let Ok(b) = &listed {
+                report.sent_reactions = Some(sent_counts(b));
+            }
+            listed.and_then(|b| parse_messages(&b, &folder.id))
         } else {
-            messages_path(&folder.id, top)
+            newest_page(api, store, &folder.id, top).await
         };
-        let listed = list_json(api, &path).await;
-        if sent && let Ok(b) = &listed {
-            report.sent_reactions = Some(sent_counts(b));
-        }
-        let parsed = listed.and_then(|b| parse_messages(&b, &folder.id));
         match parsed {
             Ok(msgs) => {
                 lock(store)?.upsert_messages(&msgs)?;
@@ -666,6 +706,48 @@ mod tests {
         let names: Vec<_> = s.folders().unwrap().into_iter().map(|f| f.name).collect();
         assert_eq!(names, ["Inbox", "Broken"]);
         assert_eq!(s.messages("in/box=", 10).unwrap()[0].subject, "Hi");
+    }
+
+    #[test]
+    fn only_opened_lists_the_inbox_and_no_other_folder() {
+        let tree = json!({"value": [
+            {"Id": "a", "DisplayName": "Archive"}, {"Id": "in", "DisplayName": "Inbox"}
+        ]});
+        let api = crate::testkit::Routes::new(vec![
+            ("/api/beta/me/mailfolders/inbox?", Ok(json!({"Id": "in"}))),
+            ("/api/beta/me/mailfolders?", Ok(tree)),
+            ("/api/beta/me/", Ok(json!({"value": []}))),
+        ]);
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        block_on(sync(&api, &store, SyncLimits::only_opened())).unwrap();
+        let lists: Vec<String> = api.paths().into_iter().filter(|p| p.contains("/messages?")).collect();
+        assert_eq!(lists.len(), 1, "{lists:?}");
+        assert!(lists[0].contains("/in/messages?$top=50"), "{lists:?}");
+    }
+
+    #[test]
+    fn more_new_mail_than_one_page_leaves_no_hole() {
+        let list = json!({"value": [
+            {"Id": "c", "ReceivedDateTime": "2026-11-27T12:00:00Z"},
+            {"Id": "b", "ReceivedDateTime": "2026-11-27T11:00:00Z"}
+        ]});
+        let api = crate::testkit::Routes::new(vec![("/api/beta/me/", Ok(list))]);
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        // nothing known yet: one page is enough
+        block_on(fetch_older(&api, &store, "f", 0, 2)).unwrap();
+        assert_eq!(api.paths().len(), 1);
+        // the newest known one is in the page: still one request
+        block_on(fetch_older(&api, &store, "f", 0, 2)).unwrap();
+        assert_eq!(api.paths().len(), 2);
+        // all mails of the page are newer then what is known: the big page too
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let old = json!({"value": [{"Id": "a", "ReceivedDateTime": "2026-11-20T11:00:00Z"}]});
+        let old = parse_messages(&old, "f").unwrap();
+        lock(&store).unwrap().upsert_messages(&old).unwrap();
+        block_on(fetch_older(&api, &store, "f", 0, 2)).unwrap();
+        let paths = api.paths();
+        assert_eq!(paths.len(), 4, "{paths:?}");
+        assert!(paths[3].contains(&format!("$top={}", store::MAX_PAGE)), "{paths:?}");
     }
 
     #[test]

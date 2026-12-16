@@ -97,7 +97,12 @@ impl Shell {
         ids: impl IntoIterator<Item = &'a str>,
         cx: &mut Context<Self>,
     ) {
-        if self.demo || self.handle.is_none() || !self.settings.mail.list_thumbs {
+        if self.demo
+            || self.handle.is_none()
+            || !self.settings.mail.list_thumbs
+            // a download per mail in the list, that is fetching ahead too
+            || !self.fetches_ahead(&self.active_id)
+        {
             return;
         }
         for id in ids {

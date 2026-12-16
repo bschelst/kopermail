@@ -282,7 +282,8 @@ impl Shell {
             .child(
                 cell(cols.name)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(c.display_name.clone()),
+                    .when(c.display_name.is_empty(), |d| d.text_color(p.muted))
+                    .child(super::shown_name(c).to_owned()),
             )
             .child(cell(cols.mail).child(mail))
             .when(cols.phone > 0., |d| {
