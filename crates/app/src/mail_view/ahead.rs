@@ -6,8 +6,16 @@
 
 use super::*;
 
-/// the app is busy with itself this long after the start
-const WARM_AFTER: std::time::Duration = std::time::Duration::from_secs(6);
+/// the window draws itself first. With 6 seconds the first mail was clicked before it and
+/// waited for the browser
+const WARM_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Which render browsers to have ready, offline (false) first. With pictures from the
+/// internet on, almost every mail is drawn again in the online one, and its cold start
+/// was 2 to 3 s on the first click. Off, it only starts after Show pictures.
+fn warm_kinds(remote_pictures: bool) -> Vec<bool> {
+    if remote_pictures { vec![false, true] } else { vec![false] }
+}
 
 impl Shell {
     /// The engine setting to the drawing side. A switch empties the drawn mails, so the
@@ -53,26 +61,36 @@ impl Shell {
         }
         let cell = self.renderer.clone();
         let browser = self.settings.general.browser.clone();
+        // the online one too: after 10 min without a mail both were closed, and a mail
+        // with pictures waited for its cold start after the text was drawn
+        let kinds = warm_kinds(self.settings.mail.load_remote_images);
         self.rt.spawn(async move {
-            if let Err(e) = cell.get(browser.as_deref(), false, true).await {
-                tracing::debug!("render browser not started early: {e:#}");
+            for online in kinds {
+                if let Err(e) = cell.get(browser.as_deref(), online, true).await {
+                    tracing::debug!("render browser not started early: {e:#}");
+                }
             }
         });
     }
 
     /// The window is in front, so a mail is opened soon: have the browser ready. Not in the
-    /// first seconds of the app, the window and the sign-in need the processor then.
+    /// first seconds of the app, the window needs the processor then. Also when the app is
+    /// locked: the browser is empty, and the first click comes right after the pin.
     pub(crate) fn warm_renderer_soon(&mut self) {
-        if self.demo || self.settings.mail.new_drawing || self.lock.locked {
+        if self.demo || self.settings.mail.new_drawing {
             return;
         }
         let cell = self.renderer.clone();
         let browser = self.settings.general.browser.clone();
         let wait = WARM_AFTER.saturating_sub(self.created.elapsed());
+        let kinds = warm_kinds(self.settings.mail.load_remote_images);
         self.rt.spawn(async move {
             tokio::time::sleep(wait).await;
-            if let Err(e) = cell.get(browser.as_deref(), false, true).await {
-                tracing::debug!("render browser not started early: {e:#}");
+            // one after the other, two browser starts at once slowed the laptop down
+            for online in kinds {
+                if let Err(e) = cell.get(browser.as_deref(), online, true).await {
+                    tracing::debug!("render browser not started early: {e:#}");
+                }
             }
         });
     }
@@ -280,5 +298,17 @@ impl Shell {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::warm_kinds;
+
+    #[test]
+    fn the_online_browser_only_warms_with_pictures_on() {
+        assert_eq!(warm_kinds(false), [false]);
+        // offline first, that one draws every mail
+        assert_eq!(warm_kinds(true), [false, true]);
     }
 }

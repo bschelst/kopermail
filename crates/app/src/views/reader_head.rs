@@ -345,7 +345,8 @@ impl Shell {
         };
         let avatar = super::avatar::avatar(&name, self.photos.get(&addr), 40., self.scale);
         // the teams status of the sender in the corner of the photo, like outlook
-        let avatar = crate::presence_dots::with_dot(avatar, self.dot_rgb(&addr), crate::theme::palette(cx).surface);
+        let dot = self.dot_rgb(&addr);
+        let avatar = crate::presence_dots::with_dot(avatar, dot, crate::theme::palette(cx).surface);
         self.ask_dots(&addr, cx);
         let unverified = self
             .invites
@@ -360,7 +361,7 @@ impl Shell {
             shell: cx.entity().downgrade(),
         };
         let card = crate::hover_card::layer("r", &m.id, |a, _| crate::hover_card::known_of(self, a), cx.entity().downgrade(), self.scale, p, cx);
-        let addr_row = who.addr_row(p);
+        let addr_row = who.addr_row(p, dot);
         // Unsubscribe right after the address, like the big mail sites; on the name line
         // when there is no address line
         let unsub = self.unsubscribe_link(&m.id, p, cx).map(IntoElement::into_any_element);

@@ -402,6 +402,7 @@ impl Shell {
             ..LockState::default()
         };
         tracing::info!("unlocked");
+        self.warm_renderer_soon();
         self.open_waiting_mailto(cx);
         if let Some(path) = self.eml_waits.take() {
             self.open_eml_path(path, cx);

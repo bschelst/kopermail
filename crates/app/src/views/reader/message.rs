@@ -102,6 +102,10 @@ impl Shell {
             }
             col = col.child(t);
         }
+        // the same mail in a other account (All inboxes): say where a reply goes out
+        if let Some(line) = self.twins_line(&m.id, p, cx) {
+            col = col.child(line);
+        }
         if view.trackers.count > 0 && !view.text_only {
             col = col.child(self.trackers_line(&view.trackers, p));
         }

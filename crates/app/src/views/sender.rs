@@ -141,7 +141,8 @@ impl Sender<'_> {
 
     /// The address on a row of its own, under the name: the part before the @ is cut
     /// first, the domain stays whole. None when the name line shows it already.
-    pub(crate) fn addr_row(&self, p: &Palette) -> Option<AnyElement> {
+    /// `dot`: the teams status of the sender, before the address like on the To line
+    pub(crate) fn addr_row(&self, p: &Palette, dot: Option<u32>) -> Option<AnyElement> {
         let has_name = !self.name.trim().is_empty() && self.name.trim() != self.addr.trim();
         if !has_name || self.addr.is_empty() {
             return None;
@@ -153,6 +154,7 @@ impl Sender<'_> {
                 .text_color(p.muted)
                 // "From:" like the To: and Cc: lines under it
                 .child(div().flex_none().pr_1().child("From:"))
+                .children(dot.map(super::people_fit::small_dot))
                 // selectable, people want to copy the address out of it. flex_1: the rest of
                 // the row, else the box shrinks to one letter wide and stays so when the
                 // pane gets wider again

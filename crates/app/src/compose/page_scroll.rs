@@ -63,7 +63,15 @@ impl ComposeView {
                 .border_color(p.border)
                 .bg(p.surface)
                 .text_xs()
+                .flex()
+                .gap_2()
                 .child(crate::views::link_unwrap::status_link(&url, p))
+                // outlook says it the same way, a plain click is for typing
+                .child(div().flex_none().text_color(p.muted).child(if cfg!(target_os = "macos") {
+                    "Cmd+click to open"
+                } else {
+                    "Ctrl+click to open"
+                }))
                 .into_any_element(),
         )
     }

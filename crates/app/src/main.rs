@@ -122,6 +122,7 @@ mod search_folders;
 mod search_ops;
 mod search_run;
 mod row_owner;
+mod twins;
 mod mailbox_ui;
 mod org;
 mod outbox;

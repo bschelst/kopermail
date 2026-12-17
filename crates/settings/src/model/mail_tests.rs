@@ -146,6 +146,43 @@ fn signatures_per_account() {
 }
 
 #[test]
+fn two_account_signatures_can_both_be_on() {
+    let sig = |name: &str, accounts: &[&str]| Signature {
+        name: name.into(),
+        text: "x".into(),
+        accounts: accounts.iter().map(|a| a.to_string()).collect(),
+    };
+    let mut m = Mail {
+        signatures: vec![sig("Rack", &["a1"]), sig("Bt", &["primary"]), sig("All", &[])],
+        signature_new: Some("Rack".into()),
+        ..Mail::default()
+    };
+    // the old general choice still counts for its own account
+    assert!(m.signature_is_default("Rack", false));
+    m.set_signature_default("Bt", false, true);
+    m.set_signature_default("Rack", false, true);
+    assert!(m.signature_is_default("Bt", false));
+    assert!(m.signature_is_default("Rack", false));
+    assert_eq!(m.default_signature("primary", false).unwrap().name, "Bt");
+    assert_eq!(m.default_signature("a1", false).unwrap().name, "Rack");
+    // replies stay apart
+    assert!(!m.signature_is_default("Bt", true));
+    // off clears only that account, also the old general choice
+    m.set_signature_default("Rack", false, false);
+    assert!(!m.signature_is_default("Rack", false));
+    assert!(m.signature_new.is_none());
+    assert!(m.signature_is_default("Bt", false));
+    // one for all accounts still is the general one
+    m.set_signature_default("All", true, true);
+    assert_eq!(m.signature_reply.as_deref(), Some("All"));
+    m.set_signature_default("All", true, false);
+    assert!(m.signature_reply.is_none());
+    // unknown names do nothing
+    m.set_signature_default("Nope", false, true);
+    assert!(!m.signature_is_default("Nope", false));
+}
+
+#[test]
 fn account_label_is_one_short_line() {
     assert_eq!(clean_account_label("  Work\n mail  "), "Work mail");
     assert_eq!(

@@ -30,6 +30,8 @@ const ORG_WEB: &str = "https://outlook.office.com/orgexplorer/";
 pub struct OrgState {
     pub view: Option<OrgView>,
     pub loading: bool,
+    /// who is loading now, for "Loading Dana..." (known when clicked on the chart)
+    pub loading_name: Option<String>,
     /// the server has no directory for us, only the web page works
     pub unavailable: bool,
     pub error: Option<String>,
@@ -190,7 +192,17 @@ impl Shell {
                 return;
             }
         }
+        // not in the cache: the card of the person before goes at once, the loading
+        // page comes. Before the old card stayed seconds long and nothing said a click
+        // was taken (the small spinner came only after the next redraw)
+        if !cached.views.contains_key(&key) {
+            self.org.loading_name = who
+                .as_deref()
+                .and_then(|w| self.org.view.as_ref().and_then(|v| name_in(v, w)));
+            self.org.view = None;
+        }
         self.org.loading = true;
+        cx.notify();
         let target = who.clone();
         let graph_first = self.org.via_graph || graph_known;
         let (cache_acct, cache_key) = (acct.clone(), key.clone());
@@ -341,7 +353,11 @@ impl Shell {
         } else if let Some(v) = &self.org.view {
             self.org_chart(v, p, cx)
         } else if self.org.error.is_none() {
-            crate::ui::page_busy("Loading the org chart...", p)
+            let text = match &self.org.loading_name {
+                Some(n) => format!("Loading {n}..."),
+                None => "Loading the org chart...".to_owned(),
+            };
+            crate::ui::page_busy(text, p)
         } else {
 crate::ui::empty_state(
                 IconName::Network,
@@ -709,6 +725,16 @@ crate::ui::empty_state(
         }
         row
     }
+}
+
+/// The name of `who` (id or address) when it is somewhere on the chart now, for the
+/// loading page of the next one.
+fn name_in(v: &OrgView, who: &str) -> Option<String> {
+    let all = v.managers.iter().chain([&v.person]).chain(&v.peers).chain(&v.reports);
+    all.into_iter()
+        .find(|p| p.id == who || p.address.eq_ignore_ascii_case(who))
+        .map(|p| p.name.clone())
+        .filter(|n| !n.trim().is_empty())
 }
 
 /// How many report to `who`, when their own chart was seen before.

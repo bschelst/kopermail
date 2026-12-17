@@ -148,7 +148,7 @@ pub struct RenderedMail {
 }
 
 /// One piece of text on the drawn mail (a line of a paragraph, a cell).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct TextBox {
     pub x: f32,
     pub y: f32,
@@ -157,6 +157,9 @@ pub struct TextBox {
     pub text: String,
     /// every letter has the same width (code, a log)
     pub mono: bool,
+    /// drawn bold or italic, a copy of a part of the mail keeps it
+    pub bold: bool,
+    pub italic: bool,
 }
 
 /// pieces of text kept per mail, a huge newsletter stays bounded
@@ -478,7 +481,7 @@ impl Renderer {
         match self
             .call(
                 "DOMSnapshot.captureSnapshot",
-                json!({ "computedStyles": ["font-family"] }),
+                json!({ "computedStyles": ["font-family", "font-weight", "font-style"] }),
             )
             .await
         {

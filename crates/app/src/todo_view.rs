@@ -12,7 +12,10 @@ use gpui::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use chrono::Datelike as _;
+use gpui_kit::component::date_picker::DatePicker;
 use gpui_kit::component::input::Input;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use mail::todo::{ListKind, Task};
 
@@ -442,6 +445,11 @@ impl Shell {
                     .bg(p.bg)
                     .child(div().text_color(p.accent).child(IconName::Circle))
                     .child(div().flex_1().child(Input::new(input).appearance(false)))
+                    .children(self.todo.due_new.as_ref().map(|d| {
+                        div().w(crate::theme::spx(DUE_W)).child(
+                            DatePicker::new(d).placeholder("Due date").cleanable(true).small(),
+                        )
+                    }))
                     .child(
                         Button::new("todo-add")
                             .label("Add")
@@ -518,6 +526,89 @@ impl Shell {
         out.child(table)
     }
 
+    /// The due day of a row. Open tasks get a menu to set it, like to do.
+    fn todo_due_cell(
+        &self,
+        i: usize,
+        t: &Task,
+        due: Option<(String, bool)>,
+        today: chrono::NaiveDate,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let cell = div().w(crate::theme::spx(DUE_W)).text_sm();
+        if t.done {
+            return cell.when_some(due, |d, (label, _)| d.text_color(p.muted).child(label));
+        }
+        // "Pick a date" was chosen for this row: the picker stands here
+        if self.todo.due_task.as_deref() == Some(t.id.as_str())
+            && let Some(row) = &self.todo.due_row
+        {
+            // the x goes back to the menu without a change, also after esc or a click away
+            return cell.child(
+                h_flex()
+                    .gap_1()
+                    .child(div().flex_1().child(DatePicker::new(row).placeholder("Pick a date").small()))
+                    .child(
+                        Button::new(("todo-due-cancel", i))
+                            .icon(IconName::Close)
+                            .xsmall()
+                            .ghost()
+                            .tooltip("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.todo.due_task = None;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        let (label, late) = due.unwrap_or_else(|| ("Add date".to_owned(), false));
+        let has_due = t.due.is_some();
+        let (id, current) = (t.id.clone(), t.due);
+        let this = cx.entity().downgrade();
+        let next_week = today + chrono::Duration::days(7 - i64::from(today.weekday().num_days_from_monday()));
+        cell.child(
+            Button::new(("todo-due", i))
+                .label(label)
+                .xsmall()
+                .ghost()
+                .when(late, |b| b.text_color(p.danger))
+                .when(!has_due, |b| b.text_color(p.muted))
+                .dropdown_menu(move |menu, _, _| {
+                    let set = |name: &'static str, day: Option<chrono::NaiveDate>| {
+                        let (t, id) = (this.clone(), id.clone());
+                        PopupMenuItem::new(name).on_click(move |_, _, cx| {
+                            let id = id.clone();
+                            let _ = t.update(cx, |s, cx| s.change_todo(id, None, None, Some(day), cx));
+                        })
+                    };
+                    let mut menu = menu
+                        .item(set("Today", Some(today)))
+                        .item(set("Tomorrow", today.succ_opt()))
+                        .item(set("Next week", Some(next_week)));
+                    let (t, id) = (this.clone(), id.clone());
+                    menu = menu.item(PopupMenuItem::new("Pick a date").on_click(move |_, window, cx| {
+                        let id = id.clone();
+                        let _ = t.update(cx, |s, cx| {
+                            if let Some(row) = s.todo.due_row.clone() {
+                                let start = current.unwrap_or(today);
+                                row.update(cx, |r, cx| {
+                                    r.set_date(start, window, cx);
+                                    r.open_popup(window, cx);
+                                });
+                            }
+                            s.todo.due_task = Some(id);
+                            cx.notify();
+                        });
+                    }));
+                    if has_due {
+                        menu = menu.separator().item(set("Remove due date", None));
+                    }
+                    menu
+                }),
+        )
+    }
+
     fn todo_row(
         &self,
         i: usize,
@@ -565,7 +656,7 @@ impl Shell {
                         "Mark as done"
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.change_todo(done_id.clone(), Some(!done), None, cx)
+                        this.change_todo(done_id.clone(), Some(!done), None, None, cx)
                     })),
             )
             .child(
@@ -576,15 +667,7 @@ impl Shell {
                     .text_color(if done { p.muted } else { p.text })
                     .child(t.title.clone()),
             )
-            .child(
-                div()
-                    .w(crate::theme::spx(DUE_W))
-                    .text_sm()
-                    .when_some(due, |d, (label, late)| {
-                        d.text_color(if late { p.danger } else { p.muted })
-                            .child(label)
-                    }),
-            )
+            .child(self.todo_due_cell(i, t, due, today, p, cx))
             .child(
                 h_flex()
                     .w(crate::theme::spx(STAR_W))
@@ -602,7 +685,7 @@ impl Shell {
                                 "Mark as important"
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.change_todo(star_id.clone(), None, Some(!important), cx)
+                                this.change_todo(star_id.clone(), None, Some(!important), None, cx)
                             })),
                     )
                     .child(

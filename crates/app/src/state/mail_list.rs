@@ -202,6 +202,8 @@ impl Shell {
 
     pub fn select_folder(&mut self, id: String) {
         self.selected_folder = Some(id);
+        // a new mail open in a tab: the folder shows the mail list, like outlook
+        self.compose_active = None;
         // a favorite click sets it again after this, all else lights the tree row
         self.folder_from_fav = false;
         self.selected_message = None;

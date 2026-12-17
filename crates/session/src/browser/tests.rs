@@ -183,6 +183,29 @@ async fn a_click_does_not_wait_behind_a_full_fast_lane() {
 }
 
 #[tokio::test]
+async fn a_read_in_the_background_waits_for_a_click_but_not_for_ever() {
+    let (h, rx) = handle();
+    tokio::spawn(serve(rx, "held"));
+    let click = h.click();
+    let open = tokio::spawn(async move { click.get_json("/api/beta/me/messages/held").await });
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let t = tokio::time::Instant::now();
+    // a change goes out at once
+    let send = FetchRequest { method: crate::page::Method::Post, ..FetchRequest::get("/api/beta/me/sendmail") };
+    assert!(h.request(send).await.is_ok());
+    assert!(t.elapsed() < Duration::from_secs(1));
+    // a read waits, and goes when the click hangs
+    assert!(h.get_json("/api/beta/me/photo").await.is_ok());
+    assert!(t.elapsed() >= CLICK_HOLD && t.elapsed() < CLICK_HOLD * 2);
+    // the click is gone (an other mail was opened): no wait anymore
+    open.abort();
+    let _ = open.await;
+    let t = tokio::time::Instant::now();
+    assert!(h.get_json("/api/beta/me/photo").await.is_ok());
+    assert!(t.elapsed() < Duration::from_secs(1));
+}
+
+#[tokio::test]
 async fn graph_that_waits_for_a_token_leaves_the_fast_lane_free() {
     let (h, rx) = handle();
     tokio::spawn(serve(rx, "graph.microsoft.com"));
@@ -224,4 +247,13 @@ fn a_page_for_a_person_gets_its_window_soon() {
     assert!(needs_person("unknown", "https://login.microsoft.com/common/bridge/fido?x=1"));
     assert!(!needs_person("unknown", "https://login.microsoft.com/common/login?next=/fido"));
     assert!(!needs_person("unknown", "https://example.com/fido"));
+}
+
+#[test]
+fn a_sign_in_that_took_too_long_is_known_by_its_error() {
+    // the text the session ends with, made the same way
+    let ended = format!("{SIGN_IN_TIMED_OUT} {} minutes", SIGN_IN_TIMEOUT.as_secs() / 60);
+    assert!(sign_in_timed_out(&ended));
+    assert!(!sign_in_timed_out("the session is not running"));
+    assert!(!sign_in_timed_out("browser crashed: sign-in not finished within 1 minutes"));
 }

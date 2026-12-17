@@ -149,6 +149,7 @@ impl Shell {
             sign_in_hidden: Default::default(),
             account_gen: 0,
             messages: Vec::new(),
+            twins: Default::default(),
             selected_message: None,
             body: None,
             body_loading: false,

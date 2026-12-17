@@ -117,17 +117,19 @@ pub fn keeps(
     })
 }
 
-/// The path of the server search for a query with operators.
-pub fn search_path(text: &str, q: &Query, imap: bool, top: u32) -> Result<String> {
+/// The path of the server search for a query with operators. The folder only counts
+/// for outlook, a mail server searches like it always did.
+pub fn search_path(text: &str, q: &Query, imap: bool, top: u32, folder: Option<&str>) -> Result<String> {
     let top = top.clamp(1, store::MAX_PAGE);
     if imap {
         let raw: String = text.chars().filter(|c| !c.is_control()).take(1000).collect();
         return Ok(format!("{API}/messages?x-query={}&$top={top}", encode_segment(&raw)));
     }
+    let base = crate::folders::messages_base(folder);
     let kql = kql(q);
     if !kql.is_empty() {
         return Ok(format!(
-            "{API}/messages?$search={}&$top={top}&$select={SUMMARY_FIELDS}",
+            "{base}/messages?$search={}&$top={top}&$select={SUMMARY_FIELDS}",
             encode_segment(&format!("\"{kql}\""))
         ));
     }
@@ -136,7 +138,7 @@ pub fn search_path(text: &str, q: &Query, imap: bool, top: u32) -> Result<String
         bail!("nothing in this search the server can look for, the local hits stay");
     }
     Ok(format!(
-        "{API}/messages?$filter={}&$top={top}&$select={SUMMARY_FIELDS}",
+        "{base}/messages?$filter={}&$top={top}&$select={SUMMARY_FIELDS}",
         encode_segment(&filter)
     ))
 }
@@ -148,8 +150,9 @@ pub async fn search(
     q: &Query,
     imap: bool,
     top: u32,
+    folder: Option<&str>,
 ) -> Result<Vec<MessageSummary>> {
-    let path = search_path(text, q, imap, top)?;
+    let path = search_path(text, q, imap, top, folder)?;
     let mut hits = crate::folders::search_path(api, &path).await?;
     hits.sort_by_key(|m| std::cmp::Reverse(m.received));
     Ok(hits)

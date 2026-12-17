@@ -261,6 +261,7 @@ fn boxes(doc: &BaseDocument, max_y: f32) -> (Vec<LinkBox>, Vec<TextBox>) {
                     w: m.advance,
                     h,
                     text: words.to_owned(),
+                    ..Default::default()
                 });
             }
             for item in line.items() {

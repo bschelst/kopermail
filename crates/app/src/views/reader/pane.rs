@@ -315,7 +315,7 @@ impl Shell {
                     cx,
                 )),
         );
-        let mut page = v_flex()
+        let page = v_flex()
             .gap_4()
             .px_6()
             .py_5()
@@ -323,9 +323,20 @@ impl Shell {
             .max_w(gpui::px(1600.))
             .child(subject)
             .child(content);
-        if !self.thread.is_empty() {
-            page = page.child(self.thread_list(&m.id, p, cx));
-        }
+        // the conversation under the mail, always on the same place: in the scroll it
+        // came after the mail, so it jumped up and down with every mail length (and
+        // after a long one it was out of view)
+        let thread = (!self.thread.is_empty()).then(|| {
+            div()
+                .id("thread-panel")
+                .flex_none()
+                .h(gpui::px(THREAD_PANEL_H))
+                .px_6()
+                .pb_2()
+                .bg(p.bg)
+                .overflow_y_scroll()
+                .child(self.thread_list(&m.id, p, cx))
+        });
 
         // the find bar stays above the mail: inside the scroll it went out of view as
         // soon as a hit further down was shown
@@ -378,5 +389,9 @@ impl Shell {
                     )
                 }),
         )
+        .children(thread)
     }
 }
+
+/// the height of the conversation panel under the mail, some five mails
+const THREAD_PANEL_H: f32 = 190.;

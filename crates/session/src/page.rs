@@ -429,6 +429,17 @@ pub fn validate_path(path: &str) -> Result<()> {
     Ok(())
 }
 
+/// Where the bytes of a onedrive file are: graph gives a short lived download address
+/// (@microsoft.graph.downloadUrl) on one of these. Only those hosts, only for a /content
+/// request, and the script asks it without token and without cookies.
+const FILE_HOSTS: [&str; 3] = ["sharepoint.com", "files.1drv.com", "livefilestore.com"];
+
+/// A GET of the bytes of a drive item, the only graph request that may end on a file host.
+fn drive_content(req: &FetchRequest, graph_path: &str) -> bool {
+    let path = graph_path.split('?').next().unwrap_or_default();
+    req.method == Method::Get && req.binary && req.body.is_none() && path.ends_with("/content")
+}
+
 /// The arguments go in as one json literal, so no value can break out of the script.
 /// `host` is the outlook host the token belongs to: when the page moved on to another
 /// site meanwhile, the script stops before the token goes anywhere.
@@ -440,6 +451,10 @@ fn script(req: &FetchRequest, bearer: &str, host: &str, loki: Option<&str>) -> S
     let loki = loki_path(&req.path)
         .zip(loki)
         .map(|(p, h)| (h.to_owned(), p.to_owned()));
+    let file_hosts = graph
+        .as_ref()
+        .is_some_and(|g| drive_content(req, &g.1))
+        .then_some(FILE_HOSTS);
     let remote_path = graph.as_ref().or(loki.as_ref()).map(|g| g.1.clone());
     let args = json!({
         "owa": owa_action(&req.path),
@@ -458,6 +473,7 @@ fn script(req: &FetchRequest, bearer: &str, host: &str, loki: Option<&str>) -> S
         "abortMs": PAGE_ABORT_MS,
         "prefer": req.prefer,
         "binary": req.binary,
+        "fileHosts": file_hosts,
         "chunk": req.chunk.as_ref().map(|c| json!({"data": c.data, "range": c.range})),
         "image": req.image.as_ref().map(|i| json!({"data": i.data, "type": i.content_type})),
     });
@@ -512,7 +528,26 @@ fn script(req: &FetchRequest, bearer: &str, host: &str, loki: Option<&str>) -> S
   try {{
     // loki never redirects: one that does is not followed, with the token or without
     const redirect = a.loki !== null ? "error" : "follow";
-    const r = await fetch(url, {{ method: a.method, headers, body, credentials, redirect, signal: ctl.signal }});
+    let target = url;
+    let opts = {{ method: a.method, headers, body, credentials, redirect, signal: ctl.signal }};
+    if (a.fileHosts !== null) {{
+      // a onedrive file: /content redirects and that is not allowed from a page with the
+      // token (cors). Graph gives the short lived download address, that one is asked
+      // without token and without cookies, and only when it is on a known file host
+      const meta = await fetch(url.replace(/\/content$/, "?select=id,@microsoft.graph.downloadUrl"),
+        {{ method: "GET", headers, credentials, redirect: "error", signal: ctl.signal }});
+      if (!meta.ok) return {{ status: meta.status, body: (await meta.text()).slice(0, a.max) }};
+      const dl = (await meta.json())["@microsoft.graph.downloadUrl"];
+      if (typeof dl !== "string") return {{ status: 0, body: "", offsite: true }};
+      const f = new URL(dl);
+      // behind the company proxy the address is proxied too, that stays so
+      const h = f.hostname.toLowerCase().replace(/\.mcas\.ms$/, "");
+      const known = a.fileHosts.some((d) => h === d || h.endsWith("." + d));
+      if (f.protocol !== "https:" || f.username !== "" || f.password !== "" || !known) return {{ status: 0, body: "", offsite: true }};
+      target = f.href;
+      opts = {{ method: "GET", credentials: "omit", redirect: "error", signal: ctl.signal }};
+    }}
+    const r = await fetch(target, opts);
     // graph may redirect (308, the archive does it): the browser follows, but the answer
     // only counts when it ended on https at the same graph host
     if (remote !== null && r.redirected) {{
@@ -713,6 +748,22 @@ mod tests {
         assert!(s.contains(r#""path":"/api/x\"); alert(1); (\"""#));
         assert!(s.contains(r#""bearer":"tok\"en""#));
         assert!(s.trim_end().ends_with("})"));
+    }
+
+    #[test]
+    fn only_the_bytes_of_a_drive_file_may_come_from_a_file_host() {
+        let content = format!("{GRAPH}v1.0/drives/b!x/items/01AB/content");
+        let s = script(&FetchRequest::get_binary(content.clone()), "t", "outlook.office.com", None);
+        assert!(s.contains(r#""fileHosts":["sharepoint.com","files.1drv.com","livefilestore.com"]"#));
+        // the same path as text, a list or a write: graph host only, like before
+        for req in [
+            FetchRequest::get(content),
+            FetchRequest::get_binary(format!("{GRAPH}v1.0/me/drive/root/children")),
+            FetchRequest::get_binary(format!("{GRAPH}v1.0/me/messages/1/$value")),
+        ] {
+            let s = script(&req, "t", "outlook.office.com", None);
+            assert!(s.contains(r#""fileHosts":null"#), "{}", req.path);
+        }
     }
 
     #[test]

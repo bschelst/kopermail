@@ -313,7 +313,8 @@ impl Shell {
         }
     }
 
-    fn session_of(&self, id: &str) -> Option<&SessionState> {
+    /// the session state of the open account or a background one
+    pub(crate) fn session_of(&self, id: &str) -> Option<&SessionState> {
         if id == self.active_id {
             return Some(&self.session);
         }

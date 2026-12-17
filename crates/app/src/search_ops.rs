@@ -94,9 +94,10 @@ impl Shell {
         let account = self.active_id.clone();
         let failed = asked.clone();
         let ask = q.clone();
+        let folder = self.server_scope_folder();
         self.server_or(
             "Search",
-            move |h| async move { mail::kql::search(&h, &text, &ask, imap, 100).await },
+            move |h| async move { mail::kql::search(&h, &text, &ask, imap, 100, folder.as_deref()).await },
             move |shell, hits: Vec<MessageSummary>, cx| {
                 // a search that is over (box cleared or changed) does not come back
                 if shell.search.read(cx).value().trim() != asked || shell.active_id != account {

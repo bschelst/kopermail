@@ -29,6 +29,11 @@ fn folder_path(id: &str) -> String {
     format!("{API}/mailfolders/{}", encode_segment(id))
 }
 
+/// Where the messages of a search are: one folder or the whole mailbox.
+pub(crate) fn messages_base(folder: Option<&str>) -> String {
+    folder.map_or_else(|| API.to_owned(), folder_path)
+}
+
 fn clean_name(name: &str) -> Result<String> {
     let name: String = name.trim().chars().filter(|c| !c.is_control()).collect();
     if name.is_empty() {
@@ -305,8 +310,14 @@ async fn picked_total(api: &impl MailApi, folder: &str, pick: &Pick) -> Option<u
         .and_then(|n| usize::try_from(n).ok())
 }
 
-/// The server search over the whole mailbox, like the search box in outlook web.
-pub async fn search(api: &impl MailApi, query: &str, top: u32) -> Result<Vec<MessageSummary>> {
+/// The server search, like the search box in outlook web. With a folder only in that
+/// one: the whole mailbox gives the newest hits and those were often all in the inbox.
+pub async fn search(
+    api: &impl MailApi,
+    query: &str,
+    top: u32,
+    folder: Option<&str>,
+) -> Result<Vec<MessageSummary>> {
     let q: String = query
         .trim()
         .chars()
@@ -317,7 +328,8 @@ pub async fn search(api: &impl MailApi, query: &str, top: u32) -> Result<Vec<Mes
         return Ok(Vec::new());
     }
     let path = format!(
-        "{API}/messages?$search={}&$top={}&$select={SUMMARY_FIELDS}",
+        "{}/messages?$search={}&$top={}&$select={SUMMARY_FIELDS}",
+        messages_base(folder),
         encode_segment(&format!("\"{q}\"")),
         top.clamp(1, store::MAX_PAGE)
     );
@@ -421,8 +433,8 @@ mod tests {
             answer: Some(json!({"value": [{"Id": "m", "ParentFolderId": "inbox"}]})),
             ..Default::default()
         };
-        assert!(block_on(search(&api, "  ", 10)).unwrap().is_empty());
-        let hits = block_on(search(&api, "a \"b\" c", 10)).unwrap();
+        assert!(block_on(search(&api, "  ", 10, None)).unwrap().is_empty());
+        let hits = block_on(search(&api, "a \"b\" c", 10, Some("sent"))).unwrap();
         assert_eq!(hits[0].folder_id, "inbox");
     }
 }

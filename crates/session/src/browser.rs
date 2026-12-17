@@ -45,6 +45,14 @@ use crate::tokens::{Secret, TokenCache, scope_of};
 const POLL: Duration = Duration::from_secs(2);
 /// a user gets 10 minutes to finish sign-in (mfa included)
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(600);
+/// start of the error when nobody finished the sign-in in time, the app looks for it
+const SIGN_IN_TIMED_OUT: &str = "sign-in not finished within";
+
+/// The session stopped because the sign-in window waited too long for the user. Only
+/// a new sign-in helps then, a request or check can not go anywhere.
+pub fn sign_in_timed_out(error: &str) -> bool {
+    error.starts_with(SIGN_IN_TIMED_OUT)
+}
 /// outlook passes the login page on almost every start (its token cache key is a
 /// session cookie), with a saved sign-in it comes back by itself. Only a hidden browser
 /// that stays on the login page this long really needs a window.
@@ -206,6 +214,9 @@ const GRAPH_SLOTS: usize = 2;
 const MAILBOX_SLOTS: usize = FAST_SLOTS + BULK_SLOTS;
 /// waiting longer then this for a slot gets a line in the log
 const SLOT_SLOW: Duration = Duration::from_secs(1);
+/// so long a read in the background waits in total for a mail the user clicked. Not longer:
+/// a click that hangs may not stop the sync
+const CLICK_HOLD: Duration = Duration::from_secs(3);
 /// the longest a throttled session pauses at once
 const MAX_PAUSE: Duration = Duration::from_secs(60);
 
@@ -222,6 +233,8 @@ struct Throttle {
     until: Arc<std::sync::Mutex<Option<tokio::time::Instant>>>,
     /// when a request last came back, the queue moves as long as this changes
     last_done: Arc<std::sync::Mutex<tokio::time::Instant>>,
+    /// requests of the click lane that are not back yet
+    clicks: Arc<watch::Sender<usize>>,
     /// what was asked, for the log
     asked: Arc<our_requests::OurRequests>,
 }
@@ -236,7 +249,34 @@ impl Throttle {
             mailbox: Arc::new(tokio::sync::Semaphore::new(MAILBOX_SLOTS)),
             until: Arc::new(std::sync::Mutex::new(None)),
             last_done: Arc::new(std::sync::Mutex::new(tokio::time::Instant::now())),
+            clicks: Arc::new(watch::Sender::new(0)),
             asked: Arc::new(our_requests::OurRequests::new()),
+        }
+    }
+
+    /// Counts a click till the guard is dropped, also when the asker went away.
+    fn clicked(&self) -> ClickGuard {
+        self.clicks.send_modify(|n| *n += 1);
+        ClickGuard(self.clicks.clone())
+    }
+
+    /// A slot of the lane for a read in the background. Such one starts not while the user
+    /// waits for a mail, outlook is slower for everything when a lot runs at once.
+    async fn slot_after_clicks<'a>(
+        &self,
+        queue: &'a tokio::sync::Semaphore,
+    ) -> Result<tokio::sync::SemaphorePermit<'a>> {
+        let mut left = CLICK_HOLD;
+        loop {
+            let since = tokio::time::Instant::now();
+            let mut clicks = self.clicks.subscribe();
+            let _ = tokio::time::timeout(left, clicks.wait_for(|n| *n == 0)).await;
+            left = left.saturating_sub(since.elapsed());
+            let slot = self.slot(queue).await?;
+            // a click came while it was in the queue: give the slot back
+            if left.is_zero() || *self.clicks.borrow() == 0 {
+                return Ok(slot);
+            }
         }
     }
 
@@ -299,6 +339,15 @@ impl Throttle {
         if until.is_none_or(|u| u < t) {
             *until = Some(t);
         }
+    }
+}
+
+/// One click that is not answered yet.
+struct ClickGuard(Arc<watch::Sender<usize>>);
+
+impl Drop for ClickGuard {
+    fn drop(&mut self) {
+        self.0.send_modify(|n| *n = n.saturating_sub(1));
     }
 }
 
@@ -417,7 +466,14 @@ impl SessionHandle {
         let asked = tokio::time::Instant::now();
         // never wait for ever: a session that stopped taking requests hung the sync of
         // its account without one line in the log (gateway account, 0.3.227)
-        let _slot = self.throttle.slot(queue).await?;
+        let _click = (lane == Lane::Click).then(|| self.throttle.clicked());
+        // a send, a move or a delete never waits for a click, the user asked for those too
+        let background = lane != Lane::Click && req.method == crate::page::Method::Get;
+        let _slot = if background {
+            self.throttle.slot_after_clicks(queue).await?
+        } else {
+            self.throttle.slot(queue).await?
+        };
         let _mailbox = match lane {
             Lane::Graph => None,
             _ => Some(self.throttle.slot(&self.throttle.mailbox).await?),
@@ -913,10 +969,7 @@ async fn watch_page(
             Instant::now()
         });
         if since.elapsed() > SIGN_IN_TIMEOUT {
-            bail!(
-                "sign-in not finished within {} minutes",
-                SIGN_IN_TIMEOUT.as_secs() / 60
-            );
+            bail!("{SIGN_IN_TIMED_OUT} {} minutes", SIGN_IN_TIMEOUT.as_secs() / 60);
         }
     }
 }

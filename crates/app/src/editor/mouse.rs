@@ -103,6 +103,14 @@ impl RichEditor {
             cx.notify();
             return;
         }
+        // ctrl+click on a link opens it, a plain click still puts the cursor there
+        if ev.click_count == 1 && ev.modifiers.secondary() {
+            self.follow_link(ev.position, cx);
+            if let Some(url) = self.hover_link.clone() {
+                cx.emit(super::OpenLink(url));
+                return;
+            }
+        }
         let Some(p) = self.hit(ev.position) else {
             return;
         };

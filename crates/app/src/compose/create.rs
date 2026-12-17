@@ -196,6 +196,21 @@ impl ComposeView {
                 this.paste_picture(&ev.0, cx)
             }),
         );
+        // ctrl+click on a link in the text: open it, same checks as a link in a mail
+        subs.push(
+            cx.subscribe(&editor, |this, _, ev: &crate::editor::OpenLink, cx| {
+                let (url, account) = (ev.0.clone(), this.account.clone());
+                let _ = this.shell.update(cx, |s, cx| {
+                    // a mail address: a new mail here, not an other mail program
+                    let url = url.trim_start();
+                    if url.get(..7).is_some_and(|h| h.eq_ignore_ascii_case("mailto:")) {
+                        s.open_mailto(url, cx)
+                    } else {
+                        s.open_link_of(url, &account, cx)
+                    }
+                });
+            }),
+        );
         // a typed {{ word: the list of variables follows it
         subs.push(cx.observe(&editor, |this, _, cx| {
             this.follow_vars(cx);

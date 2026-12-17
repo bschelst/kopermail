@@ -79,6 +79,12 @@ impl Shell {
             .and_then(|s| s.conversation(&conv).ok())
             .filter(|t| t.len() > 1)
             .unwrap_or_default();
+        // when no conversation shows, the log tells if the cache had one
+        tracing::debug!(
+            "conversation of the opened mail: {} mails in the cache (id {})",
+            self.thread.len(),
+            if conv.is_empty() { "empty" } else { "known" }
+        );
         self.attachments.clear();
         // an offline folder kept the list, no server needed
         if let Some(list) = mail::offline::cached_list(&self.store, id) {
@@ -279,9 +285,10 @@ impl Shell {
         let before = self.server_search_start(&asked);
         let account = self.active_id.clone();
         let failed = asked.clone();
+        let folder = self.server_scope_folder();
         self.server_or(
             "Search",
-            move |h| async move { mail::folders::search(&h, &text, 100).await },
+            move |h| async move { mail::folders::search(&h, &text, 100, folder.as_deref()).await },
             move |shell, hits: Vec<outlook_core::MessageSummary>, cx| {
                 // the box was cleared (or changed) while the server looked: the answer
                 // is for a search that is over, it put the results back after the x

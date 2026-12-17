@@ -13,11 +13,15 @@ pub(super) fn is_hang(e: &anyhow::Error) -> bool {
         .any(|c| c.to_string() == "Runtime.evaluate timed out")
 }
 
+/// a request slower than this says in the log where the time went
+const SLOW_FETCH: Duration = Duration::from_secs(1);
+
 const NO_GRAPH_TOKEN: &str = "no graph token in this session, outlook did not finish loading the parts that use graph";
 
 pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<String>, cmd: Command) {
     let (cdp, session, parker) = (page.cdp.clone(), page.session.clone(), page.parker.clone());
     let loki_host = page.loki.clone();
+    let asked = Instant::now();
     spawn_here(async move {
         // the tab may not navigate while this runs. With a fresh token of the cache
         // it goes in the parked tab too, only without one outlook must wake (below)
@@ -122,6 +126,7 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                     std::sync::atomic::Ordering::Relaxed,
                 );
                 parker.thaw_if_due(&cdp, &session).await;
+                let (ready_in, sent) = (asked.elapsed(), Instant::now());
                 let resp = match fetch_in_page(
                     &cdp,
                     &session,
@@ -140,6 +145,13 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                         return Err(e);
                     }
                 };
+                if asked.elapsed() > SLOW_FETCH {
+                    tracing::debug!(
+                        "slow request: outlook ready after {} ms, answer after {} ms",
+                        ready_in.as_millis(),
+                        sent.elapsed().as_millis()
+                    );
+                }
                 // presence on the host without region is refused: ask the config there
                 // which region this tenant has, keep it, and once more to that host
                 if let Some(target) = &loki_target

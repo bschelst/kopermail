@@ -10,6 +10,8 @@
 use std::collections::HashMap;
 
 use gpui::{AppContext as _, Context, Entity, Subscription, Window};
+use gpui_kit::component::calendar::Date;
+use gpui_kit::component::date_picker::{DatePickerEvent, DatePickerState};
 use gpui_kit::component::input::{InputEvent, InputState};
 use mail::todo::{ListKind, Route, Task, TaskList};
 
@@ -91,6 +93,12 @@ pub struct TodoState {
     pub route: Route,
     /// the flagged mails of the shown account, from its store
     pub flagged: Vec<outlook_core::MessageSummary>,
+    /// the due day of a task still to add
+    pub due_new: Option<Entity<DatePickerState>>,
+    /// "Pick a date" of a task in the list: the picker shows in that row
+    pub due_row: Option<Entity<DatePickerState>>,
+    pub due_task: Option<String>,
+    pub due_subs: Vec<Subscription>,
 }
 
 impl TodoState {
@@ -151,6 +159,20 @@ impl Shell {
                     }),
                 );
             self.todo.input = Some(input);
+        }
+        if self.todo.due_new.is_none() {
+            let new = cx.new(|cx| DatePickerState::new(window, cx));
+            let row = cx.new(|cx| DatePickerState::new(window, cx));
+            // a day picked for a task in the list goes to the server right away
+            let sub = cx.subscribe_in(&row, window, |this, _, ev: &DatePickerEvent, _, cx| {
+                let DatePickerEvent::Change(v) = ev;
+                if let (Some(id), Some(day)) = (this.todo.due_task.take(), v.start()) {
+                    this.change_todo(id, None, None, Some(Some(day.date())), cx);
+                }
+            });
+            self.todo.due_subs = vec![sub];
+            self.todo.due_new = Some(new);
+            self.todo.due_row = Some(row);
         }
         // the demo has no server: made-up tasks
         if self.demo {
@@ -435,10 +457,19 @@ impl Shell {
             return;
         };
         input.update(cx, |s, cx| s.set_value("", window, cx));
+        // the picked day goes with it, the picker is empty again for the next one
+        let due = self.todo.due_new.clone().and_then(|d| {
+            let day = match d.read(cx).date() {
+                Date::Single(day) => day,
+                _ => None,
+            };
+            d.update(cx, |s, cx| s.set_date(Date::Single(None), window, cx));
+            day
+        });
         let route = self.todo.route;
         let into = list.clone();
         let task = self.rt.spawn(async move {
-            let t = mail::todo::add(&h, route, &list, &title, None).await?;
+            let t = mail::todo::add(&h, route, &list, &title, due).await?;
             if let (true, Some(t)) = (star, &t) {
                 mail::todo::set_important(&h, route, &list, &t.id, true).await?;
             }
@@ -474,6 +505,7 @@ impl Shell {
         id: String,
         done: Option<bool>,
         star: Option<bool>,
+        due: Option<Option<chrono::NaiveDate>>,
         cx: &mut Context<Self>,
     ) {
         let (Some(list), Some((_, h))) = (self.todo.list_of(&id), self.todo_handle()) else {
@@ -495,6 +527,9 @@ impl Shell {
         if let Some(i) = star {
             t.important = i;
         }
+        if let Some(d) = due {
+            t.due = d;
+        }
         cx.notify();
         let back = list.clone();
         let task = self.rt.spawn(async move {
@@ -503,6 +538,9 @@ impl Shell {
             }
             if let Some(i) = star {
                 mail::todo::set_important(&h, route, &list, &id, i).await?;
+            }
+            if let Some(d) = due {
+                mail::todo::set_due(&h, route, &list, &id, d).await?;
             }
             anyhow::Ok(())
         });

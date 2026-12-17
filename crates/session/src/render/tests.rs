@@ -4,7 +4,7 @@
 
 use super::*;
 use super::net::{allowed, wanted_type};
-use super::snapshot::is_mono;
+use super::snapshot::{is_bold, is_mono};
 
 #[test]
 fn a_huge_mail_is_cut_before_a_row() {
@@ -56,6 +56,8 @@ fn text_comes_from_the_snapshot() {
     assert_eq!(t[1].y, 40.);
     assert!(t[0].mono);
     assert!(!is_mono("Arial, monospace") && !is_mono(""));
+    assert!(is_bold("700") && is_bold("bold") && is_bold("600"));
+    assert!(!is_bold("400") && !is_bold("normal") && !is_bold(""));
 }
 
 #[test]

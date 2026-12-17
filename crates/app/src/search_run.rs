@@ -175,6 +175,15 @@ impl Shell {
         cx.notify();
     }
 
+    /// The folder the server search stays in: the scope is Current folder and it is a
+    /// outlook account. A mail server keeps the search over all, the hits are filtered after
+    pub(crate) fn server_scope_folder(&self) -> Option<String> {
+        let outlook = !self.kind_of(&self.active_id).is_mail_server();
+        (outlook && self.search_scope() == SearchScope::Folder)
+            .then(|| self.scope_folder())
+            .flatten()
+    }
+
     /// What a server answer shows with the scope: only the open folder, or with the
     /// hits of the other accounts that the local search found already.
     pub(crate) fn scoped_server_hits(&self, hits: Vec<MessageSummary>) -> Vec<MessageSummary> {

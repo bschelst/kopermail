@@ -42,6 +42,8 @@ impl MailWindow {
                 self.sel.cell.clone(),
                 self.sel.clicks,
             ));
+        // the hits of find, under the links so those still click
+        page = page.children(self.find_overlay(cx));
         // the hand over the pictures, before the links so these stay on top
         page = page.children(self.picture_hands(w, h));
         for (i, l) in m.links.iter().enumerate() {
@@ -255,6 +257,14 @@ impl MailWindow {
                         .into_any_element(),
                 ],
                 &p,
+            ))
+            .child(ribbon::group(
+                vec![
+                    ribbon::button("w-find", IconName::Search, "Find")
+                        .on_click(cx.listener(|w, _, window, cx| w.open_find(window, cx)))
+                        .into_any_element(),
+                ],
+                &p,
             ));
         let from = self
             .body
@@ -416,6 +426,7 @@ impl MailWindow {
                         .child(SharedString::from(text.clone())),
                 )
             })
+            .children(self.find_bar(&p, cx))
             .child(self.page(&p, cx));
         if let Some(e) = &self.error {
             content = content.child(
@@ -433,10 +444,20 @@ impl MailWindow {
             .when_some(self.focus.clone(), |d, f| d.track_focus(&f))
             // ctrl+p prints the mail of this window, not the one of the main window.
             // ctrl+c copies the selection, ctrl+a takes all text of the mail
-            .on_key_down(cx.listener(|w, ev: &gpui::KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|w, ev: &gpui::KeyDownEvent, window, cx| {
                 let k = &ev.keystroke;
+                if k.key == "escape" && w.find_is_open() {
+                    w.close_find(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                // typing in the find field: its own copy and select all, not the mail
+                if w.find_typing(window, cx) {
+                    return;
+                }
                 if k.modifiers.secondary() && !k.modifiers.shift && !k.modifiers.alt {
                     match k.key.as_str() {
+                        "f" => w.open_find(window, cx),
                         "p" => w.print(false, cx),
                         "c" => w.copy(cx),
                         "a" => w.select_all(cx),

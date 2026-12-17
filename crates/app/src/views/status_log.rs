@@ -123,7 +123,13 @@ impl Shell {
         if self.notice != log.last_notice {
             log.last_notice = self.notice.clone();
             if let Some(n) = &self.notice {
-                log.push(account.clone(), n.clone(), super::shell::is_problem(n));
+                let problem = super::shell::is_problem(n);
+                // a error on screen goes in the log too, many places only set the
+                // notice and with full logging on the log still had nothing of it.
+                // Only on debug: a notice can carry a subject or a file name, those
+                // stay out of the normal log. The file log masks addresses by itself
+                tracing::debug!(problem, "shown to the user: {n}");
+                log.push(account.clone(), n.clone(), problem);
             }
         }
         let sync = sync_line(&self.sync);

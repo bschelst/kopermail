@@ -35,6 +35,16 @@ const MIN_PART: f32 = 56.;
 const DOT: f32 = 8.;
 const DOT_W: f32 = DOT + 4.;
 
+/// The teams dot before a name or address on a header line (To, Cc, From).
+pub(crate) fn small_dot(rgb: u32) -> gpui::Div {
+    div()
+        .flex_none()
+        .size(px(DOT))
+        .mr(px(DOT_W - DOT))
+        .rounded_full()
+        .bg(gpui::rgb(rgb))
+}
+
 /// One To or Cc line: the label and the names to show (display name, else the address).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct PeopleLine {
@@ -316,14 +326,7 @@ fn names_row<V: 'static>(
         let name = l.names[k].clone();
         let addr = l.addrs.get(k).cloned().unwrap_or_default();
         // the teams dot, like outlook, outside the name so the underline skips it
-        let dot = l.dots.get(k).copied().flatten().map(|rgb| {
-            div()
-                .flex_none()
-                .size(px(DOT))
-                .mr(px(DOT_W - DOT))
-                .rounded_full()
-                .bg(gpui::rgb(rgb))
-        });
+        let dot = l.dots.get(k).copied().flatten().map(small_dot);
         let el = div()
             .id(SharedString::from(format!("{id}-{line}-{k}")))
             .cursor_pointer()

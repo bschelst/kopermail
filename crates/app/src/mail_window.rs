@@ -5,6 +5,7 @@
 //! A mail in its own window, opened with a double click like in outlook. The window has
 //! its own copy of the mail, so selecting another one in the main window changes nothing.
 
+mod find;
 mod page;
 mod open;
 
@@ -87,6 +88,8 @@ pub struct MailWindow {
     pics: pics::Pics,
     /// an .eml: its pictures in the text as (cid, data url), from the file not a server
     eml_inline: Vec<(String, String)>,
+    /// find in this mail (Ctrl+F)
+    find: find::WinFind,
 }
 
 #[derive(Default)]

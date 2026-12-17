@@ -231,6 +231,11 @@ pub struct PastedPicture(pub std::sync::Arc<gpui::Image>);
 
 impl gpui::EventEmitter<PastedPicture> for RichEditor {}
 
+/// Ctrl+click (Cmd on a Mac) on a link, the owner opens it like Outlook does.
+pub struct OpenLink(pub String);
+
+impl gpui::EventEmitter<OpenLink> for RichEditor {}
+
 impl RichEditor {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {

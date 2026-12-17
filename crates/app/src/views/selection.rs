@@ -175,17 +175,116 @@ pub fn text_of(texts: &[TextBox], sel: &[(usize, usize, usize)]) -> String {
     for &(i, s, e) in sel {
         let t = &texts[i];
         if let Some(p) = last {
-            if t.y >= p.y + p.h * 0.5 {
-                out.push('\n');
-            } else if !out.ends_with(' ') && !t.text.starts_with(' ') {
-                // another piece on the same line (a table cell): a tab between them
-                out.push('\t');
+            match join(p, t) {
+                Join::Line { empty } => {
+                    out.push('\n');
+                    if empty {
+                        out.push('\n');
+                    }
+                }
+                Join::Cell if !out.ends_with(' ') && !t.text.starts_with(' ') => out.push('\t'),
+                Join::Space if !out.ends_with(' ') && !t.text.starts_with(' ') => out.push(' '),
+                _ => {}
             }
         }
         out.extend(t.text.chars().skip(s).take(e - s));
         last = Some(t);
     }
     out.trim_end().to_owned()
+}
+
+/// How a piece follows the one before it.
+#[derive(Debug, PartialEq)]
+enum Join {
+    /// a next line, `empty`: with a empty line between (a paragraph)
+    Line { empty: bool },
+    /// further on the same line with room between: a other cell of a table
+    Cell,
+    /// a bit further on the same line (a other word)
+    Space,
+    /// right after it, a other style in the same word or sentence (a bold part)
+    Glued,
+}
+
+fn join(p: &TextBox, t: &TextBox) -> Join {
+    if t.y >= p.y + p.h * 0.5 {
+        // the next line starts about one line lower, more room is a empty line
+        return Join::Line { empty: t.y - (p.y + p.h) > p.h * 0.6 };
+    }
+    let gap = t.x - (p.x + p.w);
+    if gap > p.h * 0.8 {
+        Join::Cell
+    } else if gap > 1.5 {
+        Join::Space
+    } else {
+        Join::Glued
+    }
+}
+
+/// The selection as html, for a paste in a new mail: a paragraph per line with its
+/// indent, bold and italic like it was drawn, and the empty lines between.
+pub fn html_of(texts: &[TextBox], sel: &[(usize, usize, usize)]) -> String {
+    let left = sel
+        .iter()
+        .map(|&(i, _, _)| texts[i].x)
+        .fold(f32::INFINITY, f32::min);
+    let mut out = String::new();
+    let mut line = String::new();
+    let mut line_x = left;
+    let mut last: Option<&TextBox> = None;
+    for &(i, s, e) in sel {
+        let t = &texts[i];
+        let part: String = t.text.chars().skip(s).take(e - s).collect();
+        match last.map(|p| (p, join(p, t))) {
+            Some((_, Join::Line { empty })) => {
+                close_line(&mut out, &mut line, line_x - left);
+                if empty {
+                    out.push_str("<p style=\"margin:0\"><br></p>");
+                }
+                line_x = t.x;
+            }
+            Some((_, Join::Cell)) => line.push_str("&nbsp;&nbsp;&nbsp;&nbsp;"),
+            Some((_, Join::Space)) if !line.ends_with(' ') && !part.starts_with(' ') => line.push(' '),
+            None => line_x = t.x,
+            _ => {}
+        }
+        let mut piece = escape(&part);
+        if t.italic {
+            piece = format!("<i>{piece}</i>");
+        }
+        if t.bold {
+            piece = format!("<b>{piece}</b>");
+        }
+        line.push_str(&piece);
+        last = Some(t);
+    }
+    close_line(&mut out, &mut line, line_x - left);
+    out
+}
+
+/// A line of the copy as a paragraph, the indent capped so a odd layout stays readable
+fn close_line(out: &mut String, line: &mut String, indent: f32) {
+    if line.trim().is_empty() {
+        line.clear();
+        return;
+    }
+    let px = indent.clamp(0., 200.).round();
+    out.push_str(&format!("<p style=\"margin:0;margin-left:{px}px\">{line}</p>"));
+    line.clear();
+}
+
+fn escape(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '"' => o.push_str("&quot;"),
+            c => o.push(c),
+        }
+    }
+    o
 }
 
 /// The box to light up for a selected part of a piece.
@@ -280,18 +379,17 @@ impl crate::state::Shell {
         };
         let text = text_of(&texts, &ranges(&texts, a, b));
         if !text.is_empty() {
-            // the whole mail: the html goes along, a paste in a new mail keeps the look
+            // the whole mail: its html goes along, a paste in a new mail keeps the look.
+            // A part: html made of the drawn text, so bold, indent and empty lines stay
             let whole = is_all(&texts, a, b);
             let html = self
                 .body
                 .as_ref()
                 .and_then(|m| m.html.as_deref())
                 .filter(|_| whole)
-                .map(mail::sanitize::sanitize);
-            let item = match html {
-                Some(h) => crate::clip::rich_item(text, &h),
-                None => gpui::ClipboardItem::new_string(text),
-            };
+                .map(mail::sanitize::sanitize)
+                .unwrap_or_else(|| html_of(&texts, &ranges(&texts, a, b)));
+            let item = crate::clip::rich_item(text, &html);
             cx.write_to_clipboard(item);
             self.notice = Some("Copied".into());
             cx.notify();
@@ -333,7 +431,7 @@ mod tests {
             w,
             h: 10.,
             text: text.into(),
-            mono: false,
+            ..TextBox::default()
         }
     }
 
@@ -391,7 +489,7 @@ mod tests {
 
     #[test]
     fn a_drag_over_two_lines_copies_both() {
-        let t = vec![tb(0., 0., 100., "Hello there"), tb(0., 20., 50., "world")];
+        let t = vec![tb(0., 0., 100., "Hello there"), tb(0., 12., 50., "world")];
         let a = hit(&t, 52., 5.).unwrap();
         let b = hit(&t, 50., 25.).unwrap();
         let sel = ranges(&t, a, b);
@@ -405,10 +503,41 @@ mod tests {
         let t = vec![
             tb(0., 0., 40., "Name"),
             tb(60., 0., 40., "Value"),
-            tb(0., 20., 40., "End"),
+            tb(0., 12., 40., "End"),
         ];
         let all = ranges(&t, (0, 0), (2, 3));
         assert_eq!(text_of(&t, &all), "Name\tValue\nEnd");
+    }
+
+    #[test]
+    fn a_part_keeps_bold_indent_and_empty_lines() {
+        let bold = |x, y, w, s| TextBox { bold: true, ..tb(x, y, w, s) };
+        let t = vec![
+            tb(0., 0., 60., "Can you <open>"),
+            // a empty line between: one line of room
+            tb(0., 22., 60., "Includes:"),
+            tb(40., 34., 60., "MS Office"),
+            bold(0., 56., 30., "Ask"),
+            tb(31., 56., 40., " the customer"),
+        ];
+        let sel = ranges(&t, (0, 0), (4, 13));
+        assert_eq!(
+            text_of(&t, &sel),
+            "Can you <open>\n\nIncludes:\nMS Office\n\nAsk the customer"
+        );
+        let h = html_of(&t, &sel);
+        assert_eq!(
+            h,
+            "<p style=\"margin:0;margin-left:0px\">Can you &lt;open&gt;</p>\
+             <p style=\"margin:0\"><br></p>\
+             <p style=\"margin:0;margin-left:0px\">Includes:</p>\
+             <p style=\"margin:0;margin-left:40px\">MS Office</p>\
+             <p style=\"margin:0\"><br></p>\
+             <p style=\"margin:0;margin-left:0px\"><b>Ask</b> the customer</p>"
+        );
+        // what the editor makes of it: bold and the indent stay
+        let d = richtext::from_html(&h);
+        assert!(d.blocks.iter().any(|b| b.indent == 1));
     }
 
     #[test]

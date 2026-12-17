@@ -47,13 +47,22 @@ fn flags_are_left_for_the_hits() {
 
 #[test]
 fn paths() {
-    let p = search_path("from:ana", &q("from:ana"), false, 50).unwrap();
+    let p = search_path("from:ana", &q("from:ana"), false, 50, None).unwrap();
     assert!(p.starts_with("/api/beta/me/messages?$search=%22from%3A%5C%22ana%5C%22%22&$top=50"));
-    let p = search_path("is:unread", &q("is:unread"), false, 50).unwrap();
+    let p = search_path("is:unread", &q("is:unread"), false, 50, None).unwrap();
     assert!(p.contains("$filter=IsRead%20eq%20false"));
-    assert!(search_path("is:pinned", &q("is:pinned"), false, 50).is_err());
-    let p = search_path("from:a b&c", &q("from:a b&c"), true, 9999).unwrap();
+    assert!(search_path("is:pinned", &q("is:pinned"), false, 50, None).is_err());
+    let p = search_path("from:a b&c", &q("from:a b&c"), true, 9999, None).unwrap();
     assert_eq!(p, "/api/beta/me/messages?x-query=from%3Aa%20b%26c&$top=200");
+}
+
+#[test]
+fn a_folder_search_asks_only_that_folder() {
+    let p = search_path("from:ana", &q("from:ana"), false, 50, Some("AA/b=")).unwrap();
+    assert!(p.starts_with("/api/beta/me/mailfolders/AA%2Fb%3D/messages?$search="), "{p}");
+    // a mail server searches like before, the folder does not go in the path
+    let p = search_path("from:ana", &q("from:ana"), true, 50, Some("AA")).unwrap();
+    assert!(p.starts_with("/api/beta/me/messages?x-query="), "{p}");
 }
 
 #[test]

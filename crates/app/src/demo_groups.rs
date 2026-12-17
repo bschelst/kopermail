@@ -12,7 +12,7 @@ use outlook_core::{Folder, MessageSummary};
 use crate::settings::Section;
 use crate::state::Shell;
 
-pub(crate) const MODES: [&str; 8] = [
+pub(crate) const MODES: [&str; 9] = [
     "groups",
     "groups-folded",
     "groups-work",
@@ -25,6 +25,8 @@ pub(crate) const MODES: [&str; 8] = [
     "groups-empty",
     // Settings > Mail with a sync interval per group and the inbox check
     "groups-sync",
+    // Home in All inboxes with the club mail that is in two accounts, opened
+    "groups-twins",
 ];
 
 /// (account, mails in its inbox: (from, address, subject, preview, hours ago))
@@ -41,6 +43,8 @@ const MAILS: [(&str, &[Mail]); 4] = [
     (
         "a1",
         &[
+            // the same club mail in a1 and g1: All inboxes marks the two as one mail
+            ("Swim club", "info@swim.example", "Training moves to Thursday", "The pool is closed on Tuesday, we swim on Thursday at 19:00.", 1),
             ("Sam Peeters", "sam@peeters.example", "Saturday bbq?", "We fire it up around six, bring the kids.", 2),
             ("Lena Smit", "lena@studio.example", "Kitchen drawings", "Here is the new version with the window moved.", 7),
         ],
@@ -48,6 +52,7 @@ const MAILS: [(&str, &[Mail]); 4] = [
     (
         "g1",
         &[
+            ("Swim club", "info@swim.example", "Training moves to Thursday", "The pool is closed on Tuesday, we swim on Thursday at 19:00.", 1),
             ("Mum", "mum@family.example", "Sunday lunch", "Are you coming at twelve? Dad makes soup.", 3),
             ("Cycling club", "info@cycling.example", "Route for Sunday", "85 km with a coffee stop in Lier.", 9),
             ("Jan Claes", "jan@claes.example", "Photos", "The photos of the trip are on the shared drive.", 30),
@@ -158,6 +163,15 @@ pub(crate) fn setup(s: &mut Shell, open: &str, cx: &mut Context<Shell>) {
         s.choose_group(work, cx);
         s.selected_folder = Some(crate::accounts::ALL_INBOXES.to_owned());
         s.reload_from_store();
+    }
+    if open == "groups-twins" {
+        s.choose_group(home, cx);
+        s.selected_folder = Some(crate::accounts::ALL_INBOXES.to_owned());
+        s.reload_from_store();
+        let twin = s.messages.iter().find(|m| m.from_address == "info@swim.example");
+        if let Some(id) = twin.map(|m| m.id.clone()) {
+            s.open_message_here(id, cx);
+        }
     }
 }
 

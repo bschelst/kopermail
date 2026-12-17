@@ -84,8 +84,8 @@ impl Shell {
         for (i, s) in m.signatures.iter().enumerate() {
             let name = s.name.clone();
             let (n1, n2, n3, n4) = (name.clone(), name.clone(), name.clone(), name.clone());
-            let is_new = m.signature_new.as_deref() == Some(name.as_str());
-            let is_reply = m.signature_reply.as_deref() == Some(name.as_str());
+            let is_new = m.signature_is_default(&name, false);
+            let is_reply = m.signature_is_default(&name, true);
             page = page.child(
                 v_flex()
                     .gap_1()
@@ -108,8 +108,7 @@ impl Shell {
                                         let n = n1.clone();
                                         this.update_settings(
                                             move |st| {
-                                                st.mail.signature_new =
-                                                    if is_new { None } else { Some(n) }
+                                                st.mail.set_signature_default(&n, false, !is_new)
                                             },
                                             cx,
                                         )
@@ -122,8 +121,7 @@ impl Shell {
                                         let n = n2.clone();
                                         this.update_settings(
                                             move |st| {
-                                                st.mail.signature_reply =
-                                                    if is_reply { None } else { Some(n) }
+                                                st.mail.set_signature_default(&n, true, !is_reply)
                                             },
                                             cx,
                                         )
@@ -856,7 +854,7 @@ impl Shell {
                                         let _ = t.update(cx, |s, cx| {
                                             s.update_settings(
                                                 move |st| {
-                                                    set_account_signature(st, acct, reply, name)
+                                                    st.mail.set_account_signature(acct, reply, name)
                                                 },
                                                 cx,
                                             )
@@ -874,34 +872,5 @@ impl Shell {
             "An account without its own choice uses the general one (For new mail / For replies above).",
             p,
         ))
-    }
-}
-
-/// Set (or clear with None) the signature of one account for new mail or replies.
-fn set_account_signature(
-    st: &mut settings::Settings,
-    account: String,
-    reply: bool,
-    name: Option<String>,
-) {
-    let list = &mut st.mail.signature_defaults;
-    let i = match list.iter().position(|d| d.account == account) {
-        Some(i) => i,
-        None => {
-            list.push(settings::SignatureDefault {
-                account,
-                ..Default::default()
-            });
-            list.len() - 1
-        }
-    };
-    if reply {
-        list[i].reply = name;
-    } else {
-        list[i].new = name;
-    }
-    // nothing set any more: the line goes
-    if list[i].new.is_none() && list[i].reply.is_none() {
-        list.remove(i);
     }
 }

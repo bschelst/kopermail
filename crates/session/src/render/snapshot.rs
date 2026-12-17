@@ -138,6 +138,14 @@ pub(super) fn pictures_from_snapshot(snap: &Value, height: u32) -> Vec<PictureBo
     out
 }
 
+/// A font-weight that is drawn bold: 600 and up, or the word.
+pub(super) fn is_bold(weight: &str) -> bool {
+    match weight.trim() {
+        "bold" | "bolder" => true,
+        w => w.parse::<f32>().is_ok_and(|n| n >= 600.),
+    }
+}
+
 /// Is the first font of a font-family one where every letter is equally wide?
 pub(super) fn is_mono(family: &str) -> bool {
     let first = family.split(',').next().unwrap_or_default().to_ascii_lowercase();
@@ -161,14 +169,14 @@ pub(super) fn text_from_snapshot(snap: &Value, height: u32) -> Vec<TextBox> {
         .cloned()
         .unwrap_or_default();
     let styles = doc["layout"]["styles"].as_array().cloned().unwrap_or_default();
-    // the one style we ask is the font
-    let mono_at = |layout: usize| {
+    // the styles asked: font, weight, style. Each a index in the strings
+    let style_at = |layout: usize, k: usize| {
         styles
             .get(layout)
-            .and_then(|s| s.get(0))
+            .and_then(|s| s.get(k))
             .and_then(Value::as_u64)
             .and_then(|i| strings.get(i as usize))
-            .is_some_and(|f| is_mono(f))
+            .copied()
     };
     let tb = &doc["textBoxes"];
     let idx = tb["layoutIndex"].as_array().cloned().unwrap_or_default();
@@ -207,8 +215,17 @@ pub(super) fn text_from_snapshot(snap: &Value, height: u32) -> Vec<TextBox> {
         let f = |k: usize| b.get(k).and_then(Value::as_f64).unwrap_or(0.) as f32;
         let (x, y, w, h) = (f(0), f(1), f(2), f(3));
         if w > 0. && h > 0. && y < height as f32 {
-            let mono = li.as_u64().is_some_and(|l| mono_at(l as usize));
-            out.push(TextBox { x, y, w, h, text, mono });
+            let l = li.as_u64().map_or(usize::MAX, |l| l as usize);
+            out.push(TextBox {
+                x,
+                y,
+                w,
+                h,
+                text,
+                mono: style_at(l, 0).is_some_and(is_mono),
+                bold: style_at(l, 1).is_some_and(is_bold),
+                italic: style_at(l, 2).is_some_and(|s| s == "italic" || s == "oblique"),
+            });
             if out.len() >= MAX_TEXT_BOXES {
                 break;
             }

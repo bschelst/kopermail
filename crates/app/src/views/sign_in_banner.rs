@@ -77,6 +77,16 @@ pub(crate) fn waiting_list(
     out
 }
 
+/// The account waits for a person: its sign-in window is open, or it was open so long
+/// that the session gave up. In both cases only Sign in gets the mail going again.
+pub(crate) fn wants_sign_in(state: &SessionState) -> bool {
+    match state {
+        SessionState::NeedsSignIn => true,
+        SessionState::Failed(e) => session::sign_in_timed_out(e),
+        _ => false,
+    }
+}
+
 /// A click on Sign in for this account was less than OPENING ago.
 fn is_opening(clicked: Option<Instant>, now: Instant) -> bool {
     clicked.is_some_and(|t| now.saturating_duration_since(t) < OPENING)
@@ -85,7 +95,7 @@ fn is_opening(clicked: Option<Instant>, now: Instant) -> bool {
 impl Shell {
     /// every account that waits for a sign-in now, the open one first
     pub(crate) fn waiting_sign_ins(&self) -> Vec<Waiting> {
-        let active = matches!(self.session, SessionState::NeedsSignIn).then(|| {
+        let active = wants_sign_in(&self.session).then(|| {
             let (name, addr) = self.account.clone().unwrap_or_else(|| {
                 let addr = if self.active_id == crate::accounts::PRIMARY {
                     self.settings.general.account.clone().unwrap_or_default()
@@ -108,7 +118,7 @@ impl Shell {
         let others = self
             .others
             .iter()
-            .filter(|o| o.id != self.active_id && matches!(o.session, SessionState::NeedsSignIn))
+            .filter(|o| o.id != self.active_id && wants_sign_in(&o.session))
             .map(|o| Waiting {
                 id: o.id.clone(),
                 name: self.custom_label(&o.id).unwrap_or_else(|| o.name.clone()),
@@ -176,7 +186,16 @@ impl Shell {
         let max = chips_for(crate::ribbon::width());
         let more: Vec<&Waiting> = waiting.iter().skip(1).take(max).collect();
         let rest = waiting.len().saturating_sub(max + 1);
-        let hint = if more.is_empty() {
+        // the window was there for 10 minutes and nobody came (a night, a meeting): it is
+        // closed now, so dont send the user looking for it
+        let gave_up = self
+            .session_of(&first.id)
+            .is_some_and(|st| !matches!(st, SessionState::NeedsSignIn));
+        let hint = if more.is_empty() && gave_up {
+            div().child(
+                "The sign-in window waited too long and closed, no mail comes in for this account. Sign in opens it again.",
+            )
+        } else if more.is_empty() {
             div().child(
                 "Finish it in the browser window that opened. Its top bar names this account too.",
             )
@@ -311,6 +330,18 @@ mod tests {
         assert_eq!(chips_for(800.), 1);
         assert_eq!(chip_name(" ", "a@example.com"), "a@example.com");
         assert_eq!(chip_name("Desk", "a@example.com"), "Desk");
+    }
+
+    #[test]
+    fn a_sign_in_that_gave_up_still_waits_for_the_user() {
+        assert!(wants_sign_in(&SessionState::NeedsSignIn));
+        assert!(wants_sign_in(&SessionState::Failed(
+            "sign-in not finished within 10 minutes".into()
+        )));
+        // a other stop is no sign-in matter, the status shows that one
+        assert!(!wants_sign_in(&SessionState::Failed("browser not found".into())));
+        assert!(!wants_sign_in(&SessionState::Idle));
+        assert!(!wants_sign_in(&SessionState::Starting));
     }
 
     #[test]

@@ -455,6 +455,24 @@ pub async fn set_important(
     patch(api, route, list, task, body).await
 }
 
+/// The due day of a task, None takes it away.
+pub async fn set_due(
+    api: &impl MailApi,
+    route: Route,
+    list: &str,
+    task: &str,
+    due: Option<NaiveDate>,
+) -> Result<()> {
+    let day = due.map(|d| format!("{}T00:00:00", d.format("%Y-%m-%d")));
+    let body = match (route, day) {
+        (Route::Graph, Some(d)) => json!({ "dueDateTime": { "dateTime": d, "timeZone": "UTC" } }),
+        (Route::Graph, None) => json!({ "dueDateTime": null }),
+        (Route::Outlook, Some(d)) => json!({ "DueDateTime": { "DateTime": d, "TimeZone": "UTC" } }),
+        (Route::Outlook, None) => json!({ "DueDateTime": null }),
+    };
+    patch(api, route, list, task, body).await
+}
+
 pub async fn delete(api: &impl MailApi, route: Route, list: &str, task: &str) -> Result<()> {
     let path = task_path(route, list, task)?;
     api.request(req(Method::Delete, path, None))
@@ -620,5 +638,23 @@ mod tests {
         assert_eq!(calls[1].body.clone().unwrap()["importance"], "normal");
         assert_eq!(calls[2].method, Method::Delete);
         assert!(calls[2].path.ends_with("/lists/L/tasks/T"));
+    }
+
+    #[test]
+    fn due_day_is_set_and_taken_away() {
+        let api = Routes::new(vec![
+            ("https://graph.microsoft.com/", Ok(json!({}))),
+            ("/api/beta/me/", Ok(json!({}))),
+        ]);
+        let day = NaiveDate::from_ymd_opt(2026, 12, 24);
+        block_on(set_due(&api, Route::Graph, "L", "T", day)).unwrap();
+        block_on(set_due(&api, Route::Graph, "L", "T", None)).unwrap();
+        block_on(set_due(&api, Route::Outlook, "L", "T", day)).unwrap();
+        let calls = api.calls.lock().unwrap();
+        let b = |i: usize| calls[i].body.clone().unwrap();
+        assert_eq!(calls[0].method, Method::Patch);
+        assert_eq!(b(0)["dueDateTime"]["dateTime"], "2026-12-24T00:00:00");
+        assert!(b(1)["dueDateTime"].is_null());
+        assert_eq!(b(2)["DueDateTime"]["DateTime"], "2026-12-24T00:00:00");
     }
 }

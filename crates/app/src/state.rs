@@ -152,6 +152,8 @@ pub struct Shell {
     /// also after a switch back to it (A, B, A)
     pub(crate) account_gen: u64,
     pub messages: Vec<MessageSummary>,
+    /// All inboxes: the same mail in two accounts, searched once per list
+    pub(crate) twins: std::cell::RefCell<crate::twins::Cache>,
     pub selected_message: Option<String>,
     /// full text of the selected message, None while loading or not opened yet
     pub body: Option<MessageBody>,

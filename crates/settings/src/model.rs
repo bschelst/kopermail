@@ -387,6 +387,85 @@ impl Mail {
         self.signature(name.as_deref())
             .filter(|s| snippet_for(&s.accounts, account))
     }
+
+    /// Is this signature the one new mail (or replies) start with? A signature for a few
+    /// accounts counts per account, so two of those can be on at the same time.
+    pub fn signature_is_default(&self, name: &str, reply: bool) -> bool {
+        let Some(sig) = self.signature(Some(name)) else {
+            return false;
+        };
+        if sig.accounts.is_empty() {
+            let general = if reply {
+                &self.signature_reply
+            } else {
+                &self.signature_new
+            };
+            return general.as_deref() == Some(name);
+        }
+        sig.accounts.iter().all(|a| {
+            self.default_signature(a, reply)
+                .is_some_and(|s| s.name == name)
+        })
+    }
+
+    /// Switch a signature on or off for new mail (or replies). One for all accounts sets
+    /// the general choice, one for some accounts sets the choice of those accounts only.
+    pub fn set_signature_default(&mut self, name: &str, reply: bool, on: bool) {
+        let Some(accounts) = self.signature(Some(name)).map(|s| s.accounts.clone()) else {
+            return;
+        };
+        let general = if reply {
+            &mut self.signature_reply
+        } else {
+            &mut self.signature_new
+        };
+        if accounts.is_empty() {
+            *general = on.then(|| name.to_owned());
+            return;
+        }
+        // off: the general one goes too when it was this one, else it stays on
+        if !on && general.as_deref() == Some(name) {
+            *general = None;
+        }
+        for account in accounts {
+            let own = self
+                .signature_defaults
+                .iter()
+                .find(|d| d.account == account)
+                .and_then(|d| if reply { d.reply.clone() } else { d.new.clone() });
+            if on {
+                self.set_account_signature(account, reply, Some(name.to_owned()));
+            } else if own.as_deref() == Some(name) {
+                self.set_account_signature(account, reply, None);
+            }
+        }
+    }
+
+    /// Set (or clear with None) the signature of one account for new mail or replies.
+    pub fn set_account_signature(&mut self, account: String, reply: bool, name: Option<String>) {
+        let list = &mut self.signature_defaults;
+        let i = match list.iter().position(|d| d.account == account) {
+            Some(i) => i,
+            // sanitized() keeps 32, more would be gone again after a reload
+            None if list.len() >= 32 || name.is_none() => return,
+            None => {
+                list.push(SignatureDefault {
+                    account,
+                    ..Default::default()
+                });
+                list.len() - 1
+            }
+        };
+        if reply {
+            list[i].reply = name;
+        } else {
+            list[i].new = name;
+        }
+        // nothing set anymore, the line goes
+        if list[i].new.is_none() && list[i].reply.is_none() {
+            list.remove(i);
+        }
+    }
 }
 
 /// Where a Teams meeting opens. A program that is not there gives the browser.

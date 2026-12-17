@@ -441,6 +441,11 @@ impl DatePickerState {
         }
     }
 
+    /// Open the popup from code, for a picker that shows up after a menu choice.
+    pub fn open_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_open(true, window, cx);
+    }
+
     fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !open {
             self.focus_back_if_need(window, cx);

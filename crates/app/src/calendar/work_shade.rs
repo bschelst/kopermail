@@ -26,10 +26,39 @@ pub(crate) fn off_hours(g: &General, day: NaiveDate) -> Vec<(u16, u16)> {
         .collect()
 }
 
+/// The parts of `day` inside working hours, what off_hours leaves over.
+pub(crate) fn work_hours(g: &General, day: NaiveDate) -> Vec<(u16, u16)> {
+    let mut parts = Vec::new();
+    let mut at = 0;
+    for (a, b) in off_hours(g, day) {
+        if a > at {
+            parts.push((at, a));
+        }
+        at = b;
+    }
+    if at < DAY_MINUTES {
+        parts.push((at, DAY_MINUTES));
+    }
+    parts
+}
+
+/// Which hours get a layer and its colour. Light: the hours outside work a bit grey.
+/// Dark: the grid is almost black, a darker layer was not to see. There the work hours
+/// get a bit lighter, like outlook does it in dark
+fn shade_of(p: &Palette) -> (bool, gpui::Hsla) {
+    if p.bg.l < 0.5 {
+        (true, gpui::hsla(0., 0., 1., 0.06))
+    } else {
+        (false, p.muted.opacity(0.08))
+    }
+}
+
 impl Shell {
     pub(super) fn cal_off_hours(&self, day: NaiveDate, p: &Palette) -> Vec<Div> {
-        let shade = p.muted.opacity(0.08);
-        off_hours(&self.settings.general, day)
+        let (work, shade) = shade_of(p);
+        let g = &self.settings.general;
+        let parts = if work { work_hours(g, day) } else { off_hours(g, day) };
+        parts
             .into_iter()
             .map(|(a, b)| {
                 div()
@@ -47,6 +76,25 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dark_lights_the_work_hours_up() {
+        let light = Palette { bg: gpui::hsla(0., 0., 1., 1.), ..Palette::for_tests() };
+        let dark = Palette { bg: gpui::hsla(0., 0., 0.05, 1.), ..light };
+        assert_eq!(shade_of(&light), (false, light.muted.opacity(0.08)));
+        // on a almost black grid only a lighter layer shows
+        let (work, d) = shade_of(&dark);
+        assert!(work && d.l > 0.9 && d.a > 0.);
+    }
+
+    #[test]
+    fn work_hours_are_the_rest_of_the_day() {
+        let g = General::default();
+        assert_eq!(work_hours(&g, day(30)), vec![(540, 1020)]);
+        assert!(work_hours(&g, day(29)).is_empty());
+        let all = General { work_start: 0, work_end: DAY_MINUTES, ..General::default() };
+        assert_eq!(work_hours(&all, day(30)), vec![(0, DAY_MINUTES)]);
+    }
 
     fn day(d: u32) -> NaiveDate {
         // 30 nov 2026 is a monday

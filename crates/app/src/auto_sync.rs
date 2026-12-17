@@ -68,6 +68,11 @@ impl Shell {
         if self.demo || self.inbox_checks.contains(id) {
             return;
         }
+        // a session that waits for a sign-in answers nothing, the check only filled the
+        // log with a warning every minute (a whole night long once). The banner asks for it
+        if self.session_of(id).is_some_and(crate::views::sign_in_banner::wants_sign_in) {
+            return;
+        }
         let found = if id == self.active_id {
             (self.sync != SyncStatus::Running)
                 .then(|| self.handle.clone().zip(self.inbox_id.clone()))

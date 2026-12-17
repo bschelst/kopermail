@@ -73,6 +73,7 @@ impl Shell {
             files_open: false,
             pics: Default::default(),
             eml_inline: Vec::new(),
+            find: Default::default(),
         };
         let bounds = Bounds::centered(None, size(px(980.), px(820.)), cx);
         // our own title bar like the main window and the compose window

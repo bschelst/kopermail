@@ -208,7 +208,8 @@ impl Shell {
     /// first. The id of every row says which account it is from (row_owner.rs).
     pub fn all_inboxes(&mut self, limit: u32) -> Vec<MessageSummary> {
         use crate::state::oldest_first::rows_of;
-        let mut all: Vec<MessageSummary> = Vec::new();
+        // (account, mail): the account only for the order of mails of the same second
+        let mut all: Vec<(String, MessageSummary)> = Vec::new();
         let focus = self.list_focus();
         let oldest = self.oldest_on_top();
         let mut ends: Vec<Option<i64>> = Vec::new();
@@ -219,7 +220,7 @@ impl Shell {
         {
             ends.push(s.old_end(&inbox).ok().flatten());
             for m in rows_of(&s, &inbox, focus, limit, oldest) {
-                all.push(m);
+                all.push((self.active_id.clone(), m));
             }
         }
         for o in &self.others {
@@ -232,11 +233,12 @@ impl Shell {
             if let Ok(s) = o.store.lock() {
                 ends.push(s.old_end(&inbox).ok().flatten());
                 for m in rows_of(&s, &inbox, focus, limit, oldest) {
-                    all.push(crate::row_owner::row_of(&o.id, &self.active_id, m));
+                    all.push((o.id.clone(), crate::row_owner::row_of(&o.id, &self.active_id, m)));
                 }
             }
         }
-        all.sort_by_key(|m| std::cmp::Reverse(m.received));
+        sort_newest_first(&mut all);
+        let mut all: Vec<MessageSummary> = all.into_iter().map(|(_, m)| m).collect();
         if oldest {
             return crate::state::oldest_first::cut_oldest(all, &ends, limit as usize);
         }
@@ -280,4 +282,41 @@ impl Shell {
 /// Keyring name of the password of an imap account.
 pub(crate) fn imap_secret_name(id: &str) -> String {
     format!("imap-password:{id}")
+}
+
+/// Newest first, and mails of the same second always in the same order: by account,
+/// then by their own id. Before the open account came first, and a click on a mail of
+/// a other account made that account the open one, so its copy jumped to the top.
+fn sort_newest_first(all: &mut [(String, MessageSummary)]) {
+    all.sort_by(|(a_acc, a), (b_acc, b)| {
+        b.received
+            .cmp(&a.received)
+            .then_with(|| a_acc.cmp(b_acc))
+            .then_with(|| crate::row_owner::real_id(&a.id).cmp(crate::row_owner::real_id(&b.id)))
+    });
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+
+    fn row(account: &str, id: &str, at: i64) -> (String, MessageSummary) {
+        let m = MessageSummary { id: id.into(), received: at, ..MessageSummary::default() };
+        (account.into(), m)
+    }
+
+    fn order(rows: &[(String, MessageSummary)]) -> Vec<String> {
+        rows.iter().map(|(a, m)| format!("{a}/{}", m.id)).collect()
+    }
+
+    #[test]
+    fn the_same_second_keeps_its_order_whatever_account_is_open() {
+        // the open account comes first out of the merge, once a and once b
+        let mut a_open = vec![row("a", "1", 100), row("b", "9", 100), row("b", "8", 200)];
+        let mut b_open = vec![row("b", "9", 100), row("b", "8", 200), row("a", "1", 100)];
+        sort_newest_first(&mut a_open);
+        sort_newest_first(&mut b_open);
+        assert_eq!(order(&a_open), ["b/8", "a/1", "b/9"]);
+        assert_eq!(order(&a_open), order(&b_open));
+    }
 }

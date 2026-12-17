@@ -344,6 +344,8 @@ impl Builder {
                                 image: Some(cid),
                                 image_fx: attr(node, "data-kfx")
                                     .and_then(|v| crate::ImageFx::from_attr(&v)),
+                                // a logo in a link stays a link
+                                link: style.link.clone(),
                                 ..Style::default()
                             },
                         });

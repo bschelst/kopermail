@@ -350,6 +350,7 @@ impl Shell {
             checked: self.selection.contains(&m.id),
             drag_ids: self.drag_ids(&m.id),
             account: self.all_inboxes_tag(&m.id),
+            twin: self.twin_tip(&m.id),
             tint: self.rule_ink(m, p),
         };
         message_row(i, m, selected, (count, open), &dots, look, face, p, cx).into_any_element()

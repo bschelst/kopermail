@@ -361,6 +361,7 @@ mod tests {
             h: 12.,
             text: "abcdefghij".into(),
             mono: true,
+            ..TextBox::default()
         };
         let hits = box_hits(&[b], "cde");
         assert_eq!(hits, vec![(30., 5., 30., 12.)]);

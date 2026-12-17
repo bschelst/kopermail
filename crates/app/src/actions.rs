@@ -321,7 +321,9 @@ impl Shell {
         self.session_woken = Some(now);
         self.rt.spawn(async move {
             let path = "/api/beta/me/mailfolders/inbox?$select=Id";
-            if let Err(e) = h.click().get_json(path).await {
+            // not as a click: other reads wait for those, and nobody looks at this one. The
+            // bulk lane is nearly always free, so it goes out at once
+            if let Err(e) = h.bulk().get_json(path).await {
                 // nothing on screen waits for it, the click itself tells what is wrong
                 tracing::debug!("waking the session: {e:#}");
             }

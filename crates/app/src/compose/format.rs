@@ -78,7 +78,8 @@ pub(crate) fn snippet_doc(text: &str) -> Doc {
     if settings::is_exact_signature(text) {
         richtext::from_html(&super::sig_exact::placeholder_html(text))
     } else if text.trim_start().starts_with('<') {
-        richtext::from_html(text)
+        // its pictures as cid ones, the compose window adds them as inline attachments
+        richtext::from_html(&super::sig_exact::editable_html(text))
     } else {
         richtext::from_html(&mail::format::markdown_to_html(text))
     }

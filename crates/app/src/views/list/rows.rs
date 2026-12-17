@@ -24,6 +24,19 @@ fn account_tag(tag: &(SharedString, gpui::Hsla), p: &Palette) -> gpui::Div {
         )
 }
 
+/// The same mail is in a other account too: two papers, the accounts in the tooltip.
+fn twin_mark(i: usize, tip: &SharedString, p: &Palette) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(("twin-mark", i))
+        .flex_none()
+        .text_color(p.muted)
+        .child(IconName::Files)
+        .tooltip({
+            let tip = tip.clone();
+            move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+        })
+}
+
 /// An account without its own colour: always the same one of the palette for it,
 /// else all those accounts had the same grey dot.
 pub(super) fn fallback_account_color(account: &str) -> gpui::Hsla {
@@ -152,6 +165,7 @@ pub(super) fn message_row(
                             )
                         }),
                 )
+                .children(face.twin.as_ref().map(|t| twin_mark(i, t, p)))
                 .children(face.account.as_ref().map(|t| account_tag(t, p)))
                 .child(
                     div()
@@ -188,6 +202,7 @@ pub(super) fn message_row(
                             .flex_none()
                             .gap_2()
                             .items_center()
+                            .children(face.twin.as_ref().map(|t| twin_mark(i, t, p)))
                             .children(face.account.as_ref().map(|t| account_tag(t, p)))
                             .child(
                                 div()
@@ -637,6 +652,8 @@ pub(super) struct Face {
     pub(super) drag_ids: Rc<[String]>,
     /// All inboxes: the account the mail is from, its name and colour
     pub(super) account: Option<(SharedString, gpui::Hsla)>,
+    /// All inboxes: the same mail is in a other account too, "Also in: X"
+    pub(super) twin: Option<SharedString>,
     /// the colour of a colour rule that fits this mail
     pub(super) tint: Option<gpui::Hsla>,
 }

@@ -33,9 +33,35 @@ const KEEP_DRAWN: usize = 8;
 
 /// The content id the drawn picture of this signature text gets.
 pub(crate) fn cid_of(text: &str) -> String {
+    format!("{SIG_PREFIX}{}{CID_HOST}", key_of(text))
+}
+
+/// The same short key for the same text.
+fn key_of(text: &str) -> String {
     let hash = Sha256::digest(text.as_bytes());
-    let key: String = hash.iter().take(8).map(|b| format!("{b:02x}")).collect();
-    format!("{SIG_PREFIX}{key}{CID_HOST}")
+    hash.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// A picture of a normal (not exact) signature, see `editable_html`.
+fn is_pic_cid(id: &str) -> bool {
+    id.starts_with(PIC_PREFIX) && id.ends_with(CID_HOST)
+}
+
+/// A normal signature or template with data: pictures (a logo, an icon): those become
+/// cid ones, so the editor shows them as pictures you can still type around. Their
+/// attachments come from `editable_pics` of the same text.
+pub(crate) fn editable_html(text: &str) -> std::borrow::Cow<'_, str> {
+    if is_exact_signature(text) || !text.contains("src=\"data:") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    std::borrow::Cow::Owned(data_to_cids(text, &format!("e{}", key_of(text))).0)
+}
+
+fn editable_pics(text: &str) -> Vec<Attachment> {
+    if is_exact_signature(text) || !text.contains("src=\"data:") {
+        return Vec::new();
+    }
+    data_to_cids(text, &format!("e{}", key_of(text))).1
 }
 
 /// A content id of a drawn exact signature.
@@ -140,15 +166,23 @@ pub(crate) fn find<'a>(cid: &str, sigs: &'a [Signature]) -> Option<&'a Signature
 
 /// The cids of drawn signatures in a html body.
 fn sig_cids(body: &str) -> Vec<String> {
+    cids_with(body, "cid:km-sig-")
+        .into_iter()
+        .filter(|i| is_sig_cid(i))
+        .collect()
+}
+
+/// The cids in a html body that start with this (`cid:` included).
+fn cids_with(body: &str, start: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut rest = body;
-    while let Some(i) = rest.find("cid:km-sig-") {
+    while let Some(i) = rest.find(start) {
         let after = &rest[i + 4..];
         let end = after
             .find(|c: char| c == '"' || c == '\'' || c == '>' || c.is_whitespace())
             .unwrap_or(after.len());
         let id = &after[..end];
-        if is_sig_cid(id) && !out.iter().any(|o| o == id) {
+        if !out.iter().any(|o| o == id) {
             out.push(id.to_owned());
         }
         rest = &after[end..];
@@ -164,8 +198,20 @@ pub(crate) fn adopt<'a>(
     sigs: &[Signature],
 ) -> Vec<Attachment> {
     let mut added = Vec::new();
-    for id in ids.into_iter().filter(|i| is_sig_cid(i)) {
+    for id in ids.into_iter().filter(|i| is_sig_cid(i) || is_pic_cid(i)) {
         if atts.iter().any(|a| a.inline_id.as_deref() == Some(id)) {
+            continue;
+        }
+        // a picture of a normal signature: the logo or icon itself
+        if is_pic_cid(id) {
+            let pic = sigs
+                .iter()
+                .flat_map(|s| editable_pics(&s.text))
+                .find(|a| a.inline_id.as_deref() == Some(id));
+            if let Some(a) = pic {
+                atts.push(a.clone());
+                added.push(a);
+            }
             continue;
         }
         let Some(a) = find(id, sigs).and_then(|s| drawn(&s.text)) else {
@@ -179,7 +225,8 @@ pub(crate) fn adopt<'a>(
 
 /// `adopt` for a html body, before the editor is there.
 pub(crate) fn adopt_body(body: &str, atts: &mut Vec<Attachment>, sigs: &[Signature]) {
-    let ids = sig_cids(body);
+    let mut ids = sig_cids(body);
+    ids.extend(cids_with(body, "cid:km-sigpic-e").into_iter().filter(|i| is_pic_cid(i)));
     adopt(ids.iter().map(String::as_str), atts, sigs);
 }
 
@@ -298,7 +345,7 @@ impl super::ComposeView {
     /// an other From). Cheap when there are none.
     pub(super) fn adopt_signatures(&mut self, cx: &mut gpui::Context<Self>) {
         let ids = self.editor.read(cx).picture_ids();
-        if !ids.iter().any(|i| is_sig_cid(i)) {
+        if !ids.iter().any(|i| is_sig_cid(i) || is_pic_cid(i)) {
             return;
         }
         let added = adopt(ids.iter().map(String::as_str), &mut self.attachments, &self.signatures);
@@ -412,5 +459,38 @@ mod tests {
         // a <p> that closes as a div is not taken as the paragraph around it
         let body = "<p><img src=\"cid:x\"></div>";
         assert_eq!(img_span(body, "x"), Some(3..20));
+    }
+
+    #[test]
+    fn a_normal_signature_keeps_its_pictures_as_pictures() {
+        let text = format!(
+            "<p><a href=\"https://x.example/\"><img src=\"data:image/png;base64,{DOT}\"></a></p><p>Bart</p>"
+        );
+        let html = editable_html(&text);
+        assert!(!html.contains("data:"), "{html}");
+        let cid = cids_with(&html, "cid:km-sigpic-e").pop().expect("a cid");
+        assert!(is_pic_cid(&cid));
+        // the same text gives the same cid, the picture is found again
+        assert_eq!(editable_html(&text), html);
+        let sigs = vec![Signature {
+            name: "S".into(),
+            text: text.clone(),
+            accounts: Vec::new(),
+        }];
+        let mut atts = Vec::new();
+        adopt_body(&html, &mut atts, &sigs);
+        assert_eq!(atts.len(), 1);
+        assert_eq!(atts[0].inline_id.as_deref(), Some(cid.as_str()));
+        assert_eq!(atts[0].content_type, "image/png");
+        // twice does not add it twice
+        adopt_body(&html, &mut atts, &sigs);
+        assert_eq!(atts.len(), 1);
+        // the logo in a link stays a link in the editor
+        let doc = richtext::from_html(&html);
+        let run = doc.blocks.iter().flat_map(|b| &b.runs).find(|r| r.style.image.is_some());
+        assert_eq!(run.and_then(|r| r.style.link.as_deref()), Some("https://x.example/"));
+        // an exact one is left alone
+        let exact = format!("{EXACT_SIGNATURE_MARK}{text}");
+        assert_eq!(editable_html(&exact), exact);
     }
 }
