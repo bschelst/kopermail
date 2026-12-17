@@ -4,6 +4,8 @@ description = "Runs the kopermail session browser for a kopermail on a other mac
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+# the windows self-update finds the releases with it (CARGO_PKG_REPOSITORY), it was empty
+repository.workspace = true
 publish.workspace = true
 
 [[bin]]

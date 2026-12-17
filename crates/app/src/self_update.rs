@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Updates that install them self, only for a copy from the windows installer: the
-//! new package comes from the GitHub releases (Velopack checks its sha256), and goes
+//! new package comes from the GitHub releases (signed by us, outlook_core::update_sig,
+//! and Velopack checks its sha256), and goes
 //! in when Kopermail closes, or with Restart now. Not at a start: there is no one
 //! instance lock, a second start would update under a running copy. Every other copy
 //! (linux, mac, the zip) is "not installed" here and keeps the link to the release page.
@@ -37,7 +38,12 @@ mod imp {
     pub fn download_newest() -> Result<Option<String>, String> {
         let um = manager().ok_or("this copy is not installed with the installer")?;
         match um.check_for_updates().map_err(|e| e.to_string())? {
-            UpdateCheck::UpdateAvailable(info) => {
+            UpdateCheck::UpdateAvailable(found) => {
+                // only a update signed by us, the feed alone can be changed
+                let info = outlook_core::update_sig::signed_update(
+                    env!("CARGO_PKG_REPOSITORY"),
+                    &found,
+                )?;
                 um.download_updates(&info, None).map_err(|e| e.to_string())?;
                 Ok(Some(info.TargetFullRelease.Version.clone()))
             }

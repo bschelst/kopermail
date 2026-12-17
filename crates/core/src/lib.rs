@@ -12,6 +12,7 @@ pub mod search_query;
 pub mod sender_auth;
 pub mod start_command;
 pub mod text;
+pub mod update_sig;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Folder {

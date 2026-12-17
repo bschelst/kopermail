@@ -15,6 +15,9 @@ use crate::cdp::Cdp;
 /// the page cuts the body here, a mail list page is far below this. A meeting with
 /// pictures in its html went over 8 MiB. The cdp pipe takes 96 MiB and json escapes it
 /// twice on the way, quotes can make it 4 times bigger: 16 stays under it
+/// The memory it can take stays limited: the queue of a session (browser.rs, the
+/// slots) lets only a few requests out at once, so not more than a few of those bodies
+/// are in memory per account.
 pub const MAX_BODY_CHARS: usize = 16 * 1024 * 1024;
 /// a big folder through the company proxy can be slow, the page aborts first
 const PAGE_ABORT_MS: u64 = 75_000;

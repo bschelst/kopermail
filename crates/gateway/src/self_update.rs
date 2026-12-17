@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A gateway from the windows installer updates it self: once a day while it serves it
-//! asks the GitHub releases for a newer version and downloads it (Velopack checks its
-//! sha256). It goes in at the next start, with the same arguments; a running gateway
+//! asks the GitHub releases for a newer version and downloads it, only when it is
+//! signed by us (outlook_core::update_sig, Velopack checks then its sha256). It goes
+//! in at the next start, with the same arguments; a running gateway
 //! is never stopped for it. Every other copy (zip, linux, mac) does nothing here.
 //! Off with `updates = false` in the config.
 
@@ -39,7 +40,12 @@ pub fn start() {
                     .ok_or_else(|| "not installed any more".to_owned())
                     .and_then(
                         |um| match um.check_for_updates().map_err(|e| e.to_string())? {
-                            UpdateCheck::UpdateAvailable(info) => {
+                            UpdateCheck::UpdateAvailable(found) => {
+                                // only signed by us, the feed alone can be changed
+                                let info = outlook_core::update_sig::signed_update(
+                                    env!("CARGO_PKG_REPOSITORY"),
+                                    &found,
+                                )?;
                                 um.download_updates(&info, None)
                                     .map_err(|e| e.to_string())?;
                                 Ok(Some(info.TargetFullRelease.Version.clone()))
