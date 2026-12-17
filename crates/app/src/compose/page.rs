@@ -125,6 +125,18 @@ impl ComposeView {
             .child(crate::views::drag_scroll::follower(self, cx))
             .text_color(p.text)
             .group(DROP_GROUP)
+            // ctrl+f (cmd+f on a mac): find in the mail, esc closes it again
+            .capture_key_down(cx.listener(|v, ev: &gpui::KeyDownEvent, window, cx| {
+                let m = &ev.keystroke.modifiers;
+                let key = ev.keystroke.key.as_str();
+                if key == "f" && m.secondary() && !m.alt && !m.shift {
+                    cx.stop_propagation();
+                    v.open_find(window, cx);
+                } else if key == "escape" && v.find_typing(window, cx) {
+                    cx.stop_propagation();
+                    v.close_find(window, cx);
+                }
+            }))
             // files dragged from the file manager become attachments
             .on_drop(cx.listener(|v, paths: &gpui::ExternalPaths, _, cx| {
                 v.add_files(paths.paths().to_vec(), cx);
@@ -164,6 +176,7 @@ impl ComposeView {
                         d.child(self.table_row(&p, cx))
                     })
                     .when(self.show_link_input, |d| d.child(self.link_row(&p, cx)))
+                    .children(self.find_bar(&p, cx))
                     .when(has_files, |d| d.child(self.files_row(&p, cx))),
             )
             .children(

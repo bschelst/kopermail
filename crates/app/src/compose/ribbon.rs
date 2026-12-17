@@ -675,6 +675,17 @@ impl ComposeView {
         row.children(quick)
             .children(from)
             .child(div().flex_1())
+            .child(
+                ribbon::button("compose-find", IconName::Search, "Find")
+                    .tooltip("Find in this mail (Ctrl+F)")
+                    .on_click(cx.listener(|v, _, window, cx| {
+                        if v.find.open {
+                            v.close_find(window, cx)
+                        } else {
+                            v.open_find(window, cx)
+                        }
+                    })),
+            )
             .when(self.ai_on(cx), |r| {
                 r.child(
                     ribbon::button("compose-ai", IconName::Sparkles, "AI")

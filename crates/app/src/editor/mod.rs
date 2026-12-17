@@ -7,6 +7,7 @@
 //! a richtext::Doc, this part does the editing, the keys, the mouse and the ime.
 
 mod keys;
+mod find;
 mod baking;
 mod mouse;
 mod input;

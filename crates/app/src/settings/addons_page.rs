@@ -579,8 +579,11 @@ impl Shell {
                     .flex_1()
                     .child(details(&t.name, Some(&t.author), about, p))
                     .child(
+                        // three chips do not fit the card next to each other: they wrap,
+                        // in stead of running over the right edge
                         h_flex()
-                            .gap_2()
+                            .flex_wrap()
+                            .gap_1p5()
                             .child(kind_chip(p))
                             .child(chip("From Kopermail", p))
                             .when(have, |d| d.child(chip("Installed", p))),

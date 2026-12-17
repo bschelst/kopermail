@@ -48,6 +48,7 @@ mod draft_reply;
 mod draw;
 mod draw_pens;
 mod files;
+mod find;
 mod focus_field;
 mod format;
 mod from_part;
@@ -223,6 +224,8 @@ pub struct ComposeView {
     uploads: uploads::Uploads,
     /// the text page: scroll along a drag, the link under the mouse
     page: page_scroll::PageScroll,
+    /// find in the text, see find.rs
+    find: find::ComposeFind,
     emoji_group: emojis::Group,
     /// the picker lines for the search, group and recent ones they were made for
     emoji_lines: Option<(emoji_part::PickKey, std::rc::Rc<Vec<emoji_part::PickLine>>)>,

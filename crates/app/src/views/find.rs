@@ -24,7 +24,7 @@ use crate::state::Shell;
 use crate::theme::Palette;
 
 /// hits counted at most, a find on "e" in a newsletter stays cheap
-const MAX_HITS: usize = 500;
+pub(crate) const MAX_HITS: usize = 500;
 
 #[derive(Default)]
 pub(crate) struct FindState {

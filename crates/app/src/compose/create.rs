@@ -336,6 +336,7 @@ impl ComposeView {
             focus_memo: Default::default(),
             uploads: Default::default(),
             page: Default::default(),
+            find: Default::default(),
             emoji_group: emojis::Group::SmileysAndEmotion,
             emoji_lines: None,
             emoji_scroll: gpui::UniformListScrollHandle::new(),

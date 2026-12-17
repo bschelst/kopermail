@@ -86,12 +86,43 @@ pub async fn fetch_body(api: &impl MailApi, id: &str) -> Result<MessageBody> {
                 prefer: Some(TEXT_BODY.into()),
                 ..req(Method::Get, path, None)
             };
-            api.request(text).await?
+            match api.request(text).await {
+                Ok(v) => v,
+                // still too big: the start of the mail with a word why, no error
+                Err(e) if format!("{e:#}").contains("not json") => {
+                    tracing::warn!("message body too big also as text, showing the preview");
+                    let short = format!(
+                        "{}?$select=BodyPreview,ToRecipients,CcRecipients,BccRecipients,From",
+                        message_path(id)
+                    );
+                    api.request(req(Method::Get, short, None))
+                        .await?
+                        .map(with_preview_body)
+                }
+                Err(e) => return Err(e),
+            }
         }
         Err(e) => return Err(e),
     }
     .context("the message came back empty")?;
     Ok(parse_body(&value, id))
+}
+
+/// A mail too big to open: its preview as the body, with what to do.
+fn with_preview_body(mut v: Value) -> Value {
+    let preview = v
+        .get("BodyPreview")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let text = format!(
+        "{preview}\n\n[This mail is too big to show here, only its start is shown. \
+         Open it in Outlook on the web to see all of it.]"
+    );
+    if let Some(o) = v.as_object_mut() {
+        o.insert("Body".into(), json!({ "ContentType": "Text", "Content": text }));
+    }
+    v
 }
 
 /// outlook gives the body as plain text with this header
@@ -388,6 +419,15 @@ pub(crate) mod tests {
         assert_eq!(body.html.as_deref(), Some("<p>hello</p>"));
         assert_eq!(body.from, "Ann <ann@x.com>");
         assert!(api.calls.lock().unwrap()[0].prefer.is_none());
+    }
+
+    #[test]
+    fn a_too_big_mail_shows_its_preview() {
+        let v = with_preview_body(json!({"BodyPreview": "Join with link below"}));
+        let body = parse_body(&v, "m");
+        assert!(body.text.starts_with("Join with link below"));
+        assert!(body.text.contains("too big"));
+        assert!(body.html.is_none());
     }
 
     #[test]

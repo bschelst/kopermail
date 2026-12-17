@@ -118,7 +118,9 @@ impl MailWindow {
         let offset = self.sel.scroll.offset();
         let y = origin.y + px(hit.1);
         let want = view.origin.y + view.size.height / 3.;
-        let next = (offset.y - (y - want)).min(px(0.));
+        // set_offset clamps nothing: not past the end of the mail
+        let max = self.sel.scroll.max_offset().y;
+        let next = (offset.y - (y - want)).min(px(0.)).max(-max);
         self.sel.scroll.set_offset(gpui::point(offset.x, next));
     }
 
