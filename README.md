@@ -132,7 +132,7 @@ step by step.
 | Archives | Open Outlook `.pst` files, export to `.mbox`, import and backup | [Archives](https://www.kopermail.com/guide/archives) |
 | Gateway | Run the session on a company PC or an Android phone when your company only trusts its own devices | [Gateway](https://www.kopermail.com/guide/gateway) |
 | Terminal | `kopermail-tui`: mail, calendar, contacts and To Do with the keyboard | [Terminal](https://www.kopermail.com/guide/terminal) |
-| Settings | Themes and add-ons, notifications, shortcuts, AI through a tool you pick, a local MCP server | [Settings](https://www.kopermail.com/guide/settings) |
+| Settings | Themes and add-ons, notifications, shortcuts, translation with DeepL or LibreTranslate, AI through a tool you pick, a local MCP server | [Settings](https://www.kopermail.com/guide/settings) |
 
 ## Privacy and security
 
@@ -143,8 +143,10 @@ step by step.
   tracking in links can be removed, misleading links and look-alike senders get a warning.
 - Kopermail talks to the browser over a pipe, not a network port, so no other program can attach.
 - An optional PIN or pattern locks the window.
+- On Windows an update only goes in when it carries our signature.
 
-The details are in the [security guide](https://www.kopermail.com/guide/security).
+The details are in the [security guide](https://www.kopermail.com/guide/security). Found a
+security problem? Report it privately, see [SECURITY.md](SECURITY.md).
 
 ## Install
 
