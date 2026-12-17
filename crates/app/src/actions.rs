@@ -33,10 +33,25 @@ impl Shell {
         Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
         T: Send + 'static,
     {
+        self.server_of(self.handle.clone(), what, make, then, cx);
+    }
+
+    /// Same as `server`, for the session of some account, None when that is not signed in.
+    pub(crate) fn server_of<T, Fut>(
+        &mut self,
+        handle: Option<SessionHandle>,
+        what: &'static str,
+        make: impl FnOnce(SessionHandle) -> Fut,
+        then: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) where
+        Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
+        T: Send + 'static,
+    {
         if self.demo {
             return;
         }
-        let Some(handle) = self.handle.clone() else {
+        let Some(handle) = handle else {
             self.notice = Some(format!("{what}: sign in first, the change is only local"));
             return;
         };
@@ -78,7 +93,7 @@ impl Shell {
         self.server_via_or(handle, what, make, then, |_, _| {}, cx);
     }
 
-    fn server_via_or<T, Fut>(
+    pub(crate) fn server_via_or<T, Fut>(
         &mut self,
         handle: SessionHandle,
         what: &'static str,

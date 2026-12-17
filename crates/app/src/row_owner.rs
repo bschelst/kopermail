@@ -72,6 +72,8 @@ pub(crate) fn changes_for(targets: &[Target], op: &PendingOp) -> Vec<(String, Ch
         .collect()
 }
 
+pub(crate) const ACCOUNT_GONE: &str = "The account of this mail is not in Kopermail anymore";
+
 impl Shell {
     /// The account of a row, the open one for a plain id.
     pub(crate) fn account_of_mail(&self, row: &str) -> String {
@@ -123,8 +125,6 @@ impl Shell {
         self.thumbs.forget();
         self.invites.clear();
         self.receipts_done.clear();
-        // "saved already" of a other mail would open the wrong file
-        self.saved_files.clear();
         self.mail_view.forget_unfolded();
         self.forget_drawn();
     }
@@ -155,9 +155,19 @@ impl Shell {
         self.switch_account(account, cx);
         let there = self.active_id == account;
         if !there {
-            self.notice = Some("The account of this mail is not in Kopermail anymore".into());
+            self.notice = Some(ACCOUNT_GONE.into());
         }
         there
+    }
+
+    /// Store and session for the files of a mail. The main window stays where it is, only
+    /// the account of the mail is asked. Files that come not from a server (.eml, .pst, a
+    /// mail being written) work with any account.
+    pub(crate) fn file_parts(&self, account: &str, mid: &str) -> Option<crate::offline::AccountParts> {
+        let local = crate::eml_open::is_eml(mid)
+            || mid.starts_with(pstmail::FOLDER_PREFIX)
+            || crate::compose::att_open::is_held(mid);
+        self.account_parts(if local { &self.active_id } else { account })
     }
 }
 

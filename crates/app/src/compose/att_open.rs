@@ -33,6 +33,11 @@ pub(crate) struct HeldFiles {
     list: Vec<(String, Arc<Vec<u8>>)>,
 }
 
+/// Is this the id of a file that is kept here, and not of a mail.
+pub(crate) fn is_held(mid: &str) -> bool {
+    mid.starts_with(PREFIX)
+}
+
 impl HeldFiles {
     /// keep the bytes, the id they are found with comes back
     fn hold(&mut self, bytes: Arc<Vec<u8>>) -> String {
@@ -47,7 +52,7 @@ impl HeldFiles {
 
     /// None: no file of a mail being written. An error: it was, but it is gone.
     pub(crate) fn get(&self, mid: &str) -> Option<Result<Vec<u8>, String>> {
-        mid.starts_with(PREFIX).then(|| {
+        is_held(mid).then(|| {
             self.list
                 .iter()
                 .find(|(id, _)| id == mid)
@@ -154,19 +159,19 @@ impl ComposeView {
         let shell = self.shell.clone();
         if crate::picviewer::is_picture_name(&info.name) {
             let pic = ViewerPic { name: info.name, source: PicSource::Bytes(bytes) };
-            let v = cx.new(|cx| PictureViewer::new(vec![pic], 0, shell, cx));
+            let v = cx.new(|cx| PictureViewer::new(vec![pic], 0, String::new(), shell, cx));
             let f = v.read(cx).focus_handle().clone();
             window.defer(cx, move |window, cx| window.focus(&f, cx));
             self.viewers.picture = Some(v);
         } else {
             let Ok(mid) = shell.update(cx, |s, _| s.held_files.hold(bytes)) else { return };
             if crate::docviewer::can_preview(&info) {
-                let v = DocViewer::open(mid, info, shell, cx);
+                let v = DocViewer::open(mid, info, String::new(), shell, cx);
                 let f = v.read(cx).focus_handle().clone();
                 window.defer(cx, move |window, cx| window.focus(&f, cx));
                 self.viewers.doc = Some(v);
             } else {
-                let _ = shell.update(cx, |s, cx| s.open_attachment_of(mid, info, cx));
+                let _ = shell.update(cx, |s, cx| s.open_attachment_of("", mid, info, cx));
             }
         }
         cx.notify();

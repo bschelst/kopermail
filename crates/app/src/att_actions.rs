@@ -44,9 +44,10 @@ pub(crate) fn picture_row(
 }
 
 impl Shell {
-    /// The bytes of an attachment, `done` gets them or why not.
+    /// The bytes of an attachment of a mail of `account`, `done` gets them or why not.
     pub(crate) fn attachment_bytes(
         &mut self,
+        account: &str,
         mid: String,
         info: AttachmentInfo,
         cx: &mut Context<Self>,
@@ -56,7 +57,11 @@ impl Shell {
             cx.defer(move |cx| done(r, cx));
             return;
         }
-        if let Some(b) = mail::offline::cached_file(&self.store, &mid, &info.id) {
+        let Some((store, handle)) = self.file_parts(account, &mid) else {
+            cx.defer(|cx| done(Err(crate::row_owner::ACCOUNT_GONE.into()), cx));
+            return;
+        };
+        if let Some(b) = mail::offline::cached_file(&store, &mid, &info.id) {
             cx.defer(move |cx| done(Ok(b), cx));
             return;
         }
@@ -70,7 +75,7 @@ impl Shell {
             cx.defer(move |cx| done(r, cx));
             return;
         }
-        let Some(h) = self.handle.clone().filter(|_| !self.demo) else {
+        let Some(h) = handle.filter(|_| !self.demo) else {
             cx.defer(|cx| done(Err("Sign in first, the file is not on this computer".into()), cx));
             return;
         };
@@ -112,10 +117,10 @@ impl Shell {
     }
 
     /// "Save as...": fetch, then ask where.
-    pub(crate) fn save_attachment_as(&mut self, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
+    pub(crate) fn save_attachment_as(&mut self, account: &str, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
         let me = cx.entity().downgrade();
         let name = info.name.clone();
-        self.attachment_bytes(mid, info, cx, move |r, cx| {
+        self.attachment_bytes(account, mid, info, cx, move |r, cx| {
             let _ = me.update(cx, |s, cx| match r {
                 Ok(b) => s.save_bytes_as(name, b, cx),
                 Err(e) => {
@@ -127,7 +132,7 @@ impl Shell {
     }
 
     /// "Save all attachments...": one folder for all files of the mail.
-    pub(crate) fn save_all_attachments(&mut self, mid: String, list: Vec<AttachmentInfo>, cx: &mut Context<Self>) {
+    pub(crate) fn save_all_attachments(&mut self, account: String, mid: String, list: Vec<AttachmentInfo>, cx: &mut Context<Self>) {
         let list: Vec<AttachmentInfo> = list.into_iter().filter(has_bytes).collect();
         if list.is_empty() {
             self.notice = Some("No files to save".into());
@@ -151,7 +156,7 @@ impl Shell {
                 for info in list {
                     let (me, dir) = (cx.entity().downgrade(), dir.clone());
                     let name = info.name.clone();
-                    s.attachment_bytes(mid.clone(), info, cx, move |r, cx| {
+                    s.attachment_bytes(&account, mid.clone(), info, cx, move |r, cx| {
                         let out = r.and_then(|b| {
                             mail::attachments::save_to(&dir, &name, &b).map_err(|e| format!("{e:#}"))
                         });
@@ -171,10 +176,10 @@ impl Shell {
     }
 
     /// Copy: a picture as picture, another file as its path in the cache.
-    pub(crate) fn copy_attachment(&mut self, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
+    pub(crate) fn copy_attachment(&mut self, account: &str, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
         let me = cx.entity().downgrade();
         let name = info.name.clone();
-        self.attachment_bytes(mid, info, cx, move |r, cx| {
+        self.attachment_bytes(account, mid, info, cx, move |r, cx| {
             let _ = me.update(cx, |s, cx| {
                 let b = match r {
                     Ok(b) => b,
@@ -202,7 +207,7 @@ impl Shell {
     }
 
     /// Quick print: to the printer with lp, without a question. No lp: it opens.
-    pub(crate) fn quick_print_attachment(&mut self, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
+    pub(crate) fn quick_print_attachment(&mut self, account: &str, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
         if crate::mail_ops::is_risky_file(&info.name) {
             self.notice = Some(format!("{} can run code: save it and check it first", info.name));
             cx.notify();
@@ -210,7 +215,7 @@ impl Shell {
         }
         let me = cx.entity().downgrade();
         let name = info.name.clone();
-        self.attachment_bytes(mid, info, cx, move |r, cx| {
+        self.attachment_bytes(account, mid, info, cx, move |r, cx| {
             let path = r.and_then(|b| {
                 cache_dir()
                     .and_then(|d| mail::attachments::save_to(&d, &name, &b))
@@ -264,7 +269,8 @@ impl Shell {
         } else if crate::docviewer::can_preview(&info) {
             self.open_doc_viewer(mid, info, window, cx);
         } else {
-            self.open_attachment_of(mid, info, cx);
+            let account = self.active_id.clone();
+            self.open_attachment_of(&account, mid, info, cx);
         }
     }
 }

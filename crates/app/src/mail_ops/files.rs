@@ -6,19 +6,21 @@
 
 use super::*;
 
-/// The key of one attachment of one mail in the saved list.
-pub(crate) fn saved_key(message_id: &str, attachment_id: &str) -> String {
-    format!("{message_id}:{attachment_id}")
+/// The key of one attachment of one mail in the saved list. With the account in it: two
+/// accounts can have the same mail id, and a save can be ready after a switch.
+pub(crate) fn saved_key(account: &str, message_id: &str, attachment_id: &str) -> String {
+    format!("{account}\u{1f}{message_id}:{attachment_id}")
 }
 
 /// The Save button of an attachment, it shows what happened: saving, then saved with
 /// a click that opens the file.
 pub(crate) fn save_state(
     shell: &Shell,
+    account: &str,
     message_id: &str,
     attachment_id: &str,
 ) -> (Option<PathBuf>, bool) {
-    let key = saved_key(message_id, attachment_id);
+    let key = saved_key(account, message_id, attachment_id);
     (
         shell.saved_files.get(&key).cloned(),
         shell.saving_files.contains(&key),
@@ -39,6 +41,7 @@ impl Shell {
     /// Save an attachment of any message, a mail window uses this for its own mail.
     pub fn save_attachment_of(
         &mut self,
+        account: &str,
         mid: String,
         info: AttachmentInfo,
         cx: &mut Context<Self>,
@@ -51,17 +54,27 @@ impl Shell {
             self.eml_attachment(mid, info, false, cx);
             return;
         }
+        let Some((store, handle)) = self.file_parts(account, &mid) else {
+            return self.file_not_ours(cx);
+        };
         let dir = self.download_dir();
         let name = info.name.clone();
-        let key = saved_key(&mid, &info.id);
+        let key = saved_key(account, &mid, &info.id);
         self.saving_files.insert(key.clone());
         self.notice = Some(format!("Saving {name}..."));
         cx.notify();
-        if let Some(bytes) = mail::offline::cached_file(&self.store, &mid, &info.id) {
+        if let Some(bytes) = mail::offline::cached_file(&store, &mid, &info.id) {
             self.save_kept(dir, info.name.clone(), bytes, Some(key), cx);
             return;
         }
-        self.server(
+        let Some(handle) = handle.filter(|_| !self.demo) else {
+            self.saving_files.remove(&key);
+            self.notice = Some(format!("Could not save {name}: sign in to the account of this mail first"));
+            return;
+        };
+        let failed = key.clone();
+        self.server_via_or(
+            handle,
             "Saving the attachment",
             move |h| async move {
                 let bytes = mail::attachments::download(&h, &mid, &info).await?;
@@ -76,6 +89,10 @@ impl Shell {
                 shell.saved_files.insert(key, path);
                 cx.notify();
             },
+            // else the card stays on "saving" for ever
+            move |shell, _| {
+                shell.saving_files.remove(&failed);
+            },
             cx,
         );
     }
@@ -85,6 +102,7 @@ impl Shell {
     /// never open this way, those can only be saved.
     pub fn open_attachment_of(
         &mut self,
+        account: &str,
         mid: String,
         info: AttachmentInfo,
         cx: &mut Context<Self>,
@@ -96,7 +114,7 @@ impl Shell {
         // an attached mail has no file name with an extension, it is no program:
         // it is fetched as a .eml and opened like that
         if info.is_item && !mid.starts_with(pstmail::FOLDER_PREFIX) {
-            self.open_attached_item(mid, info, cx);
+            self.open_attached_item(account, mid, info, cx);
             return;
         }
         if mid.starts_with(pstmail::FOLDER_PREFIX) && !is_risky_file(&info.name) {
@@ -115,6 +133,9 @@ impl Shell {
             self.open_held_file(info.name, bytes, cx);
             return;
         }
+        let Some((store, handle)) = self.file_parts(account, &mid) else {
+            return self.file_not_ours(cx);
+        };
         let dir = match settings::project_dirs() {
             Ok(d) => d.cache_dir().join("attachments"),
             Err(e) => {
@@ -124,11 +145,12 @@ impl Shell {
         };
         self.notice = Some(format!("Opening {}...", info.name));
         cx.notify();
-        if let Some(bytes) = mail::offline::cached_file(&self.store, &mid, &info.id) {
+        if let Some(bytes) = mail::offline::cached_file(&store, &mid, &info.id) {
             self.save_kept(dir, info.name.clone(), bytes, None, cx);
             return;
         }
-        self.server(
+        self.server_of(
+            handle,
             "Opening the attachment",
             move |h| async move {
                 let bytes = mail::attachments::download(&h, &mid, &info).await?;
@@ -145,13 +167,22 @@ impl Shell {
         );
     }
 
+    fn file_not_ours(&mut self, cx: &mut Context<Self>) {
+        self.notice = Some(crate::row_owner::ACCOUNT_GONE.into());
+        cx.notify();
+    }
+
     /// An attached mail: its MIME from the server, shown in a mail window of Kopermail
     /// (no outside program needed, there was none for .eml on some systems).
-    fn open_attached_item(&mut self, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
+    fn open_attached_item(&mut self, account: &str, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
+        let Some((_, handle)) = self.file_parts(account, &mid) else {
+            return self.file_not_ours(cx);
+        };
         self.notice = Some(format!("Opening {}...", info.name));
         cx.notify();
         let name = crate::compose::eml_file_name(&info.name);
-        self.server(
+        self.server_of(
+            handle,
             "Opening the attached mail",
             move |h| async move { mail::attachments::item_mime(&h, &mid, &info).await },
             move |shell, mime: String, cx| {
@@ -178,11 +209,13 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let out = task.await;
             let _ = this.update(cx, |shell, cx| {
+                if let Some(key) = &key {
+                    shell.saving_files.remove(key);
+                }
                 match out {
                     Ok(Ok(path)) => match key {
                         Some(key) => {
                             shell.notice = Some(format!("Saved to {}", path.display()));
-                            shell.saving_files.remove(&key);
                             shell.saved_files.insert(key, path);
                         }
                         None => {
@@ -256,5 +289,16 @@ impl Shell {
             self.notice = Some(line);
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::saved_key;
+
+    #[test]
+    fn a_saved_file_belongs_to_one_account() {
+        let key = |account| saved_key(account, "m.cG9w.1.5", "1");
+        assert_ne!(key("acc1"), key("acc2"));
     }
 }

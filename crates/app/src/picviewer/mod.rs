@@ -56,6 +56,8 @@ pub(crate) struct PictureViewer {
     drag: Option<(gpui::Point<Pixels>, (f32, f32))>,
     view: Rc<Cell<Bounds<Pixels>>>,
     focus: FocusHandle,
+    /// of the mail the pictures are from, the next ones are only fetched when asked for
+    account: String,
     shell: WeakEntity<Shell>,
     /// textures that are not shown any more, given back to the gpu at the next frame
     stale: Vec<Arc<RenderImage>>,
@@ -68,6 +70,7 @@ impl PictureViewer {
     pub(crate) fn new(
         pics: Vec<ViewerPic>,
         ix: usize,
+        account: String,
         shell: WeakEntity<Shell>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -82,6 +85,7 @@ impl PictureViewer {
             drag: None,
             view: Rc::new(Cell::new(Bounds::default())),
             focus: cx.focus_handle(),
+            account,
             shell,
             stale: Vec::new(),
             round: 0,
@@ -125,8 +129,9 @@ impl PictureViewer {
                     return;
                 };
                 let ix = self.ix;
+                let account = self.account.clone();
                 shell.update(cx, |s, cx| {
-                    s.attachment_bytes(mid, info, cx, move |r, cx| {
+                    s.attachment_bytes(&account, mid, info, cx, move |r, cx| {
                         let _ = me.update(cx, |v, cx| match r {
                             Ok(b) => {
                                 let bytes = Arc::new(b);
@@ -357,7 +362,8 @@ impl Shell {
             return;
         }
         let me = cx.entity().downgrade();
-        let v = cx.new(|cx| PictureViewer::new(pics, ix, me, cx));
+        let account = self.active_id.clone();
+        let v = cx.new(|cx| PictureViewer::new(pics, ix, account, me, cx));
         let f = v.read(cx).focus_handle().clone();
         // after the mouse down: the page under it takes the focus back on that one
         window.defer(cx, move |window, cx| window.focus(&f, cx));
@@ -368,7 +374,8 @@ impl Shell {
     /// --demo-open: the viewer at once, it gets the keys after a click in it
     pub(crate) fn open_viewer_demo(&mut self, pics: Vec<ViewerPic>, cx: &mut Context<Self>) {
         let me = cx.entity().downgrade();
-        self.viewer = Some(cx.new(|cx| PictureViewer::new(pics, 0, me, cx)));
+        let account = self.active_id.clone();
+        self.viewer = Some(cx.new(|cx| PictureViewer::new(pics, 0, account, me, cx)));
     }
 
     /// The viewer layer, None when it is closed.

@@ -474,9 +474,10 @@ impl Shell {
         let shell = cx.entity().downgrade();
         let (mid, list) = (self.selected_message.clone().unwrap_or_default(), std::rc::Rc::new(self.attachments.clone()));
         let (sh, m2, l2) = (shell.clone(), mid.clone(), list.clone());
-        let saved = std::rc::Rc::new(crate::att_cards::saved_map(self, &mid, &list));
+        let saved = std::rc::Rc::new(crate::att_cards::saved_map(self, &self.active_id, &mid, &list));
         let cards = crate::att_cards::Cards {
             place: "r",
+            account: self.active_id.clone(),
             tips: self.doc_viewer.is_none() && self.viewer.is_none(),
             saved,
             mid,

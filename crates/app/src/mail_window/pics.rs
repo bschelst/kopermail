@@ -133,8 +133,8 @@ impl MailWindow {
         if pics.is_empty() {
             return;
         }
-        let shell = self.shell.clone();
-        let v = cx.new(|cx| PictureViewer::new(pics, ix, shell, cx));
+        let (shell, account) = (self.shell.clone(), self.account.clone());
+        let v = cx.new(|cx| PictureViewer::new(pics, ix, account, shell, cx));
         let f = v.read(cx).focus_handle().clone();
         // after the mouse down: the page under it takes the focus back on that one
         window.defer(cx, move |window, cx| window.focus(&f, cx));
@@ -153,7 +153,7 @@ impl MailWindow {
     }
 
     fn open_doc(&mut self, mid: String, info: mail::attachments::AttachmentInfo, window: &mut gpui::Window, cx: &mut Context<Self>) {
-        let v = crate::docviewer::DocViewer::open(mid, info, self.shell.clone(), cx);
+        let v = crate::docviewer::DocViewer::open(mid, info, self.account.clone(), self.shell.clone(), cx);
         let f = v.read(cx).focus_handle().clone();
         window.defer(cx, move |window, cx| window.focus(&f, cx));
         self.pics.doc = Some(v);
@@ -173,10 +173,11 @@ impl MailWindow {
         let saved = self
             .shell
             .upgrade()
-            .map(|s| crate::att_cards::saved_map(s.read(cx), &mid, &list))
+            .map(|s| crate::att_cards::saved_map(s.read(cx), &self.account, &mid, &list))
             .unwrap_or_default();
         let cards = crate::att_cards::Cards {
             place: "w",
+            account: self.account.clone(),
             tips: self.pics.doc.is_none(),
             mid,
             list,
@@ -192,9 +193,7 @@ impl MailWindow {
                     let _ = me.update(cx, |w, cx| w.open_doc(mid, a, window, cx));
                 } else {
                     let _ = sh.update(cx, |s, cx| {
-                        if crate::eml_open::is_eml(&mid) || s.back_to_account(&account, cx) {
-                            s.open_attachment_of(mid, a, cx);
-                        }
+                        s.open_attachment_of(&account, mid, a, cx);
                     });
                 }
             }),

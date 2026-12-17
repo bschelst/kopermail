@@ -150,6 +150,8 @@ pub(crate) struct Cards {
     /// "r" reading pane, "w" mail window
     pub place: &'static str,
     pub mid: String,
+    /// the account the mail is of, a mail window can have an other one than the main window
+    pub account: String,
     pub list: Rc<Vec<AttachmentInfo>>,
     pub shell: WeakEntity<Shell>,
     pub on_preview: OnPreview,
@@ -163,11 +165,12 @@ pub(crate) struct Cards {
 /// the Download state of the files of a mail, by attachment id
 pub(crate) fn saved_map(
     shell: &Shell,
+    account: &str,
     mid: &str,
     list: &[AttachmentInfo],
 ) -> HashMap<String, Option<std::path::PathBuf>> {
     list.iter()
-        .filter_map(|a| match crate::mail_ops::save_state(shell, mid, &a.id) {
+        .filter_map(|a| match crate::mail_ops::save_state(shell, account, mid, &a.id) {
             (Some(p), _) => Some((a.id.clone(), Some(p))),
             (None, true) => Some((a.id.clone(), None)),
             (None, false) => None,
@@ -300,12 +303,12 @@ impl Cards {
                     m = m
                         .item(item("Quick print", IconName::Printer, |c, a, _, cx| {
                             let mid = c.mid.clone();
-                            c.with_shell(cx, |s, cx| s.quick_print_attachment(mid, a, cx));
+                            c.with_shell(cx, |s, cx| s.quick_print_attachment(&c.account, mid, a, cx));
                         }))
                         .separator()
                         .item(item("Save as...", IconName::Save, |c, a, _, cx| {
                             let mid = c.mid.clone();
-                            c.with_shell(cx, |s, cx| s.save_attachment_as(mid, a, cx));
+                            c.with_shell(cx, |s, cx| s.save_attachment_as(&c.account, mid, a, cx));
                         }));
                     m = match me.saved.get(&a.id).cloned().flatten() {
                         // a saved .desktop or .sh can run code: the same rule as open and preview,
@@ -320,7 +323,7 @@ impl Cards {
                         ),
                         None => m.item(item("Download", IconName::Download, |c, a, _, cx| {
                             let mid = c.mid.clone();
-                            c.with_shell(cx, |s, cx| s.save_attachment_of(mid, a, cx));
+                            c.with_shell(cx, |s, cx| s.save_attachment_of(&c.account, mid, a, cx));
                         })),
                     };
                 } else {
@@ -328,12 +331,12 @@ impl Cards {
                 }
                 m.item(item("Save all attachments...", IconName::FolderDown, |c, _, _, cx| {
                     let (mid, list) = (c.mid.clone(), c.list.to_vec());
-                    c.with_shell(cx, |s, cx| s.save_all_attachments(mid, list, cx));
+                    c.with_shell(cx, |s, cx| s.save_all_attachments(c.account.clone(), mid, list, cx));
                 }))
                 .separator()
                 .item(item("Copy", IconName::Copy, |c, a, _, cx| {
                     let mid = c.mid.clone();
-                    c.with_shell(cx, |s, cx| s.copy_attachment(mid, a, cx));
+                    c.with_shell(cx, |s, cx| s.copy_attachment(&c.account, mid, a, cx));
                 }))
                 .item(item("Select all", IconName::ListChecks, |c, _, w, _| {
                     select_all(&c.key(), c.list.iter().map(|a| a.id.clone()));
@@ -347,7 +350,7 @@ impl Cards {
         let mid = self.mid.clone();
         self.with_shell(cx, |s, cx| match a.link.clone() {
             Some(url) => s.open_link(&url, cx),
-            None => s.open_attachment_of(mid, a, cx),
+            None => s.open_attachment_of(&self.account, mid, a, cx),
         });
     }
 }

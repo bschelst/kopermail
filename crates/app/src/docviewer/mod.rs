@@ -48,6 +48,8 @@ pub(crate) struct DocViewer {
     name: String,
     mid: String,
     info: AttachmentInfo,
+    /// of the mail, the main window can be in an other one
+    account: String,
     bytes: Option<Arc<Vec<u8>>>,
     content: Content,
     /// None: fit the width
@@ -63,7 +65,7 @@ pub(crate) struct DocViewer {
 }
 
 impl DocViewer {
-    fn new(mid: String, info: AttachmentInfo, shell: WeakEntity<Shell>, cx: &mut Context<Self>) -> Self {
+    fn new(mid: String, info: AttachmentInfo, account: String, shell: WeakEntity<Shell>, cx: &mut Context<Self>) -> Self {
         let me = cx.entity().downgrade();
         cx.defer(move |cx| {
             let _ = me.update(cx, |v, cx| v.load(cx));
@@ -72,6 +74,7 @@ impl DocViewer {
             name: info.name.clone(),
             mid,
             info,
+            account,
             bytes: None,
             content: Content::Loading,
             zoom: None,
@@ -102,8 +105,9 @@ impl DocViewer {
         let Some(shell) = self.shell.upgrade() else { return };
         let me = cx.entity().downgrade();
         let (mid, info) = (self.mid.clone(), self.info.clone());
+        let account = self.account.clone();
         shell.update(cx, |s, cx| {
-            s.attachment_bytes(mid, info, cx, move |r, cx| {
+            s.attachment_bytes(&account, mid, info, cx, move |r, cx| {
                 let _ = me.update(cx, |v, cx| match r {
                     Ok(b) => v.got_bytes(Arc::new(b), cx),
                     Err(e) => {
@@ -306,14 +310,14 @@ impl DocViewer {
 
     pub(crate) fn open_with_program(&mut self, cx: &mut Context<Self>) {
         let (mid, info) = (self.mid.clone(), self.info.clone());
-        let _ = self.shell.update(cx, |s, cx| s.open_attachment_of(mid, info, cx));
+        let _ = self.shell.update(cx, |s, cx| s.open_attachment_of(&self.account, mid, info, cx));
     }
 
     pub(crate) fn save_as(&mut self, cx: &mut Context<Self>) {
         let (mid, info, bytes) = (self.mid.clone(), self.info.clone(), self.bytes.clone());
         let _ = self.shell.update(cx, |s, cx| match bytes {
             Some(b) => s.save_bytes_as(info.name.clone(), b.to_vec(), cx),
-            None => s.save_attachment_as(mid, info, cx),
+            None => s.save_attachment_as(&self.account, mid, info, cx),
         });
     }
 }
@@ -346,15 +350,16 @@ pub(crate) fn can_preview(a: &AttachmentInfo) -> bool {
 
 impl DocViewer {
     /// A new preview entity, for any window.
-    pub(crate) fn open<T: 'static>(mid: String, info: AttachmentInfo, shell: WeakEntity<Shell>, cx: &mut Context<T>) -> gpui::Entity<Self> {
-        cx.new(|cx| DocViewer::new(mid, info, shell, cx))
+    pub(crate) fn open<T: 'static>(mid: String, info: AttachmentInfo, account: String, shell: WeakEntity<Shell>, cx: &mut Context<T>) -> gpui::Entity<Self> {
+        cx.new(|cx| DocViewer::new(mid, info, account, shell, cx))
     }
 }
 
 impl Shell {
     pub(crate) fn open_doc_viewer(&mut self, mid: String, info: AttachmentInfo, window: &mut Window, cx: &mut Context<Self>) {
         let me = cx.entity().downgrade();
-        let v = cx.new(|cx| DocViewer::new(mid, info, me, cx));
+        let account = self.active_id.clone();
+        let v = cx.new(|cx| DocViewer::new(mid, info, account, me, cx));
         let f = v.read(cx).focus_handle().clone();
         window.defer(cx, move |window, cx| window.focus(&f, cx));
         self.doc_viewer = Some(v);
@@ -364,7 +369,8 @@ impl Shell {
     /// --demo-open: the preview at once
     pub(crate) fn open_doc_viewer_demo(&mut self, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
         let me = cx.entity().downgrade();
-        self.doc_viewer = Some(cx.new(|cx| DocViewer::new(mid, info, me, cx)));
+        let account = self.active_id.clone();
+        self.doc_viewer = Some(cx.new(|cx| DocViewer::new(mid, info, account, me, cx)));
     }
 
     pub(crate) fn doc_viewer_layer(&mut self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {

@@ -60,13 +60,16 @@ pub(crate) fn big_folder_text(name: &str, total: u64, bytes: u64) -> String {
     )
 }
 
+/// The cache and the session of one account.
+pub(crate) type AccountParts = (Arc<Mutex<Store>>, Option<SessionHandle>);
+
 impl Shell {
     pub(crate) fn is_offline(&self, account: &str, folder: &str) -> bool {
         self.settings.storage.is_offline(account, folder)
     }
 
     /// Store and session of an account, open or in the background.
-    fn account_parts(&self, account: &str) -> Option<(Arc<Mutex<Store>>, Option<SessionHandle>)> {
+    pub(crate) fn account_parts(&self, account: &str) -> Option<AccountParts> {
         if account == self.active_id {
             return Some((self.store.clone(), self.handle.clone()));
         }
