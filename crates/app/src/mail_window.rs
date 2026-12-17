@@ -281,7 +281,7 @@ impl MailWindow {
                 let mid = mid.clone();
                 let account = w.account.clone();
                 let done = w.shell.update(cx, |s, cx| {
-                    let ok = s.back_to_account(&account, &mid, cx);
+                    let ok = s.back_to_account(&account, cx);
                     if ok {
                         f(s, mid, cx);
                     }

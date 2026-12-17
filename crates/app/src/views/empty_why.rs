@@ -151,12 +151,9 @@ impl Shell {
         }
         let show = other_tab(self.list_focus())?;
         let n = if self.selected_folder.as_deref() == Some(ALL_INBOXES) {
-            // counting fills the owners too, the ones of the shown list come back after it
-            let owners = self.mail_owner.clone();
             let now = std::mem::replace(&mut self.focus_tab, show);
             let n = self.all_inboxes(COUNT_MAX).len();
             self.focus_tab = now;
-            self.mail_owner = owners;
             n
         } else {
             let id = self.selected_folder.as_deref()?;

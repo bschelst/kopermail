@@ -86,6 +86,7 @@ impl Shell {
             return;
         };
         self.keep_group_scope(id, cx);
+        self.forget_per_mail(id);
         // teams status and directory belong to one tenant: an other account starts clean,
         // late answers of the old one are dropped by the generation of the dots
         self.dots.reset();
@@ -225,8 +226,6 @@ impl Shell {
             }
             o.pump = None;
             self.others.remove(i);
-            self.mail_owner.retain(|_, o| *o != id);
-            self.hit_owner.retain(|_, o| *o != id);
             self.news_owner.retain(|_, o| *o != id);
             self.whole_folders.retain(|(o, _)| *o != id);
             self.push_forget(&id);

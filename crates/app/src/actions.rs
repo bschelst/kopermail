@@ -13,7 +13,7 @@ use store::PendingOp;
 use outlook_core::{MessageBody, SessionState};
 use session::SessionHandle;
 
-use crate::pending::Change;
+use crate::row_owner::changes_for;
 use crate::state::Shell;
 
 /// waking a parked outlook tab takes 2-3 s (log), then the second try of a open
@@ -317,23 +317,18 @@ impl Shell {
         if self.archive_read_only() {
             return;
         }
-        self.local_each(&[id.to_owned()], |s, id| s.set_read(id, read));
+        let on = [self.target_of(id)];
+        self.local_each(&on, |s, id| s.set_read(id, read));
         self.refresh_lists(cx);
-        // the cache it was changed in, an other account can be open when the answer comes
-        let store = self.store_for(&self.account_of_mail(id));
-        let back = crate::row_owner::real_id(id).to_owned();
+        let changes = changes_for(&on, &PendingOp::Read(read));
         self.send_changes(
             "Marking read",
-            vec![Change::new(id, PendingOp::Read(read))],
+            changes,
             move |shell, sent, cx| {
                 if !sent.refused.is_empty() {
                     // refused by the server: the cache says what the server has again,
                     // else the list and the count of the folder do not agree
-                    if let Some(Ok(mut s)) = store.as_ref().map(|s| s.lock())
-                        && let Err(e) = s.set_read(&back, !read)
-                    {
-                        tracing::warn!("read mark not put back: {e}");
-                    }
+                    shell.local_each(&on, |s, id| s.set_read(id, !read));
                     shell.refresh_lists(cx);
                 }
             },
@@ -366,11 +361,12 @@ impl Shell {
         else {
             return;
         };
-        self.local_each(std::slice::from_ref(&id), |s, id| s.set_flagged(id, !flagged));
+        let on = [self.target_of(&id)];
+        self.local_each(&on, |s, id| s.set_flagged(id, !flagged));
         self.refresh_lists(cx);
         self.send_changes(
             "Flagging",
-            vec![Change::new(id, PendingOp::Flag(!flagged))],
+            changes_for(&on, &PendingOp::Flag(!flagged)),
             |_, _, _| {},
             cx,
         );
@@ -410,7 +406,9 @@ impl Shell {
         let next = next.map(|m| m.id.clone());
         // with tabs the tab of this mail closes, the tab next to it opens
         let next = self.tab_after_remove(&id).or(next);
-        self.with_store(|s| s.remove_message(&id));
+        // a dragged row can be of an other account
+        let on = [self.target_of(&id)];
+        self.local_each(&on, |s, id| s.remove_message(id));
         self.refresh_lists(cx);
         self.body = None;
         self.rich.clear();
@@ -420,7 +418,7 @@ impl Shell {
         let account = self.active_id.clone();
         self.send_changes(
             what,
-            vec![Change::new(id, op)],
+            changes_for(&on, &op),
             move |shell, sent, cx| {
                 // the next mail can have opened an other account, its server does not
                 // know this folder

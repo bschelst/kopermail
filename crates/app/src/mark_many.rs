@@ -9,7 +9,7 @@
 use gpui::Context;
 use store::PendingOp;
 
-use crate::pending::Change;
+use crate::row_owner::changes_for;
 use crate::state::Shell;
 
 /// Like outlook: when one of them is not on yet (unread, not flagged), all go on.
@@ -42,6 +42,7 @@ impl Shell {
             return;
         }
         let ids = self.targets();
+        let on_mails = self.picked();
         let current: Vec<bool> = self
             .visible_messages()
             .iter()
@@ -56,7 +57,7 @@ impl Shell {
         }
         let on = new_state(&current);
         // each one in the cache of its own account
-        self.local_each(&ids, |s, id| match what {
+        self.local_each(&on_mails, |s, id| match what {
             Mark::Read => s.set_read(id, on),
             Mark::Flag => s.set_flagged(id, on),
         });
@@ -65,16 +66,11 @@ impl Shell {
             Mark::Read => "Marking read",
             Mark::Flag => "Flagging",
         };
-        let changes = ids
-            .into_iter()
-            .map(|id| {
-                let op = match what {
-                    Mark::Read => PendingOp::Read(on),
-                    Mark::Flag => PendingOp::Flag(on),
-                };
-                Change::new(id, op)
-            })
-            .collect();
+        let op = match what {
+            Mark::Read => PendingOp::Read(on),
+            Mark::Flag => PendingOp::Flag(on),
+        };
+        let changes = changes_for(&on_mails, &op);
         self.send_changes(label, changes, |_, _, _| {}, cx);
         if matches!(what, Mark::Read)
             && let Some(f) = self.selected_folder.clone()

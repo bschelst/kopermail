@@ -288,10 +288,6 @@ pub struct Shell {
     pub active_id: String,
     /// the accounts that run in the background
     pub others: Vec<crate::accounts::AccountRt>,
-    /// in the combined inbox: which account a mail is from
-    pub mail_owner: std::collections::HashMap<String, String>,
-    /// the same for the hits of a search, every hit is in it. Ask listed_owner, not these
-    pub hit_owner: std::collections::HashMap<String, String>,
     /// new mail of a background account, for the bell and the notifications
     pub news_owner: std::collections::HashMap<String, String>,
     /// .eml files open in a mail window, for their attachments (eml_open.rs)

@@ -188,6 +188,10 @@ impl MailView {
             .filter(|d| Some(&d.key) == self.key.as_ref())
     }
 
+    pub(crate) fn forget_unfolded(&mut self) {
+        self.unfolded.clear();
+    }
+
     pub fn forget_current(&mut self) {
         self.key = None;
         self.drawn = None;

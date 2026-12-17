@@ -39,6 +39,16 @@ pub struct Thumbs {
 }
 
 impl Thumbs {
+    /// the ones that wait are of the account that was open
+    pub(crate) fn forget_queue(&mut self) {
+        self.queue.clear();
+    }
+
+    pub(crate) fn forget(&mut self) {
+        self.queue.clear();
+        self.known.clear();
+    }
+
     pub fn get(&self, id: &str) -> Option<Arc<Image>> {
         match self.known.get(id) {
             Some(Thumb::Some(img)) => Some(img.clone()),
@@ -133,6 +143,7 @@ impl Shell {
             self.thumbs.known.insert(id.clone(), Thumb::Asked);
             self.thumbs.busy += 1;
             let mid = id.clone();
+            let generation = self.account_gen;
             let store = self.store.clone();
             // the store and the server both off the ui thread: this was asked from render
             // and the store lock can be held by the sync for a while
@@ -176,6 +187,15 @@ impl Shell {
                 let out = task.await;
                 let _ = this.update(cx, |s, cx| {
                     s.thumbs.busy = s.thumbs.busy.saturating_sub(1);
+                    // an other account is open now, there this id can be a other mail
+                    if s.account_gen != generation {
+                        // not asked then, else it never comes when that account is back
+                        if matches!(s.thumbs.known.get(&id), Some(Thumb::Asked)) {
+                            s.thumbs.known.remove(&id);
+                        }
+                        s.next_thumbs(cx);
+                        return;
+                    }
                     let png = match out {
                         Ok(Ok(p)) => Some(p),
                         Ok(Err(e)) => {

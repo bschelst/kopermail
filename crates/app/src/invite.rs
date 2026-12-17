@@ -85,6 +85,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let mid = id.to_owned();
+        let generation = self.account_gen;
         cx.spawn(async move |this, cx| {
             let unknown = || mail::extras::MailExtras { ask_again: true, ..Default::default() };
             let (found, failed) = match job.await {
@@ -96,6 +97,10 @@ impl Shell {
                 Err(_) => (unknown(), true),
             };
             let _ = this.update(cx, |s, cx| {
+                // an other account is open now, there this id can be a other mail
+                if s.account_gen != generation {
+                    return;
+                }
                 s.invites.insert(mid.clone(), found);
                 s.receipt_arrived(&mid, cx);
                 // a trusted sender passed the check: now the pictures may come

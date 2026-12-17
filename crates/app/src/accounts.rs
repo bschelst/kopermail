@@ -205,11 +205,10 @@ impl Shell {
     }
 
     /// The combined inbox: the active inbox and the ones of the other accounts, newest
-    /// first. Remembers which account every mail is from.
+    /// first. The id of every row says which account it is from (row_owner.rs).
     pub fn all_inboxes(&mut self, limit: u32) -> Vec<MessageSummary> {
         use crate::state::oldest_first::rows_of;
         let mut all: Vec<MessageSummary> = Vec::new();
-        let mut owners = std::collections::HashMap::new();
         let focus = self.list_focus();
         let oldest = self.oldest_on_top();
         let mut ends: Vec<Option<i64>> = Vec::new();
@@ -220,7 +219,7 @@ impl Shell {
         {
             ends.push(s.old_end(&inbox).ok().flatten());
             for m in rows_of(&s, &inbox, focus, limit, oldest) {
-                all.push(crate::row_owner::own_row(&mut owners, &self.active_id, m));
+                all.push(m);
             }
         }
         for o in &self.others {
@@ -233,11 +232,10 @@ impl Shell {
             if let Ok(s) = o.store.lock() {
                 ends.push(s.old_end(&inbox).ok().flatten());
                 for m in rows_of(&s, &inbox, focus, limit, oldest) {
-                    all.push(crate::row_owner::own_row(&mut owners, &o.id, m));
+                    all.push(crate::row_owner::row_of(&o.id, &self.active_id, m));
                 }
             }
         }
-        self.mail_owner = owners;
         all.sort_by_key(|m| std::cmp::Reverse(m.received));
         if oldest {
             return crate::state::oldest_first::cut_oldest(all, &ends, limit as usize);

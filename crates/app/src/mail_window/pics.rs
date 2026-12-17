@@ -192,7 +192,7 @@ impl MailWindow {
                     let _ = me.update(cx, |w, cx| w.open_doc(mid, a, window, cx));
                 } else {
                     let _ = sh.update(cx, |s, cx| {
-                        if crate::eml_open::is_eml(&mid) || s.back_to_account(&account, &mid, cx) {
+                        if crate::eml_open::is_eml(&mid) || s.back_to_account(&account, cx) {
                             s.open_attachment_of(mid, a, cx);
                         }
                     });

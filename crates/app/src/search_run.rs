@@ -16,7 +16,7 @@ use outlook_core::MessageSummary;
 use settings::SearchScope;
 use store::{ReaderSpec, Store};
 
-use crate::row_owner::hit_owners;
+use crate::row_owner::{real_id, row_of, rows_after_switch};
 use crate::state::Shell;
 
 /// quiet time after the last key before the cache is searched
@@ -107,40 +107,39 @@ pub(crate) fn effective_scope(
     }
 }
 
-/// The hits of the other accounts (scope All mailboxes), each with its account.
+/// The hits of the other accounts (scope All mailboxes), as rows while `open` is open.
 fn search_others(
     others: &[(String, Arc<Mutex<Store>>)],
+    open: &str,
     text: &str,
-) -> Vec<(String, MessageSummary)> {
+) -> Vec<MessageSummary> {
     let mut out = Vec::new();
     for (id, store) in others {
         let Ok(s) = store.lock() else {
             continue;
         };
         let hits = crate::search_ops::run_local(&s, text, None).unwrap_or_default();
-        out.extend(hits.into_iter().map(|m| (id.clone(), m)));
+        out.extend(hits.into_iter().map(|m| row_of(id, open, m)));
     }
     out
 }
 
 /// The own hits and the ones of other accounts in one list, newest first, at most
-/// one page. A mail id that is there already is not taken twice.
+/// one page.
 pub(crate) fn merge_hits(
     own: Vec<MessageSummary>,
-    others: Vec<(String, MessageSummary)>,
-) -> (Vec<MessageSummary>, Vec<(String, String)>) {
+    others: Vec<MessageSummary>,
+) -> Vec<MessageSummary> {
     let mut seen: HashSet<String> = own.iter().map(|m| m.id.clone()).collect();
-    let mut owners = Vec::new();
     let mut all = own;
-    for (owner, m) in others {
+    for m in others {
         if seen.insert(m.id.clone()) {
-            owners.push((m.id.clone(), owner));
             all.push(m);
         }
     }
     all.sort_by_key(|m| std::cmp::Reverse(m.received));
     all.truncate(store::MAX_PAGE as usize);
-    (all, owners)
+    all
 }
 
 impl Shell {
@@ -178,28 +177,23 @@ impl Shell {
 
     /// What a server answer shows with the scope: only the open folder, or with the
     /// hits of the other accounts that the local search found already.
-    pub(crate) fn scoped_server_hits(&mut self, hits: Vec<MessageSummary>) -> Vec<MessageSummary> {
-        let (hits, owners) = match (self.search_scope(), self.scope_folder()) {
+    pub(crate) fn scoped_server_hits(&self, hits: Vec<MessageSummary>) -> Vec<MessageSummary> {
+        match (self.search_scope(), self.scope_folder()) {
             (SearchScope::Folder, Some(f)) => {
-                (hits.into_iter().filter(|m| m.folder_id == f).collect(), Vec::new())
+                hits.into_iter().filter(|m| m.folder_id == f).collect()
             }
             (SearchScope::All, _) => {
-                let active = &self.active_id;
-                let others: Vec<(String, MessageSummary)> = self
+                let others: Vec<MessageSummary> = self
                     .search_results
                     .iter()
                     .flatten()
-                    .filter_map(|m| {
-                        let owner = self.hit_owner.get(&m.id)?;
-                        (owner != active).then(|| (owner.clone(), m.clone()))
-                    })
+                    .filter(|m| self.other_owner(&m.id).is_some())
+                    .cloned()
                     .collect();
                 merge_hits(hits, others)
             }
-            _ => (hits, Vec::new()),
-        };
-        self.hit_owner = hit_owners(&hits, owners, &self.active_id);
-        hits
+            _ => hits,
+        }
     }
 
     /// The text while the server looks, it says where.
@@ -222,15 +216,16 @@ impl Shell {
         // the switch empties the results, so they wait here
         let (results, server) = (self.search_results.take(), self.server_search);
         let combined = self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES);
+        let was = self.active_id.clone();
         self.switch_account(&owner, cx);
         if combined {
             // stay in All inboxes, else Exit search ends in an other folder
             self.selected_folder = Some(crate::accounts::ALL_INBOXES.to_owned());
             self.reload_from_store();
         }
-        self.search_results = results;
+        self.search_results = results.map(|r| rows_after_switch(r, &was, &self.active_id));
         self.server_search = server;
-        self.open_message_here(id.to_owned(), cx);
+        self.open_message_here(real_id(id).to_owned(), cx);
         true
     }
 
@@ -334,19 +329,20 @@ impl Shell {
                 }
             }
             let asked = text.clone();
+            let open = account.clone();
             let job = rt.spawn_blocking(move || {
                 let own = search_cache(&store, &reader, &text, folder.as_deref())?;
-                Some(merge_hits(own, search_others(&others, &text)))
+                Some(merge_hits(own, search_others(&others, &open, &text)))
             });
-            let Ok(Some((hits, owners))) = job.await else {
+            let Ok(Some(hits)) = job.await else {
                 return;
             };
             let _ = this.update(cx, |s, cx| {
                 // typed on, cleared or a server search came in meanwhile: not ours anymore
                 let same = s.search.read(cx).value().trim() == asked;
                 if s.search_ticket.is_current(ticket) && !s.server_search && same {
-                    // not active_id: an other account can be open by now
-                    s.hit_owner = hit_owners(&hits, owners, &account);
+                    // an other account can be open by now
+                    let hits = rows_after_switch(hits, &account, &s.active_id);
                     s.search_results = Some(hits);
                     cx.notify();
                 }
@@ -359,7 +355,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::{
-        MessageSummary, SearchScope, SearchTicket, effective_scope, merge_hits,
+        MessageSummary, SearchScope, SearchTicket, effective_scope, merge_hits, real_id, row_of,
     };
 
     #[test]
@@ -402,14 +398,15 @@ mod tests {
     #[test]
     fn hits_of_other_accounts_merge_newest_first() {
         let own = vec![mail("a", 10), mail("b", 30)];
+        // an id of the own ones in an other account is a mail of its own
         let others = vec![
-            ("acc2".into(), mail("c", 20)),
-            ("acc2".into(), mail("a", 99)),
+            row_of("acc2", "acc1", mail("c", 20)),
+            row_of("acc2", "acc1", mail("a", 99)),
         ];
-        let (all, owners) = merge_hits(own, others);
-        let ids: Vec<&str> = all.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["b", "c", "a"]);
-        assert_eq!(owners, [("c".to_owned(), "acc2".to_owned())]);
+        let all = merge_hits(own, others);
+        let ids: Vec<&str> = all.iter().map(|m| real_id(&m.id)).collect();
+        assert_eq!(ids, ["a", "b", "c", "a"]);
+        assert_ne!(all[0].id, all[3].id);
     }
 
     #[test]

@@ -69,6 +69,10 @@ impl Shell {
             return;
         }
         let target = mail::MoveTarget::Folder(folder);
+        if !self.fits_folder(&mails.ids, &target) {
+            cx.notify();
+            return;
+        }
         if mails.ids.len() > 1 {
             // the picked mails are what the bulk move works on
             self.selection = mails.ids.iter().cloned().collect();

@@ -35,6 +35,7 @@ impl QuickStep {
 impl Shell {
     pub fn quick_step(&mut self, step: QuickStep, cx: &mut Context<Self>) {
         let ids = self.targets();
+        let on = self.picked();
         if ids.is_empty() {
             return;
         }
@@ -45,11 +46,8 @@ impl Shell {
         match step {
             QuickStep::Done => self.move_targets(MoveTarget::Archive, cx),
             QuickStep::FlagRead => {
-                let mut changes = Vec::with_capacity(ids.len());
-                for id in ids {
-                    self.local_each(std::slice::from_ref(&id), |s, id| s.set_flagged(id, true));
-                    changes.push(crate::pending::Change::new(id, store::PendingOp::Flag(true)));
-                }
+                self.local_each(&on, |s, id| s.set_flagged(id, true));
+                let changes = crate::row_owner::changes_for(&on, &store::PendingOp::Flag(true));
                 self.refresh_lists(cx);
                 self.send_changes("Flagging", changes, |_, _, _| {}, cx);
             }

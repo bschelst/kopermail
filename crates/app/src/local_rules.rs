@@ -327,15 +327,15 @@ impl Shell {
 
     /// A Focused/Other or category change by hand on mails of an imap or pop account:
     /// the cache keeps it over the next sync.
-    pub(crate) fn keep_local_choice(&mut self, ids: &[String]) {
-        if !self.is_local_account(&self.active_id) || ids.is_empty() {
-            return;
-        }
-        // a choice by hand: this is no new mail for the rules any more
-        if let Ok(mut s) = self.store.lock()
-            && let Err(e) = s.mark_local(ids, true, now())
-        {
-            tracing::warn!("local mark not kept: {e}");
+    pub(crate) fn keep_local_choice(&mut self, on: &[crate::row_owner::Target]) {
+        for t in on.iter().filter(|t| self.is_local_account(&t.account)) {
+            let Some(store) = self.store_for(&t.account) else { continue };
+            // a choice by hand: this is no new mail for the rules any more
+            if let Ok(mut s) = store.lock()
+                && let Err(e) = s.mark_local(std::slice::from_ref(&t.id), true, now())
+            {
+                tracing::warn!("local mark not kept: {e}");
+            }
         }
     }
 
@@ -380,7 +380,8 @@ impl Shell {
                 let _ = s.set_focused(id, focused);
             }
         }
-        self.keep_local_choice(&ids);
+        let on: Vec<_> = ids.iter().map(|id| self.target_of(id)).collect();
+        self.keep_local_choice(&on);
         self.notice = Some(format!(
             "Mail from {addr} goes to {} from now on",
             if focused { "Focused" } else { "Other" }

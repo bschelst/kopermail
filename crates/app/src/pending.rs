@@ -234,11 +234,13 @@ async fn run_all(
 impl Shell {
     /// The cache has the changes already. They go to the server now, or wait in the
     /// cache when the account is offline (or other changes wait before them). `then`
-    /// gets the new ids of moved mails and what the server refused.
+    /// gets the new ids of moved mails and what the server refused. Each change has the
+    /// account it is for, made before the cache changed (row_owner::Target): looked up here
+    /// it was too late, the row was gone and the change went to the open account.
     pub(crate) fn send_changes(
         &mut self,
         what: &'static str,
-        changes: Vec<Change>,
+        changes: Vec<(String, Change)>,
         then: impl FnOnce(&mut Self, Sent, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -246,10 +248,12 @@ impl Shell {
         // account, with the open one it gave "404 item not found"
         let mut mine = Vec::new();
         let mut others: Vec<(String, Vec<Change>)> = Vec::new();
-        for mut c in changes {
-            let owner = self.other_owner(&c.id);
-            c.id = crate::row_owner::real_id(&c.id).to_owned();
-            match owner {
+        for (account, c) in changes {
+            match Some(account).filter(|a| *a != self.active_id) {
+                // removed meanwhile: there is no server to ask anymore
+                Some(o) if !self.others.iter().any(|x| x.id == o) => {
+                    tracing::info!("{what}: the account of a mail is gone, nothing sent");
+                }
                 Some(o) => match others.iter_mut().find(|(a, _)| *a == o) {
                     Some((_, list)) => list.push(c),
                     None => others.push((o, vec![c])),

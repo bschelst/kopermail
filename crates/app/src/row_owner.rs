@@ -3,67 +3,141 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Which account a row is of, in a list with mails of more accounts (All inboxes, search).
-//! Mail ids are only unique in one account: every pop account starts counting at 1. So a
-//! second row with the same id gets a id of its own in the list, and the real one is
-//! taken back just before the cache or the server is asked.
-
-use std::collections::{HashMap, HashSet};
+//! Mail ids are only unique in one account: every pop account starts counting at 1. So
+//! the id of a row says it itself: a plain id is a mail of the open account, a row of an
+//! other account has that account in its id. No list on the side that can get old.
 
 use gpui::Context;
 use outlook_core::MessageSummary;
+use store::PendingOp;
 
-const TWIN: &str = "twin:";
+use crate::pending::Change;
+use crate::state::Shell;
+
+const OTHER: &str = "other:";
 /// between the account and the real id, it is in neither of them
 const SEP: char = '\u{1f}';
 
-/// The id of a row as its own account knows it.
-pub(crate) fn real_id(id: &str) -> &str {
-    id.strip_prefix(TWIN)
+/// The account (None for the open one) and the id the mail has there.
+fn split(row: &str) -> (Option<&str>, &str) {
+    row.strip_prefix(OTHER)
         .and_then(|rest| rest.split_once(SEP))
-        .map_or(id, |(_, real)| real)
+        .map_or((None, row), |(account, id)| (Some(account), id))
 }
 
-/// Puts a row of `account` in the owners. A id that a row before it has already gets its
-/// own one, else both rows would be the same mail for every button.
-pub(crate) fn own_row(
-    owners: &mut HashMap<String, String>,
-    account: &str,
-    mut m: MessageSummary,
-) -> MessageSummary {
-    if owners.contains_key(&m.id) {
-        m.id = format!("{TWIN}{account}{SEP}{}", m.id);
+/// The id of a row as its own account knows it.
+pub(crate) fn real_id(row: &str) -> &str {
+    split(row).1
+}
+
+/// A mail of `account` as a row in a list, while `open` is the open account.
+pub(crate) fn row_of(account: &str, open: &str, m: MessageSummary) -> MessageSummary {
+    if account == open {
+        return m;
     }
-    owners.insert(m.id.clone(), account.to_owned());
-    m
+    MessageSummary { id: format!("{OTHER}{account}{SEP}{}", m.id), ..m }
 }
 
-/// The account of every hit of a search: the ones in `others`, the rest is of `account`.
-/// All of them, nothing stays from a search before.
-pub(crate) fn hit_owners(
-    hits: &[MessageSummary],
-    others: Vec<(String, String)>,
-    account: &str,
-) -> HashMap<String, String> {
-    let shown: HashSet<&str> = hits.iter().map(|m| m.id.as_str()).collect();
-    let mut owners: HashMap<String, String> =
-        others.into_iter().filter(|(id, _)| shown.contains(id.as_str())).collect();
-    for m in hits {
-        owners.entry(m.id.clone()).or_insert_with(|| account.to_owned());
+/// Rows made while `was` was the open account, for now that `open` is it.
+pub(crate) fn rows_after_switch(
+    rows: Vec<MessageSummary>,
+    was: &str,
+    open: &str,
+) -> Vec<MessageSummary> {
+    if was == open {
+        return rows;
     }
-    owners
+    rows.into_iter()
+        .map(|m| {
+            let (account, id) = split(&m.id);
+            let (account, id) = (account.unwrap_or(was).to_owned(), id.to_owned());
+            row_of(&account, open, MessageSummary { id, ..m })
+        })
+        .collect()
 }
 
-impl crate::state::Shell {
-    /// The account of a row on the screen. None in a normal folder: there every mail is of
-    /// the open account, also when an other one has a mail with the same id.
-    pub(crate) fn listed_owner(&self, id: &str) -> Option<&String> {
-        if self.search_results.is_some() {
-            self.hit_owner.get(id)
-        } else if self.combined_open() {
-            self.mail_owner.get(id)
-        } else {
-            None
+/// One mail an action is for. Made before anything changes: the open account can be an
+/// other one by the time the server is asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Target {
+    pub account: String,
+    pub id: String,
+}
+
+/// The same change for all of them.
+pub(crate) fn changes_for(targets: &[Target], op: &PendingOp) -> Vec<(String, Change)> {
+    targets
+        .iter()
+        .map(|t| (t.account.clone(), Change::new(t.id.clone(), op.clone())))
+        .collect()
+}
+
+impl Shell {
+    /// The account of a row, the open one for a plain id.
+    pub(crate) fn account_of_mail(&self, row: &str) -> String {
+        split(row).0.unwrap_or(&self.active_id).to_owned()
+    }
+
+    /// The account of a row when that is not the open one (All inboxes, search over all
+    /// accounts), None for a mail of the open account.
+    pub(crate) fn other_owner(&self, row: &str) -> Option<String> {
+        split(row)
+            .0
+            .filter(|a| *a != self.active_id && self.others.iter().any(|o| o.id == *a))
+            .map(str::to_owned)
+    }
+
+    pub(crate) fn target_of(&self, row: &str) -> Target {
+        Target { account: self.account_of_mail(row), id: real_id(row).to_owned() }
+    }
+
+    /// `targets` with their accounts.
+    pub(crate) fn picked(&self) -> Vec<Target> {
+        self.targets().iter().map(|id| self.target_of(id)).collect()
+    }
+
+    /// A change in the cache, for each mail in the one of its own account. An account that
+    /// is gone is skipped, its mails are never looked for in an other one.
+    pub(crate) fn local_each(
+        &mut self,
+        targets: &[Target],
+        f: impl Fn(&mut store::Store, &str) -> store::Result<()>,
+    ) {
+        for t in targets {
+            let Some(store) = self.store_for(&t.account) else { continue };
+            let Ok(mut s) = store.lock() else { continue };
+            if let Err(e) = f(&mut s, &t.id) {
+                self.notice = Some(format!("Cache: {e}"));
+            }
         }
+    }
+
+    /// What is kept per mail id goes before `next` opens, when one of the two counts its
+    /// mails itself (imap, pop): the same id is a other mail there. With microsoft ids it
+    /// can stay, they are never the same.
+    pub(crate) fn forget_per_mail(&mut self, next: &str) {
+        self.thumbs.forget_queue();
+        if !self.is_local_account(&self.active_id) && !self.is_local_account(next) {
+            return;
+        }
+        self.thumbs.forget();
+        self.invites.clear();
+        self.receipts_done.clear();
+        // "saved already" of a other mail would open the wrong file
+        self.saved_files.clear();
+        self.mail_view.forget_unfolded();
+        self.forget_drawn();
+    }
+
+    /// Only mails of the open account can go in a folder of it, the server of an other one
+    /// does not know that folder. False says it in the status line.
+    pub(crate) fn fits_folder(&mut self, rows: &[String], to: &mail::MoveTarget) -> bool {
+        let fits = !matches!(to, mail::MoveTarget::Folder(_))
+            || rows.iter().all(|r| self.account_of_mail(r) == self.active_id);
+        if !fits {
+            self.notice = Some("Not moved: a mail can only go to a folder of its own account".into());
+        }
+        fits
     }
 
     /// The account of this row becomes the open one, for what works on the open account
@@ -77,22 +151,13 @@ impl crate::state::Shell {
 
     /// For the buttons of a mail window: its account opens first, the main window can be
     /// in an other one by now. False when that account is gone, then nothing may happen.
-    pub(crate) fn back_to_account(&mut self, account: &str, id: &str, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn back_to_account(&mut self, account: &str, cx: &mut Context<Self>) -> bool {
         self.switch_account(account, cx);
-        if self.active_id != account {
+        let there = self.active_id == account;
+        if !there {
             self.notice = Some("The account of this mail is not in Kopermail anymore".into());
-            return false;
         }
-        // the results on screen can have a mail of an other account with this id
-        if self.other_owner(id).is_some() {
-            self.leave_search_state();
-        }
-        // All inboxes the same: a normal folder has only mails of the open account
-        if self.other_owner(id).is_some() {
-            self.selected_folder = self.inbox_id.clone();
-            self.reload_from_store();
-        }
-        self.other_owner(id).is_none()
+        there
     }
 }
 
@@ -105,36 +170,43 @@ mod tests {
     }
 
     #[test]
-    fn the_same_id_in_two_accounts_stays_two_rows() {
-        let mut owners = HashMap::new();
-        let a = own_row(&mut owners, "acc1", mail("m.cG9w.1.5"));
-        let b = own_row(&mut owners, "acc2", mail("m.cG9w.1.5"));
-        let c = own_row(&mut owners, "acc3", mail("m.cG9w.1.5"));
-        assert_eq!(a.id, "m.cG9w.1.5");
-        assert_ne!(a.id, b.id);
-        assert_ne!(b.id, c.id);
-        assert_eq!(owners[&a.id], "acc1");
-        assert_eq!(owners[&b.id], "acc2");
-        assert_eq!(owners[&c.id], "acc3");
-        for row in [&a, &b, &c] {
-            assert_eq!(real_id(&row.id), "m.cG9w.1.5");
-        }
+    fn the_same_id_in_two_accounts_is_two_rows() {
+        let a = row_of("acc1", "acc1", mail("m.cG9w.1.5"));
+        let b = row_of("acc2", "acc1", mail("m.cG9w.1.5"));
+        let c = row_of("acc3", "acc1", mail("m.cG9w.1.5"));
+        assert_eq!(split(&a.id), (None, "m.cG9w.1.5"));
+        assert_eq!(split(&b.id), (Some("acc2"), "m.cG9w.1.5"));
+        assert_eq!(split(&c.id), (Some("acc3"), "m.cG9w.1.5"));
     }
 
     #[test]
     fn a_normal_id_is_its_own_real_id() {
-        for id in ["", "AAMk=", "m.cG9w.1.5", "twin:", "twin:no-separator"] {
-            assert_eq!(real_id(id), id);
+        for id in ["", "AAMk=", "m.cG9w.1.5", "other:", "other:no-separator"] {
+            assert_eq!(split(id), (None, id));
         }
     }
 
     #[test]
-    fn every_hit_has_an_owner_and_old_ones_are_gone() {
-        let hits = [mail("a"), mail("c")];
-        let others = vec![("c".to_owned(), "acc2".to_owned()), ("old".to_owned(), "acc2".to_owned())];
-        let owners = hit_owners(&hits, others, "acc1");
-        assert_eq!(owners.len(), 2);
-        assert_eq!(owners["a"], "acc1");
-        assert_eq!(owners["c"], "acc2");
+    fn rows_keep_their_account_when_an_other_one_opens() {
+        let rows = vec![
+            row_of("acc1", "acc1", mail("5")),
+            row_of("acc2", "acc1", mail("5")),
+            row_of("acc3", "acc1", mail("5")),
+        ];
+        let now = rows_after_switch(rows.clone(), "acc1", "acc2");
+        let who: Vec<_> = now.iter().map(|m| split(&m.id)).collect();
+        assert_eq!(who, [(Some("acc1"), "5"), (None, "5"), (Some("acc3"), "5")]);
+        // and back again gives the same rows
+        let back = rows_after_switch(now, "acc2", "acc1");
+        let ids = |l: &[MessageSummary]| l.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&back), ids(&rows));
+    }
+
+    #[test]
+    fn a_change_keeps_the_account_of_its_mail() {
+        let t = |a: &str| Target { account: a.into(), id: "5".into() };
+        let out = changes_for(&[t("acc1"), t("acc2")], &PendingOp::Delete { permanent: false });
+        let who: Vec<_> = out.iter().map(|(a, c)| (a.as_str(), c.id.as_str())).collect();
+        assert_eq!(who, [("acc1", "5"), ("acc2", "5")]);
     }
 }

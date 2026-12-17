@@ -34,7 +34,7 @@ impl Shell {
     }
 
     pub fn move_targets(&mut self, target: MoveTarget, cx: &mut Context<Self>) {
-        if self.archive_read_only() {
+        if self.archive_read_only() || !self.fits_folder(&self.targets(), &target) {
             return;
         }
         if self.selection.len() > 1 {
@@ -101,18 +101,15 @@ impl Shell {
             return;
         }
         {
-            let ids = self.targets();
+            let on = self.picked();
             self.selection.clear();
-            self.local_each(&ids, |s, id| s.remove_message(id));
+            self.local_each(&on, |s, id| s.remove_message(id));
             self.selected_message = None;
             self.body = None;
             self.refresh_lists(cx);
             // two at a time in one job: all at once makes microsoft throttle (429)
             let place = crate::pending::place_of(&target);
-            let changes = ids
-                .into_iter()
-                .map(|id| Change::new(id, PendingOp::Move(place.clone())))
-                .collect();
+            let changes = changes_for(&on, &PendingOp::Move(place));
             self.send_changes("Moving", changes, |_, _, _| {}, cx);
             // the count follows once the server is done with the last one
             if let Some(f) = self.selected_folder.clone() {
@@ -159,19 +156,16 @@ impl Shell {
         let Some(folder) = self.selected_folder.clone() else {
             return;
         };
-        let ids = self.targets();
-        let n = ids.len();
+        let on = self.picked();
+        let n = on.len();
         let account = self.active_id.clone();
         self.selection.clear();
-        self.local_each(&ids, |s, id| s.remove_message(id));
+        self.local_each(&on, |s, id| s.remove_message(id));
         self.selected_message = None;
         self.body = None;
         self.refresh_lists(cx);
         let back = folder.clone();
-        let changes = ids
-            .into_iter()
-            .map(|id| Change::new(id, PendingOp::Move(Place::Archive)))
-            .collect();
+        let changes = changes_for(&on, &PendingOp::Move(Place::Archive));
         // the ones that did move can still come back, the undo takes those
         self.send_changes(
             "Archiving",
@@ -184,17 +178,14 @@ impl Shell {
 
     fn delete_many(&mut self, permanent: bool, cx: &mut Context<Self>) {
         {
-            let ids = self.targets();
+            let on = self.picked();
             self.selection.clear();
-            self.local_each(&ids, |s, id| s.remove_message(id));
+            self.local_each(&on, |s, id| s.remove_message(id));
             self.selected_message = None;
             self.body = None;
             self.refresh_lists(cx);
             // two at a time in one job: all at once makes microsoft throttle (429)
-            let changes = ids
-                .into_iter()
-                .map(|id| Change::new(id, PendingOp::Delete { permanent }))
-                .collect();
+            let changes = changes_for(&on, &PendingOp::Delete { permanent });
             self.send_changes("Deleting", changes, |_, _, _| {}, cx);
             // the count follows once the server is done with the last one
             if let Some(f) = self.selected_folder.clone() {
@@ -220,13 +211,14 @@ impl Shell {
             }
             return;
         }
-        self.local_each(std::slice::from_ref(&id), |s, id| s.remove_message(id));
+        let on = [self.target_of(&id)];
+        self.local_each(&on, |s, id| s.remove_message(id));
         self.refresh_lists(cx);
         let (what, op) = match &target {
             Some(t) => ("Moving", PendingOp::Move(crate::pending::place_of(t))),
             None => ("Deleting", PendingOp::Delete { permanent: false }),
         };
-        self.send_changes(what, vec![Change::new(id, op)], |_, _, _| {}, cx);
+        self.send_changes(what, changes_for(&on, &op), |_, _, _| {}, cx);
     }
 }
 

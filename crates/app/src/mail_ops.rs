@@ -23,6 +23,7 @@ use mail::{ComposeKind, MoveTarget};
 use store::{PendingOp, Place};
 
 use crate::pending::Change;
+use crate::row_owner::changes_for;
 use crate::state::Shell;
 
 /// snooze presets in the More menu, seconds from now
@@ -156,36 +157,13 @@ impl Shell {
         }
     }
 
-    pub(crate) fn local_each(
-        &mut self,
-        ids: &[String],
-        f: impl Fn(&mut store::Store, &str) -> store::Result<()>,
-    ) {
-        for id in ids {
-            // in All inboxes a mail can be of an other account: its own cache
-            let store = self.other_owner(id).and_then(|o| self.store_for(&o)).unwrap_or_else(|| self.store.clone());
-            let Ok(mut s) = store.lock() else { continue };
-            if let Err(e) = f(&mut s, crate::row_owner::real_id(id)) {
-                self.notice = Some(format!("Cache: {e}"));
-            }
-        }
-    }
-
-    /// The account of a mail when that is not the open one (All inboxes, search over
-    /// all accounts), None for a mail of the open account.
-    pub(crate) fn other_owner(&self, id: &str) -> Option<String> {
-        self.listed_owner(id)
-            .filter(|o| **o != self.active_id && self.others.iter().any(|x| &x.id == *o))
-            .cloned()
-    }
-
     pub fn toggle_pin(&mut self, cx: &mut Context<Self>) {
         if self.archive_read_only() {
             return;
         }
-        let ids = self.targets();
+        let on = self.picked();
         let pin = !self.selected().is_some_and(|m| m.pinned);
-        self.local_each(&ids, |s, id| s.set_pinned(id, pin));
+        self.local_each(&on, |s, id| s.set_pinned(id, pin));
         self.refresh_lists(cx);
         self.notice = Some(
             if pin {
@@ -202,9 +180,9 @@ impl Shell {
         if self.archive_read_only() {
             return;
         }
-        let ids = self.targets();
+        let on = self.picked();
         let until = chrono::Utc::now().timestamp() + secs.max(60);
-        self.local_each(&ids, |s, id| s.snooze(id, Some(until)));
+        self.local_each(&on, |s, id| s.snooze(id, Some(until)));
         self.selection.clear();
         self.selected_message = None;
         self.body = None;
@@ -229,15 +207,15 @@ impl Shell {
         if self.archive_read_only() {
             return;
         }
-        let ids = self.targets();
+        let on = self.picked();
         let has = self
             .selected()
             .is_some_and(|m| m.categories.contains(&name));
-        let mut changes = Vec::with_capacity(ids.len());
-        for id in ids {
+        let mut changes = Vec::with_capacity(on.len());
+        for t in &on {
             let current = self
-                .store_for(&self.account_of_mail(&id))
-                .and_then(|s| s.lock().ok()?.message(crate::row_owner::real_id(&id)).ok().flatten())
+                .store_for(&t.account)
+                .and_then(|s| s.lock().ok()?.message(&t.id).ok().flatten())
                 .map(|m| m.categories)
                 .unwrap_or_default();
             let mut next: Vec<String> = current.into_iter().filter(|c| c != &name).collect();
@@ -245,13 +223,12 @@ impl Shell {
                 next.push(name.clone());
             }
             let cats = next.clone();
-            self.local_each(std::slice::from_ref(&id), move |s, id| {
+            self.local_each(std::slice::from_ref(t), move |s, id| {
                 s.set_categories(id, &cats)
             });
-            changes.push(Change::new(id, PendingOp::Categories(next)));
+            changes.push((t.account.clone(), Change::new(t.id.clone(), PendingOp::Categories(next))));
         }
-        let ids: Vec<String> = changes.iter().map(|c: &Change| c.id.clone()).collect();
-        self.keep_local_choice(&ids);
+        self.keep_local_choice(&on);
         self.send_changes("Categorizing", changes, |_, _, _| {}, cx);
         self.refresh_lists(cx);
     }
@@ -261,16 +238,13 @@ impl Shell {
         if self.archive_read_only() {
             return;
         }
-        let ids = self.targets();
+        let on = self.picked();
         let sender = self.selected().map(|m| m.from_address.clone());
-        self.local_each(&ids, |s, id| s.set_focused(id, focused));
-        self.keep_local_choice(&ids);
+        self.local_each(&on, |s, id| s.set_focused(id, focused));
+        self.keep_local_choice(&on);
         self.selection.clear();
         self.refresh_lists(cx);
-        let changes = ids
-            .into_iter()
-            .map(|id| Change::new(id, PendingOp::Focused(focused)))
-            .collect();
+        let changes = changes_for(&on, &PendingOp::Focused(focused));
         self.send_changes("Moving between Focused and Other", changes, |_, _, _| {}, cx);
         if always
             && let Some(addr) = sender.as_ref().filter(|a| !a.is_empty())
