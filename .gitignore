@@ -28,3 +28,6 @@ __pycache__/
 
 # Gradle-free Android gateway build output
 /android/gateway/build/
+
+# Finder writes one in every folder it opens on a mac
+.DS_Store
