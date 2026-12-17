@@ -184,7 +184,8 @@ cargo build -p app --release
 - The terminal version is `cargo build -p tui --release`.
 - `kopermail --demo` starts with made-up mail and no sign-in.
 - Linux packages come from `packaging/linux/package.sh`, the macOS bundle from
-  `scripts/build-macos.sh`.
+  `scripts/build-macos.sh` (Apple Silicon). For an Intel Mac:
+  `MACOS_TARGET=x86_64-apple-darwin scripts/build-macos.sh crates/app kopermail`.
 
 ## What is not there (yet)
 
