@@ -163,6 +163,13 @@ impl RichEditor {
         self.changed(cx);
     }
 
+    /// Pictures out of the store too, after `drop_pictures` of ones that were never sent.
+    pub fn forget_pictures(&mut self, cids: &[String]) {
+        for c in cids {
+            self.pictures.remove(c);
+        }
+    }
+
     /// cids of the pictures still in the text, the others can go from the attachments
     pub fn picture_ids(&self) -> Vec<String> {
         self.doc

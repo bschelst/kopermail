@@ -33,6 +33,8 @@ pub struct MailExtras {
     /// the meeting this mail invites to (or cancels), None for an ordinary mail
     pub event: Option<Event>,
     pub sender: SenderCheck,
+    /// what the server checked and where the mail came from, for "Verify sender"
+    pub sender_info: SenderInfo,
     /// the mail comes from a mailing list that can be left (List-Unsubscribe)
     pub unsubscribe: Option<crate::unsubscribe::Unsubscribe>,
     /// the sender asks a read receipt
@@ -44,6 +46,67 @@ pub struct MailExtras {
     /// not everything is known (lookup failed, or an invite not in the calendar yet):
     /// look again when the mail is opened again
     pub ask_again: bool,
+}
+
+/// The details behind the sender check, shown when the user looks at a sender.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SenderInfo {
+    pub auth: outlook_core::sender_auth::Details,
+    /// address the bounces go to (Return-Path), the envelope sender
+    pub return_path: Option<String>,
+    /// first Reply-To address, answers go there in stead of the From
+    pub reply_to: Option<String>,
+}
+
+/// The address out of `Name <a@b>` or a bare `a@b`, the first one of a list. A `<` in
+/// a quoted name does not count: `"a <good@x>" <evil@y>` is evil@y
+fn one_address(raw: &str) -> Option<String> {
+    let (mut quoted, mut escaped) = (false, false);
+    let (mut open, mut bracket, mut end) = (None, None, raw.len());
+    for (i, c) in raw.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            '<' if !quoted => open = Some(i),
+            '>' if !quoted => bracket = open.take().map(|a| (a + 1, i)).or(bracket),
+            ',' if !quoted && open.is_none() => {
+                end = i;
+                break;
+            }
+            _ => {}
+        }
+    }
+    let inner = match bracket {
+        Some((a, b)) => &raw[a..b],
+        None => &raw[..end],
+    };
+    let addr = inner.trim();
+    // only plain ascii on the screen: no hidden or right-to-left chars in a address
+    let ok = addr.len() <= 200
+        && addr.contains('@')
+        && addr.chars().all(|c| c.is_ascii_graphic());
+    ok.then(|| addr.to_ascii_lowercase())
+}
+
+/// The details out of the headers, from the topmost Authentication-Results (the own server).
+pub fn sender_info(headers: &[(String, String)]) -> SenderInfo {
+    let first = |name: &str| {
+        headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    };
+    SenderInfo {
+        auth: first("Authentication-Results")
+            .map(outlook_core::sender_auth::details)
+            .unwrap_or_default(),
+        return_path: first("Return-Path").and_then(one_address),
+        reply_to: first("Reply-To").and_then(one_address),
+    }
 }
 
 /// a server that refused the reactions in the extras gets them no more (this run)
@@ -178,6 +241,7 @@ fn extras_of(v: &Value) -> MailExtras {
     MailExtras {
         event: field(v, "Event").and_then(|e| parse_event(e, None)),
         sender: sender_check(&headers),
+        sender_info: sender_info(&headers),
         unsubscribe: first("List-Unsubscribe")
             .and_then(|l| crate::unsubscribe::parse(l, first("List-Unsubscribe-Post"))),
         receipt: crate::receipt::receipt_request(&headers, from, flag),
@@ -246,6 +310,25 @@ mod tests {
 
     fn ar(v: &str) -> Vec<(String, String)> {
         vec![("Authentication-Results".into(), v.into())]
+    }
+
+    #[test]
+    fn sender_info_from_the_headers() {
+        let h = |n: &str, v: &str| (n.to_string(), v.to_string());
+        let i = sender_info(&[
+            h("Return-Path", "<Bounce@Send.example.com>"),
+            h("Reply-To", "\"Help, desk\" <help@example.com>, other@x.com"),
+            h("Authentication-Results", "spf=fail smtp.mailfrom=send.example.com"),
+            h("Authentication-Results", "spf=pass smtp.mailfrom=fake.example"),
+        ]);
+        assert_eq!(i.return_path.as_deref(), Some("bounce@send.example.com"));
+        assert_eq!(i.auth.mailed_by.as_deref(), Some("send.example.com"));
+        assert_eq!(i.auth.checks[0].1, "fail");
+        assert_eq!(sender_info(&[h("Reply-To", "no address")]).reply_to, None);
+        let fake = sender_info(&[h("Reply-To", "\"a <good@x.com>\" <evil@y.com>")]);
+        assert_eq!(fake.reply_to.as_deref(), Some("evil@y.com"));
+        let hidden = sender_info(&[h("Return-Path", "<a@x\u{202e}y.com>")]);
+        assert_eq!(hidden.return_path, None);
     }
 
     #[test]

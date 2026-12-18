@@ -139,6 +139,32 @@ impl super::ComposeView {
         }
         cx.notify();
     }
+
+    /// The files of pictures that came in with pasted html. When they can not go
+    /// along the pictures go out of the text again, a mail never goes with a broken one.
+    pub(crate) fn paste_files(&mut self, files: Vec<Attachment>, cx: &mut Context<Self>) {
+        let already: usize = self.attachments.iter().map(|a| a.bytes.len()).sum();
+        let added: usize = files.iter().map(|a| a.bytes.len()).sum();
+        let why = if !self.html {
+            Some("Pictures in the text need HTML, turn HTML on")
+        } else if already.saturating_add(added) > MAX_TOTAL_ATTACHMENT_BYTES {
+            Some("The pictures are too big for this mail")
+        } else {
+            None
+        };
+        match why {
+            Some(why) => {
+                let cids: Vec<String> = files.iter().filter_map(|f| f.inline_id.clone()).collect();
+                self.editor.update(cx, |e, cx| {
+                    e.drop_pictures(&cids, cx);
+                    e.forget_pictures(&cids);
+                });
+                self.error = Some(why.into());
+            }
+            None => self.attachments.extend(files),
+        }
+        cx.notify();
+    }
 }
 
 #[cfg(test)]

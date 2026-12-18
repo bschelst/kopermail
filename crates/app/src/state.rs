@@ -433,6 +433,8 @@ pub struct Shell {
     pub server_more: Option<crate::search_ops::OtherServers>,
     /// goes up with every Enter, a answer of a earlier Enter is not counted again
     pub server_gen: u64,
+    /// mail whose sender details are open under the unverified warning
+    pub verify_open: Option<String>,
     /// address of the link under the mouse in the reader, shown in the status bar
     pub hover_link: Option<String>,
     /// find in the open mail, see views/find.rs

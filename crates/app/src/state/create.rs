@@ -301,6 +301,7 @@ impl Shell {
             server_outcome: None,
             server_more: None,
             server_gen: 0,
+            verify_open: None,
             hover_link: None,
             find: Default::default(),
             main_tab: crate::views::MainTab::Home,

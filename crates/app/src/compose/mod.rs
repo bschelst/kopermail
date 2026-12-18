@@ -21,7 +21,8 @@ mod open;
 
 pub(crate) use people::{cached_suggestions, contact_matches, demo_matches, last_token, merge_found, server_suggestions, suggest_token, with_suggestion};
 use people::cached_recipients;
-use pictures::{big_original, no_effect_note, picture_of, pictures_of, with_baked};
+use pictures::{big_original, no_effect_note, pictures_of, with_baked};
+pub(crate) use pictures::picture_of;
 pub(crate) use open::open_window_for;
 
 mod ai;

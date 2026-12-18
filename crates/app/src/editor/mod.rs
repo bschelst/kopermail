@@ -7,6 +7,7 @@
 //! a richtext::Doc, this part does the editing, the keys, the mouse and the ime.
 
 mod keys;
+pub(crate) mod clip_pics;
 mod find;
 mod baking;
 mod mouse;
@@ -199,6 +200,9 @@ pub struct RichEditor {
     last_edit: Option<(EditKind, Instant)>,
     pub focus: FocusHandle,
     pub(crate) pictures: HashMap<String, Picture>,
+    /// pictures in pasted html become pictures of this editor. Only for a owner that
+    /// keeps their files (a mail, a signature), the calendar form would send a dead cid
+    pub paste_pictures: bool,
     pub(crate) cache: Rc<RefCell<Cache>>,
     pub(crate) version: u64,
     dragging: bool,
@@ -232,6 +236,12 @@ pub struct PastedPicture(pub std::sync::Arc<gpui::Image>);
 
 impl gpui::EventEmitter<PastedPicture> for RichEditor {}
 
+/// Pictures that came with pasted html (a copy out of a other mail), already in the
+/// text: the owner keeps their files, or takes them out with `drop_pictures`.
+pub struct PastedFiles(pub Vec<mail::Attachment>);
+
+impl gpui::EventEmitter<PastedFiles> for RichEditor {}
+
 /// Ctrl+click (Cmd on a Mac) on a link, the owner opens it like Outlook does.
 pub struct OpenLink(pub String);
 
@@ -251,6 +261,7 @@ impl RichEditor {
             history: History::default(),
             last_edit: None,
             emoticons: false,
+            paste_pictures: false,
             // a tab stop, so Tab from Subject lands in the text
             focus: cx.focus_handle().tab_stop(true),
             pictures: HashMap::new(),
@@ -407,6 +418,13 @@ impl RichEditor {
             Some((w.round() as u32, h.round() as u32))
         };
         richtext::to_html_with(&self.doc, &size, true)
+    }
+
+    /// The html with the pictures in it as data: ones, for a text kept outside a mail
+    /// (a signature): a cid only means something inside one mail.
+    /// Also how many pictures could not go in (too big), those would be dead there.
+    pub fn html_with_pictures(&self) -> (String, usize) {
+        clip_pics::cids_to_data(&self.html(), &self.pictures, false)
     }
 
     /// The text for a plain text mail, a table row as "a | b".

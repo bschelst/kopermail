@@ -312,6 +312,7 @@ impl Mail {
                 .take(2000)
                 .collect(),
             trusted_senders: trusted(self.trusted_senders),
+            verified_senders: trusted(self.verified_senders),
             emoji_recent: recent_emoji(self.emoji_recent),
             speech_model: short_code(self.speech_model),
             speech_language: short_code(self.speech_language),
@@ -513,6 +514,7 @@ impl Settings {
                 signatures: self.mail.signatures.clone(),
                 templates: self.mail.templates.clone(),
                 trusted_senders: self.mail.trusted_senders.clone(),
+                verified_senders: self.mail.verified_senders.clone(),
                 ..Mail::default()
             },
             agents: Agents {

@@ -6,6 +6,7 @@
 //! chat apis (Ollama, OpenAI, OpenRouter, Grok, Gemini, any OpenAI-compatible server, Anthropic).
 //! An api key goes to the system keyring, never in settings.json.
 
+use gpui_kit::assets::IconName;
 use agents::{AgentBackend, AgentProfile};
 use gpui::{
     AppContext as _, Context, Div, Entity, ParentElement, SharedString,
@@ -33,6 +34,18 @@ pub struct ProfileForm {
 
 /// a menu label and the profile it starts from
 type Preset = (&'static str, fn() -> AgentProfile);
+
+/// The icon of each preset, in the same order as `presets`. No brand logos in the icon
+/// set, so a icon that says what kind of thing it is (own computer, cloud, server)
+const PRESET_ICONS: [IconName; 7] = [
+    IconName::Laptop,
+    IconName::Sparkles,
+    IconName::Router,
+    IconName::Zap,
+    IconName::Gem,
+    IconName::Server,
+    IconName::Asterisk,
+];
 
 fn presets() -> Vec<Preset> {
     vec![
@@ -325,9 +338,11 @@ impl Shell {
             .primary()
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
-                presets().into_iter().fold(menu, |m, (label, make)| {
+                // a preset without its icon (one added later) gets the plain server one
+                let icons = PRESET_ICONS.into_iter().chain(std::iter::repeat(IconName::Server));
+                presets().into_iter().zip(icons).fold(menu, |m, ((label, make), icon)| {
                     let t = this.clone();
-                    m.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    m.item(PopupMenuItem::new(label).icon(icon).on_click(move |_, window, cx| {
                         let _ = t.update(cx, |s, cx| s.open_profile_form(make(), None, window, cx));
                     }))
                 })
@@ -352,59 +367,7 @@ impl Shell {
                             .tooltip("Look for command line agents on this computer")
                             .on_click(cx.listener(|this, _, _, cx| this.find_agents(cx))),
                     ),
-            )
-            .child({
-                // where the AI panel of a mail is
-                let now = a.panel.clone();
-                let chip = |id: &'static str, label: &'static str, value: &'static str, cx: &mut Context<Self>| {
-                    crate::ui::segment(id, label, p, now == value).on_click(cx.listener(move |this, _, _, cx| {
-                        this.update_settings(move |s| s.agents.panel = value.into(), cx)
-                    }))
-                };
-                // stacked: the text gets the full width, the choices under it
-                v_flex()
-                    .gap_2()
-                    .py_3()
-                    .border_b_1()
-                    .border_color(p.border)
-                    .child(div().text_color(p.text).child("AI panel"))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(p.muted)
-                            .child("Next to an open mail or meeting: after the AI button, always there, or floating"),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .child(chip("ai-pos-button", "With the button", "button", cx))
-                            .child(chip("ai-pos-right", "Always right", "right", cx))
-                            .child(chip("ai-pos-bottom", "Always bottom", "bottom", cx))
-                            .child(chip("ai-pos-float", "Floating", "floating", cx)),
-                    )
-            })
-            .children(self.ai.instructions.as_ref().map(|area| {
-                v_flex()
-                    .gap_2()
-                    .py_3()
-                    .border_b_1()
-                    .border_color(p.border)
-                    .child(div().text_color(p.text).child("Your instructions"))
-                    .child(div().text_sm().text_color(p.muted).child(
-                        "Added to every question, in the mail and in the new mail window",
-                    ))
-                    .child(gpui_kit::component::input::Textarea::new(area))
-                    .child(
-                        h_flex().justify_end().child(
-                            Button::new("ai-own-save")
-                                .label("Save instructions")
-                                .small()
-                                .primary()
-                                .on_click(cx.listener(|this, _, _, cx| this.save_ai_instructions(cx))),
-                        ),
-                    )
-            }))
-            .child(self.translate_settings(p, cx));
+            );
         if let Some(f) = &self.ai.form {
             page = page.child(self.profile_form(f, p, cx));
         }
@@ -501,6 +464,61 @@ impl Shell {
                     ),
             );
         }
+        // the list of assistants comes right under Add assistant, the general
+        // choices after it. Before people clicked Add and found them far down
+        page = page
+            .child({
+                // where the AI panel of a mail is
+                let now = a.panel.clone();
+                let chip = |id: &'static str, label: &'static str, value: &'static str, cx: &mut Context<Self>| {
+                    crate::ui::segment(id, label, p, now == value).on_click(cx.listener(move |this, _, _, cx| {
+                        this.update_settings(move |s| s.agents.panel = value.into(), cx)
+                    }))
+                };
+                // stacked: the text gets the full width, the choices under it
+                v_flex()
+                    .gap_2()
+                    .py_3()
+                    .border_b_1()
+                    .border_color(p.border)
+                    .child(div().text_color(p.text).child("AI panel"))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(p.muted)
+                            .child("Next to an open mail or meeting: after the AI button, always there, or floating"),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .child(chip("ai-pos-button", "With the button", "button", cx))
+                            .child(chip("ai-pos-right", "Always right", "right", cx))
+                            .child(chip("ai-pos-bottom", "Always bottom", "bottom", cx))
+                            .child(chip("ai-pos-float", "Floating", "floating", cx)),
+                    )
+            })
+            .children(self.ai.instructions.as_ref().map(|area| {
+                v_flex()
+                    .gap_2()
+                    .py_3()
+                    .border_b_1()
+                    .border_color(p.border)
+                    .child(div().text_color(p.text).child("Your instructions"))
+                    .child(div().text_sm().text_color(p.muted).child(
+                        "Added to every question, in the mail and in the new mail window",
+                    ))
+                    .child(gpui_kit::component::input::Textarea::new(area))
+                    .child(
+                        h_flex().justify_end().child(
+                            Button::new("ai-own-save")
+                                .label("Save instructions")
+                                .small()
+                                .primary()
+                                .on_click(cx.listener(|this, _, _, cx| this.save_ai_instructions(cx))),
+                        ),
+                    )
+            }))
+            .child(self.translate_settings(p, cx));
         page
     }
 
@@ -604,5 +622,15 @@ impl Shell {
                             .on_click(cx.listener(|this, _, _, cx| this.save_profile(cx))),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_preset_has_its_icon() {
+        assert_eq!(PRESET_ICONS.len(), presets().len());
     }
 }

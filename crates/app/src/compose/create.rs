@@ -127,6 +127,7 @@ impl ComposeView {
         let pictures = pictures_of(&draft.attachments);
         let editor = cx.new(|cx| {
             let mut e = crate::editor::RichEditor::new(cx);
+            e.paste_pictures = true;
             e.emoticons = init.emoticons;
             for (cid, pic) in pictures {
                 e.add_picture(&cid, pic);
@@ -194,6 +195,12 @@ impl ComposeView {
         subs.push(
             cx.subscribe(&editor, |this, _, ev: &crate::editor::PastedPicture, cx| {
                 this.paste_picture(&ev.0, cx)
+            }),
+        );
+        // pictures in a pasted copy (out of a other mail): their files go along
+        subs.push(
+            cx.subscribe(&editor, |this, _, ev: &crate::editor::PastedFiles, cx| {
+                this.paste_files(ev.0.clone(), cx)
             }),
         );
         // ctrl+click on a link in the text: open it, same checks as a link in a mail

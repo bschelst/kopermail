@@ -384,7 +384,8 @@ impl FetchResponse {
 }
 
 /// the owa service.svc actions a personal outlook.com account is changed with, and
-/// GetFolder that only reads (the permissions of a folder). Nothing else goes to that route
+/// GetFolder and GetItem that only read (the permissions of a folder, the text of a
+/// encrypted mail that only owa opens). Nothing else goes to that route
 const OWA_ACTIONS: &[&str] = &[
     "CreateItem",
     "UpdateItem",
@@ -393,6 +394,7 @@ const OWA_ACTIONS: &[&str] = &[
     "DeleteItem",
     "CreateAttachment",
     "GetFolder",
+    "GetItem",
 ];
 const OWA_PREFIX: &str = "/owa/service.svc?action=";
 
@@ -407,7 +409,22 @@ pub fn owa_action(path: &str) -> Option<&str> {
 /// The body says the same action as the path, so a change can not travel under the name
 /// of a action that only reads.
 fn owa_body_fits(action: &str, body: Option<&Value>) -> bool {
-    body.and_then(|b| b["__type"].as_str()) == Some(format!("{action}JsonRequest:#Exchange").as_str())
+    let Some(b) = body else { return false };
+    if b["__type"].as_str() != Some(format!("{action}JsonRequest:#Exchange").as_str()) {
+        return false;
+    }
+    action != "GetItem" || get_item_is_one_body(&b["Body"])
+}
+
+/// GetItem only as the encrypted mail needs it: one mail, its id and its body. Not a
+/// whole mailbox in one go, not as MIME
+fn get_item_is_one_body(body: &Value) -> bool {
+    let shape = &body["ItemShape"];
+    let props = shape["AdditionalProperties"].as_array();
+    body["ItemIds"].as_array().is_some_and(|ids| ids.len() == 1)
+        && shape["BaseShape"] == "IdOnly"
+        && shape.get("IncludeMimeContent").is_none_or(|m| m == &Value::Bool(false))
+        && props.is_some_and(|p| p.len() == 1 && p[0]["FieldURI"] == "Body")
 }
 
 /// The owa path of a action, the same shape the web app uses.
@@ -713,6 +730,17 @@ mod tests {
         assert_eq!(owa_action(&owa_path("CreateItem")), Some("CreateItem"));
         assert_eq!(owa_action("/owa/service.svc?action=UpdateItem&app=Mail"), Some("UpdateItem"));
         assert_eq!(owa_action("/owa/service.svc?action=FindItem&app=Mail"), None);
+        assert_eq!(owa_action("/owa/service.svc?action=GetItem&app=Mail"), Some("GetItem"));
+        let get = |ids: Value, shape: Value| {
+            json!({"__type": "GetItemJsonRequest:#Exchange", "Body": {"ItemIds": ids, "ItemShape": shape}})
+        };
+        let body_only = json!({"BaseShape": "IdOnly", "AdditionalProperties": [{"FieldURI": "Body"}]});
+        assert!(owa_body_fits("GetItem", Some(&get(json!([{"Id": "a"}]), body_only.clone()))));
+        assert!(!owa_body_fits("GetItem", Some(&get(json!([{"Id": "a"}, {"Id": "b"}]), body_only))));
+        let mime = json!({"BaseShape": "IdOnly", "IncludeMimeContent": true, "AdditionalProperties": [{"FieldURI": "Body"}]});
+        assert!(!owa_body_fits("GetItem", Some(&get(json!([{"Id": "a"}]), mime))));
+        let all = json!({"BaseShape": "AllProperties", "AdditionalProperties": [{"FieldURI": "Body"}]});
+        assert!(!owa_body_fits("GetItem", Some(&get(json!([{"Id": "a"}]), all))));
         assert_eq!(owa_action("/owa/service.svc?action=GetFolder&app=Mail"), Some("GetFolder"));
         let body = json!({ "__type": "UpdateFolderJsonRequest:#Exchange" });
         assert!(!owa_body_fits("GetFolder", Some(&body)));

@@ -210,10 +210,9 @@ impl RichEditor {
         if a != b {
             // the formatting goes along, for a paste in the app; a table as a table
             let part = self.doc.slice(a, b);
-            cx.write_to_clipboard(crate::clip::rich_item(
-                part.plain_text(),
-                &richtext::to_html(&part),
-            ));
+            // the pictures as data: ones, a other editor or program has no cid of ours
+            let (html, _) = super::clip_pics::cids_to_data(&richtext::to_html(&part), &self.pictures, true);
+            cx.write_to_clipboard(crate::clip::rich_item(part.plain_text(), &html));
         }
     }
 
@@ -233,6 +232,19 @@ impl RichEditor {
             return;
         };
         if let Some(html) = crate::clip::html_of(&item) {
+            // copied pictures come as data: ones, they become pictures of this editor
+            let (html, new) = if self.paste_pictures {
+                let stamp = chrono::Utc::now().timestamp_millis();
+                let has = |c: &str| self.pictures.contains_key(c);
+                super::clip_pics::data_to_cids(&html, &has, stamp)
+            } else {
+                (html, Vec::new())
+            };
+            for p in &new {
+                if let Some(cid) = p.file.inline_id.as_deref() {
+                    self.add_picture(cid, p.picture.clone());
+                }
+            }
             // from_html builds only styled runs, scripts and unsafe links stay out
             let mut doc = richtext::from_html(&html);
             // cid pictures this editor does not have would be sent broken, they go
@@ -246,8 +258,15 @@ impl RichEditor {
             }
             if !doc.is_empty() {
                 self.insert_doc(&doc, cx);
+                if !new.is_empty() {
+                    // the mail window makes inline files of them, else they are sent broken
+                    cx.emit(PastedFiles(new.into_iter().map(|p| p.file).collect()));
+                }
                 return;
             }
+            // nothing went in, its pictures neither
+            let unused: Vec<String> = new.iter().filter_map(|p| p.file.inline_id.clone()).collect();
+            self.forget_pictures(&unused);
         }
         if let Some(image) = crate::clip::image_of(&item) {
             cx.emit(PastedPicture(image));

@@ -77,6 +77,8 @@ mod google_signin;
 mod pop_fields;
 mod server_session;
 mod invite;
+mod sender_verify;
+mod protected_mail;
 mod invite_popup;
 mod langs;
 mod list_view;

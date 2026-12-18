@@ -240,6 +240,7 @@ fn crafted_backup_changes_no_gateway_assistant_command_browser_or_proxy() {
     evil.google.client_id = "2-evil.apps.googleusercontent.com".into();
     evil.mail.download_dir = Some("/home/x/.config/autostart".into());
     evil.mail.trusted_senders = vec!["A@here.example".into(), "b@there.example".into()];
+    evil.mail.verified_senders = vec!["ceo@evil.example".into()];
     evil.accounts.push(imap("n1", "new@example.com"));
 
     let names = guarded_names(&here, &evil);
@@ -284,6 +285,8 @@ fn crafted_backup_changes_no_gateway_assistant_command_browser_or_proxy() {
     assert_eq!(m.general.proxy_url, here.general.proxy_url);
     assert_eq!(m.google.client_id, here.google.client_id);
     assert_eq!(m.mail.download_dir, here.mail.download_dir);
+    // a faked sender may not lose its warning trough a backup
+    assert_eq!(m.mail.verified_senders, here.mail.verified_senders);
     assert_eq!(
         m.mail.trusted_senders,
         ["a@here.example", "b@there.example"]

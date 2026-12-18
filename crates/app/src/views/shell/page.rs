@@ -151,6 +151,8 @@ impl Shell {
                 .scroll
                 .set_offset(gpui::point(px(0.), px(-8. * crate::calendar::hour_h())));
         }
+        // with_ai sets it again when the page has the floating card
+        self.ai.float_here.set(false);
         let body = match self.view {
             View::Mail => self.mail_body(&p, cx),
             View::Calendar => self.calendar_body(&p, cx),
@@ -320,6 +322,8 @@ impl Shell {
             .children(self.sign_in_banner(&p, cx))
             .child(body)
             .child(self.status_bar(&p, cx))
+            // the floating AI card over the whole window, under the popups
+            .children(self.ai_float_layer(&p, cx))
             .children(self.settings_overlay(&p, window.viewport_size(), cx))
             .children(self.template_preview_layer(&p, cx))
             .children(self.meeting_overlay(&p, cx))

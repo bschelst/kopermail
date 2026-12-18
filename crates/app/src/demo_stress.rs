@@ -373,6 +373,13 @@ pub(crate) fn run(s: &mut Shell, open: &str, cx: &mut Context<Shell>) -> bool {
         "stress-sender".into(),
         mail::extras::MailExtras {
             sender: mail::extras::SenderCheck::Failed { reason: "spf=fail".into() },
+            sender_info: mail::extras::SenderInfo {
+                auth: outlook_core::sender_auth::details(
+                    "mx.example.com; spf=fail smtp.mailfrom=bulk.example.net; dkim=none; dmarc=fail",
+                ),
+                return_path: Some("bounce@bulk.example.net".into()),
+                reply_to: None,
+            },
             ..Default::default()
         },
     );

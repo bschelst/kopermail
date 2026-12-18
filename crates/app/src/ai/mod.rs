@@ -101,6 +101,9 @@ pub struct AiState {
     pub float_page: crate::ui::SizeCell,
     /// the size of the card (or the pill) itself
     pub float_card: crate::ui::SizeCell,
+    /// a page with the floating card was drawn this frame, the card itself goes in a
+    /// layer over the whole window so it can be dragged everywhere
+    pub float_here: std::cell::Cell<bool>,
     /// the size of the page with the panel, a narrow one gets the panel under it
     pub area: crate::ui::SizeCell,
     pub busy: bool,

@@ -305,12 +305,24 @@ impl Shell {
     pub(crate) fn sender_warning(
         &self,
         mail: &str,
+        from: &str,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let mail::extras::SenderCheck::Failed { reason } = &self.invites.get(mail)?.sender else {
             return None;
         };
+        let addr = from.trim().to_ascii_lowercase();
+        let junk = self.in_junk(mail);
+        // the user said this sender is real (issue 5: internal alert mails without
+        // spf or dkim). In Junk the warning stays, there it is a reason more. A
+        // unknown folder counts as junk here, maybe_junk, like the pictures
+        if !addr.is_empty()
+            && !self.maybe_junk(mail)
+            && self.settings.mail.verified_senders.contains(&addr)
+        {
+            return None;
+        }
         let mut col = v_flex().gap_1().min_w_0().child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
@@ -320,7 +332,8 @@ impl Shell {
             "The mail server could not confirm this mail comes from who it says. \
              Be careful with links, attachments and requests for money or passwords.",
         ));
-        if !reason.is_empty() {
+        // the open details show the checks one by one
+        if !reason.is_empty() && self.verify_open.as_deref() != Some(mail) {
             col = col.child(
                 div()
                     .text_xs()
@@ -328,9 +341,14 @@ impl Shell {
                     .child(format!("Checks: {reason}")),
             );
         }
-        if !self.in_junk(mail) {
+        if !junk {
+            // where the folder is unknown a mark would not help, maybe_junk keeps the warning
+            let open = self.verify_open.as_deref() == Some(mail) || self.maybe_junk(mail);
             col = col.child(
-                h_flex().pt_1().child(
+                h_flex()
+                    .pt_1()
+                    .gap_2()
+                    .child(
                     Button::new("warn-report")
                         .outline()
                         .icon(IconName::ShieldAlert)
@@ -340,8 +358,25 @@ impl Shell {
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.move_targets(mail::MoveTarget::Junk, cx)
                         })),
-                ),
+                    )
+                    .when(!addr.is_empty() && !open, |row| {
+                        let mail = mail.to_owned();
+                        row.child(
+                            Button::new("warn-verify")
+                                .ghost()
+                                .icon(IconName::BadgeCheck)
+                                .label("Verify sender…")
+                                .small()
+                                .tooltip("See what the server checked, then mark the sender as verified")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_verify(&mail, cx)
+                                })),
+                        )
+                    }),
             );
+            if let Some(details) = self.sender_details(mail, &addr, p, cx) {
+                col = col.child(details);
+            }
         }
         Some(
             h_flex()
@@ -433,6 +468,30 @@ impl Shell {
             && !addr.is_empty()
             && !self.in_junk(mail)
             && self.settings.mail.trusted_senders.contains(&addr)
+    }
+
+    /// No "Unverified sender" warning anymore for this address.
+    pub(crate) fn verify_sender(&mut self, addr: &str, cx: &mut Context<Self>) {
+        let addr = addr.trim().to_ascii_lowercase();
+        if addr.is_empty() {
+            return;
+        }
+        let (shown, add) = (addr.clone(), addr);
+        self.update_settings(
+            move |s| {
+                if !s.mail.verified_senders.contains(&add) {
+                    s.mail.verified_senders.push(add);
+                }
+            },
+            cx,
+        );
+        // the settings keep only real looking addresses, say it when this one is not
+        self.notice = Some(if self.settings.mail.verified_senders.contains(&shown) {
+            format!("No more unverified warning for {shown}")
+        } else {
+            format!("{shown} is not a full address, the warning stays")
+        });
+        cx.notify();
     }
 
     /// Always load pictures from the sender of the open mail.

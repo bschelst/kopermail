@@ -30,7 +30,7 @@ pub(super) fn big_original(
 }
 
 /// Size and pixels of a picture file, None when it is no picture we can read.
-pub(super) fn picture_of(a: &Attachment) -> Option<crate::editor::layout::Picture> {
+pub(crate) fn picture_of(a: &Attachment) -> Option<crate::editor::layout::Picture> {
     let format = match a.content_type.as_str() {
         "image/png" => gpui::ImageFormat::Png,
         "image/jpeg" => gpui::ImageFormat::Jpeg,

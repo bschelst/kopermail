@@ -125,9 +125,18 @@ impl Shell {
                 .default_value(subject)
         });
         let doc = crate::compose::snippet_doc(&body);
+        // its data: pictures (a logo, an icon) are shown, before they were grey boxes
+        // and went lost at the save
+        let pics = crate::compose::sig_exact::editable_pics(&body);
         let editor = cx.new(|cx| {
             let mut e = RichEditor::new(cx);
+            e.paste_pictures = true;
             e.set_doc(doc, cx);
+            for f in &pics {
+                if let (Some(cid), Some(p)) = (f.inline_id.as_deref(), crate::compose::picture_of(f)) {
+                    e.add_picture(cid, p);
+                }
+            }
             // variables as tokens, a template is where they live
             e.set_show_vars(kind == SnippetKind::Template, cx);
             e
@@ -241,17 +250,26 @@ impl Shell {
             let cid = crate::compose::sig_exact::cid_of(t);
             e.editor.read(cx).picture_ids().contains(&cid)
         });
-        let html = match kept {
-            Some(t) => t.clone(),
-            None => e.editor.read(cx).html(),
+        let (html, left) = match kept {
+            Some(t) => (t.clone(), 0),
+            // the pictures go in the text, a cid has no meaning outside one mail
+            None => e.editor.read(cx).html_with_pictures(),
+        };
+        // a template keeps the 64 KB of a text, also with pictures: its list is
+        // cleaned with that size at every start
+        let fits = match e.kind {
+            SnippetKind::Signature => settings::signature_fits(&html),
+            SnippetKind::Template => html.len() <= settings::MAX_SNIPPET_BYTES,
         };
         let err = if name.is_empty() {
             Some("Give it a name")
-        } else if !settings::signature_fits(&html) {
+        } else if left > 0 {
+            Some("A picture is too big to keep in it (2 MB at most)")
+        } else if !fits {
             Some(if kept.is_some() {
                 "That signature is too big (1 MB at most)"
             } else {
-                "That text is too long (64 KB at most)"
+                "That text is too long (64 KB at most, 1 MB with pictures)"
             })
         } else {
             let taken = match e.kind {

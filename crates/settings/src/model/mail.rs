@@ -87,6 +87,9 @@ pub struct Mail {
     pub open_folders: std::collections::BTreeSet<String>,
     /// senders (lowercase address) whose pictures from the internet always load
     pub trusted_senders: Vec<String>,
+    /// senders (lowercase address) the user said are real: the "Unverified sender"
+    /// warning is not shown for them, like internal alert mails without spf or dkim
+    pub verified_senders: Vec<String>,
     /// new mail and replies in a window of their own, false: a tab in the main window
     pub compose_in_window: bool,
     /// a red wavy line under wrong words while writing
@@ -272,6 +275,7 @@ impl Default for Mail {
             favorites: None,
             open_folders: Default::default(),
             trusted_senders: Vec::new(),
+            verified_senders: Vec::new(),
             compose_in_window: false,
             spell_check: true,
             spell_languages: Vec::new(),
@@ -363,9 +367,25 @@ pub fn is_exact_signature(text: &str) -> bool {
 
 /// The text of a signature is not too big to keep.
 pub fn signature_fits(text: &str) -> bool {
-    if is_exact_signature(text) {
+    // pictures (a logo, an icon) are in the text as data:, those may make it bigger
+    if is_exact_signature(text) || text.contains("src=\"data:image/") {
         text.len() <= MAX_EXACT_SIGNATURE_BYTES
     } else {
         fits(text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_signature_with_pictures_may_be_bigger() {
+        let big = "x".repeat(MAX_SNIPPET_BYTES + 10);
+        assert!(!signature_fits(&big));
+        let with_pic = format!("<img src=\"data:image/png;base64,{big}\">");
+        assert!(signature_fits(&with_pic));
+        let too_big = format!("<img src=\"data:image/png;base64,{}\">", "x".repeat(MAX_EXACT_SIGNATURE_BYTES));
+        assert!(!signature_fits(&too_big));
     }
 }

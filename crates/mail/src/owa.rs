@@ -72,7 +72,7 @@ pub(crate) fn header() -> Value {
     })
 }
 
-fn envelope(action: &str, body: Value) -> Value {
+pub(crate) fn envelope(action: &str, body: Value) -> Value {
     json!({
         "__type": format!("{action}JsonRequest:#Exchange"),
         "Header": header(),
@@ -80,7 +80,7 @@ fn envelope(action: &str, body: Value) -> Value {
     })
 }
 
-fn item_id(rest: &str) -> Value {
+pub(crate) fn item_id(rest: &str) -> Value {
     json!({ "__type": "ItemId:#Exchange", "Id": ews_id(rest) })
 }
 

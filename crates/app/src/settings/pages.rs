@@ -778,6 +778,34 @@ impl Shell {
                     p,
                 ))
             })
+            .when(!m.verified_senders.is_empty(), |page| {
+                let mut list = div().flex().flex_col().gap_1();
+                for (i, addr) in m.verified_senders.iter().enumerate() {
+                    let a = addr.clone();
+                    list = list.child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .items_center()
+                            .child(ui::caption(addr.clone(), p))
+                            .child(ui::danger_button(("unverify", i), "Remove", p).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    let a = a.clone();
+                                    this.update_settings(
+                                        move |s| s.mail.verified_senders.retain(|x| *x != a),
+                                        cx,
+                                    )
+                                }),
+                            )),
+                    );
+                }
+                page.child(ui::row(
+                    "No unverified warning for",
+                    Some("Senders marked with Verify sender. A faked mail with their address is not warned for"),
+                    list,
+                    p,
+                ))
+            })
     }
 
     /// A row of chips for a few fixed values, 0 shows as Off.

@@ -26,6 +26,8 @@ const FLOAT_MARGIN: f32 = 16.;
 /// the card is never made smaller than this, also on a small page
 const FLOAT_MIN_W: f32 = 240.;
 const FLOAT_MIN_H: f32 = 120.;
+/// the card starts above the status bar, it lies over the whole window now
+const FLOAT_START_UP: f32 = 28.;
 /// the low row at the bottom of the page with the floating panel made small (a pill)
 const PILL_ROW_H: f32 = 44.;
 /// the page next to the AI panel at the side keeps this much, the panel gives way first
@@ -127,6 +129,45 @@ impl Shell {
             .min(page_h - bottom - FLOAT_MARGIN)
             .max(FLOAT_MIN_H);
         (w, h)
+    }
+
+    /// The floating AI card, over the whole window so it can go everywhere (ribbon and
+    /// folder list too). Only when the open page has the AI with it, see with_ai.
+    pub(crate) fn ai_float_layer(
+        &self,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if !self.ai.float_here.get() {
+            return None;
+        }
+        let panel = self.ai_panel(p, cx)?;
+        let at = self.ai.float_at.unwrap_or((FLOAT_MARGIN, FLOAT_MARGIN + FLOAT_START_UP));
+        let (right, bottom) = self.float_clamped(at);
+        let owner = cx.entity().downgrade();
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                // the window size, the card stays in it
+                .child(crate::ui::size_probe(self.ai.float_page.clone(), owner.clone()))
+                .child(self.float_drag_layer(cx))
+                .child(
+                    div()
+                        .absolute()
+                        .bottom(px(bottom))
+                        .right(px(right))
+                        // the card lies over the mail: without this a click in it also
+                        // reached the mail text under it, and that took the keyboard,
+                        // so the question field could not be typed in
+                        .occlude()
+                        .child(panel)
+                        .child(crate::ui::size_probe(self.ai.float_card.clone(), owner)),
+                )
+                .into_any_element(),
+        )
     }
 
     /// While the card is dragged: the moves and the release over the whole window, so
@@ -300,34 +341,11 @@ impl Shell {
                         .items_center()
                         .child(div().occlude().child(panel)),
                 ),
+            // the card itself is drawn by ai_float_layer, over the whole window: in the
+            // page it could not leave the reading pane
             "floating" => {
-                let (right, bottom) =
-                    self.float_clamped(self.ai.float_at.unwrap_or((FLOAT_MARGIN, FLOAT_MARGIN)));
-                let page = self.ai.float_page.clone();
-                let card = self.ai.float_card.clone();
-                let owner = cx.entity().downgrade();
-                // the card floats over the mail, also before it was moved. Keeping a strip
-                // free for it cut the mail off over the whole width of the pane; it can be
-                // dragged away or made small when it is in the way
-                div()
-                    .relative()
-                    .size_full()
-                    .child(div().size_full().child(body))
-                    // the page size, the card stays in it
-                    .child(crate::ui::size_probe(page, owner.clone()))
-                    .child(self.float_drag_layer(cx))
-                    .child(
-                        div()
-                            .absolute()
-                            .bottom(px(bottom))
-                            .right(px(right))
-                            // the card lies over the mail: without this a click in it also
-                            // reached the mail text under it, and that took the keyboard,
-                            // so the question field could not be typed in
-                            .occlude()
-                            .child(panel)
-                            .child(crate::ui::size_probe(card, owner)),
-                    )
+                self.ai.float_here.set(true);
+                div().size_full().child(body)
             }
             "bottom" => {
                 // made small: only the low bar. Nothing asked yet: just the buttons and

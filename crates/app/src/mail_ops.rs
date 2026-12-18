@@ -66,6 +66,7 @@ impl Shell {
             None => {}
         }
         self.render_mail(false, cx);
+        self.open_protected(id, cx);
         self.load_invite(id, cx);
         self.pgp_check(id, cx);
         let conv = self

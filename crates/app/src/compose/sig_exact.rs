@@ -57,7 +57,7 @@ pub(crate) fn editable_html(text: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(data_to_cids(text, &format!("e{}", key_of(text))).0)
 }
 
-fn editable_pics(text: &str) -> Vec<Attachment> {
+pub(crate) fn editable_pics(text: &str) -> Vec<Attachment> {
     if is_exact_signature(text) || !text.contains("src=\"data:") {
         return Vec::new();
     }

@@ -111,6 +111,8 @@ pub(crate) fn apply(
     out.mail.download_dir = here.mail.download_dir.clone();
     out.google.client_id = here.google.client_id.clone();
     out.mail.trusted_senders = trusted(here, from, &mut g);
+    // never from a file: a made backup could hide the warning for a faked sender
+    out.mail.verified_senders = here.mail.verified_senders.clone();
     g
 }
 

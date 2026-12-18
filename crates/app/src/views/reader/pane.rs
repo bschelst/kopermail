@@ -214,7 +214,7 @@ impl Shell {
         if let Some(j) = self.junk_bar(&m.id, p, cx) {
             content = content.child(j);
         }
-        if let Some(w) = self.sender_warning(&m.id, p, cx) {
+        if let Some(w) = self.sender_warning(&m.id, &m.from_address, p, cx) {
             content = content.child(w);
         }
         // the address field, else the address in "Name <address>"

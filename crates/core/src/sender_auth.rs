@@ -71,9 +71,129 @@ pub fn verdict(header_value: &str) -> Verdict {
     Verdict::Unknown
 }
 
+/// What the own server wrote per check, for the "Verify sender" view.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Details {
+    /// server that did the checks (the authserv-id), when it is named
+    pub checked_by: Option<String>,
+    /// ("SPF", "fail") and so on, in the order spf, dkim, dmarc, compauth
+    pub checks: Vec<(&'static str, String)>,
+    /// domain the mail was send from (smtp.mailfrom)
+    pub mailed_by: Option<String>,
+    /// domain that signed the mail (dkim header.d), only with a passed signature
+    pub signed_by: Option<String>,
+}
+
+/// longest single value kept in the details
+const MAX_VALUE: usize = 100;
+
+/// Only the chars a domain, address or result word has: the header is partly sender
+/// controlled. A odd char makes the whole value go: dropping it could make
+/// exa\u{200b}mple.com look like example.com
+fn clean(v: &str) -> Option<String> {
+    let v = v.trim_matches(|c: char| c == '"' || c == '<' || c == '>' || c.is_whitespace());
+    let ok = !v.is_empty()
+        && v.len() <= MAX_VALUE
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '@' | '+'));
+    ok.then(|| v.to_ascii_lowercase())
+}
+
+/// Text without the (comments) of a header.
+fn no_comments(s: &str) -> String {
+    let mut depth = 0usize;
+    s.chars()
+        .filter(|&c| match c {
+            '(' => {
+                depth += 1;
+                false
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                false
+            }
+            _ => depth == 0,
+        })
+        .collect()
+}
+
+/// The details of one Authentication-Results value (the topmost one, like `verdict`).
+pub fn details(header_value: &str) -> Details {
+    const METHODS: [(&str, &str); 4] =
+        [("spf", "SPF"), ("dkim", "DKIM"), ("dmarc", "DMARC"), ("compauth", "Composite")];
+    let text = no_comments(header_value);
+    let mut out = Details::default();
+    for (i, clause) in text.split(';').take(50).enumerate() {
+        let mut words = clause.split_whitespace();
+        let Some(first) = words.next() else { continue };
+        let Some((method, result)) = first.split_once('=') else {
+            // microsoft leaves the server name out, others put it first
+            if i == 0 {
+                out.checked_by = clean(first);
+            }
+            continue;
+        };
+        let method = method.to_ascii_lowercase();
+        let Some(&(_, label)) = METHODS.iter().find(|(m, _)| *m == method) else {
+            continue;
+        };
+        if out.checks.iter().any(|(l, _)| *l == label) {
+            continue;
+        }
+        let Some(result) = clean(result) else { continue };
+        let passed = result == "pass";
+        out.checks.push((label, result));
+        for w in words {
+            let Some((k, v)) = w.split_once('=') else { continue };
+            match (method.as_str(), k.to_ascii_lowercase().as_str()) {
+                ("spf", "smtp.mailfrom") if out.mailed_by.is_none() => {
+                    // an address gives its domain, that is what spf checked
+                    out.mailed_by = clean(v.rsplit('@').next().unwrap_or(v));
+                }
+                // only a good signature says who signed, a broken one says nothing
+                ("dkim", "header.d") if passed && out.signed_by.is_none() => {
+                    out.signed_by = clean(v)
+                }
+                _ => {}
+            }
+        }
+    }
+    let order = |l: &str| METHODS.iter().position(|(_, x)| *x == l).unwrap_or(9);
+    out.checks.sort_by_key(|(l, _)| order(l));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn details_of_microsoft_and_others() {
+        let ms = "spf=fail (sender IP is 1.2.3.4) smtp.mailfrom=alerts.example.com; \
+                  dkim=none (message not signed) header.d=none;dmarc=fail action=none \
+                  header.from=example.com;compauth=fail reason=001";
+        let d = details(ms);
+        assert_eq!(d.checked_by, None);
+        assert_eq!(d.mailed_by.as_deref(), Some("alerts.example.com"));
+        assert_eq!(d.signed_by, None);
+        let labels: Vec<_> = d.checks.iter().map(|(l, r)| format!("{l} {r}")).collect();
+        assert_eq!(labels, ["SPF fail", "DKIM none", "DMARC fail", "Composite fail"]);
+
+        let other = "mx.example.org; dkim=pass header.d=Mail.Example.net; \
+                     spf=pass smtp.mailfrom=bounce@send.example.net";
+        let d = details(other);
+        assert_eq!(d.checked_by.as_deref(), Some("mx.example.org"));
+        assert_eq!(d.signed_by.as_deref(), Some("mail.example.net"));
+        assert_eq!(d.mailed_by.as_deref(), Some("send.example.net"));
+        assert_eq!(d.checks[0], ("SPF", "pass".to_string()));
+
+        // control chars and junk stay out
+        let d = details("spf=pass smtp.mailfrom=<x\u{202e}y.com>; dkim=fa\u{7}il");
+        assert_eq!(d.checks, [("SPF", "pass".to_string())]);
+        assert_eq!(d.mailed_by, None);
+        assert_eq!(details("spf=pass smtp.mailfrom=exa\u{200b}mple.com").mailed_by, None);
+        assert_eq!(details(""), Details::default());
+    }
 
     #[test]
     fn the_three_outcomes() {
