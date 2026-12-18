@@ -331,8 +331,6 @@ pub struct ComposeInit {
     pub name_stores: Vec<Arc<Mutex<Store>>>,
 }
 
-/// widest chip of a file, a longer name is cut
-const FILE_CHIP_W: f32 = 420.;
 /// the mail as one group, for the hint while something is dragged over it
 const DROP_GROUP: &str = "compose-drop";
 

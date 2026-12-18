@@ -66,8 +66,9 @@ impl Shell {
             cx.background_executor().timer(SAVE_AFTER).await;
             let _ = this.update(cx, |s, cx| {
                 s.pane_ui.save = None;
-                // the sizes are in the settings already, this writes them
-                s.update_settings(|_| {}, cx);
+                // the sizes go along, a settings.json changed outside has the old ones
+                let panes = s.settings.panes;
+                s.update_settings(move |st| st.panes = panes, cx);
             });
         }));
     }

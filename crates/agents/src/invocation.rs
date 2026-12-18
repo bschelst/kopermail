@@ -150,6 +150,34 @@ mod tests {
         assert_eq!(plan.run.args[prompt_position], "a b\nc");
     }
 
+    // gemini and qwen get the mail text on stdin, never as argument, and qwen stays in
+    // its read only plan mode
+    #[test]
+    fn gemini_and_qwen_read_the_prompt_from_stdin() {
+        let gemini = build_invocation(&AgentProfile::gemini_host(), &action(""), "a\nb", "s").unwrap();
+        assert_eq!(gemini.run.program, "gemini");
+        assert_eq!(
+            gemini.run.args,
+            [
+                "--approval-mode",
+                "default",
+                "-e",
+                "none",
+                "--allowed-mcp-server-names",
+                "kopermail-none"
+            ]
+            .map(String::from)
+        );
+        assert_eq!(gemini.run.stdin.as_deref(), Some("a\nb"));
+        let qwen = build_invocation(&AgentProfile::qwen_host(), &action(""), "a\nb", "s").unwrap();
+        assert_eq!(qwen.run.program, "qwen");
+        assert_eq!(
+            qwen.run.args,
+            ["--approval-mode", "plan", "--safe-mode"].map(String::from)
+        );
+        assert_eq!(qwen.run.stdin.as_deref(), Some("a\nb"));
+    }
+
     // the placeholder inside a bigger token counts too, else the prompt went twice
     #[test]
     fn prompt_inside_a_token_also_skips_stdin() {

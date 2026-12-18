@@ -115,29 +115,18 @@ impl ComposeView {
     }
 
     pub(super) fn files_row(&self, p: &theme::Palette, cx: &mut Context<Self>) -> gpui::Div {
-        let hover = p.selected;
-        // a click opens the file. A long name is cut, two of them fit on a row then
-        let chip = |id: (&'static str, usize), label: String| {
-            h_flex()
-                .id(id)
-                .max_w(crate::theme::spx(FILE_CHIP_W))
+        // cards like in the reading pane: tile in the colour of the program, name, size.
+        // A click opens the file, the x takes it out of the mail
+        let card = |id: (&'static str, usize), name: &str, content_type: &str, note: String| {
+            let tip = format!("Open {name}");
+            crate::att_cards::plain_card(id, name, content_type, note, p)
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .tooltip({
-                    let tip = format!("Open {label}");
-                    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                 })
-                .gap_1()
-                .px_2()
-                .py_0p5()
-                .border_1()
-                .border_color(p.border)
-                .text_sm()
-                .child(div().flex_none().child(IconName::Paperclip))
-                .child(div().min_w_0().truncate().child(label))
         };
         let mut files = h_flex().gap_2().flex_wrap();
-        // a picture in the text has no chip, like outlook: it is there in the text, and
+        // a picture in the text has no card, like outlook: it is there in the text, and
         // deleting it there takes it out of the mail too
         for (i, a) in self
             .attachments
@@ -145,43 +134,36 @@ impl ComposeView {
             .enumerate()
             .filter(|(_, a)| a.inline_id.is_none())
         {
+            let size = a.bytes.len() as u64;
             files = files.child(
-                chip(
-                    ("open-att", i),
-                    format!("{} ({})", a.name, uploads::size_label(a.bytes.len() as u64)),
-                )
-                .relative()
-                .on_click(cx.listener(move |v, _, window, cx| v.open_local(i, window, cx)))
-                .children(uploads::server_bar(&a.name, a.bytes.len() as u64, p))
-                .child(
-                    Button::new(("remove-att", i))
-                        .icon(IconName::Close)
-                        .xsmall()
-                        .ghost()
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            cx.stop_propagation();
-                            v.remove_local(i);
-                            cx.notify();
-                        })),
-                ),
+                card(("open-att", i), &a.name, &a.content_type, uploads::size_label(size))
+                    .relative()
+                    .on_click(cx.listener(move |v, _, window, cx| v.open_local(i, window, cx)))
+                    .children(uploads::server_bar(&a.name, size, p))
+                    .child(
+                        Button::new(("remove-att", i))
+                            .icon(IconName::Close)
+                            .xsmall()
+                            .ghost()
+                            .tooltip("Remove")
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                cx.stop_propagation();
+                                v.remove_local(i);
+                                cx.notify();
+                            })),
+                    ),
             );
         }
         for (i, l) in self.links.iter().enumerate() {
             files = files.child(
-                h_flex()
-                    .gap_1()
-                    .px_2()
-                    .py_0p5()
-                    .border_1()
+                crate::att_cards::plain_card(("link-att", i), &l.name, "", "Cloud file, sent as a link".into(), p)
                     .border_color(p.accent)
-                    .text_sm()
-                    .child(IconName::Link)
-                    .child(format!("{} (link)", l.name))
                     .child(
                         Button::new(("remove-link", i))
                             .icon(IconName::Close)
                             .xsmall()
                             .ghost()
+                            .tooltip("Remove")
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 if i < v.links.len() {
                                     v.links.remove(i);
@@ -198,21 +180,22 @@ impl ComposeView {
         for (i, (id, name, size)) in existing.into_iter().enumerate() {
             let open = id.clone();
             files = files.child(
-                chip(("open-existing", i), format!("{name} ({} KB)", size.div_ceil(1024)))
+                card(("open-existing", i), &name, "", uploads::size_label(size.max(1)))
                     .on_click(cx.listener(move |v, _, window, cx| {
                         v.open_on_server(open.clone(), window, cx);
                     }))
                     .child(
-                    Button::new(("remove-existing", i))
-                        .icon(IconName::Close)
-                        .xsmall()
-                        .ghost()
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            cx.stop_propagation();
-                            v.remove_existing(&id);
-                            cx.notify();
-                        })),
-                ),
+                        Button::new(("remove-existing", i))
+                            .icon(IconName::Close)
+                            .xsmall()
+                            .ghost()
+                            .tooltip("Remove")
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                cx.stop_propagation();
+                                v.remove_existing(&id);
+                                cx.notify();
+                            })),
+                    ),
             );
         }
         files.children(self.upload_chips(p, cx))

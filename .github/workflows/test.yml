@@ -105,13 +105,17 @@ jobs:
         with:
           key: test
 
+      # gpui-pre-macos with our patches (html on the pasteboard), like build-macos.sh
+      - name: Patch gpui for macOS
+        run: echo "GPUI_PRE_MACOS_PATCHED=$(scripts/gpui-macos-patch.sh)" >> "$GITHUB_ENV"
+
       - name: Check
-        run: cargo check -p app -p tui -p gateway --all-targets
+        run: cargo check -p app -p tui -p gateway --all-targets --config "patch.crates-io.gpui-pre-macos.path=\"$GPUI_PRE_MACOS_PATCHED\""
 
       # nobody has a mac at hand: the unit tests run here for real (file handover,
       # Launch Services, the PATH of the agents), not only a compile
       - name: Tests
-        run: cargo test -p app -p agents -- --test-threads=2
+        run: cargo test -p app -p agents --config "patch.crates-io.gpui-pre-macos.path=\"$GPUI_PRE_MACOS_PATCHED\"" -- --test-threads=2
 
       # a look at the real thing without a mac: the demo starts (no account, no real
       # settings), it must stay up, and a screenshot shows the window and the menu bar
@@ -119,7 +123,7 @@ jobs:
       - name: Start the demo and take a screenshot
         if: success() || failure()
         run: |
-          cargo build -p app
+          cargo build -p app --config "patch.crates-io.gpui-pre-macos.path=\"$GPUI_PRE_MACOS_PATCHED\""
           ./target/debug/kopermail --demo > mac-demo.log 2>&1 &
           pid=$!
           sleep 30

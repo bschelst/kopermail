@@ -71,6 +71,7 @@ impl Shell {
     /// The round goes up so a answer still on the way is dropped too.
     pub(crate) fn mt_clear(&mut self) {
         let round = self.mt.round.wrapping_add(1);
+        self.sel_mt = None;
         self.mt = MtState {
             round,
             ..MtState::default()
@@ -91,7 +92,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn mt_service(&self) -> Result<Service, String> {
+    pub(crate) fn mt_service(&self) -> Result<Service, String> {
         let t = &self.settings.translate;
         match t.provider {
             TranslateProvider::Off => {
@@ -190,6 +191,21 @@ impl Shell {
             });
         })
         .detach();
+    }
+
+    /// "Translate selection" of the right click: the selected mail text, in a card at `at`.
+    pub(crate) fn translate_selection(&mut self, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        let Some(text) = self.selected_mail_text() else {
+            return;
+        };
+        let (service, into) = (self.mt_service(), self.mt_target());
+        let (demo, rt) = (self.demo, self.rt.clone());
+        crate::sel_translate::run(self, |s| &mut s.sel_mt, at, &text, service, into, demo, &rt, cx);
+    }
+
+    /// The card of the translated selection, when there is one.
+    pub(crate) fn sel_mt_card(&self, p: &crate::theme::Palette, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        crate::sel_translate::card(self, |s| &s.sel_mt, |s| &mut s.sel_mt, p, cx)
     }
 
     /// The translation of the open mail when it is to be shown.

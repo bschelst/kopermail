@@ -146,6 +146,34 @@ impl AgentProfile {
         Self::cli("agy", "Antigravity CLI", "agy -p {prompt}", OutputFormat::Text)
     }
 
+    /// gemini cli: without a terminal on stdin it runs headless and reads the prompt
+    /// from there. So no {prompt}, the mail text never is an argument (also no .cmd
+    /// shim trouble on windows). No --yolo. Mail text is not trusted, so no extensions
+    /// and no mcp servers of the user: only a server name that does not exist is allowed.
+    /// Its plan mode (read only) is still experimental, so that one we dont use yet.
+    /// The approval mode is set on purpose: a yolo in the own settings of the user
+    /// would else let a mail run commands
+    pub fn gemini_host() -> Self {
+        Self::cli(
+            "gemini-cli",
+            "Gemini CLI",
+            "gemini --approval-mode default -e none --allowed-mcp-server-names kopermail-none",
+            OutputFormat::Text,
+        )
+    }
+
+    /// qwen code, a fork of gemini cli: prompt on stdin the same way. Plan mode is
+    /// there read only, it only answers and dont touch files or run commands. Safe
+    /// mode skips context files, hooks, extensions, skills and mcp servers of the user
+    pub fn qwen_host() -> Self {
+        Self::cli(
+            "qwen-code",
+            "Qwen Code",
+            "qwen --approval-mode plan --safe-mode",
+            OutputFormat::Text,
+        )
+    }
+
     pub fn ollama() -> Self {
         Self::open_ai("ollama", "Ollama", "http://127.0.0.1:11434/v1", "")
     }

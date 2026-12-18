@@ -673,6 +673,16 @@ impl Shell {
             self.notice = Some("Open a mail first".into());
             return;
         };
+        self.create_rule_from_mail(&m, window, cx);
+    }
+
+    /// The Rules page with a new rule from this mail (also from a mail window).
+    pub(crate) fn create_rule_from_mail(
+        &mut self,
+        m: &outlook_core::MessageSummary,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let next = self
             .forms
             .rules

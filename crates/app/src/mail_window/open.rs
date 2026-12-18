@@ -42,6 +42,12 @@ impl Shell {
             msg.subject.clone().into()
         };
         let store = self.store.clone();
+        // from the archive, a .pst or the outbox: the mail can not change from there
+        let read_only = crate::eml_open::is_eml(&msg.id)
+            || msg.id.starts_with(pstmail::FOLDER_PREFIX)
+            || self.in_pst()
+            || self.in_archive()
+            || self.in_local_box();
         let w = MailWindow {
             msg,
             body: None,
@@ -74,6 +80,11 @@ impl Shell {
             pics: Default::default(),
             eml_inline: Vec::new(),
             find: Default::default(),
+            text_only: false,
+            mt: Default::default(),
+            read_only,
+            draw_round: 0,
+            sel_mt: None,
         };
         let bounds = Bounds::centered(None, size(px(980.), px(820.)), cx);
         // our own title bar like the main window and the compose window

@@ -334,6 +334,8 @@ impl Shell {
         let key = (body.id.clone(), allow);
         // a selection belongs to the mail it was made on
         if self.mail_view.key.as_ref().map(|k| &k.0) != Some(&key.0) {
+            // the card with a translated selection too
+            self.sel_mt = None;
             self.mail_sel = None;
             self.mail_pts = None;
             self.mail_sel_cell.set(None);

@@ -184,19 +184,45 @@ impl Shell {
         if self.server_searching.as_deref() == Some(now.as_str()) {
             return Some(Subtitle::Busy(format!("{where_}, searching the server…")));
         }
+        // what the servers of the other accounts said (scope All mailboxes)
+        let more = self.server_more.as_ref().filter(|m| m.asked == now);
+        if more.is_some_and(|m| m.pending > 0) {
+            return Some(Subtitle::Busy(format!(
+                "{where_}, searching the servers of the other accounts…"
+            )));
+        }
+        let missed = match more.map_or(0, |m| m.missed) {
+            0 => String::new(),
+            1 => ", 1 mailbox not reached".to_owned(),
+            n => format!(", {n} mailboxes not reached"),
+        };
         match &self.server_outcome {
             Some((asked, Ok((found, new)))) if *asked == now => {
+                let (servers, found, new) = match more {
+                    Some(m) => ("the servers found", found + m.found, new + m.new),
+                    None => ("the server found", *found, *new),
+                };
                 return Some(Subtitle::Plain(format!(
-                    "{where_}, the server found {found} ({new} new)"
+                    "{where_}, {servers} {found} ({new} new){missed}"
                 )));
             }
             Some((asked, Err(e))) if *asked == now => {
                 let e: String = e.chars().filter(|c| !c.is_control()).take(160).collect();
+                let others = more
+                    .map(|m| format!(", the other mailboxes found {}", m.found))
+                    .unwrap_or_default();
                 return Some(Subtitle::Failed(format!(
-                    "{where_}, the server search failed: {e}. Enter tries again"
+                    "{where_}, the server search failed: {e}{others}{missed}. Enter tries again"
                 )));
             }
             _ => {}
+        }
+        if let Some(m) = more {
+            // the open account has no outlook server (imap), only the others answered
+            return Some(Subtitle::Plain(format!(
+                "{where_}, the servers of the other accounts found {} ({} new){missed}",
+                m.found, m.new
+            )));
         }
         Some(Subtitle::Plain(if self.server_search {
             format!("{where_}, found on the server")
@@ -236,7 +262,8 @@ impl Shell {
                 .icon(IconName::Sparkles)
                 .label("Ask AI about these results")
                 .xsmall()
-                .ghost()
+                // a real button like Exit search, the ghost one looked like plain text
+                .outline()
                 .disabled(!ready || hits.is_empty())
                 .tooltip(if !ready {
                     "Pick an assistant first in Settings > Agents"
@@ -257,6 +284,8 @@ impl Shell {
                 .border_b_1()
                 .border_color(p.border)
                 .child(exit)
+                // the AI on the right side of the row, away from Exit search
+                .child(div().flex_1())
                 .children(ask)
                 .into_any_element(),
         )

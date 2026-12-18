@@ -2,7 +2,7 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! --demo-open=pictures[-light|-dark][-window|-viewer] and
+//! --demo-open=pictures[-light|-dark][-window|-viewer][-translate] and
 //! attachments-cards[-light|-dark][-window]: a made-up mail with pictures in the text
 //! (a wide console screenshot, a photo) and picture files, and one with a file of every
 //! kind for the attachment cards. All names and addresses are made up (example.com).
@@ -234,6 +234,16 @@ pub(crate) fn run(s: &mut Shell, open: &str, cx: &mut Context<Shell>) -> bool {
         s.update_settings(|st| st.appearance.shade = ::settings::Shade::Light, cx);
     } else if parts.contains(&"dark") {
         s.update_settings(|st| st.appearance.shade = ::settings::Shade::Dark, cx);
+    }
+    // a translation service, so Translate shows in the ... menus (demo sends nothing)
+    if parts.contains(&"translate") {
+        s.update_settings(
+            |st| {
+                st.translate.provider = ::settings::TranslateProvider::Libre;
+                st.translate.libre_url = "https://translate.example.org".into();
+            },
+            cx,
+        );
     }
     s.refresh_lists(cx);
     let id = if base == "pictures" { PICS_ID } else { CARDS_ID };

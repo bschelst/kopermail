@@ -257,3 +257,26 @@ fn a_sign_in_that_took_too_long_is_known_by_its_error() {
     assert!(!sign_in_timed_out("the session is not running"));
     assert!(!sign_in_timed_out("browser crashed: sign-in not finished within 1 minutes"));
 }
+
+fn cfg_with(headless: bool, sign_in_window: bool) -> SessionConfig {
+    SessionConfig {
+        browser: None,
+        profile_dir: PathBuf::from("/nonexistent"),
+        headless,
+        account_hint: None,
+        account_name: None,
+        start_url: None,
+        sign_in_window,
+        label: "primary".into(),
+        gateway: None,
+    }
+}
+
+#[test]
+fn a_window_from_sign_in_button_is_only_for_the_sign_in() {
+    // hidden setting, window from the Sign in button: headless is off for that run
+    assert!(sign_in_only_window(&cfg_with(false, true)));
+    assert!(sign_in_only_window(&cfg_with(true, false)));
+    // the user wants a window all the time: closing it is the end, not a sign-in
+    assert!(!sign_in_only_window(&cfg_with(false, false)));
+}

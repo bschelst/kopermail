@@ -149,6 +149,7 @@ impl Shell {
     pub(crate) fn server_search_start(&mut self, asked: &str) -> std::collections::HashSet<String> {
         self.server_searching = Some(asked.to_owned());
         self.server_outcome = None;
+        self.other_search_start();
         self.notice = Some(self.server_search_notice());
         self.search_results.iter().flatten().map(|m| m.id.clone()).collect()
     }
@@ -165,6 +166,43 @@ impl Shell {
         }
         self.server_outcome = Some((asked.to_owned(), outcome));
     }
+
+    /// A new Enter: answers of the other servers for the earlier one dont count anymore
+    pub(crate) fn other_search_start(&mut self) {
+        self.server_gen = self.server_gen.wrapping_add(1);
+        self.server_more = None;
+    }
+
+    /// The server of an other account answered (scope All mailboxes), or it failed
+    /// (None). Its hits count in the line under the title too
+    pub(crate) fn other_server_answer(&mut self, ticket: u64, asked: &str, hits: Option<(usize, usize)>) {
+        if ticket != self.server_gen {
+            return;
+        }
+        let Some(m) = self.server_more.as_mut().filter(|m| m.asked == asked) else {
+            return;
+        };
+        m.pending = m.pending.saturating_sub(1);
+        match hits {
+            Some((found, new)) => {
+                m.found += found;
+                m.new += new;
+            }
+            None => m.missed += 1,
+        }
+    }
+}
+
+/// What the servers of the other accounts said for one search (scope All mailboxes)
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OtherServers {
+    pub asked: String,
+    pub found: usize,
+    pub new: usize,
+    /// accounts that failed or have no session, they are not searched
+    pub missed: usize,
+    /// servers that did not answer yet
+    pub pending: usize,
 }
 
 #[cfg(test)]

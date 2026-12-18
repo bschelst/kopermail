@@ -68,7 +68,14 @@ impl Screen {
     /// window app changed elsewhere in it stays.
     pub fn save(&mut self, list: Vec<Gateway>) -> Result<()> {
         let path = settings::default_path()?;
-        let mut s = settings::load(&path);
+        // strict read: a invalid or busy file is not replaced by defaults with our list
+        let mut s = match settings::on_disk::check(&path, None) {
+            settings::on_disk::OnDisk::Changed(s, _) => *s,
+            settings::on_disk::OnDisk::Same => settings::Settings::default(),
+            settings::on_disk::OnDisk::Broken | settings::on_disk::OnDisk::Unreadable => {
+                bail!("settings.json is not valid or can not be read, nothing saved")
+            }
+        };
         let (list, default) = clean_gateways(Gateway::default(), list, self.default.clone());
         s.general.gateways = list.clone();
         s.general.default_gateway = default.clone();

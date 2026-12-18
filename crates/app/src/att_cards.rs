@@ -5,7 +5,8 @@
 //! Attachment cards like outlook: a tile in the colour of the program (Word blue,
 //! Excel green, ...), the name cut in the middle so the extension stays, the size
 //! under it, and a chevron with the menu. A click selects, a double click previews.
-//! Used by the reading pane and the mail window.
+//! Used by the reading pane and the mail window, the tile and plain card also by a
+//! new mail.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -106,6 +107,69 @@ pub(crate) fn kind_look(k: FileKind) -> (Hsla, Option<&'static str>, IconName) {
     }
 }
 
+/// The coloured tile of a file: a letter for the office files, else an icon
+pub(crate) fn file_tile(name: &str, content_type: &str) -> gpui::Div {
+    let (colour, letter, icon) = kind_look(kind_of(name, content_type));
+    div()
+        .flex_none()
+        .size(px(TILE))
+        .rounded(px(4.))
+        .bg(colour)
+        .text_color(gpui::white())
+        .flex()
+        .items_center()
+        .justify_center()
+        .map(|d| match letter {
+            Some(l) => d
+                .font_weight(FontWeight::BOLD)
+                .text_size(px(if l.len() > 1 { 10. } else { 15. }))
+                .child(l),
+            None => d.child(gpui_kit::component::Icon::new(icon).size(px(18.))),
+        })
+}
+
+/// A card for a file of a new mail: same size and tile as in the reading pane, the
+/// name (stem cut, extension stays) and a grey line under it. The caller adds the
+/// click, the tooltip and its buttons
+pub(crate) fn plain_card(
+    id: impl Into<gpui::ElementId>,
+    name: &str,
+    content_type: &str,
+    note: String,
+    p: &Palette,
+) -> gpui::Stateful<gpui::Div> {
+    let raised = p.raised;
+    let (stem, ext) = crate::views::reader::split_ext(name);
+    let text = v_flex()
+        .flex_1()
+        .min_w_0()
+        .child(
+            h_flex()
+                .min_w_0()
+                .text_sm()
+                .child(div().min_w_0().truncate().child(SharedString::from(stem)))
+                .child(div().flex_none().child(SharedString::from(ext))),
+        )
+        .child(div().text_xs().text_color(p.muted).child(SharedString::from(note)));
+    h_flex()
+        .id(id)
+        .flex_1()
+        .min_w(crate::theme::spx(CARD_MIN_W))
+        .max_w(crate::theme::spx(CARD_W))
+        .h(crate::theme::spx(52.))
+        .pl_2()
+        .pr_1()
+        .gap_2()
+        .items_center()
+        .border_1()
+        .rounded(px(4.))
+        .border_color(p.border)
+        .bg(p.surface)
+        .hover(move |s| s.bg(raised))
+        .child(file_tile(name, content_type))
+        .child(text)
+}
+
 thread_local! {
     /// the selected cards per place and mail ("r:<id>", "w:<id>")
     static SELECTED: RefCell<HashMap<String, HashSet<String>>> = RefCell::new(HashMap::new());
@@ -194,23 +258,7 @@ impl Cards {
         };
         let key = self.key();
         let selected = is_selected(&key, &a.id);
-        let (colour, letter, icon) = kind_look(kind_of(&a.name, &a.content_type));
-        let tile = div()
-            .flex_none()
-            .size(px(TILE))
-            .rounded(px(4.))
-            .bg(colour)
-            .text_color(gpui::white())
-            .flex()
-            .items_center()
-            .justify_center()
-            .map(|d| match letter {
-                Some(l) => d
-                    .font_weight(FontWeight::BOLD)
-                    .text_size(px(if l.len() > 1 { 10. } else { 15. }))
-                    .child(l),
-                None => d.child(gpui_kit::component::Icon::new(icon).size(px(18.))),
-            });
+        let tile = file_tile(&a.name, &a.content_type);
         let size = if a.link.is_some() {
             "Cloud file".to_owned()
         } else if a.is_item {

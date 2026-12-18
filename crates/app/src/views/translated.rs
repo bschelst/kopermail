@@ -20,6 +20,24 @@ fn lang_name(code: &str) -> String {
     crate::langs::by_code(&main).map_or_else(|| code.to_owned(), |l| l.name.to_owned())
 }
 
+/// The line above a translation. The mail was already in the language asked: say so,
+/// "from English into English" helped nobody.
+pub(crate) fn mt_title(from: Option<&str>, into: &str, by: &str) -> String {
+    let main = |c: &str| c.split('-').next().unwrap_or(c).to_ascii_lowercase();
+    match from {
+        Some(f) if main(f) == main(into) => format!(
+            "This mail is already in {}. Choose an other language under Settings > Translate",
+            lang_name(into)
+        ),
+        Some(f) => format!(
+            "Translated from {} into {} by {by}",
+            lang_name(f),
+            lang_name(into)
+        ),
+        None => format!("Translated into {} by {by}", lang_name(into)),
+    }
+}
+
 impl Shell {
     /// The translation for the reader, with true when it takes the place of the mail
     /// (false: still busy, the mail stays under it).
@@ -61,14 +79,7 @@ impl Shell {
                 into,
                 by,
             } => {
-                let what = match from {
-                    Some(f) => format!(
-                        "Translated from {} into {} by {by}",
-                        lang_name(f),
-                        lang_name(into)
-                    ),
-                    None => format!("Translated into {} by {by}", lang_name(into)),
-                };
+                let what = mt_title(from.as_deref(), into, by);
                 let head = line(what).child(
                     Button::new("mt-original")
                         .label("Show original")
@@ -101,6 +112,15 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mail_already_in_that_language_says_so() {
+        let same = mt_title(Some("EN"), "en-GB", "DeepL");
+        assert!(same.starts_with("This mail is already in"), "{same}");
+        let other = mt_title(Some("NL"), "en", "DeepL");
+        assert!(other.starts_with("Translated from") && other.ends_with("by DeepL"), "{other}");
+        assert!(mt_title(None, "en", "DeepL").starts_with("Translated into"));
+    }
 
     #[test]
     fn language_names() {

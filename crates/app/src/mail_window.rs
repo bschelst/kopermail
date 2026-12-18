@@ -6,6 +6,7 @@
 //! its own copy of the mail, so selecting another one in the main window changes nothing.
 
 mod find;
+mod more;
 mod page;
 mod open;
 
@@ -90,6 +91,17 @@ pub struct MailWindow {
     eml_inline: Vec<(String, String)>,
     /// find in this mail (Ctrl+F)
     find: find::WinFind,
+    /// the mail drawn as plain text, the html left out
+    text_only: bool,
+    /// the translation of this mail (DeepL or LibreTranslate)
+    mt: more::WinMt,
+    /// a mail that can not change here (.eml, .pst, archive, outbox): no read, flag,
+    /// forward or rule in the ... menu
+    read_only: bool,
+    /// a draw that comes back after a newer one started is dropped
+    draw_round: u64,
+    /// the translation of the selected text, in a card at the mouse
+    sel_mt: Option<crate::sel_translate::SelMt>,
 }
 
 #[derive(Default)]
@@ -214,8 +226,12 @@ impl MailWindow {
             self.handle.clone().filter(|_| !crate::eml_open::is_eml(&self.msg.id)),
         );
         let eml_inline = self.eml_inline.clone();
+        let text_only = self.text_only;
+        self.draw_round = self.draw_round.wrapping_add(1);
+        let round = self.draw_round;
         let task = self.rt.spawn(async move {
-            let html = body.html.as_deref();
+            // Show as plain text: the html stays out, the text of the mail is drawn
+            let html = body.html.as_deref().filter(|_| !text_only);
             let mut inline = eml_inline;
             if let (Some(h), Some(api)) = (html, handle.as_ref())
                 && h.to_ascii_lowercase().contains("cid:")
@@ -231,12 +247,18 @@ impl MailWindow {
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |w, cx| {
+                // plain text clicked twice fast: only the last drawing counts
+                if w.draw_round != round {
+                    return;
+                }
                 match r {
                     Ok((page, Ok(m))) => {
                         let img = Arc::new(Image::from_bytes(ImageFormat::Png, m.png.clone()));
                         // the window closed: out of gpui too
                         crate::image_release::watch(&img);
                         w.drawn = Some((img, m));
+                        // a card of the old drawing would be about text that moved
+                        w.sel_mt = None;
                         w.lay_out_pictures(page, cx);
                     }
                     Ok((_, Err(e))) => w.error = Some(format!("{e:#}")),
@@ -298,18 +320,19 @@ impl MailWindow {
             .into_any_element()
     }
 
-    fn copy(&mut self, cx: &mut Context<Self>) {
-        let Some((_, m)) = &self.drawn else {
-            return;
-        };
-        let Some((a, b)) = self.sel.cell.get().or(self.sel.fixed) else {
-            return;
-        };
+    /// The selected text of the mail, none when nothing is selected.
+    fn selected_text(&self) -> Option<String> {
+        let (_, m) = self.drawn.as_ref()?;
+        let (a, b) = self.sel.cell.get().or(self.sel.fixed)?;
         let text = crate::views::selection::text_of(
             &m.text,
             &crate::views::selection::ranges(&m.text, a, b),
         );
-        if !text.is_empty() {
+        (!text.trim().is_empty()).then_some(text)
+    }
+
+    fn copy(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.selected_text() {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
         }
     }

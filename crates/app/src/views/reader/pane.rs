@@ -6,6 +6,9 @@
 
 use super::*;
 
+/// the face in front of a mail of the conversation, smaller than in the mail list
+const THREAD_FACE: f32 = 22.;
+
 impl Shell {
     fn thread_list(&self, current: &str, p: &Palette, cx: &mut Context<Self>) -> Div {
         let fmt = self.settings.regional.time_format;
@@ -42,6 +45,7 @@ impl Shell {
             list = list.child(
                 h_flex()
                     .id(("thread", i))
+                    .items_center()
                     .gap_3()
                     .px_2()
                     .py_1p5()
@@ -52,6 +56,13 @@ impl Shell {
                         this.open_message(id.clone(), cx);
                         cx.notify();
                     }))
+                    // a small face, like in the mail list
+                    .child(crate::views::avatar::avatar(
+                        &m.from,
+                        self.photos.get(&m.from_address),
+                        THREAD_FACE,
+                        self.scale,
+                    ))
                     .child(
                         div()
                             .w(gpui::px(160.))

@@ -281,10 +281,16 @@ impl ComposeView {
     }
 
     /// The cursor stands before the typed text (or nothing is typed), no text selected.
+    /// Only spaces before it count as start too: after "name;" became a token a space
+    /// stayed in the line and Left went in the text in stead of to the names
     fn at_start(&self, f: AddressField, cx: &gpui::App) -> bool {
-        let st = self.field_input(f);
-        let sel = st.read(cx).selected_range();
-        sel.start == 0 && sel.end == 0
+        let st = self.field_input(f).read(cx);
+        let sel = st.selected_range();
+        let value = st.value();
+        sel.start == sel.end
+            && value
+                .get(..sel.start.min(value.len()))
+                .is_some_and(|before| before.trim().is_empty())
     }
 
     /// Left at the start of the line goes to the last token, from there left and right

@@ -98,7 +98,7 @@ impl Shell {
         // a translation (DeepL / LibreTranslate) takes the place of the mail
         if let Some((t, instead)) = self.translated_block(p, cx) {
             if instead {
-                return col.child(t).into_any_element();
+                return col.child(t).children(self.sel_mt_card(p, cx)).into_any_element();
             }
             col = col.child(t);
         }
@@ -269,6 +269,24 @@ impl Shell {
                 )
                 .context_menu(move |menu, window, cx| {
                     let (a, b) = (this.clone(), this.clone());
+                    // selected text and a service set: its translation in a card at the mouse
+                    let at = window.mouse_position();
+                    let t = this.clone();
+                    let can_mt = this
+                        .upgrade()
+                        .is_some_and(|e| { let s = e.read(cx); s.mt_ready() && s.selected_mail_text().is_some() });
+                    let menu = if can_mt {
+                        menu.item(
+                            gpui_kit::component::menu::PopupMenuItem::new("Translate selection")
+                                .icon(IconName::Languages)
+                                .on_click(move |_, _, cx| {
+                                    let _ = t.update(cx, |s, cx| s.translate_selection(at, cx));
+                                }),
+                        )
+                        .separator()
+                    } else {
+                        menu
+                    };
                     // a picture under the mouse (native drawn mails only) gets its own items
                     let picture = menu_origin.get().and_then(|origin| {
                         let at = window.mouse_position() - origin;
@@ -381,7 +399,7 @@ impl Shell {
                         ),
                 );
             }
-            return col.into_any_element();
+            return col.children(self.sel_mt_card(p, cx)).into_any_element();
         }
 
         if view.busy && !view.text_only {
@@ -466,6 +484,7 @@ impl Shell {
                     "Very long mail, the rest is left out here."
                 }))
             })
+            .children(self.sel_mt_card(p, cx))
             .into_any_element()
     }
 

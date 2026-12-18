@@ -1,0 +1,67 @@
+diff -ruN a/src/pasteboard.rs b/src/pasteboard.rs
+--- a/src/pasteboard.rs
++++ b/src/pasteboard.rs
+@@ -75,9 +75,12 @@
+ 
+             // Next, check for a plain string.
+             if let Some(string_entry) = self.read_string_from_pasteboard() {
+-                return Some(ClipboardItem {
+-                    entries: vec![string_entry],
+-                });
++                let mut entries = vec![string_entry];
++                // rich text of an other program (browser, office, mail) comes next to it
++                if let Some(html) = self.read_html() {
++                    entries.push(ClipboardEntry::Html(html));
++                }
++                return Some(ClipboardItem { entries });
+             }
+ 
+             // Finally, try the various supported image types.
+@@ -141,6 +144,30 @@
+         }
+     }
+ 
++    unsafe fn read_html(&self) -> Option<String> {
++        unsafe {
++            let pasteboard_types: id = self.inner.types();
++            let html_type: id = ns_string("public.html");
++            if !msg_send![pasteboard_types, containsObject: html_type] {
++                return None;
++            }
++            let bytes = self.data_for_type(html_type)?;
++            gpui::clipboard_html::decode_html_bytes(&bytes)
++        }
++    }
++
++    unsafe fn write_html(&self, html: &str) {
++        unsafe {
++            let bytes = NSData::dataWithBytes_length_(
++                nil,
++                html.as_ptr() as *const c_void,
++                html.len() as u64,
++            );
++            self.inner
++                .setData_forType(bytes, ns_string("public.html"));
++        }
++    }
++
+     unsafe fn data_for_type(&self, kind: id) -> Option<Vec<u8>> {
+         unsafe {
+             let data = self.inner.dataForType(kind);
+@@ -157,6 +184,16 @@
+     }
+ 
+     pub fn write(&self, item: ClipboardItem) {
++        // text with html next to it: both go on, the html for programs that take rich text
++        if let (Some(html), Some(text)) = (item.html(), item.text()) {
++            let metadata = item.entries().iter().find_map(|entry| match entry {
++                ClipboardEntry::String(string) => string.metadata.clone(),
++                _ => None,
++            });
++            self.write_plaintext(&ClipboardString { text, metadata });
++            unsafe { self.write_html(html) };
++            return;
++        }
+         unsafe {
+             match item.entries.as_slice() {
+                 [] => {

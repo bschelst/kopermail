@@ -52,7 +52,10 @@ elif [ -n "$binaryName" ]; then
   buildArguments+=(--bin "$binaryName")
 fi
 
-(cd "$crateDir" && cargo "${buildArguments[@]}" --target "$target")
+# gpui-pre-macos with our patches (html on the pasteboard), see scripts/gpui-macos-patch.sh
+macPatched="$("$repoRoot/scripts/gpui-macos-patch.sh")"
+(cd "$crateDir" && cargo "${buildArguments[@]}" --target "$target" \
+  --config "patch.crates-io.gpui-pre-macos.path=\"$macPatched\"")
 
 sliceDirectory="$CARGO_TARGET_DIR/$target/$slicePathInTarget"
 if [ -n "$binaryName" ]; then
@@ -155,7 +158,7 @@ iconutil -c icns "$iconset" -o "$app/Contents/Resources/icon.icns"
 
 # Developer ID signing when a certificate is configured in the build environment;
 # otherwise ad-hoc sign the bundle so the CodeDirectory is bound to Info.plist
-# (CFBundleIdentifier) instead of leaving the arm64 binary linker-signed (which
+# (CFBundleIdentifier) instead of leaving the binary linker-signed (which
 # breaks TCC matching on Apple Silicon).
 if [ -n "${MACOS_CODESIGN_IDENTITY:-}" ]; then
   echo "codesign with $MACOS_CODESIGN_IDENTITY"

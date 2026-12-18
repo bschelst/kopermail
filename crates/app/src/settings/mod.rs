@@ -820,11 +820,14 @@ impl Shell {
             cx.notify();
             return;
         }
-        if !self.paths.settings.exists()
-            && let Err(e) = settings::save(&self.paths.settings, &self.settings)
-        {
-            self.notice = Some(format!("Settings not saved: {e}"));
-            return;
+        if !self.paths.settings.exists() {
+            match settings::on_disk::save_seen(&self.paths.settings, &self.settings) {
+                Ok(seen) => self.settings_seen = Some(seen),
+                Err(e) => {
+                    self.notice = Some(format!("Settings not saved: {e}"));
+                    return;
+                }
+            }
         }
         cx.open_with_system(&self.paths.settings);
     }
@@ -836,8 +839,39 @@ impl Shell {
             cx.notify();
             return;
         }
-        let fresh = settings::load(&self.paths.settings);
-        self.update_settings(|s| *s = fresh, cx);
+        // a file that is not valid loads nothing: before it gave the defaults, and the
+        // save after it wrote those over all accounts and signatures
+        use settings::on_disk::OnDisk;
+        match settings::on_disk::check(&self.paths.settings, None) {
+            OnDisk::Changed(fresh, seen) => {
+                self.settings_seen = Some(seen);
+                // Reload means: the file like it is, a waiting change of the app is dropped
+                self.settings_waiting = None;
+                // the lock never comes from the file: else a edit outside the app takes
+                // the pin away, and the keyring copy with it
+                self.update_settings(
+                    move |s| {
+                        let lock = std::mem::take(&mut s.lock);
+                        *s = *fresh;
+                        s.lock = lock;
+                    },
+                    cx,
+                );
+            }
+            OnDisk::Broken => {
+                self.notice =
+                    Some("settings.json is not valid, nothing loaded. Fix the file and try again".into());
+                cx.notify();
+            }
+            OnDisk::Unreadable => {
+                self.notice = Some("settings.json can not be read, nothing loaded".into());
+                cx.notify();
+            }
+            OnDisk::Same => {
+                self.notice = Some("There is no settings.json to load".into());
+                cx.notify();
+            }
+        }
     }
 
     /// For Developer: normal users have nothing to do in this file.

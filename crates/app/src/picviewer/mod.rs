@@ -39,6 +39,7 @@ pub(crate) struct ViewerPic {
 struct Shown {
     bytes: Arc<Vec<u8>>,
     pixels: Arc<image::RgbaImage>,
+    moving: Option<decode::Moving>,
     orig: (u32, u32),
     tex: Option<(u8, Arc<RenderImage>)>,
 }
@@ -161,7 +162,7 @@ impl PictureViewer {
         let b = bytes.clone();
         let job = cx.background_executor().spawn(async move {
             let d = decode::decode(&b)?;
-            let tex = decode::texture(&d.pixels, turn);
+            let tex = decode::texture(&d.pixels, d.moving.as_ref(), turn);
             anyhow::Ok((d, tex))
         });
         cx.spawn(async move |this, cx| {
@@ -175,6 +176,7 @@ impl PictureViewer {
                         v.shown = Some(Shown {
                             bytes,
                             pixels: d.pixels,
+                            moving: d.moving,
                             orig: d.orig,
                             tex: Some((turn, tex)),
                         });
@@ -190,10 +192,11 @@ impl PictureViewer {
     /// a new texture for the turn, from the pixels decoded before
     fn retexture(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.shown.as_ref() else { return };
-        let (pixels, turn, round) = (s.pixels.clone(), self.turn, self.round);
+        let (pixels, moving, turn, round) =
+            (s.pixels.clone(), s.moving.clone(), self.turn, self.round);
         let job = cx
             .background_executor()
-            .spawn(async move { decode::texture(&pixels, turn) });
+            .spawn(async move { decode::texture(&pixels, moving.as_ref(), turn) });
         cx.spawn(async move |this, cx| {
             let tex = job.await;
             let _ = this.update(cx, |v, cx| {

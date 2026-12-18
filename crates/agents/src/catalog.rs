@@ -45,6 +45,16 @@ pub fn scan_clis() -> Vec<CliHit> {
             build: AgentProfile::agy_host,
             cursor: false,
         },
+        Template {
+            names: &["gemini"],
+            build: AgentProfile::gemini_host,
+            cursor: false,
+        },
+        Template {
+            names: &["qwen"],
+            build: AgentProfile::qwen_host,
+            cursor: false,
+        },
     ];
     templates
         .into_iter()

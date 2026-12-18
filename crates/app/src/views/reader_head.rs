@@ -459,9 +459,16 @@ impl Shell {
             .border_color(p.border)
             .child(h_flex().gap_3().items_start().child(avatar).child(column))
             .children(card);
-        let mut marks = h_flex().gap_3().flex_wrap().text_sm();
+        // on the right, like the date above it: the left side is for the text
+        let mut marks = h_flex().gap_3().flex_wrap().justify_end().text_sm();
         if m.high_importance {
-            marks = marks.child(div().text_color(p.danger).child("High importance"));
+            marks = marks.child(
+                h_flex()
+                    .gap_1()
+                    .text_color(p.danger)
+                    .child(IconName::CircleAlert)
+                    .child("High importance"),
+            );
         }
         if m.flagged {
             marks = marks.child(

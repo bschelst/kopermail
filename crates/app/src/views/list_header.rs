@@ -465,8 +465,9 @@ impl Shell {
             return;
         }
         self.list_cols.drag_end = Some(Instant::now());
-        // the widths are in the settings already, this saves them
-        self.update_settings(|_| {}, cx);
+        // the widths go along, a settings.json changed outside has the old ones
+        let columns = self.settings.list_columns.clone();
+        self.update_settings(move |st| st.list_columns = columns, cx);
         cx.notify();
     }
 }

@@ -708,7 +708,7 @@ async fn run_inner(
                 // this time, minimized, instead of asking again and again
                 keep_window = signed_in_at.is_some_and(|t| t.elapsed() < RESIGN_WINDOW);
                 headless = false;
-                window_for_sign_in = cfg.headless;
+                window_for_sign_in = sign_in_only_window(cfg);
                 // before the hidden one is closed, that takes some seconds too
                 let _ = events.send(SessionEvent::State(SessionState::OpeningSignIn));
             }
@@ -776,6 +776,14 @@ async fn run_inner(
             end_leftovers(&cfg.profile_dir).await;
         }
     }
+}
+
+/// Is a window that comes for a sign-in only there for that sign-in. Also when the
+/// session itself started with a window from the Sign in button (headless off for
+/// this run, sign_in_window on): before only cfg.headless counted, so closing the
+/// kept window was seen as a crash and it came back visible, over and over
+fn sign_in_only_window(cfg: &SessionConfig) -> bool {
+    cfg.headless || cfg.sign_in_window
 }
 
 /// how often a browser that went away before its first page is started again

@@ -457,10 +457,22 @@ impl Shell {
                 if let Err(e) = &kept {
                     tracing::warn!("restore: the settings of now are not copied: {e}");
                 }
-                let (merged, plan) = super::merge(&s.settings, &from, &taken);
-                let need = super::still_needed(&merged, &plan, &stored);
-                let targets = super::local_targets(&merged, &from);
-                s.update_settings(move |st| *st = merged, cx);
+                // merged in the change self: update_settings takes a settings.json that
+                // was changed outside the app first, that one is the "here" then
+                let mut done = None;
+                s.update_settings(
+                    |st| {
+                        let (merged, plan) = super::merge(st, &from, &taken);
+                        let need = super::still_needed(&merged, &plan, &stored);
+                        let targets = super::local_targets(&merged, &from);
+                        *st = merged;
+                        done = Some((plan, need, targets));
+                    },
+                    cx,
+                );
+                let Some((plan, need, targets)) = done else {
+                    return;
+                };
                 // the events and contacts on this computer, into the local account here
                 let added = s.dav_restore_local(&targets, &local, cx);
                 let mut text = format!("Backup restored, {} new account(s)", plan.new.len());

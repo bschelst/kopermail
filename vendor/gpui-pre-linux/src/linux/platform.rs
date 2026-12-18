@@ -884,6 +884,26 @@ impl Platform for LinuxPlatform {
         let environment = self.connection.borrow().graphical_environment();
         self.background_executor()
             .spawn(async move {
+                // a app in a snap or flatpak can not read a hidden folder like ~/.cache,
+                // it said "file format not supported". Trough the portal it gets the
+                // file itself. xdg-open only when the portal is not there or failed
+                #[cfg(any(feature = "wayland", feature = "x11"))]
+                if path.is_file()
+                    && let Some(file) = File::open(&path).log_err()
+                {
+                    match ashpd::desktop::open_uri::OpenFileRequest::default()
+                        .writeable(true)
+                        .send_file(&file.as_fd())
+                        .await
+                        .and_then(|r| r.response())
+                    {
+                        Ok(())
+                        | Err(ashpd::Error::Response(
+                            ashpd::desktop::ResponseError::Cancelled,
+                        )) => return,
+                        Err(e) => log::warn!("Open trough the portal failed, xdg-open now: {e}"),
+                    }
+                }
                 let mut command = new_std_command("xdg-open");
                 command.arg(path);
                 // the opener (kde's kio) writes its own complaints about other apps'

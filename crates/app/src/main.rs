@@ -165,6 +165,7 @@ mod theme_dates;
 mod theme_files;
 mod colour_rules;
 mod tips;
+mod sel_translate;
 mod translate_api;
 mod translate_view;
 mod tvars;

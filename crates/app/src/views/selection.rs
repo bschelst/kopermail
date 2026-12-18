@@ -371,6 +371,16 @@ impl crate::state::Shell {
         self.mail_view.current().map(|d| d.texts.as_ref().clone())
     }
 
+    /// The selected text of the drawn mail, none when nothing is selected. Borrowed,
+    /// it runs at each right click and a big mail has a lot of text boxes.
+    pub(crate) fn selected_mail_text(&self) -> Option<String> {
+        let (a, b) = self.mail_sel_cell.get().or(self.mail_sel)?;
+        let drawn = self.mail_view.current()?;
+        let texts: &[TextBox] = &drawn.texts;
+        let text = text_of(texts, &ranges(texts, a, b));
+        (!text.trim().is_empty()).then_some(text)
+    }
+
     /// Ctrl+C on the mail: the selection, or nothing when there is none.
     pub fn copy_mail_text(&mut self, cx: &mut gpui::Context<Self>) {
         let sel = self.mail_sel_cell.get().or(self.mail_sel);

@@ -150,8 +150,23 @@ impl MailWindow {
                     cx.notify();
                 }),
             )
-            .context_menu(move |menu, _, _| {
-                let (a, b) = (this.clone(), this.clone());
+            .context_menu(move |menu, window, cx| {
+                let (a, b, t) = (this.clone(), this.clone(), this.clone());
+                // selected text and a service set: its translation in a card at the mouse
+                let at = window.mouse_position();
+                let can_mt = this.upgrade().is_some_and(|w| w.read(cx).can_translate_selection(cx));
+                let menu = if can_mt {
+                    menu.item(
+                        gpui_kit::component::menu::PopupMenuItem::new("Translate selection")
+                            .icon(IconName::Languages)
+                            .on_click(move |_, _, cx| {
+                                let _ = t.update(cx, |w, cx| w.translate_selection(at, cx));
+                            }),
+                    )
+                    .separator()
+                } else {
+                    menu
+                };
                 menu.item(
                     gpui_kit::component::menu::PopupMenuItem::new("Copy")
                         .icon(IconName::Copy)
@@ -263,6 +278,8 @@ impl MailWindow {
                     ribbon::button("w-find", IconName::Search, "Find")
                         .on_click(cx.listener(|w, _, window, cx| w.open_find(window, cx)))
                         .into_any_element(),
+                    // the rest of the ... of the reading pane: translate, read, flag, ...
+                    self.more_button(cx),
                 ],
                 &p,
             ));
@@ -427,7 +444,9 @@ impl MailWindow {
                 )
             })
             .children(self.find_bar(&p, cx))
-            .child(self.page(&p, cx));
+            .children(self.mt_note(&p))
+            .child(self.mail_or_translation(&p, cx))
+            .children(self.sel_mt_card(&p, cx));
         if let Some(e) = &self.error {
             content = content.child(
                 div()

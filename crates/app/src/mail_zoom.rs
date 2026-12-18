@@ -134,7 +134,10 @@ impl Shell {
         self.zoom_rest = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(REST).await;
             let _ = this.update(cx, |s, cx| {
-                s.update_settings(|_| {}, cx);
+                // the value goes along: a settings.json changed outside is taken as
+                // base first, and that one has the old zoom
+                let zoom = s.settings.mail.text_zoom;
+                s.update_settings(move |st| st.mail.text_zoom = zoom, cx);
                 s.redraw_zoomed(cx);
             });
         }));

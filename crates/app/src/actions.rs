@@ -334,6 +334,12 @@ impl Shell {
         if self.archive_read_only() {
             return;
         }
+        self.set_read_now(id, read, cx);
+    }
+
+    /// Read or unread without the look at what the main window shows: for a mail
+    /// window, that knows it self its mail can change.
+    pub(crate) fn set_read_now(&mut self, id: &str, read: bool, cx: &mut Context<Self>) {
         let on = [self.target_of(id)];
         self.local_each(&on, |s, id| s.set_read(id, read));
         self.refresh_lists(cx);
@@ -378,12 +384,18 @@ impl Shell {
         else {
             return;
         };
-        let on = [self.target_of(&id)];
-        self.local_each(&on, |s, id| s.set_flagged(id, !flagged));
+        self.set_flagged_now(&id, !flagged, cx);
+    }
+
+    /// Flag on or off for one mail, also one that is not in the list (a mail window).
+    /// No look at what the main window shows, the caller knows the mail can change.
+    pub(crate) fn set_flagged_now(&mut self, id: &str, on_off: bool, cx: &mut Context<Self>) {
+        let on = [self.target_of(id)];
+        self.local_each(&on, |s, id| s.set_flagged(id, on_off));
         self.refresh_lists(cx);
         self.send_changes(
             "Flagging",
-            changes_for(&on, &PendingOp::Flag(!flagged)),
+            changes_for(&on, &PendingOp::Flag(on_off)),
             |_, _, _| {},
             cx,
         );

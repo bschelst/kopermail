@@ -271,7 +271,16 @@ impl Shell {
     }
 
     pub fn search_server(&mut self, text: String, cx: &mut Context<Self>) {
-        if text.trim().is_empty() || self.handle.is_none() {
+        if text.trim().is_empty() {
+            return;
+        }
+        if self.handle.is_none() {
+            // imap or pop open: no outlook server here, but with scope All the
+            // work accounts in the group are asked still
+            if !self.demo {
+                self.other_search_start();
+                self.search_other_servers(text.trim(), cx);
+            }
             return;
         }
         if self.demo {
@@ -283,6 +292,8 @@ impl Shell {
         }
         let asked = text.trim().to_owned();
         let before = self.server_search_start(&asked);
+        let ticket = self.server_gen;
+        self.search_other_servers(&asked, cx);
         let account = self.active_id.clone();
         let failed = asked.clone();
         let folder = self.server_scope_folder();
@@ -292,6 +303,10 @@ impl Shell {
             move |shell, hits: Vec<outlook_core::MessageSummary>, cx| {
                 // the box was cleared (or changed) while the server looked: the answer
                 // is for a search that is over, it put the results back after the x
+                // a answer of a earlier Enter with the same text: the new one comes still
+                if shell.server_gen != ticket {
+                    return;
+                }
                 if shell.search.read(cx).value().trim() != asked || shell.active_id != account {
                     shell.server_search_end(&asked, Ok((hits.len(), 0)));
                     return;
@@ -306,9 +321,15 @@ impl Shell {
                     let _ = s.upsert_messages(&known);
                 }
                 let hits = shell.scoped_server_hits(hits);
-                let new = hits.iter().filter(|m| !before.contains(&m.id)).count();
-                shell.server_search_end(&asked, Ok((hits.len(), new)));
-                shell.notice = Some(format!("{} found on the server", hits.len()));
+                // only the own rows: the hits of the other servers that came in
+                // before are counted in server_more already
+                let (found, new) = {
+                    let own: Vec<_> =
+                        hits.iter().filter(|m| shell.other_owner(&m.id).is_none()).collect();
+                    (own.len(), own.iter().filter(|m| !before.contains(&m.id)).count())
+                };
+                shell.server_search_end(&asked, Ok((found, new)));
+                shell.notice = Some(format!("{found} found on the server"));
                 shell.search_results = Some(hits);
                 shell.server_search = true;
             },

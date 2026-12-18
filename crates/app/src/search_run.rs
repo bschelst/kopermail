@@ -143,6 +143,90 @@ pub(crate) fn merge_hits(
 }
 
 impl Shell {
+    /// The other accounts a search with scope All mailboxes looks in: with a group
+    /// picked only its accounts, in All inboxes the accounts that list shows
+    fn search_other_ids(&self) -> Vec<String> {
+        let combined = self.combined_open();
+        self.others
+            .iter()
+            .filter(|o| if combined { self.in_combined(&o.id) } else { self.in_group_scope(&o.id) })
+            .map(|o| o.id.clone())
+            .collect()
+    }
+
+    /// Enter with scope All mailboxes: the server of every other work or outlook.com
+    /// account is asked too. Before only the open account went to its server, the
+    /// others were only searched in the cache here, so a mail that was never fetched
+    /// in them was not found and "the server found 0" was wrong
+    pub(crate) fn search_other_servers(&mut self, asked: &str, cx: &mut Context<Self>) {
+        if self.search_scope() != SearchScope::All {
+            return;
+        }
+        let open = self.active_id.clone();
+        let ticket = self.server_gen;
+        let ids = self.search_other_ids();
+        let wanted: Vec<_> = self
+            .others
+            .iter()
+            .filter(|o| ids.contains(&o.id) && !o.kind.is_mail_server())
+            .collect();
+        // a account without session (not signed in) is counted, not silent skipped
+        let missed = wanted.iter().filter(|o| o.handle.is_none()).count();
+        let targets: Vec<(String, session::SessionHandle)> = wanted
+            .iter()
+            .filter_map(|o| Some((o.id.clone(), o.handle.clone()?)))
+            .collect();
+        if targets.is_empty() && missed == 0 {
+            return;
+        }
+        self.server_more = Some(crate::search_ops::OtherServers {
+            asked: asked.to_owned(),
+            missed,
+            pending: targets.len(),
+            ..Default::default()
+        });
+        for (id, handle) in targets {
+            let (text, asked, open) = (asked.to_owned(), asked.to_owned(), open.clone());
+            let (failed, name) = (asked.clone(), self.account_name(&id));
+            self.server_via_or(
+                handle,
+                "Search in an other mailbox",
+                move |h| async move { mail::folders::search(&h, &text, 100, None).await },
+                move |shell, hits: Vec<MessageSummary>, cx| {
+                    // a earlier Enter, the box changed or an other account was opened
+                    if shell.server_gen != ticket
+                        || shell.search.read(cx).value().trim() != asked
+                        || shell.active_id != open
+                    {
+                        // still one less to wait for, else the spinner kept turning
+                        shell.other_server_answer(ticket, &asked, Some((0, 0)));
+                        return;
+                    }
+                    tracing::info!("Search: {} found on the server of an other account", hits.len());
+                    let rows: Vec<MessageSummary> =
+                        hits.into_iter().map(|m| row_of(&id, &open, m)).collect();
+                    let known: HashSet<String> =
+                        shell.search_results.iter().flatten().map(|m| m.id.clone()).collect();
+                    let new = rows.iter().filter(|m| !known.contains(&m.id)).count();
+                    shell.other_server_answer(ticket, &asked, Some((rows.len(), new)));
+                    let own = shell.search_results.take().unwrap_or_default();
+                    shell.search_results = Some(merge_hits(own, rows));
+                    shell.server_search = true;
+                    cx.notify();
+                },
+                move |shell, _| {
+                    if shell.server_gen != ticket {
+                        return;
+                    }
+                    // server_via_or put a notice already, this one says which mailbox
+                    shell.notice = Some(format!("The server search in {name} failed"));
+                    shell.other_server_answer(ticket, &failed, None);
+                },
+                cx,
+            );
+        }
+    }
+
     /// The scope the box really uses, see effective_scope.
     pub(crate) fn search_scope(&self) -> SearchScope {
         effective_scope(
@@ -311,19 +395,11 @@ impl Shell {
         let folder = (scope == SearchScope::Folder)
             .then(|| self.scope_folder())
             .flatten();
-        let combined = self.combined_open();
         let others: Vec<(String, Arc<Mutex<Store>>)> = if scope == SearchScope::All {
-            // with a group picked: only its accounts. In All inboxes the accounts that
-            // list shows, so the search finds what the view has
+            let ids = self.search_other_ids();
             self.others
                 .iter()
-                .filter(|o| {
-                    if combined {
-                        self.in_combined(&o.id)
-                    } else {
-                        self.in_group_scope(&o.id)
-                    }
-                })
+                .filter(|o| ids.contains(&o.id))
                 .map(|o| (o.id.clone(), o.store.clone()))
                 .collect()
         } else {

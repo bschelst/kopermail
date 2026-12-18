@@ -115,6 +115,8 @@ impl Shell {
                 this.ask_sign_out(cx);
             }
         });
+        // the file like it is at the start, a change outside the app is seen at the next save
+        let settings_seen = ::settings::on_disk::fingerprint(&paths.settings);
         let mut shell = Self {
             settings,
             paths,
@@ -297,6 +299,8 @@ impl Shell {
             server_search: false,
             server_searching: None,
             server_outcome: None,
+            server_more: None,
+            server_gen: 0,
             hover_link: None,
             find: Default::default(),
             main_tab: crate::views::MainTab::Home,
@@ -345,6 +349,9 @@ impl Shell {
             inbox_checks: std::collections::HashSet::new(),
             push: Default::default(),
             mt: Default::default(),
+            sel_mt: None,
+            settings_seen,
+            settings_waiting: None,
             mt_lang_pick: None,
             speech_lang_pick: None,
             speech_lang_closed: None,

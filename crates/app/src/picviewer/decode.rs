@@ -13,11 +13,26 @@ use image::{DynamicImage, RgbaImage};
 /// the longest side of the texture, a bigger picture is scaled down once
 pub(crate) const MAX_SIDE: u32 = 4096;
 
-/// A decoded picture: the (maybe smaller) pixels and the size of the original.
+/// The frames of a moving gif, scaled like the still picture, with how long each stays
+pub(crate) type Moving = Arc<Vec<(RgbaImage, image::Delay)>>;
+
+/// A decoded picture: the (maybe smaller) pixels and the size of the original. A moving
+/// gif has its frames too, `pixels` is then the first one (for copy, save and the size)
 pub(crate) struct Decoded {
     pub pixels: Arc<RgbaImage>,
     pub orig: (u32, u32),
+    pub moving: Option<Moving>,
 }
+
+/// most frames of a moving gif, a longer one shows still
+const MAX_FRAMES: usize = 600;
+/// longest side of a frame of a moving gif: all frames are in memory at once
+const MAX_MOVING_SIDE: u32 = 1600;
+/// memory for all frames together, the texture makes one copy more of it
+const MAX_MOVING_BYTES: u64 = 96 * 1024 * 1024;
+/// pixels the decoder may paint over all frames together: each frame is a whole canvas,
+/// a huge canvas with many tiny frames was seconds of work for nothing
+const MAX_MOVING_WORK: u64 = 400_000_000;
 
 /// the size to scale to so the longest side is at most `max`, aspect kept
 pub(crate) fn capped(w: u32, h: u32, max: u32) -> (u32, u32) {
@@ -55,11 +70,72 @@ pub(crate) fn decode(bytes: &[u8]) -> anyhow::Result<Decoded> {
     Ok(Decoded {
         pixels: Arc::new(img.into_rgba8()),
         orig,
+        moving: gif_frames(bytes),
     })
 }
 
-/// the texture for `q` quarter turns clockwise
-pub(crate) fn texture(pixels: &RgbaImage, q: u8) -> Arc<RenderImage> {
+/// The frames of a gif that moves. None for a still one, a broken one, or one that
+/// needs too much memory: that shows as a still picture like before
+fn gif_frames(bytes: &[u8]) -> Option<Moving> {
+    use image::{AnimationDecoder as _, ImageDecoder as _};
+    if image::guess_format(bytes).ok()? != image::ImageFormat::Gif {
+        return None;
+    }
+    let mut decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    decoder.set_limits(limits).ok()?;
+    let (w, h) = decoder.dimensions();
+    let (fw, fh) = capped(w, h, MAX_MOVING_SIDE);
+    let frame_bytes = u64::from(fw) * u64::from(fh) * 4;
+    let canvas = u64::from(w) * u64::from(h);
+    let mut out = Vec::new();
+    let (mut total, mut work) = (0u64, 0u64);
+    for frame in decoder.into_frames() {
+        total += frame_bytes;
+        work += canvas;
+        if out.len() >= MAX_FRAMES || total > MAX_MOVING_BYTES || work > MAX_MOVING_WORK {
+            tracing::info!("moving gif too long or too big, shown still");
+            return None;
+        }
+        let frame = frame.ok()?;
+        let delay = playable(frame.delay());
+        let mut buf = frame.into_buffer();
+        if buf.dimensions() != (fw, fh) {
+            buf = image::imageops::resize(&buf, fw, fh, image::imageops::FilterType::Triangle);
+        }
+        out.push((buf, delay));
+    }
+    (out.len() > 1).then(|| Arc::new(out))
+}
+
+/// A delay of 0-10 ms means "as fast as you can" in old gifs, browsers show those at
+/// 100 ms. Without this such a gif spun and took a whole core
+fn playable(delay: image::Delay) -> image::Delay {
+    let (n, d) = delay.numer_denom_ms();
+    if d == 0 || n / d <= 10 {
+        image::Delay::from_numer_denom_ms(100, 1)
+    } else {
+        delay
+    }
+}
+
+/// the texture for `q` quarter turns clockwise. A moving gif gets all its frames,
+/// gpui plays them (and not when the system asks for less motion)
+pub(crate) fn texture(pixels: &RgbaImage, moving: Option<&Moving>, q: u8) -> Arc<RenderImage> {
+    let frames = match moving {
+        Some(m) => m
+            .iter()
+            .map(|(buf, delay)| image::Frame::from_parts(turned_bgra(buf, q), 0, 0, *delay))
+            .collect(),
+        None => vec![image::Frame::new(turned_bgra(pixels, q))],
+    };
+    Arc::new(RenderImage::new(frames))
+}
+
+fn turned_bgra(pixels: &RgbaImage, q: u8) -> RgbaImage {
     let mut img = match q % 4 {
         1 => image::imageops::rotate90(pixels),
         2 => image::imageops::rotate180(pixels),
@@ -70,7 +146,7 @@ pub(crate) fn texture(pixels: &RgbaImage, q: u8) -> Arc<RenderImage> {
     for px in img.pixels_mut() {
         px.0.swap(0, 2);
     }
-    Arc::new(RenderImage::new(vec![image::Frame::new(img)]))
+    img
 }
 
 /// the picture as png, for Copy when it came as another format
@@ -117,7 +193,8 @@ mod tests {
         let d = decode(&png(6, 3)).unwrap();
         assert_eq!(d.orig, (6, 3));
         assert_eq!(d.pixels.dimensions(), (6, 3));
-        let t = texture(&d.pixels, 1);
+        assert!(d.moving.is_none());
+        let t = texture(&d.pixels, None, 1);
         assert_eq!(t.size(0).width.0, 3);
         assert_eq!(t.size(0).height.0, 6);
         // a red channel swap: the blue of the png is first now
@@ -139,5 +216,34 @@ mod tests {
         assert!(!is_picture_name("plan.pdf"));
         assert!(!is_picture_name("png"));
         assert!(!is_picture_name("a.svg"));
+    }
+
+    fn gif(frames: u8) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(&mut out);
+            for f in 0..frames {
+                let img = RgbaImage::from_pixel(4, 2, image::Rgba([f * 60, 0, 0, 255]));
+                let delay = image::Delay::from_numer_denom_ms(100, 1);
+                enc.encode_frame(image::Frame::from_parts(img, 0, 0, delay)).unwrap();
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_moving_gif_keeps_its_frames_and_a_still_one_not() {
+        let d = decode(&gif(3)).unwrap();
+        let moving = d.moving.as_ref().expect("frames");
+        assert_eq!(moving.len(), 3);
+        let t = texture(&d.pixels, Some(moving), 1);
+        assert_eq!(t.frame_count(), 3);
+        // turned like the still one
+        assert_eq!(t.size(2).width.0, 2);
+        assert!(decode(&gif(1)).unwrap().moving.is_none());
+        let fast = playable(image::Delay::from_numer_denom_ms(0, 1));
+        assert_eq!(fast, image::Delay::from_numer_denom_ms(100, 1));
+        let slow = image::Delay::from_numer_denom_ms(80, 1);
+        assert_eq!(playable(slow), slow);
     }
 }

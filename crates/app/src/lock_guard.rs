@@ -17,14 +17,9 @@ use settings::{Lock, Settings};
 /// keyring name per settings file, so a test or second profile with other config dirs
 /// never gets the lock of the real one
 fn secret_name(settings_file: &Path) -> String {
-    format!("lock-settings-{:016x}", fnv1a(settings_file.to_string_lossy().as_bytes()))
-}
-
-/// stable over rust versions (the std hasher is not), only for a name
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
-    })
+    // fnv-1a: stable over rust versions (the std hasher is not), only for a name
+    let hash = ::settings::on_disk::fingerprint_bytes(settings_file.to_string_lossy().as_bytes());
+    format!("lock-settings-{hash:016x}")
 }
 
 /// What the lock should be: the keyring copy when there is a valid one, else the file.

@@ -21,6 +21,7 @@ mod panes;
 mod pgp;
 mod privacy;
 mod search_folders;
+pub mod on_disk;
 pub mod secret_names;
 mod senders;
 mod shortcuts;

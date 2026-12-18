@@ -38,6 +38,7 @@ const CARET_ICON_W: f32 = 38.;
 const SIZES: &[u16] = &[8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
 const COLORS: &[(&str, u32)] = &[
     ("Black", 0x000000),
+    ("White", 0xffffff),
     ("Dark gray", 0x595959),
     ("Red", 0xc50f1f),
     ("Dark red", 0x750b1c),

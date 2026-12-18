@@ -429,6 +429,10 @@ pub struct Shell {
     pub server_searching: Option<String>,
     /// how the last server search ended: the text, then (found, new) or the failure
     pub server_outcome: Option<(String, ServerOutcome)>,
+    /// what the servers of the other accounts said for a search text (scope All)
+    pub server_more: Option<crate::search_ops::OtherServers>,
+    /// goes up with every Enter, a answer of a earlier Enter is not counted again
+    pub server_gen: u64,
     /// address of the link under the mouse in the reader, shown in the status bar
     pub hover_link: Option<String>,
     /// find in the open mail, see views/find.rs
@@ -519,6 +523,14 @@ pub struct Shell {
     pub(crate) push: crate::imap_push::Push,
     /// the translation of the open mail (DeepL or LibreTranslate)
     pub(crate) mt: crate::translate_view::MtState,
+    /// the translation of selected mail text, in a card at the mouse
+    pub(crate) sel_mt: Option<crate::sel_translate::SelMt>,
+    /// fingerprint of settings.json like the app last read or wrote it, to see a
+    /// change made outside the app before a save writes over it
+    pub(crate) settings_seen: Option<u64>,
+    /// changes of the app that could not be saved yet (file busy or unreadable), as a
+    /// json patch for on top of the file once it can be saved
+    pub(crate) settings_waiting: Option<serde_json::Value>,
     /// the language search under "Translate into" on Settings > Mail, while open
     pub(crate) mt_lang_pick:
         Option<(Entity<crate::langs::picker::LangPicker>, gpui::Subscription)>,
@@ -568,9 +580,63 @@ impl Shell {
         self.reload_from_store();
     }
 
+    /// settings.json was changed outside the app since we read or wrote it (by hand,
+    /// kopermail-tui, a script): that file is the base for the next change, else the
+    /// save writes the old copy of memory over it. The lock stays the one of the app,
+    /// lock_guard takes no lock changed outside the app either. False: do not save now
+    fn take_outside_settings(&mut self) -> bool {
+        use settings::on_disk::{self, OnDisk};
+        match on_disk::check(&self.paths.settings, self.settings_seen) {
+            OnDisk::Same => true,
+            OnDisk::Changed(fresh, seen) => {
+                tracing::info!("settings: the file was changed outside the app, that one is kept");
+                // a change of the app that had to wait goes on top, else it was lost
+                let fresh = on_disk::with_patch(*fresh, self.settings_waiting.as_ref());
+                self.settings = on_disk::outside_base(fresh, &self.settings);
+                self.settings_seen = Some(seen);
+                true
+            }
+            // a editor that is still writing it: the next save takes it, the change of
+            // now stays in memory till then
+            OnDisk::Broken if on_disk::just_written(&self.paths.settings) => {
+                self.notice = Some(
+                    "settings.json is being changed outside Kopermail, this change is saved later"
+                        .into(),
+                );
+                false
+            }
+            OnDisk::Unreadable => {
+                self.notice = Some(
+                    "settings.json can not be read now, this change is saved later".into(),
+                );
+                false
+            }
+            // a broken file that stays broken: it goes in a copy, the save goes on with
+            // what the app has. No copy, no save: else that edit is gone for good
+            OnDisk::Broken => match settings::keep_copy(&self.paths.settings, "broken") {
+                Ok(copy) => {
+                    self.notice = Some(format!(
+                        "settings.json was changed outside Kopermail but is not valid, that version is kept in {}",
+                        copy.display()
+                    ));
+                    true
+                }
+                Err(e) => {
+                    tracing::warn!("settings: the invalid file is not copied: {e}");
+                    self.notice = Some(
+                        "settings.json is not valid and no copy could be made, fix the file; this change is saved later"
+                            .into(),
+                    );
+                    false
+                }
+            },
+        }
+    }
+
     /// Apply a change, save it and push side effects (mcp policy, server on/off).
     pub fn update_settings(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
         let before = self.settings.clone();
+        let save = !self.demo && self.take_outside_settings();
         change(&mut self.settings);
         self.settings = std::mem::take(&mut self.settings).sanitized();
         crate::compose::set_dark_page(self.settings.mail.compose_dark_page);
@@ -581,10 +647,22 @@ impl Shell {
             self.notice = Some(crate::settings::PROXY_RESTART.into());
         }
         // the demo works on defaults in memory, the real file stays as it is
-        if !self.demo
-            && let Err(e) = settings::save(&self.paths.settings, &self.settings)
-        {
-            self.notice = Some(format!("Settings not saved: {e}"));
+        if save {
+            match settings::on_disk::save_seen(&self.paths.settings, &self.settings) {
+                Ok(seen) => {
+                    self.settings_seen = Some(seen);
+                    self.settings_waiting = None;
+                }
+                Err(e) => self.notice = Some(format!("Settings not saved: {e}")),
+            }
+        } else if !self.demo {
+            // not saved now: keep what changed, it goes on top of the file later
+            if let Some(patch) = settings::on_disk::change_patch(&before, &self.settings) {
+                match self.settings_waiting.as_mut() {
+                    Some(waiting) => settings::on_disk::apply_patch(waiting, &patch),
+                    None => self.settings_waiting = Some(patch),
+                }
+            }
         }
         if !self.demo && before.lock != self.settings.lock {
             crate::lock_guard::store(&self.paths.settings, &self.settings.lock);
