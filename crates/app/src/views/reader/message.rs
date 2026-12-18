@@ -272,9 +272,8 @@ impl Shell {
                     // selected text and a service set: its translation in a card at the mouse
                     let at = window.mouse_position();
                     let t = this.clone();
-                    let can_mt = this
-                        .upgrade()
-                        .is_some_and(|e| { let s = e.read(cx); s.mt_ready() && s.selected_mail_text().is_some() });
+                    let has_sel = this.upgrade().is_some_and(|e| e.read(cx).selected_mail_text().is_some());
+                    let can_mt = has_sel && this.upgrade().is_some_and(|e| e.read(cx).mt_ready());
                     let menu = if can_mt {
                         menu.item(
                             gpui_kit::component::menu::PopupMenuItem::new("Translate selection")
@@ -288,10 +287,17 @@ impl Shell {
                         menu
                     };
                     // a picture under the mouse (native drawn mails only) gets its own items
-                    let picture = menu_origin.get().and_then(|origin| {
+                    let page_at = menu_origin.get().map(|origin| {
                         let at = window.mouse_position() - origin;
-                        menu_drawn.picture_under(f32::from(at.x), f32::from(at.y))
+                        (f32::from(at.x), f32::from(at.y))
                     });
+                    let picture = page_at.and_then(|(x, y)| menu_drawn.picture_under(x, y));
+                    // the link from where the mouse is, the hover state is often gone by now
+                    let link = page_at
+                        .and_then(|(x, y)| menu_drawn.link_under(x, y))
+                        .or_else(|| this.upgrade().and_then(|e| e.read(cx).hover_link.clone()));
+                    // a picture has its own copy, Copy there does not take the link of it
+                    let copy_link = (!has_sel && picture.is_none()).then(|| link.clone()).flatten();
                     let menu = match picture {
                         Some(img) => {
                             let (c, s, o) = (this.clone(), this.clone(), this.clone());
@@ -324,13 +330,38 @@ impl Shell {
                             )
                             .separator()
                         }
-                        None => super::super::link_unwrap::link_items(menu, this.upgrade().and_then(|e| e.read(cx).hover_link.clone())),
+                        None => {
+                            // open goes the same way as a click, with the check on a link
+                            // text that names a other site
+                            let menu = match link.clone() {
+                                Some(url) => {
+                                    let o = this.clone();
+                                    menu.item(
+                                        gpui_kit::component::menu::PopupMenuItem::new("Open in browser")
+                                            .icon(IconName::ExternalLink)
+                                            .on_click(move |_, _, cx| {
+                                                let _ = o.update(cx, |s, cx| s.open_mail_link(&url, cx));
+                                            }),
+                                    )
+                                }
+                                None => menu,
+                            };
+                            super::super::link_unwrap::link_items(menu, link)
+                        }
                     };
+                    // no selection: Copy takes the link under the mouse, without one there
+                    // is nothing to copy and it is grey, so it never silently does nothing
+                    let can_copy = has_sel || copy_link.is_some();
                     menu.item(
                         gpui_kit::component::menu::PopupMenuItem::new("Copy")
                             .icon(IconName::Copy)
+                            .disabled(!can_copy)
                             .on_click(move |_, _, cx| {
-                                let _ = a.update(cx, |s, cx| s.copy_mail_text(cx));
+                                let link = copy_link.clone();
+                                let _ = a.update(cx, |s, cx| match link {
+                                    Some(url) => s.copy_mail_link(&url, cx),
+                                    None => s.copy_mail_text(cx),
+                                });
                             }),
                     )
                     .item(

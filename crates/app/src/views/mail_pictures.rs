@@ -62,6 +62,24 @@ impl Drawn {
         };
         n.pictures.get(i).cloned()
     }
+
+    /// The link under a point (css px), the last one when boxes overlap. The right click
+    /// asks this, the hover state is gone often when the menu gets build
+    pub fn link_under(&self, x: f32, y: f32) -> Option<String> {
+        link_at(&self.mail.links, x, y)
+    }
+}
+
+/// The url of the link box that holds the point, the top (last drawn) one first.
+pub fn link_at(links: &[session::LinkBox], x: f32, y: f32) -> Option<String> {
+    if !x.is_finite() || !y.is_finite() {
+        return None;
+    }
+    links
+        .iter()
+        .rev()
+        .find(|l| x >= l.x && x < l.x + l.w && y >= l.y && y < l.y + l.h)
+        .map(|l| l.url.clone())
 }
 
 /// The picture under a point of the page (css px), the top one when they overlap.
@@ -403,6 +421,18 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_link_under_the_mouse() {
+        let l = |x: f32, y: f32, url: &str| session::LinkBox { x, y, w: 50., h: 10., url: url.into() };
+        let links = [l(10., 10., "https://a.example"), l(40., 10., "https://b.example")];
+        assert_eq!(link_at(&links, 15., 15.).as_deref(), Some("https://a.example"));
+        // overlap: the later one is on top
+        assert_eq!(link_at(&links, 45., 15.).as_deref(), Some("https://b.example"));
+        assert_eq!(link_at(&links, 5., 15.), None);
+        assert_eq!(link_at(&links, 15., 20.), None);
+        assert_eq!(link_at(&links, f32::NAN, 15.), None);
+    }
 
     fn pic(x: f32, y: f32, picture: usize) -> Item {
         Item::Image {

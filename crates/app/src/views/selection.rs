@@ -406,6 +406,14 @@ impl crate::state::Shell {
         }
     }
 
+    /// Copy on a link with nothing selected: the real target, safe links unwrapped
+    pub fn copy_mail_link(&mut self, url: &str, cx: &mut gpui::Context<Self>) {
+        let (real, _) = super::link_unwrap::unwrap(url);
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(real));
+        self.notice = Some("Link copied".into());
+        cx.notify();
+    }
+
     /// Ctrl+A: after a click in the list all shown mails, like outlook, else all text of
     /// the open mail (also when there is no drawn mail to take text from).
     pub fn select_all_mail_text(&mut self, cx: &mut gpui::Context<Self>) {
