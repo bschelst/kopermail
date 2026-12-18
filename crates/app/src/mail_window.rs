@@ -218,6 +218,7 @@ impl MailWindow {
             scale: self.scale,
             allow_remote: allow,
             dark: self.dark,
+            dark_bg: crate::mail_view::dark_bg(),
         };
         let (cell, browser, handle) = (
             self.renderer.clone(),

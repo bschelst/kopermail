@@ -60,9 +60,23 @@ pub(crate) fn wants_dark(setting: bool, cx: &gpui::App) -> bool {
     setting && crate::theme::palette(cx).bg.l < 0.5
 }
 
+/// the page colour of a dark mail: the background of the theme, set in `follow_dark`
+static DARK_BG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(session::DARK_PAGE);
+
+pub(crate) fn dark_bg() -> u32 {
+    DARK_BG.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The theme background as 0xrrggbb, without its transparency.
+fn rgb_of(c: gpui::Hsla) -> u32 {
+    let c = gpui::Rgba::from(c);
+    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u32;
+    (byte(c.r) << 16) | (byte(c.g) << 8) | byte(c.b)
+}
+
 /// The colour behind a drawn mail. The new engine only knows the real colours.
 pub(crate) fn page_color(dark: bool, native: bool) -> gpui::Hsla {
-    if dark && !native { gpui::rgb(session::DARK_PAGE).into() } else { gpui::white() }
+    if dark && !native { gpui::rgb(dark_bg()).into() } else { gpui::white() }
 }
 
 pub struct Drawn {
@@ -238,7 +252,10 @@ impl Shell {
     /// Each frame: the theme or the setting can have changed, then all is drawn again.
     pub(crate) fn follow_dark(&mut self, cx: &mut Context<Self>) {
         let dark = wants_dark(self.settings.mail.dark_mail, cx);
-        if self.mail_view.dark != dark {
+        // a other theme colour draws the dark mail again on the new one
+        let bg = rgb_of(crate::theme::palette(cx).bg);
+        let new_bg = DARK_BG.swap(bg, std::sync::atomic::Ordering::Relaxed) != bg && dark;
+        if self.mail_view.dark != dark || new_bg {
             self.mail_view.dark = dark;
             self.redraw_mail(cx);
         }
@@ -362,6 +379,7 @@ impl Shell {
             scale: self.scale,
             allow_remote: allow,
             dark: self.mail_view.dark,
+            dark_bg: dark_bg(),
         };
         // first without the pictures in the text (they come over the session, that can
         // take seconds behind the company proxy), then again with them
@@ -478,6 +496,13 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_theme_colour_as_rgb() {
+        assert_eq!(rgb_of(gpui::rgb(0x1a3d4a).into()), 0x1a3d4a);
+        assert_eq!(rgb_of(gpui::rgba(0x12345600).into()), 0x123456);
+        assert_eq!(rgb_of(gpui::white()), 0xffffff);
+    }
 
     #[test]
     fn only_big_mails_get_the_quick_look_first() {

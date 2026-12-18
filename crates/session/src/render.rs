@@ -106,6 +106,8 @@ pub struct RenderOptions {
     pub allow_remote: bool,
     /// the browser turns the colours of the mail dark, pictures stay as they are
     pub dark: bool,
+    /// the page colour of a dark mail (0xrrggbb), the background of the theme
+    pub dark_bg: u32,
 }
 
 /// What a white page becomes in a dark drawn mail.
@@ -338,6 +340,13 @@ impl Renderer {
         let (html, trimmed) = trim_for_shot(html, trim_at);
         let html = strip_hints(html);
         self.dark(opts.dark).await;
+        // a dark mail on the colour of the theme in stead of the black of the browser.
+        // Only the page itself, a coloured table of the mail keeps its own
+        let html = if opts.dark {
+            format!("<style>html,body{{background-color:#{:06x}!important}}</style>{html}", opts.dark_bg & 0xff_ffff)
+        } else {
+            html
+        };
         // pictures that can not load now (blocked or still coming) would show the broken
         // picture icon with a frame, they stay invisible but keep their place
         let html = if opts.allow_remote {
@@ -600,6 +609,7 @@ mod live {
             scale: 1.0,
             allow_remote: false,
             dark: false,
+            dark_bg: DARK_PAGE,
         };
         let out = r.render(html, opts).await.unwrap();
         assert!(out.png.starts_with(b"\x89PNG"));
@@ -647,6 +657,7 @@ mod live_network {
                 scale: 1.0,
                 allow_remote: online,
                 dark: false,
+                dark_bg: DARK_PAGE,
             };
             r.render(&html, opts).await.unwrap();
             tokio::time::sleep(Duration::from_millis(800)).await;

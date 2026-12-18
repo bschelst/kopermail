@@ -55,6 +55,12 @@ struct State {
     more: bool,
     /// the directory is asked for the shown person already
     asked: bool,
+    /// where the card was dragged to, in the window. None: next to the name
+    pos: Option<Point<Pixels>>,
+    /// a drag on the head: (mouse at the start, card at the start)
+    drag: Option<(Point<Pixels>, Point<Pixels>)>,
+    /// the top left of the card as it was painted last
+    origin: Point<Pixels>,
 }
 
 thread_local! {
@@ -100,11 +106,13 @@ fn apply(st: &mut State, f: Fire) -> bool {
             st.shown = Some(t);
             st.more = false;
             st.asked = false;
+            st.pos = None;
             true
         }
         Fire::Close => {
             st.shown = None;
             st.more = false;
+            (st.pos, st.drag) = (None, None);
             true
         }
         Fire::Nothing => false,
@@ -159,9 +167,11 @@ pub(crate) fn name_leave<V: 'static>(place: &str, cx: &mut Context<V>) {
 pub(crate) fn open_now(place: &str, t: Target) {
     with(place, |st| {
         st.round += 1;
+        // a click on a other name while it is pinned: that one, the pin stays
         st.shown = Some(t);
         st.more = false;
         st.asked = false;
+        st.pos = None;
     });
 }
 
@@ -175,6 +185,7 @@ pub(crate) fn close(place: &str) {
     with(place, |st| {
         st.round += 1;
         (st.shown, st.pinned, st.over_card, st.more) = (None, false, false, false);
+        (st.pos, st.drag) = (None, None);
     });
 }
 
@@ -272,6 +283,13 @@ fn ask_directory<V: 'static>(addr: &str, shell: &WeakEntity<Shell>, cx: &mut Con
     });
 }
 
+/// Another mail is open: the card of the old one goes, a pinned one stays.
+fn follow_mail(st: &mut State, mail: &str) {
+    if !st.pinned && st.shown.as_ref().is_some_and(|t| t.mail != mail) {
+        (st.shown, st.pos) = (None, None);
+    }
+}
+
 /// The card of `place` when it is open for `mail`, None else.
 pub(crate) fn layer<V: 'static>(
     place: &str,
@@ -282,14 +300,11 @@ pub(crate) fn layer<V: 'static>(
     p: &Palette,
     cx: &mut Context<V>,
 ) -> Option<AnyElement> {
-    let (t, pinned, more, ask) = with(place, |st| {
-        // another mail is open: the card of the old one goes
-        if st.shown.as_ref().is_some_and(|t| t.mail != mail) {
-            (st.shown, st.pinned) = (None, false);
-        }
+    let (t, pinned, more, ask, pos) = with(place, |st| {
+        follow_mail(st, mail);
         let ask = !st.asked;
         st.asked = true;
-        st.shown.clone().map(|t| (t, st.pinned, st.more, ask))
+        st.shown.clone().map(|t| (t, st.pinned, st.more, ask, st.pos))
     })?;
     if ask {
         ask_directory(&t.addr, &shell, cx);
@@ -299,7 +314,7 @@ pub(crate) fn layer<V: 'static>(
     Some(
         gpui::deferred(
             gpui::anchored()
-                .position(t.at + point(px(-24.), px(18.)))
+                .position(pos.unwrap_or(t.at + point(px(-24.), px(18.))))
                 .snap_to_window_with_margin(px(8.))
                 .child(card),
         )
@@ -323,10 +338,16 @@ fn card<V: 'static>(
     let mut bg = p.surface;
     bg.a = 1.;
     let sub = crate::hover_parts::subtitle(&k.info);
+    // the head is the handle: drag the card where you want, over the hole window
     let head = h_flex()
+        .id("hc-head")
         .items_start()
         .gap_3()
         .p_4()
+        .on_mouse_down(gpui::MouseButton::Left, {
+            let place = place.clone();
+            move |e: &gpui::MouseDownEvent, _, _| with(&place, |st| st.drag = Some((e.position, st.origin)))
+        })
         .child(
             // relative: the presence dot sits in the corner, like teams
             div()
@@ -355,6 +376,8 @@ fn card<V: 'static>(
         .child(
             h_flex()
                 .flex_none()
+                // a press on pin or X is no drag of the card
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     Button::new("hc-pin")
                         .icon(if pinned { IconName::PinOff } else { IconName::Pin })
@@ -474,7 +497,31 @@ fn watch_mouse<V: 'static>(place: SharedString, cx: &mut Context<V>) -> AnyEleme
     gpui::canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
+            // the canvas is inside the 1px border, the card itself starts one before it
+            with(&place, |st| st.origin = bounds.origin - point(px(1.), px(1.)));
             let area = bounds.dilate(px(CARD_SLACK));
+            let (drag_place, up_place) = (place.clone(), place.clone());
+            let drag_view = view.clone();
+            window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, _, cx| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
+                let moved = with(&drag_place, |st| drag_to(st, e.position, e.pressed_button == Some(gpui::MouseButton::Left)));
+                if moved {
+                    let _ = drag_view.update(cx, |_, cx| cx.notify());
+                }
+            });
+            window.on_mouse_event(move |_: &gpui::MouseUpEvent, phase, _, _| {
+                if phase == gpui::DispatchPhase::Bubble {
+                    // the place where it is drawn, kept to the window: else the next
+                    // drag starts from a spot outside it and feels stuck
+                    with(&up_place, |st| {
+                        if st.drag.take().is_some() && st.pos.is_some() {
+                            st.pos = Some(st.origin);
+                        }
+                    });
+                }
+            });
             window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, _, cx| {
                 if phase != gpui::DispatchPhase::Bubble {
                     return;
@@ -501,6 +548,27 @@ fn watch_mouse<V: 'static>(place: SharedString, cx: &mut Context<V>) -> AnyEleme
     .left_0()
     .size_full()
     .into_any_element()
+}
+
+/// below this many pixels a press on the head is a click, not a drag
+const DRAG_START: f32 = 3.;
+
+/// A move during a drag of the head: the new place, and the card is pinned once it
+/// really moved (a moved card that went away on the next mail was no use). True when
+/// it has to be drawn again
+fn drag_to(st: &mut State, mouse: Point<Pixels>, held: bool) -> bool {
+    let Some((start, card)) = st.drag else { return false };
+    if !held {
+        st.drag = None;
+        return false;
+    }
+    let d = mouse - start;
+    if st.pos.is_none() && d.x.abs() < px(DRAG_START) && d.y.abs() < px(DRAG_START) {
+        return false;
+    }
+    st.pos = Some(card + d);
+    st.pinned = true;
+    true
 }
 
 /// Send mail, Meeting, Copy address, Add to contacts: an icon over a short label
@@ -558,6 +626,33 @@ mod tests {
             at: Point::default(),
             unverified: false,
         }
+    }
+
+    #[test]
+    fn a_drag_moves_and_pins_the_card() {
+        let mut st = State { drag: Some((point(px(100.), px(100.)), point(px(50.), px(60.)))), ..State::default() };
+        // a shaky click is no drag
+        assert!(!drag_to(&mut st, point(px(101.), px(101.)), true));
+        assert!(st.pos.is_none() && !st.pinned);
+        assert!(drag_to(&mut st, point(px(140.), px(90.)), true));
+        assert_eq!(st.pos, Some(point(px(90.), px(50.))));
+        assert!(st.pinned);
+        // the button was let go somewhere we did not see
+        assert!(!drag_to(&mut st, point(px(200.), px(200.)), false));
+        assert!(st.drag.is_none());
+        assert_eq!(st.pos, Some(point(px(90.), px(50.))));
+    }
+
+    #[test]
+    fn a_pinned_card_stays_on_a_other_mail() {
+        let mut st = State { pinned: true, shown: Some(t("a@example.com")), ..State::default() };
+        follow_mail(&mut st, "m2");
+        assert!(st.shown.is_some());
+        st.pinned = false;
+        follow_mail(&mut st, "m1");
+        assert!(st.shown.is_some());
+        follow_mail(&mut st, "m2");
+        assert!(st.shown.is_none());
     }
 
     #[test]

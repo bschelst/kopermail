@@ -260,6 +260,7 @@ impl Shell {
                         scale,
                         allow_remote: allow,
                         dark,
+                        dark_bg: super::dark_bg(),
                     };
                     let mail = draw_zoomed(cell, browser, page, opts, zoom, false, false).await?;
                     anyhow::Ok((body.id, mail))

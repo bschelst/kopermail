@@ -448,7 +448,7 @@ impl Shell {
             .child(self.toggle(
                 "dark-mail",
                 "Dark mails in a dark theme",
-                Some("The background and the text of a mail turn dark too, pictures stay as they are. Printing and replies keep the real colours"),
+                Some("The text of a mail turns light and its page gets the background colour of the theme, pictures stay as they are. Printing and replies keep the real colours"),
                 self.settings.mail.dark_mail,
                 |s| s.mail.dark_mail = !s.mail.dark_mail,
                 p,

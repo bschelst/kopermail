@@ -11,7 +11,7 @@
 //! The answer is not kept in the cache: the sender wanted it encrypted, it stays only
 //! in memory while the mail is open.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
 use crate::api::MailApi;
@@ -33,8 +33,13 @@ pub fn is_wrapper(html: &str) -> bool {
     low.contains("viewmodel=readmessageitem") && low.contains("internetmessageid=")
 }
 
-/// The GetItem request for the body of one mail, as html.
-fn get_item(rest_id: &str) -> Value {
+/// The body forms asked, in this order. Exchange decrypts only for a client that says
+/// it can handle rights, plain Body gave the wrapper again. Which form gives the mail
+/// differs, so the next is tried when one gives the wrapper or a error
+const BODY_FIELDS: [&str; 3] = ["Body", "NormalizedBody", "UniqueBody"];
+
+/// The GetItem request for one body form of one mail, as html, with the rights state.
+fn get_item(rest_id: &str, field: &str) -> Value {
     let prop = |f: &str| json!({ "__type": "PropertyUri:#Exchange", "FieldURI": f });
     owa::envelope(
         "GetItem",
@@ -44,17 +49,24 @@ fn get_item(rest_id: &str) -> Value {
                 "__type": "ItemResponseShape:#Exchange",
                 "BaseShape": "IdOnly",
                 "BodyType": "HTML",
-                "AdditionalProperties": [prop("Body")],
+                "ClientSupportsIrm": true,
+                "AdditionalProperties": [prop(field), prop("RightsManagementLicenseData")],
             },
             "ItemIds": [owa::item_id(rest_id)],
         }),
     )
 }
 
-/// The body out of the first response message: (html or text, is html).
-fn body_of(resp: &Value) -> Option<(String, bool)> {
+/// The decryption state exchange gives (a number), for the log only.
+fn decryption_status(resp: &Value) -> Option<i64> {
     let item = resp.get("Items")?.as_array()?.first()?;
-    let body = item.get("Body")?;
+    item.get("RightsManagementLicenseData")?.get("RightsManagedMessageDecryptionStatus")?.as_i64()
+}
+
+/// The body field out of the first response message: (html or text, is html).
+fn body_of(resp: &Value, field: &str) -> Option<(String, bool)> {
+    let item = resp.get("Items")?.as_array()?.first()?;
+    let body = item.get(field)?;
     let value = body.get("Value")?.as_str()?;
     if value.trim().is_empty() {
         return None;
@@ -75,12 +87,24 @@ pub async fn open(api: &impl MailApi, rest_id: &str) -> Result<(String, bool)> {
     if rest_id.is_empty() {
         bail!("no mail");
     }
-    let resp = crate::owa_calls::call(api, "GetItem", get_item(rest_id)).await?;
-    let (body, is_html) = body_of(&resp).context("the server gave no text for the protected mail")?;
-    if is_html && is_wrapper(&body) {
-        bail!("the server gave the protected wrapper again");
+    // the first fault is kept, it says the most. owa_calls logs the status itself
+    let mut first: Option<anyhow::Error> = None;
+    for field in BODY_FIELDS {
+        let fault = match crate::owa_calls::call(api, "GetItem", get_item(rest_id, field)).await {
+            Ok(resp) => {
+                // only the field name and the state number, never the text
+                tracing::info!("protected mail: {field}, decryption status {:?}", decryption_status(&resp));
+                match body_of(&resp, field) {
+                    Some((body, _)) if is_wrapper(&body) => anyhow::anyhow!("the server gave the protected wrapper again"),
+                    Some(found) => return Ok(found),
+                    None => anyhow::anyhow!("the server gave no {field} for the protected mail"),
+                }
+            }
+            Err(e) => e.context(format!("asking {field}")),
+        };
+        first.get_or_insert(fault);
     }
-    Ok((body, is_html))
+    Err(first.unwrap_or_else(|| anyhow::anyhow!("the server gave no text for the protected mail")))
 }
 
 #[cfg(test)]
@@ -97,14 +121,21 @@ mod tests {
 
     #[test]
     fn the_request_and_the_answer() {
-        let r = get_item("AA-b_c");
+        let r = get_item("AA-b_c", "NormalizedBody");
         assert_eq!(r["__type"], "GetItemJsonRequest:#Exchange");
         assert_eq!(r["Body"]["ItemIds"][0]["Id"], "AA/b+c");
+        assert_eq!(r["Body"]["ItemShape"]["ClientSupportsIrm"], true);
+        assert_eq!(r["Body"]["ItemShape"]["AdditionalProperties"][0]["FieldURI"], "NormalizedBody");
+        let normal = json!({"Items": [{"NormalizedBody": {"BodyType": "HTML", "Value": "<p>x</p>"},
+            "RightsManagementLicenseData": {"RightsManagedMessageDecryptionStatus": 0}}]});
+        assert_eq!(body_of(&normal, "NormalizedBody"), Some(("<p>x</p>".into(), true)));
+        assert_eq!(body_of(&normal, "Body"), None);
+        assert_eq!(decryption_status(&normal), Some(0));
         let resp = json!({"Items": [{"Body": {"BodyType": "HTML", "Value": "<p>secret</p>"}}]});
-        assert_eq!(body_of(&resp), Some(("<p>secret</p>".into(), true)));
+        assert_eq!(body_of(&resp, "Body"), Some(("<p>secret</p>".into(), true)));
         let text = json!({"Items": [{"Body": {"BodyType": "Text", "Value": "plain"}}]});
-        assert_eq!(body_of(&text), Some(("plain".into(), false)));
-        assert_eq!(body_of(&json!({"Items": [{"Body": {"Value": " "}}]})), None);
-        assert_eq!(body_of(&json!({})), None);
+        assert_eq!(body_of(&text, "Body"), Some(("plain".into(), false)));
+        assert_eq!(body_of(&json!({"Items": [{"Body": {"Value": " "}}]}), "Body"), None);
+        assert_eq!(body_of(&json!({}), "Body"), None);
     }
 }

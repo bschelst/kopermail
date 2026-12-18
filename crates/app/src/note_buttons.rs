@@ -42,7 +42,7 @@ enum Click {
 impl Click {
     fn of(key: &str) -> Option<Self> {
         Some(match key {
-            "default" => Self::Open,
+            "default" | "open" => Self::Open,
             "read" => Self::Read,
             "archive" => Self::Archive,
             "delete" => Self::Delete,
@@ -52,18 +52,25 @@ impl Click {
 }
 
 /// The buttons, as (key, label). One mail gets all, a pile only what can't go wrong.
+/// "open" is the button, "default" the click on the text: a linux desktop shows
+/// "default" never as a button, so Open was missing there. Windows and macOS give the
+/// text click without asking it, there "default" would be a second Open.
 pub(crate) fn buttons(mails: usize, locked: bool) -> &'static [(&'static str, &'static str)] {
+    #[cfg(target_os = "linux")]
+    const ONE: &[(&str, &str)] =
+        &[("open", "Open"), ("archive", "Archive"), ("read", "Mark as read"), ("delete", "Delete"), ("default", "Open")];
+    #[cfg(not(target_os = "linux"))]
+    const ONE: &[(&str, &str)] = &[("open", "Open"), ("archive", "Archive"), ("read", "Mark as read"), ("delete", "Delete")];
+    #[cfg(target_os = "linux")]
+    const PILE: &[(&str, &str)] = &[("open", "Open"), ("read", "Mark as read"), ("default", "Open")];
+    #[cfg(not(target_os = "linux"))]
+    const PILE: &[(&str, &str)] = &[("open", "Open"), ("read", "Mark as read")];
     match mails {
         // locked: nobody may touch the mail from the desktop
         _ if locked => &[],
         0 => &[],
-        1 => &[
-            ("default", "Open"),
-            ("archive", "Archive"),
-            ("read", "Mark as read"),
-            ("delete", "Delete"),
-        ],
-        _ => &[("default", "Open"), ("read", "Mark as read")],
+        1 => ONE,
+        _ => PILE,
     }
 }
 
@@ -228,7 +235,8 @@ mod tests {
     #[test]
     fn one_mail_has_all_buttons() {
         let keys: Vec<_> = buttons(1, false).iter().map(|b| b.0).collect();
-        assert_eq!(keys, ["default", "archive", "read", "delete"]);
+        // Open is the first button
+        assert_eq!(keys[..4], ["open", "archive", "read", "delete"]);
         assert!(keys.iter().all(|k| Click::of(k).is_some()));
     }
 
@@ -242,6 +250,8 @@ mod tests {
         use notify_rust::NotificationResponse as R;
         let list = buttons(1, false);
         assert_eq!(key_of(&R::Default, list).as_deref(), Some("default"));
+        assert_eq!(Click::of("default"), Some(Click::Open));
+        assert_eq!(key_of(&R::Action("Open".into()), list).as_deref(), Some("open"));
         assert_eq!(key_of(&R::Action("archive".into()), list).as_deref(), Some("archive"));
         // macOS gives the label back
         assert_eq!(key_of(&R::Action("Mark as read".into()), list).as_deref(), Some("read"));

@@ -391,8 +391,21 @@ impl Shell {
                 // a wide mail: the sideways bar at the bottom of the pane, always in
                 // view. At the end of the mail it was below the screen, nobody saw it
                 .when(self.mail_x.max_offset().x > gpui::px(0.5), |d| {
+                    // exact under the mail box: over the hole pane it began left of the
+                    // mail and stopped before its right edge
+                    let (left, width) = bar_span(self.find.scroll.bounds(), self.mail_x.bounds());
+                    // the bounds are of the last frame: when they moved, once more so
+                    // the bar is not one frame (or a resize long) behind
+                    if LAST_BAR.with(|l| l.replace((left, width))) != (left, width) {
+                        cx.notify();
+                    }
+                    let bar = div().absolute().bottom_0().h(gpui::px(12.));
+                    let bar = match width {
+                        Some(w) => bar.left(left).w(w),
+                        None => bar.left_0().right(gpui::px(12.)),
+                    };
                     d.child(
-                        div().absolute().left_0().right(gpui::px(12.)).bottom_0().h(gpui::px(12.)).child(
+                        bar.child(
                             gpui_kit::component::scroll::Scrollbar::horizontal(&self.mail_x)
                                 .mode(gpui_kit::component::scroll::ScrollbarMode::Always)
                                 .viewport_from_layout(),
@@ -404,5 +417,40 @@ impl Shell {
     }
 }
 
+thread_local! {
+    /// the place of the sideways bar in the last frame
+    static LAST_BAR: std::cell::Cell<(gpui::Pixels, Option<gpui::Pixels>)> =
+        const { std::cell::Cell::new((gpui::Pixels::ZERO, None)) };
+}
+
 /// the height of the conversation panel under the mail, some five mails
 const THREAD_PANEL_H: f32 = 190.;
+
+/// Where the sideways bar goes, from the pane and the mail box of the last frame:
+/// (left in the pane, width). No width before the mail was laid out once, or when
+/// the box is not inside the pane, then the bar takes the pane like before
+fn bar_span(pane: gpui::Bounds<gpui::Pixels>, mail: gpui::Bounds<gpui::Pixels>) -> (gpui::Pixels, Option<gpui::Pixels>) {
+    let left = mail.left() - pane.left();
+    let fits = mail.size.width > gpui::px(40.)
+        && left >= gpui::px(0.)
+        && mail.right() <= pane.right() + gpui::px(0.5);
+    if fits { (left, Some(mail.size.width)) } else { (gpui::px(0.), None) }
+}
+
+#[cfg(test)]
+mod bar_tests {
+    use super::bar_span;
+    use gpui::{Bounds, point, px, size};
+
+    #[test]
+    fn the_bar_follows_the_mail_box() {
+        let pane = Bounds::new(point(px(300.), px(0.)), size(px(800.), px(600.)));
+        let mail = Bounds::new(point(px(340.), px(80.)), size(px(700.), px(2000.)));
+        assert_eq!(bar_span(pane, mail), (px(40.), Some(px(700.))));
+        // not laid out yet
+        assert_eq!(bar_span(pane, Bounds::default()).1, None);
+        // a box wider than the pane is no box to follow
+        let wide = Bounds::new(point(px(340.), px(80.)), size(px(900.), px(10.)));
+        assert_eq!(bar_span(pane, wide).1, None);
+    }
+}

@@ -416,15 +416,32 @@ fn owa_body_fits(action: &str, body: Option<&Value>) -> bool {
     action != "GetItem" || get_item_is_one_body(&b["Body"])
 }
 
+/// the fields the encrypted mail may ask, the body in its forms and the rights state
+const GET_ITEM_FIELDS: &[&str] = &["Body", "NormalizedBody", "UniqueBody", "RightsManagementLicenseData"];
+
 /// GetItem only as the encrypted mail needs it: one mail, its id and its body. Not a
 /// whole mailbox in one go, not as MIME
 fn get_item_is_one_body(body: &Value) -> bool {
     let shape = &body["ItemShape"];
     let props = shape["AdditionalProperties"].as_array();
-    body["ItemIds"].as_array().is_some_and(|ids| ids.len() == 1)
+    let known = |p: &Value| {
+        p["FieldURI"].as_str().is_some_and(|f| GET_ITEM_FIELDS.contains(&f))
+            && only_keys(p, &["__type", "FieldURI"])
+            && p.get("__type").is_none_or(|t| t == "PropertyUri:#Exchange")
+    };
+    // no other key: a named shape or a extended property could ask more then the body
+    only_keys(body, &["__type", "ItemShape", "ItemIds"])
+        && only_keys(shape, &["__type", "BaseShape", "BodyType", "IncludeMimeContent", "ClientSupportsIrm", "AdditionalProperties"])
+        && shape.get("ClientSupportsIrm").is_none_or(Value::is_boolean)
+        && body["ItemIds"].as_array().is_some_and(|ids| ids.len() == 1)
         && shape["BaseShape"] == "IdOnly"
         && shape.get("IncludeMimeContent").is_none_or(|m| m == &Value::Bool(false))
-        && props.is_some_and(|p| p.len() == 1 && p[0]["FieldURI"] == "Body")
+        && props.is_some_and(|p| !p.is_empty() && p.len() <= GET_ITEM_FIELDS.len() && p.iter().all(known))
+}
+
+/// A object with no key outside the list.
+fn only_keys(v: &Value, allowed: &[&str]) -> bool {
+    v.as_object().is_some_and(|o| o.keys().all(|k| allowed.contains(&k.as_str())))
 }
 
 /// The owa path of a action, the same shape the web app uses.
@@ -741,6 +758,18 @@ mod tests {
         assert!(!owa_body_fits("GetItem", Some(&get(json!([{"Id": "a"}]), mime))));
         let all = json!({"BaseShape": "AllProperties", "AdditionalProperties": [{"FieldURI": "Body"}]});
         assert!(!owa_body_fits("GetItem", Some(&get(json!([{"Id": "a"}]), all))));
+        let irm = json!({"BaseShape": "IdOnly", "ClientSupportsIrm": true, "AdditionalProperties": [
+            {"FieldURI": "NormalizedBody"}, {"FieldURI": "RightsManagementLicenseData"}]});
+        assert!(owa_body_fits("GetItem", Some(&get(json!([{"Id": "a"}]), irm))));
+        let other = json!({"BaseShape": "IdOnly", "AdditionalProperties": [{"FieldURI": "Body"}, {"FieldURI": "Attachments"}]});
+        assert!(!owa_body_fits("GetItem", Some(&get(json!([{"Id": "a"}]), other))));
+        let named = json!({"BaseShape": "IdOnly", "ShapeName": "ItemNormalizedBody", "AdditionalProperties": [{"FieldURI": "Body"}]});
+        assert!(!owa_body_fits("GetItem", Some(&get(json!([{"Id": "a"}]), named))));
+        let extended = json!({"BaseShape": "IdOnly", "AdditionalProperties": [
+            {"__type": "ExtendedPropertyUri:#Exchange", "FieldURI": "Body", "PropertyTag": "0x1000"}]});
+        assert!(!owa_body_fits("GetItem", Some(&get(json!([{"Id": "a"}]), extended))));
+        let none = json!({"BaseShape": "IdOnly", "AdditionalProperties": []});
+        assert!(!owa_body_fits("GetItem", Some(&get(json!([{"Id": "a"}]), none))));
         assert_eq!(owa_action("/owa/service.svc?action=GetFolder&app=Mail"), Some("GetFolder"));
         let body = json!({ "__type": "UpdateFolderJsonRequest:#Exchange" });
         assert!(!owa_body_fits("GetFolder", Some(&body)));

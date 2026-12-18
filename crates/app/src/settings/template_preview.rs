@@ -82,6 +82,7 @@ impl Shell {
             scale: self.scale,
             allow_remote: false,
             dark: false,
+            dark_bg: session::DARK_PAGE,
         };
         if let Some(e) = self.snippet_edit.as_mut() {
             e.big = Some(BigPreview {

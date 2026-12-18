@@ -243,6 +243,7 @@ impl ComposeView {
             scale: self.scale,
             allow_remote: false,
             dark: false,
+            dark_bg: session::DARK_PAGE,
         };
         let (cell, browser) = (self.renderer.clone(), self.browser.clone());
         let task = self

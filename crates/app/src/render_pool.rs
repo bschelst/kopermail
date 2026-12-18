@@ -237,6 +237,7 @@ mod tests {
             scale: 1.0,
             allow_remote: false,
             dark: false,
+            dark_bg: session::DARK_PAGE,
         };
         assert!(second.render("<p>again</p>", opts).await.is_ok());
     }

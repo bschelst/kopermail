@@ -252,6 +252,7 @@ async fn mail_body(
         scale: PRINT_SCALE,
         allow_remote,
         dark: false,
+        dark_bg: session::DARK_PAGE,
     };
     match draw(cell, browser, html, opts).await {
         Ok(m) if !m.png.is_empty() => Body::Picture {

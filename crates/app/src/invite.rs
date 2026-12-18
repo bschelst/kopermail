@@ -225,7 +225,7 @@ impl Shell {
     /// Answer, join and calendar buttons of the card. A canceled meeting only gets
     /// remove and show, joining it has no sense anymore.
     fn invite_buttons(&self, mail: &str, e: &Event, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let mut buttons = h_flex().gap_2().flex_wrap().pt_2();
+        let mut buttons = h_flex().w_full().gap_2().flex_wrap().pt_2();
         if e.is_cancelled {
             if !e.id.is_empty() {
                 let ev = e.clone();
@@ -289,14 +289,17 @@ impl Shell {
         }
         let m = mail.to_owned();
         buttons = buttons.child(
-            // without a calendar item it opens on the day, to see if you are free
-            Button::new("inv-cal")
-                .outline()
-                .icon(IconName::Calendar)
-                .label("Show in calendar")
-                .small()
-                .tooltip("Open this meeting in the calendar")
-                .on_click(cx.listener(move |this, _, _, cx| this.invite_in_calendar(&m, cx))),
+            // on the right side, apart from the answers. Also when it wraps to a own line
+            div().ml_auto().child(
+                // without a calendar item it opens on the day, to see if you are free
+                Button::new("inv-cal")
+                    .outline()
+                    .icon(IconName::Calendar)
+                    .label("Show in calendar")
+                    .small()
+                    .tooltip("Open this meeting in the calendar")
+                    .on_click(cx.listener(move |this, _, _, cx| this.invite_in_calendar(&m, cx))),
+            ),
         );
         buttons
     }
