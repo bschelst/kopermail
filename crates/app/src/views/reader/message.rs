@@ -346,7 +346,7 @@ impl Shell {
                                 }
                                 None => menu,
                             };
-                            super::super::link_unwrap::link_items(menu, link)
+                            super::super::link_unwrap::link_items(menu, link, !has_sel)
                         }
                     };
                     // no selection: Copy takes the link under the mouse, without one there

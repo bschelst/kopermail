@@ -91,6 +91,13 @@ async fn connect(a: &Account, login: &Login) -> Result<PopClient> {
     Ok(c)
 }
 
+/// Sign in and quit, for the test of a new account (see crate::check_login)
+pub(crate) async fn check_login(a: &Account, login: &Login) -> Result<()> {
+    let mut c = connect(a, login).await?;
+    let _ = tokio::time::timeout(CONNECT_WAIT, c.quit()).await;
+    Ok(())
+}
+
 pub struct Pop {
     account: Account,
     auth: Auth,

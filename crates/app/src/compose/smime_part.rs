@@ -114,7 +114,7 @@ impl ComposeView {
             ribbon::sized(id, icon, label, true)
                 .when(on, |b| b.outline())
                 .tooltip(if no_cert {
-                    "Import your S/MIME certificate first (Settings > Encryption (S/MIME))"
+                    "Import your S/MIME certificate first (Settings > Encryption)"
                 } else {
                     tip
                 })

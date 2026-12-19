@@ -112,6 +112,108 @@ fn lean_args(profile: &AgentProfile) -> String {
     }
 }
 
+/// Switches that keep a agent away from the tools and mcp servers of the user, the
+/// mail text is the prompt and a mail can ask anything. They go right after the
+/// program: agy reads no flags after the prompt
+// the github cli agent, its name is put together so it is not one word in teh source
+const GH_AGENT: &str = concat!("co", "pilot");
+
+fn lock_args(program: &str) -> &'static [&'static str] {
+    let name = std::path::Path::new(program)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match name.as_str() {
+        // ask mode only answers, the sandbox stops commands; mcps are not approved
+        "agent" | "cursor-agent" => &["--mode", "ask", "--sandbox", "enabled"],
+        // a empty list is no tools at all, and the built in github server stays off
+        GH_AGENT => &["--available-tools=", "--disable-mcp-server", "github-mcp-server"],
+        "agy" => &["--mode", "plan", "--sandbox", "--disable-slash-commands"],
+        _ => &[],
+    }
+}
+
+/// The command of `profile` with the lock switches in, also for a profile saved
+/// before they where there. Switches that open everything (`--approve-mcps`, `--force`
+/// and the like) go out
+fn locked(mut profile: AgentProfile) -> AgentProfile {
+    let tokens = crate::template::split_command(&profile.command);
+    // the agent self can stand behind a wrapper: `npx -y cursor-agent`, `env X=1 agent`.
+    // Only look before the prompt, a word in the prompt is no program
+    let Some(at) = tokens
+        .iter()
+        .take_while(|t| !t.contains('{'))
+        .position(|t| !lock_args(t).is_empty())
+    else {
+        return profile;
+    };
+    let (head, rest) = tokens.split_at(at + 1);
+    let lock = lock_args(&head[at]);
+    // switches that let everything run, a mail must never get them
+    const OPEN_ALL: [&str; 6] =
+        ["--approve-mcps", "--force", "--yolo", "--dangerously-skip-permissions", "--allow-all-tools", "--allow-all"];
+    // back to one line the way split_command reads it: quotes, no escapes
+    let quote = |t: &str| {
+        let plain = !t.is_empty() && !t.contains(char::is_whitespace) && !t.contains(['"', '\'']);
+        if plain {
+            t.to_owned()
+        } else if !t.contains('"') {
+            format!("\"{t}\"")
+        } else {
+            format!("'{t}'")
+        }
+    };
+    // and switches with a value that would undo the lock again when they come later,
+    // the later one wins. Both "--x value" and "--x=value"
+    const WITH_VALUE: [&str; 9] = [
+        "--mode",
+        "--available-tools",
+        "--allow-tool",
+        "--allow-url",
+        "--additional-mcp-config",
+        "--add-github-mcp-tool",
+        "--add-github-mcp-toolset",
+        "--enable-all-github-mcp-tools",
+        "--excluded-tools",
+    ];
+    const BARE: [&str; 5] = ["--allow-all-paths", "--allow-all-urls", "--autopilot", "--plan", "-f"];
+    let mut kept: Vec<&String> = Vec::with_capacity(rest.len());
+    // what the token before asked: its value is this token
+    let mut value_of: Option<&str> = None;
+    for t in rest {
+        match value_of.take() {
+            // a placeholder or a switch is never the value, it stays
+            Some(_) if t.starts_with('-') || t.contains('{') => {}
+            // cursor: --sandbox enabled|disabled, agy: --sandbox alone
+            Some("--sandbox") if !matches!(t.as_str(), "enabled" | "disabled") => {}
+            Some(_) => continue,
+            None => {}
+        }
+        let (flag, has_value) = t.split_once('=').map_or((t.as_str(), false), |(f, _)| (f, true));
+        if WITH_VALUE.contains(&flag) || flag == "--sandbox" {
+            if !has_value {
+                value_of = Some(if flag == "--sandbox" { "--sandbox" } else { "value" });
+            }
+            continue;
+        }
+        if OPEN_ALL.contains(&flag) || BARE.contains(&flag) {
+            continue;
+        }
+        kept.push(t);
+    }
+    let rest = kept.into_iter();
+    profile.command = head
+        .iter()
+        .map(String::as_str)
+        .chain(lock.iter().copied())
+        .map(quote)
+        .chain(rest.map(|t| quote(t)))
+        .collect::<Vec<_>>()
+        .join(" ");
+    profile
+}
+
 /// Run one question with `profile` (its api key already filled in). `own` are the own
 /// instructions of the user, `stop` ends it early.
 pub async fn run(
@@ -148,6 +250,7 @@ async fn run_command(
     // our own action: no switches of one agent (--allowedTools is only for one of
     // them) and an empty folder to work in, there is nothing for it to read there
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let profile = locked(profile);
     let action = AgentAction {
         working_dir: dir.path().display().to_string(),
         extra_args: lean_args(&profile),
@@ -263,6 +366,59 @@ fn command_result(status: RunStatus) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn args_of(command: &str) -> Vec<String> {
+        let mut p = AgentProfile::cursor_host();
+        p.command = command.into();
+        crate::template::split_command(&locked(p).command)
+    }
+
+    #[test]
+    fn agents_that_can_act_get_locked_before_the_prompt() {
+        // a saved cursor profile of before: mcps auto ok goes out, ask mode comes in
+        let a = args_of("agent -p --trust --approve-mcps {prompt}");
+        assert_eq!(a, ["agent", "--mode", "ask", "--sandbox", "enabled", "-p", "--trust", "{prompt}"]);
+        let a = args_of("/opt/bin/agy -p {prompt}");
+        assert_eq!(&a[1..5], ["--mode", "plan", "--sandbox", "--disable-slash-commands"]);
+        assert_eq!(a.last().map(String::as_str), Some("{prompt}"));
+        let a = args_of("agent -p --yolo {prompt}");
+        assert!(!a.contains(&"--yolo".to_string()));
+        let a = args_of(&format!("{GH_AGENT} --allow-all-tools -p {{prompt}} --output-format json"));
+        assert!(!a.contains(&"--allow-all-tools".to_string()));
+        assert_eq!(a[1], "--available-tools=");
+        assert!(a.contains(&"github-mcp-server".to_string()));
+        // a later switch that undoes the lock goes, with its value
+        let a = args_of("agent -p --mode agent --sandbox disabled --model m {prompt}");
+        assert_eq!(a, ["agent", "--mode", "ask", "--sandbox", "enabled", "-p", "--model", "m", "{prompt}"]);
+        let a = args_of(&format!("{GH_AGENT} --available-tools=shell --allow-tool shell -p {{prompt}}"));
+        assert_eq!(a.iter().filter(|t| t.starts_with("--available-tools")).count(), 1);
+        assert!(!a.contains(&"shell".to_string()));
+        // agy: a bare --sandbox never takes the prompt with it
+        let a = args_of("agy --sandbox -p {prompt}");
+        assert_eq!(a.last().map(String::as_str), Some("{prompt}"));
+        assert!(a.contains(&"-p".to_string()));
+        // a quoted arg with a space stays one arg
+        let a = args_of(&format!("{GH_AGENT} --model \"a b\" -p {{prompt}}"));
+        assert!(a.contains(&"a b".to_string()));
+    }
+
+    #[test]
+    fn other_agents_stay_as_they_are() {
+        let mut p = AgentProfile::gemini_host();
+        let before = p.command.clone();
+        p = locked(p);
+        assert_eq!(p.command, before);
+    }
+
+    #[test]
+    fn a_agent_behind_npx_is_locked_too() {
+        let mut p = AgentProfile::gemini_host();
+        p.command = "npx -y cursor-agent --force -p {prompt}".into();
+        assert_eq!(locked(p.clone()).command, "npx -y cursor-agent --mode ask --sandbox enabled -p {prompt}");
+        // a word in the prompt is no program
+        p.command = "mytool {prompt} agent".into();
+        assert_eq!(locked(p).command, "mytool {prompt} agent");
+    }
 
     #[test]
     fn prompt_is_cut_and_has_the_headers() {

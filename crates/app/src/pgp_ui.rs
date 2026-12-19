@@ -107,7 +107,7 @@ impl Shell {
             } else {
                 address.clone()
             };
-            format!("Make or import a PGP key for {who} first (Settings > PGP)")
+            format!("Make or import a PGP key for {who} first (Settings > Encryption)")
         })?;
         let raw = self.plain_mime(account, draft, dref, "PGP")?;
         let keys = match mode {
@@ -124,7 +124,7 @@ impl Shell {
                 }
                 if !missing.is_empty() {
                     return Err(format!(
-                        "No PGP key for {}: import their key in Settings > PGP, or send it signed only",
+                        "No PGP key for {}: import their key in Settings > Encryption, or send it signed only",
                         missing.join(", ")
                     ));
                 }

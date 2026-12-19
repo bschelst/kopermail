@@ -341,7 +341,7 @@ impl Shell {
                 div()
                     .text_xs()
                     .text_color(p.muted)
-                    .child(format!("Checks: {reason}")),
+                    .child(format!("Why: {}", crate::sender_verify::plain_reason(reason))),
             );
         }
         if !junk {

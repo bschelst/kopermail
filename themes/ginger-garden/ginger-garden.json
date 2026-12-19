@@ -1,0 +1,43 @@
+{
+  "name": "Ginger Garden",
+  "author": "Kopermail",
+  "base": "light",
+  "colors": {
+    "background": "#fbf6ec",
+    "surface": "#ffffff",
+    "border": "#e4d6bf",
+    "text": "#2a2016",
+    "muted": "#6a5845",
+    "accent": "#b04e12",
+    "on_accent": "#ffffff"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#f5e6cf",
+      "image": "ginger-garden-top.jpg",
+      "veil": 0.62
+    },
+    "rail": {
+      "background": "#eef3e2"
+    },
+    "ribbon": {
+      "background": "#fdf9f1"
+    },
+    "folders": {
+      "background": "#eef3e2",
+      "selected": "#d6e6bf",
+      "image": "ginger-garden-folders.jpg",
+      "veil": 0.72
+    },
+    "list": {
+      "background": "#fffcf6",
+      "selected": "#f8dfc2"
+    },
+    "reader": {
+      "background": "#fdf9f1",
+      "card": "#ffffff",
+      "image": "ginger-garden-reader.jpg",
+      "veil": 0.84
+    }
+  }
+}

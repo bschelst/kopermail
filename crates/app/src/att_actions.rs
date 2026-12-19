@@ -103,7 +103,12 @@ impl Shell {
             let to = path.clone();
             let written = cx
                 .background_executor()
-                .spawn(async move { std::fs::write(&to, bytes) })
+                .spawn(async move {
+                    std::fs::write(&to, bytes)?;
+                    // from a mail: marked as from the internet on windows
+                    mail::attachments::mark_from_internet(&to);
+                    Ok::<(), std::io::Error>(())
+                })
                 .await;
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match written {
@@ -208,8 +213,8 @@ impl Shell {
 
     /// Quick print: to the printer with lp, without a question. No lp: it opens.
     pub(crate) fn quick_print_attachment(&mut self, account: &str, mid: String, info: AttachmentInfo, cx: &mut Context<Self>) {
-        if crate::mail_ops::is_risky_file(&info.name) {
-            self.notice = Some(format!("{} can run code: save it and check it first", info.name));
+        if let Some(msg) = mail::attachments::risky_notice(&info.name) {
+            self.notice = Some(msg);
             cx.notify();
             return;
         }

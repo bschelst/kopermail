@@ -136,7 +136,7 @@ impl Shell {
             title,
             text,
             if permanent {
-                "Delete for good"
+                "Delete permanently"
             } else {
                 "Delete"
             },

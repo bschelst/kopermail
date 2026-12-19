@@ -42,6 +42,8 @@ pub(crate) struct JumpOpen {
     addresses: Vec<String>,
     scroll: ScrollHandle,
     back: Option<FocusHandle>,
+    /// opened with Ctrl+Shift+V: only folders, a pick moves the mails there
+    moving: bool,
 }
 
 #[derive(Default)]
@@ -54,6 +56,28 @@ pub(crate) struct JumpState {
 impl Shell {
     /// Ctrl+K or a click on the key chip of the search box.
     pub(crate) fn open_jump(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        self.open_jump_as(false, window, cx);
+    }
+
+    /// Ctrl+Shift+V: the same box, with only the folders to move the mails to.
+    pub(crate) fn open_move_jump(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        if self.targets().is_empty() {
+            self.notice = Some("Select a mail first".into());
+            cx.notify();
+            return;
+        }
+        if self.archive_read_only() {
+            cx.notify();
+            return;
+        }
+        // a open jump box of the other kind goes first
+        if self.jump.open.as_ref().is_some_and(|o| !o.moving) {
+            self.close_jump(window, cx);
+        }
+        self.open_jump_as(true, window, cx);
+    }
+
+    fn open_jump_as(&mut self, moving: bool, window: &mut gpui::Window, cx: &mut Context<Self>) {
         if let Some(o) = &self.jump.open {
             // open already: back to its field
             let i = o.input.clone();
@@ -61,8 +85,11 @@ impl Shell {
             return;
         }
         let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Jump to a mail, folder, person, event or setting")
+            InputState::new(window, cx).placeholder(if moving {
+                "Move to folder: type a part of the name"
+            } else {
+                "Jump to a mail, folder, person, event or setting"
+            })
         });
         input.update(cx, |s, cx| s.focus(window, cx));
         let sub = cx.subscribe_in(
@@ -77,7 +104,7 @@ impl Shell {
                 _ => {}
             },
         );
-        if !self.people.loaded && !self.people.loading {
+        if !moving && !self.people.loaded && !self.people.loading {
             self.load_people(cx);
         }
         self.jump.open = Some(JumpOpen {
@@ -91,7 +118,12 @@ impl Shell {
             addresses: Vec::new(),
             scroll: ScrollHandle::new(),
             back: window.focused(cx),
+            // all folders at once, no Show more
+            moving,
         });
+        if moving && let Some(o) = self.jump.open.as_mut() {
+            o.open.insert(Group::Folders);
+        }
         self.jump_rebuild(cx);
         cx.notify();
     }
@@ -120,6 +152,9 @@ impl Shell {
         let ticket = self.jump.ticket;
         if let Some(o) = self.jump.open.as_mut() {
             o.open.clear();
+            if o.moving {
+                o.open.insert(Group::Folders);
+            }
             if q.trim().chars().count() < 2 {
                 o.mails.clear();
                 o.addresses.clear();
@@ -127,7 +162,8 @@ impl Shell {
         }
         self.jump_rebuild(cx);
         let q = q.trim().to_owned();
-        if q.chars().count() < 2 {
+        // moving: only folders, the cache has nothing to add
+        if q.chars().count() < 2 || self.jump.open.as_ref().is_some_and(|o| o.moving) {
             return;
         }
         let mut stores = vec![(self.active_id.clone(), self.store.clone())];
@@ -236,7 +272,11 @@ impl Shell {
         let when = move |t: i64| crate::views::list::short_date(t, fmt);
         let can_offline =
             !self.demo && matches!(self.session, outlook_core::SessionState::Ready { .. });
-        let items = jump::build(&src, &q, can_offline, &when);
+        let items = if o.moving {
+            jump::move_folders(&src, &self.active_id, self.selected_folder.as_deref(), &q)
+        } else {
+            jump::build(&src, &q, can_offline, &when)
+        };
         if let Some(o) = self.jump.open.as_mut() {
             o.rows = jump::rows(&items, &o.open);
             o.items = items;
@@ -271,6 +311,14 @@ impl Shell {
                 let Some(item) = o.items.get(i).cloned() else {
                     return;
                 };
+                let moving = o.moving;
+                if moving {
+                    self.close_jump(window, cx);
+                    if let Target::Folder { id, .. } = item.target {
+                        self.move_targets(mail::MoveTarget::Folder(id), cx);
+                    }
+                    return;
+                }
                 self.jump.recent = jump::remember(&self.jump.recent, &item);
                 self.close_jump(window, cx);
                 self.jump_go(item.target, window, cx);
@@ -435,7 +483,11 @@ impl Shell {
                     .border_color(p.border)
                     .text_xs()
                     .text_color(p.muted)
-                    .child("Enter to open · Arrows to select · Esc to close"),
+                    .child(if o.moving {
+                        "Enter to move · Arrows to select · Esc to close"
+                    } else {
+                        "Enter to open · Arrows to select · Esc to close"
+                    }),
             );
         Some(
             div()

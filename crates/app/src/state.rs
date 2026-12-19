@@ -104,7 +104,7 @@ pub struct Shell {
     pub shortcuts_ui: crate::keymap::PageState,
     /// the "Your quotes" field of Settings > Signatures & templates
     pub quotes_area: Option<Entity<gpui_kit::component::input::TextareaState>>,
-    /// the contact groups box of Settings > Calendar & contacts
+    /// the contact groups box of Settings > Calendar & contact accounts
     pub groups_area: Option<Entity<gpui_kit::component::input::TextareaState>>,
     /// the Send from box of Settings > Account: the account it was filled for and the box.
     /// The account is kept, a switch while it is open does not save it on the other one
@@ -144,6 +144,8 @@ pub struct Shell {
     /// starts at the left)
     pub(crate) mail_x: gpui::ScrollHandle,
     pub(crate) mail_x_key: std::cell::RefCell<Option<String>>,
+    /// the place of the sideways bar in the last frame, per shell (pane.rs)
+    pub(crate) mail_x_bar: std::cell::Cell<(gpui::Pixels, Option<gpui::Pixels>)>,
     /// when Sign in was clicked per account, the button says "Opening..." a while
     pub(crate) sign_in_clicked: std::collections::HashMap<String, std::time::Instant>,
     /// accounts whose sign-in bar was closed, it comes back after their next sign-in

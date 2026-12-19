@@ -140,7 +140,7 @@ impl Shell {
     fn active_inbox_unread(&self, p: &Palette) -> Option<gpui::Div> {
         let id = self.inbox_id.as_ref()?;
         let n = self.folders.iter().find(|f| &f.id == id)?.unread;
-        (n > 0).then(|| div().text_sm().text_color(p.accent).child(n.to_string()))
+        (n > 0).then(|| div().ml_1().text_sm().text_color(p.accent).child(n.to_string()))
     }
 
     /// The colour set for an account, as its place in ACCOUNT_PALETTE.
@@ -310,7 +310,10 @@ impl Shell {
         let mut col = v_flex().child(
             h_flex()
                 .justify_between()
-                .px_2()
+                // right as wide as a folder row (pr_4), the count last: the unread number
+                // stands in the same column as the numbers of the folders under it
+                .pl_2()
+                .pr_4()
                 // 2 px less than the line of a other account: section_header has py_0p5
                 // itself. Else the tree jumped 4 px when All inboxes switched account
                 .pt(px(6.))
@@ -330,7 +333,6 @@ impl Shell {
                         .flatten(),
                 )
                 .children(self.mute_badge(&self.active_id, p))
-                .children(self.active_inbox_unread(p))
                 .when(!self.folders.is_empty(), |d| {
                     d.child(self.folder_filter_button(cx))
                 })
@@ -347,7 +349,8 @@ impl Shell {
                                 cx,
                             )
                         })),
-                ),
+                )
+                .children(self.active_inbox_unread(p)),
         );
         // the filter box, only when asked for with the search button
         if !self.folders.is_empty() && self.folder_filter_shown(cx) {

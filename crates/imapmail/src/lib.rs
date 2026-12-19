@@ -35,6 +35,20 @@ use backend::Backend;
 pub use conn::{Account, valid_host};
 pub use draft::mime_from_fields;
 
+/// A sign in with `password` and out again, before a new account is saved: a wrong
+/// password or server shows in the form, not later as a failed session. The
+/// incoming server only, the smtp server takes the same name and password mostly
+pub async fn check_login(a: &Account, password: &str, pop: bool) -> Result<()> {
+    let login = auth::Login::Password(password.to_owned());
+    if pop {
+        return pop::check_login(a, &login).await;
+    }
+    let mut s = conn::connect(a, &login).await?;
+    // a slow logout is no problem, the login was good
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), s.logout()).await;
+    Ok(())
+}
+
 /// An .eml file for the reader of the app: (list row, the whole mail, its attachments),
 /// shaped like the web api gives them. None when the bytes are no mail.
 pub fn read_eml(id: &str, raw: &[u8]) -> Option<(serde_json::Value, serde_json::Value, serde_json::Value)> {

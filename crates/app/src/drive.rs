@@ -207,9 +207,13 @@ impl Shell {
     /// A file of OneDrive here: downloaded (save) or opened with its program. Too big,
     /// or a file that can run code: the browser instead.
     pub(crate) fn drive_fetch(&mut self, f: DriveFile, save: bool, cx: &mut Context<Self>) {
-        let risky = crate::mail_ops::is_risky_file(&f.name);
-        if f.size > mail::onedrive::MAX_OPEN_BYTES || (!save && risky) {
-            self.notice = Some(format!("{} opens in the browser", f.name));
+        let risky = mail::attachments::risky_reason(&f.name);
+        if f.size > mail::onedrive::MAX_OPEN_BYTES || (!save && risky.is_some()) {
+            // say why, a risky one only is shown in onedrive, not run
+            self.notice = Some(match risky.filter(|_| !save) {
+                Some(why) => format!("{} opens in the browser: {why}", f.name),
+                None => format!("{} opens in the browser", f.name),
+            });
             let url = f.url.clone();
             self.open_link(&url, cx);
             return;

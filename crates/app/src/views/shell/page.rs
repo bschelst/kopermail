@@ -208,6 +208,9 @@ impl Shell {
                 cx.listener(|this, _: &DeletePermanently, _, cx| this.delete_targets(true, cx)),
             )
             .on_action(cx.listener(|this, _: &ToggleRead, _, cx| this.toggle_read_targets(cx)))
+            .on_action(cx.listener(|this, _: &MarkUnread, _, cx| this.mark_unread_targets(cx)))
+            .on_action(cx.listener(|this, _: &MoveToFolder, window, cx| this.open_move_jump(window, cx)))
+            .on_action(cx.listener(|this, _: &RowMenu, window, _| this.row_menu_by_key(window)))
             .on_action(cx.listener(|this, _: &ToggleFlag, _, cx| this.toggle_flag_targets(cx)))
             .on_action(
                 cx.listener(|this, _: &Archive, _, cx| this.move_targets(MoveTarget::Archive, cx)),

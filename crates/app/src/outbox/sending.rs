@@ -235,7 +235,12 @@ impl Shell {
                         shell.send_failed(q, e, cx);
                     }
                     // the mail is gone from memory, a saved row comes back at the next start
-                    Err(e) => shell.notice = Some(format!("Sending crashed: {e}")),
+                    Err(e) => {
+                        tracing::error!("sending crashed: {e}");
+                        shell.notice = Some(
+                            "Sending stopped on an error in the app, the mail comes back in the Outbox at the next start".into(),
+                        );
+                    }
                 }
                 cx.notify();
             });

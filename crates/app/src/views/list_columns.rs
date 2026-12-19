@@ -292,13 +292,21 @@ impl Shell {
                 };
                 let count = self.thread_counts.get(&m.conversation_id).copied();
                 let child = self.conv_children.contains_key(&m.id);
+                let slot = if self.thread_counts.values().any(|&n| n > 1) { super::list::ARROW_SLOT } else { 0. };
                 cell()
                     .gap_1()
                     // under a opened conversation the sender goes in a bit
-                    .when(child, |d| d.pl(px(super::list::CHILD_INDENT)))
-                    .when(!child && count.is_some_and(|n| n > 1), |d| {
-                        let open = self.expanded_convs.contains(&m.conversation_id);
-                        d.child(super::list::conv_chevron(i, &m.conversation_id, open, p, cx))
+                    .when(child, |d| d.pl(px(super::list::CHILD_INDENT + slot)))
+                    .map(|d| {
+                        if !child && count.is_some_and(|n| n > 1) {
+                            let open = self.expanded_convs.contains(&m.conversation_id);
+                            d.child(super::list::conv_chevron(i, &m.conversation_id, open, p, cx))
+                        } else if !child && slot > 0. {
+                            // a empty arrow room, so this name stands under the others
+                            d.child(div().flex_none().w(px(16.)))
+                        } else {
+                            d
+                        }
                     })
                     .child(div().min_w_0().truncate().child(SharedString::from(who)))
             }

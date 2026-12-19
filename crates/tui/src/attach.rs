@@ -268,8 +268,9 @@ impl App {
         };
         let result = scratch().and_then(|dir| {
             let path = dir.join(format!("mail-{}.html", std::process::id()));
-            let page = format!("{BLOCK_ALL}\n{html}");
+            let page = format!("{BLOCK_ALL}\n{}", without_meta(&html));
             std::fs::write(&path, page)?;
+            mail::attachments::mark_from_internet(&path);
             Ok(path)
         });
         match result {
@@ -282,6 +283,57 @@ impl App {
     }
 }
 
-/// no script, no frame, no picture or font from the net: only what is in the page
-const BLOCK_ALL: &str = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; \
+/// The mail without its <meta> and <base> tags: a meta refresh sends the browser to a
+/// other site and the policy on top does not stop that, a base moves every link
+fn without_meta(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len());
+    let mut from = 0;
+    let mut at = 0;
+    while let Some(i) = lower[at..].find('<').map(|i| at + i) {
+        let rest = &lower[i + 1..];
+        let tag = ["meta", "base"].into_iter().find(|t| {
+            rest.starts_with(t)
+                && rest[t.len()..].chars().next().is_none_or(|c| c.is_ascii_whitespace() || c == '/' || c == '>')
+        });
+        match tag {
+            Some(_) => {
+                // till the end of the tag, a tag without end takes the rest
+                let end = lower[i..].find('>').map_or(html.len(), |e| i + e + 1);
+                // a space in the hole: `<me<meta>ta ...` may not grow together to a new meta
+                out.push_str(&html[from..i]);
+                out.push(' ');
+                from = end;
+                at = end;
+            }
+            None => at = i + 1,
+        }
+    }
+    out.push_str(&html[from..]);
+    out
+}
+
+/// no script, no frame, no picture or font from the net: only what is in the page. The
+/// charset too: the one of the mail went out with its meta tags and the file is utf-8
+const BLOCK_ALL: &str = "<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; \
      img-src data: cid:; style-src 'unsafe-inline'; form-action 'none'\">";
+
+#[cfg(test)]
+mod tests {
+    use super::without_meta;
+
+    #[test]
+    fn meta_and_base_go_out_the_rest_stays() {
+        let html = "<HEAD><Meta http-equiv=refresh content=\"0;url=https://x.example\"><base href=x>\
+                    <metadata>k</metadata></head><p>é <b>hi</b></p><meta";
+        assert_eq!(without_meta(html), "<HEAD>  <metadata>k</metadata></head><p>é <b>hi</b></p> ");
+    }
+
+    #[test]
+    fn a_cut_meta_does_not_grow_back_together() {
+        for html in ["<me<meta>ta http-equiv=refresh>", "<ba<meta>se href=x>", "<<meta>meta http-equiv=refresh>"] {
+            let out = without_meta(html).to_ascii_lowercase();
+            assert!(!out.contains("<meta") && !out.contains("<base"), "{html} gave {out}");
+        }
+    }
+}

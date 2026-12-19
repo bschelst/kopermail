@@ -404,7 +404,12 @@ impl Shell {
             let to = path.clone();
             let written = cx
                 .background_executor()
-                .spawn(async move { std::fs::write(&to, bytes) })
+                .spawn(async move {
+                    std::fs::write(&to, bytes)?;
+                    // from a mail: marked as from the internet on windows
+                    mail::attachments::mark_from_internet(&to);
+                    Ok::<(), std::io::Error>(())
+                })
                 .await;
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match written {

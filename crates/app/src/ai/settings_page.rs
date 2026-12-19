@@ -2,7 +2,7 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Settings > Agents: the AI assistants. Command line agents that are installed, and
+//! Settings > AI assistants: the AI assistants. Command line agents that are installed, and
 //! chat apis (Ollama, OpenAI, OpenRouter, Grok, Gemini, any OpenAI-compatible server, Anthropic).
 //! An api key goes to the system keyring, never in settings.json.
 
@@ -324,7 +324,7 @@ impl Shell {
         if !a.enabled {
             return v_flex()
                 .gap_2()
-                .child(crate::ui::heading("Agents", p))
+                .child(crate::ui::heading("AI assistants", p))
                 .child(switch)
                 .child(crate::ui::caption(
                     "AI is off. No assistant is started and no mail text goes anywhere. Turn it on to set up assistants.",
@@ -349,7 +349,7 @@ impl Shell {
             });
         let mut page = v_flex()
             .gap_2()
-            .child(crate::ui::heading("Agents", p))
+            .child(crate::ui::heading("AI assistants", p))
             .child(switch)
             .child(crate::ui::caption(
                 "The AI panel next to a mail uses the chosen one. Mail text only goes to it after you said yes once per session.",

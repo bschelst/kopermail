@@ -96,12 +96,12 @@ impl Shell {
         let t = &self.settings.translate;
         match t.provider {
             TranslateProvider::Off => {
-                Err("Choose a translation service in Settings > Mail first".into())
+                Err("Choose a translation service in Settings > Translate first".into())
             }
             TranslateProvider::Deepl => vault::secret_get(DEEPL_KEY)
                 .filter(|k| !k.trim().is_empty())
                 .map(|key| Service::Deepl { key })
-                .ok_or_else(|| "No DeepL API key stored, set it in Settings > Mail".into()),
+                .ok_or_else(|| "No DeepL API key stored, set it in Settings > Translate".into()),
             TranslateProvider::Libre => {
                 let url = translate_api::libre_url(&t.libre_url)
                     .map_err(|e| format!("The LibreTranslate address is not usable: {e}"))?;

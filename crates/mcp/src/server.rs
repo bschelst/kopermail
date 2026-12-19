@@ -48,8 +48,8 @@ fn loopback_host(host: &str) -> bool {
         })
     };
     let name = name.trim_end_matches('.').to_ascii_lowercase();
+    // only the name itself: anything.localhost is a name a web page can pick
     name == "localhost"
-        || name.ends_with(".localhost")
         || name.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
@@ -176,5 +176,7 @@ mod tests {
         assert!(!local_request(Some("127.0.0.1:8765"), Some("https://evil.example")));
         assert!(!local_request(Some("127.0.0.1:8765"), Some("null")));
         assert!(!local_request(Some("localhost:8765"), Some("http://localhost.evil.example")));
+        assert!(!local_request(Some("evil.localhost:8765"), None));
+        assert!(!local_request(Some("127.0.0.1:8765"), Some("http://evil.localhost:3000")));
     }
 }

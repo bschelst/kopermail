@@ -170,7 +170,7 @@ impl Shell {
             .tooltip(if ready {
                 "AI: turn your words into a search"
             } else {
-                "AI: pick an assistant first in Settings > Agents"
+                "AI: pick an assistant first in Settings > AI assistants"
             })
             .on_click(cx.listener(|this, _, _, cx| this.search_ai_build(cx)))
     }
@@ -266,7 +266,7 @@ impl Shell {
                 .outline()
                 .disabled(!ready || hits.is_empty())
                 .tooltip(if !ready {
-                    "Pick an assistant first in Settings > Agents"
+                    "Pick an assistant first in Settings > AI assistants"
                 } else if hits.is_empty() {
                     "Nothing found to ask about"
                 } else {
@@ -330,7 +330,7 @@ impl Shell {
                     .child(if ready {
                         format!("\"{words}\"")
                     } else {
-                        "pick an assistant first in Settings > Agents".to_owned()
+                        "pick an assistant first in Settings > AI assistants".to_owned()
                     }),
             );
         let row = if ready {

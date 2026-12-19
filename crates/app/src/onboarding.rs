@@ -54,7 +54,7 @@ impl Choice {
         match self {
             Choice::Work => "A work or school account, with calendar, Teams, OneDrive and Org",
             Choice::Personal => "A personal Microsoft account: outlook.com, hotmail, live",
-            Choice::Gmail => "Sign in with Google (your own client id) or with an app password",
+            Choice::Gmail => "Gmail with an app password (or Sign in with Google, that needs a Google client id)",
             Choice::Other => "Any mail server with IMAP or POP3 and SMTP, with an (app) password",
         }
     }
@@ -189,7 +189,7 @@ impl Shell {
                 Button::new("onboard-later")
                     .label("Later")
                     .outline()
-                    .tooltip("You can add an account later in Settings > Account.")
+                    .tooltip("You can add an account later in Settings > Accounts.")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.onboarding = false;
                         cx.notify();

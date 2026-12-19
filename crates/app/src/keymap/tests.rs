@@ -17,6 +17,9 @@ const BEFORE: &[(&str, &str, &str)] = &[
     ("ctrl-f", MAIL, "mail.forward"),
     ("delete", MAIL, "mail.delete"),
     ("shift-delete", MAIL, "mail.delete_permanently"),
+    ("shift-f10", MAIL, "mail.menu"),
+    ("ctrl-u", MAIL, "mail.mark_unread"),
+    ("ctrl-shift-v", MAIL, "mail.move_to"),
     ("ctrl-q", MAIL, "mail.toggle_read"),
     ("insert", MAIL, "mail.toggle_flag"),
     ("backspace", MAIL, "mail.archive"),
@@ -90,6 +93,7 @@ const BEFORE: &[(&str, &str, &str)] = &[
 const POPUP_BEFORE: &[&str] = &[
     "ctrl-n", "ctrl-r", "ctrl-shift-r", "ctrl-f", "delete", "shift-delete", "ctrl-q", "insert",
     "backspace", "down", "up", "f9", "f4", "ctrl-e", "secondary-c", "secondary-a",
+    "shift-f10", "ctrl-u", "ctrl-shift-v",
 ];
 
 fn canon(k: &str) -> String {

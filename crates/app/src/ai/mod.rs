@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The AI panel: summarize a mail, draft a reply, list what to do, or ask anything about
-//! it. It uses the assistant chosen in Settings > Agents: a chat api (the key comes
+//! it. It uses the assistant chosen in Settings > AI assistants: a chat api (the key comes
 //! from the keyring, only for that one call) or a command line agent. Nothing leaves
 //! the machine before the user said yes once in this session.
 
@@ -242,7 +242,7 @@ impl Shell {
         self.ai.question = Some(input);
     }
 
-    /// the AI switch in Settings > Agents
+    /// the AI switch in Settings > AI assistants
     pub fn ai_on(&self) -> bool {
         self.settings.agents.enabled
     }
@@ -288,7 +288,7 @@ impl Shell {
             return;
         }
         let Some(profile) = self.chosen_ai() else {
-            self.ai.error = Some("Pick an assistant first in Settings > Agents".into());
+            self.ai.error = Some("Pick an assistant first in Settings > AI assistants".into());
             cx.notify();
             return;
         };

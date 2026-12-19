@@ -1,0 +1,43 @@
+{
+  "name": "Kitten Night",
+  "author": "Kopermail",
+  "base": "dark",
+  "colors": {
+    "background": "#1a1316",
+    "surface": "#231a1e",
+    "border": "#3d2e34",
+    "text": "#f4e9e3",
+    "muted": "#c7b4ac",
+    "accent": "#f2a65e",
+    "on_accent": "#2a1606"
+  },
+  "areas": {
+    "top_bar": {
+      "background": "#1d1418",
+      "image": "kitten-night-top.jpg",
+      "veil": 0.72
+    },
+    "rail": {
+      "background": "#140e11"
+    },
+    "ribbon": {
+      "background": "#20171b"
+    },
+    "folders": {
+      "background": "#160f12",
+      "selected": "#3a2a30",
+      "image": "kitten-night-folders.jpg",
+      "veil": 0.8
+    },
+    "list": {
+      "background": "#1a1316",
+      "selected": "#3a2a30"
+    },
+    "reader": {
+      "background": "#171114",
+      "card": "#211a1d",
+      "image": "kitten-night-reader.jpg",
+      "veil": 0.86
+    }
+  }
+}

@@ -73,7 +73,7 @@ impl Shell {
                 .ok_or_else(|| "no password stored, remove and add the account again".to_owned()),
             MailAuth::Google => {
                 let client = self.google_client().ok_or_else(|| {
-                    "no Google client id set: Settings > Account > Google sign-in".to_owned()
+                    "no Google client id set: Settings > Accounts > Google sign-in".to_owned()
                 })?;
                 let refresh = vault::secret_get(&google_secret_name(id))
                     .ok_or_else(|| "not signed in with Google, Edit the account and sign in".to_owned())?;

@@ -119,11 +119,11 @@ impl App {
     /// i: the box for the open mail, or the selected event on the calendar.
     pub fn open_ai(&mut self) {
         if !self.agents.enabled {
-            self.status = "AI is off in Settings > Agents of the window app".into();
+            self.status = "AI is off in Settings > AI assistants of the window app".into();
             return;
         }
         if self.chosen_ai().is_none() && !self.demo {
-            self.status = "pick an assistant first in Settings > Agents of the window app".into();
+            self.status = "pick an assistant first in Settings > AI assistants of the window app".into();
             return;
         }
         let source = match self.view {

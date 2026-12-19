@@ -223,6 +223,31 @@ fn item(group: Group, title: &str, sub: &str, look: Look, target: Target) -> Ite
     }
 }
 
+/// Ctrl+Shift+V: the folders of `account` to move the mails to, all of them (not only
+/// the favorites) without a query, the folder they are in now left out.
+pub(crate) fn move_folders(s: &Sources, account: &str, now_in: Option<&str>, q: &str) -> Vec<Item> {
+    let mut list: Vec<&(String, String, String, String, bool)> = s
+        .folders
+        .iter()
+        .filter(|f| f.0 == account && Some(f.2.as_str()) != now_in && hit(&f.3, q))
+        .collect();
+    list.sort_by_key(|f| !f.4);
+    list.into_iter()
+        .map(|(acc, _, id, name, fav)| {
+            item(
+                Group::Folders,
+                name,
+                if *fav { "Favorite" } else { "" },
+                Look::Icon(IconName::FolderInput),
+                Target::Folder {
+                    account: acc.clone(),
+                    id: id.clone(),
+                },
+            )
+        })
+        .collect()
+}
+
 fn folders(s: &Sources, q: &str) -> Vec<Item> {
     let mut list: Vec<&(String, String, String, String, bool)> = s
         .folders
@@ -504,6 +529,21 @@ mod tests {
             now: 1000,
             groups: Vec::new(),
         }
+    }
+
+    #[test]
+    fn move_list_is_one_account_without_the_folder_it_is_in() {
+        let mut s = src();
+        s.folders = vec![
+            ("a".into(), "A".into(), "in".into(), "Inbox".into(), true),
+            ("a".into(), "A".into(), "arch".into(), "Archive".into(), false),
+            ("b".into(), "B".into(), "x".into(), "Archive".into(), false),
+        ];
+        let all = move_folders(&s, "a", Some("in"), "");
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].target, Target::Folder { account: "a".into(), id: "arch".into() });
+        assert!(move_folders(&s, "a", None, "nothing").is_empty());
+        assert_eq!(move_folders(&s, "a", None, "").len(), 2);
     }
 
     #[test]

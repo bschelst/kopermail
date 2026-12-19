@@ -417,7 +417,7 @@ impl Shell {
             .and_then(|a| self.smime_identity_own(&a))
             .ok_or_else(|| {
                 let who = if address.is_empty() { "this account".to_owned() } else { address.clone() };
-                format!("Import an S/MIME certificate (.p12) for {who} first (Settings > Encryption (S/MIME))")
+                format!("Import an S/MIME certificate (.p12) for {who} first (Settings > Encryption)")
             })?;
         let raw = self.plain_mime(account, draft, dref, "S/MIME")?;
         let mut certs = Vec::new();

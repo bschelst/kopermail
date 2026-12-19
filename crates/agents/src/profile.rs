@@ -137,7 +137,7 @@ impl AgentProfile {
         Self::cli(
             "cursor",
             "Cursor CLI",
-            "agent -p --trust --approve-mcps {prompt}",
+            "agent -p --trust {prompt}",
             OutputFormat::Text,
         )
     }

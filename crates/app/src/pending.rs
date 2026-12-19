@@ -323,7 +323,8 @@ impl Shell {
                 let results = match results {
                     Ok(r) => r,
                     Err(e) => {
-                        shell.notice = Some(format!("{what} crashed: {e}"));
+                        tracing::error!("{what} crashed: {e}");
+                        shell.notice = Some(format!("{what} stopped on an error in the app"));
                         return;
                     }
                 };
@@ -454,7 +455,10 @@ impl Shell {
                 shell.pending_replaying.remove(&account);
                 match outcome {
                     Ok(r) => shell.replayed(&account, r, cx),
-                    Err(e) => shell.notice = Some(format!("Sending the waiting changes crashed: {e}")),
+                    Err(e) => {
+                        tracing::error!("sending the waiting changes crashed: {e}");
+                        shell.notice = Some("Sending the waiting changes stopped on an error in the app".into());
+                    }
                 }
                 cx.notify();
             });

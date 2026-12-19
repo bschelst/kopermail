@@ -279,11 +279,7 @@ impl Shell {
                         return;
                     }
                     let key = (id, allow);
-                    s.mail_view.cache.retain(|d| d.key != key);
-                    s.mail_view.cache.push(Drawn::new(key, mail, width, zoom));
-                    if s.mail_view.cache.len() > CACHE {
-                        s.mail_view.cache.remove(0);
-                    }
+                    super::keep_in_cache(&mut s.mail_view.cache, Drawn::new(key, mail, width, zoom));
                 });
                 if alive.is_err() {
                     return;

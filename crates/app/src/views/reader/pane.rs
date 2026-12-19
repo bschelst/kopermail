@@ -119,6 +119,33 @@ impl Shell {
         }
     }
 
+    /// The actions for a pick of more mails, right where the mail would be: else the
+    /// user had to find them in the ribbon.
+    fn many_buttons(&self, cx: &mut Context<Self>) -> Div {
+        let button = |id: &'static str, icon: IconName, label: &'static str| {
+            Button::new(id).icon(icon).label(label).small().outline()
+        };
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .justify_center()
+            .child(button("many-read", IconName::MailOpen, "Read or unread").on_click(
+                cx.listener(|s, _, _, cx| s.toggle_read_targets(cx)),
+            ))
+            .child(button("many-flag", IconName::Flag, "Flag").on_click(
+                cx.listener(|s, _, _, cx| s.toggle_flag_targets(cx)),
+            ))
+            .child(button("many-move", IconName::FolderInput, "Move to...").on_click(
+                cx.listener(|s, _, window, cx| s.open_move_jump(window, cx)),
+            ))
+            .child(button("many-archive", IconName::Archive, "Archive").on_click(
+                cx.listener(|s, _, _, cx| s.move_targets(mail::MoveTarget::Archive, cx)),
+            ))
+            .child(button("many-delete", IconName::Trash, "Delete").on_click(
+                cx.listener(|s, _, _, cx| s.delete_targets(false, cx)),
+            ))
+    }
+
     pub(super) fn reader_body(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         if self.selection.len() > 1 {
             let root = v_flex().size_full().bg(p.bg);
@@ -126,9 +153,11 @@ impl Shell {
                 .items_center()
                 .justify_center()
                 .text_color(p.muted)
-                .child(format!("{} messages selected", self.selection.len()))
+                .gap_3()
+                .child(format!("{} mails selected", self.selection.len()))
+                .child(self.many_buttons(cx))
                 .child(div().text_sm().child(
-                    "Delete, Move, Archive, Read, Flag, Pin and Categorize work on all of them",
+                    "The ribbon and the keys work on all of them too",
                 ));
         }
         let Some(m) = self.selected().cloned() else {
@@ -396,7 +425,7 @@ impl Shell {
                     let (left, width) = bar_span(self.find.scroll.bounds(), self.mail_x.bounds());
                     // the bounds are of the last frame: when they moved, once more so
                     // the bar is not one frame (or a resize long) behind
-                    if LAST_BAR.with(|l| l.replace((left, width))) != (left, width) {
+                    if self.mail_x_bar.replace((left, width)) != (left, width) {
                         cx.notify();
                     }
                     let bar = div().absolute().bottom_0().h(gpui::px(12.));
@@ -415,12 +444,6 @@ impl Shell {
         )
         .children(thread)
     }
-}
-
-thread_local! {
-    /// the place of the sideways bar in the last frame
-    static LAST_BAR: std::cell::Cell<(gpui::Pixels, Option<gpui::Pixels>)> =
-        const { std::cell::Cell::new((gpui::Pixels::ZERO, None)) };
 }
 
 /// the height of the conversation panel under the mail, some five mails

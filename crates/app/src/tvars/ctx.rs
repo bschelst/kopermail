@@ -45,6 +45,24 @@ pub fn read_text_under(home: &Path, path: &str) -> Option<String> {
         tracing::info!("cookie file outside the home folder refused");
         return None;
     }
+    // nothing from a hidden folder or file: .ssh, .gnupg and the key file of the vault
+    // live there, a template must not put those in a mail
+    let below = real.strip_prefix(&home).ok()?;
+    // windows and mac keep them in AppData and Library, not in a dot folder
+    let first = below
+        .components()
+        .next()
+        .map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase());
+    let system = matches!(first.as_deref(), Some(f) if cfg!(windows) && f == "appdata")
+        || matches!(first.as_deref(), Some(f) if cfg!(target_os = "macos") && f == "library");
+    let hidden = system
+        || below
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
+    if hidden {
+        tracing::info!("cookie file in a hidden folder refused");
+        return None;
+    }
     let meta = std::fs::metadata(&real).ok()?;
     if !meta.is_file() || meta.len() > MAX_COOKIE_FILE {
         return None;
@@ -248,6 +266,14 @@ mod tests {
         std::fs::write(&big, vec![b'x'; MAX_COOKIE_FILE as usize + 1]).unwrap();
         assert!(read_text_under(home.path(), big.to_str().unwrap()).is_none());
         assert!(read_text_under(home.path(), "").is_none());
+        // hidden folders and files: keys live there
+        std::fs::create_dir(home.path().join(".ssh")).unwrap();
+        let key = home.path().join(".ssh/id_x");
+        std::fs::write(&key, "k").unwrap();
+        assert!(read_text_under(home.path(), key.to_str().unwrap()).is_none());
+        let dot = home.path().join(".secret");
+        std::fs::write(&dot, "k").unwrap();
+        assert!(read_text_under(home.path(), dot.to_str().unwrap()).is_none());
     }
 
     #[cfg(unix)]

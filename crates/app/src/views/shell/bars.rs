@@ -75,7 +75,15 @@ impl Shell {
                 },
                 p.text,
             ),
-            SessionState::Failed(e) => (format!("Session failed: {e}"), p.danger),
+            // the raw reason in the tooltip and the log (record_status), not in the bar
+            SessionState::Failed(_) => (
+                "The connection stopped, point here to see why".to_string(),
+                p.danger,
+            ),
+        };
+        let why = match &self.session {
+            SessionState::Failed(e) if !self.demo => Some(e.clone()),
+            _ => None,
         };
         let running = !matches!(self.session, SessionState::Idle | SessionState::Failed(_));
         let mut bar = h_flex()
@@ -89,7 +97,21 @@ impl Shell {
         // more accounts: how many are connected and an arrow to their list
         bar = match self.status_accounts(p, cx) {
             Some(all) => bar.child(all),
-            None => bar.child(div().flex_1().truncate().text_color(color).child(label)),
+            None => {
+                let text = div()
+                    .id("session-label")
+                    .flex_1()
+                    .truncate()
+                    .text_color(color)
+                    .child(label);
+                match why {
+                    Some(why) => bar.child(text.tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(why.clone())
+                            .build(window, cx)
+                    })),
+                    None => bar.child(text),
+                }
+            }
         };
         // the real target of a protected link, its host in full colour
         bar = bar.children(self.hover_link.as_deref().map(|u| super::super::link_unwrap::status_link(u, p)));

@@ -2,7 +2,7 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Picking languages: "Translate into" on Settings > Agents (up to five ticked) and the
+//! Picking languages: "Translate into" on Settings > AI assistants (up to five ticked) and the
 //! small search popup behind "Other language..." in the Translate menus.
 
 use gpui::prelude::FluentBuilder as _;
@@ -67,7 +67,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// Settings > Agents: "Translate into", a searchable list with flags.
+    /// Settings > AI assistants: "Translate into", a searchable list with flags.
     pub(crate) fn translate_settings(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let picked: Vec<&'static Lang> = menu_langs(&self.settings.agents.translate_into);
         let query = self

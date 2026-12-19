@@ -121,11 +121,8 @@ impl Shell {
             self.pst_attachment(mid, info.id, true, cx);
             return;
         }
-        if is_risky_file(&info.name) {
-            self.notice = Some(format!(
-                "{} can run code: save it and check it first",
-                info.name
-            ));
+        if let Some(msg) = mail::attachments::risky_notice(&info.name) {
+            self.notice = Some(msg);
             cx.notify();
             return;
         }
@@ -224,7 +221,10 @@ impl Shell {
                         }
                     },
                     Ok(Err(e)) => shell.notice = Some(format!("Saving failed: {e:#}")),
-                    Err(e) => shell.notice = Some(format!("Saving crashed: {e}")),
+                    Err(e) => {
+                        tracing::error!("saving crashed: {e}");
+                        shell.notice = Some("Saving stopped on an error in the app".into());
+                    }
                 }
                 cx.notify();
             });

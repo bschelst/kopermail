@@ -444,7 +444,7 @@ impl Shell {
         if handle.is_none() && self.accounts_for(Page::People).is_empty() {
             self.people.loaded = true;
             self.people.error = Some(
-                "IMAP and POP accounts have no contacts on the server. In Settings > Calendar: \
+                "IMAP and POP accounts have no contacts on the server. In Settings > Calendar & contact accounts: \
                  add an address book on this computer, or a CardDAV account"
                     .into(),
             );

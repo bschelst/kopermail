@@ -73,6 +73,7 @@ impl Shell {
             show_to: self.list_shows_to(),
             preview: self.settings.mail.list_preview,
             wide: self.settings.mail.reading_pane != settings::ReadingPane::Right,
+            arrow_slot: self.thread_counts.values().any(|&n| n > 1),
         };
         // the column view of outlook desktop: one table row per mail
         let columns = self.settings.list_columns.layout == settings::ListLayout::Columns;
@@ -124,7 +125,10 @@ impl Shell {
                     }))
                     .child(label)
             };
-        let all_checked = !list.is_empty() && list.iter().all(|m| self.selection.contains(&m.id));
+        // first the count: with less picked than shown it is no walk over 5000 mails
+        let all_checked = !list.is_empty()
+            && self.selection.len() >= list.len()
+            && list.iter().all(|m| self.selection.contains(&m.id));
         let check_all = div()
             .id("check-all")
             .mx_2()
@@ -197,6 +201,33 @@ impl Shell {
         }
     }
 
+    /// Shift+F10 and the menu key: the right click menu of the picked mail, for who works
+    /// without a mouse. It is a right click on the middle of its row, so it is the very
+    /// same menu with the same checks
+    pub(crate) fn row_menu_by_key(&self, window: &mut gpui::Window) {
+        let Some(id) = self.selected_message.as_deref() else {
+            return;
+        };
+        let Some(msg_ix) = self.visible_messages().iter().position(|m| m.id == id) else {
+            return;
+        };
+        self.reveal_in_list(msg_ix);
+        let columns = self.settings.list_columns.layout == settings::ListLayout::Columns;
+        let items = self.list_items(columns, self.list_shows_to());
+        let Some(at) = items.iter().position(|it| matches!(it, ListItem::Mail(i) if *i == msg_ix)) else {
+            return;
+        };
+        let state = self.list_state.clone();
+        // two frames on: the scroll above is drawn then, and no entity is busy (a right
+        // click from inside a update of the shell would update it a second time)
+        // without a refresh there comes no next frame after a key that changed nothing
+        window.on_next_frame(move |window, _| {
+            window.on_next_frame(move |window, cx| right_click_row(&state, at, window, cx));
+            window.refresh();
+        });
+        window.refresh();
+    }
+
     /// The entries of the list in order: the Other line, day groups, mails, the end.
     fn list_items(&self, columns: bool, show_to: bool) -> Vec<ListItem> {
         // --demo --demo-open=starting: only the start screen, for screenshots of it
@@ -252,7 +283,7 @@ impl Shell {
         self.selected_folder.hash(&mut scope);
         self.search_results.is_some().hash(&mut scope);
         self.server_search.hash(&mut scope);
-        format!("{:?}", self.focus_tab).hash(&mut scope);
+        std::mem::discriminant(&self.focus_tab).hash(&mut scope);
         let mut shape = std::collections::hash_map::DefaultHasher::new();
         (columns, look.compact, look.preview, look.wide, look.show_to).hash(&mut shape);
         // bigger text makes every row higher
@@ -576,8 +607,35 @@ const THUMB_H: f32 = 64.;
 /// how far the mails of a opened conversation go in
 pub(super) const CHILD_INDENT: f32 = 24.;
 
+/// the room of the conversation arrow before a name: the 16 px arrow and the gap_1
+pub(super) const ARROW_SLOT: f32 = 20.;
+
 /// The width of the unread bar at the left of a row.
 pub(super) const UNREAD_BAR: f32 = 4.;
+
+
+/// A right click on the middle of list row `at`, for Shift+F10.
+fn right_click_row(state: &gpui::ListState, at: usize, window: &mut gpui::Window, cx: &mut gpui::App) {
+    let Some(b) = state.bounds_for_item(at) else {
+        return;
+    };
+    let position = gpui::point(b.origin.x + b.size.width / 3., b.origin.y + b.size.height / 2.);
+    let down = gpui::MouseDownEvent {
+        button: gpui::MouseButton::Right,
+        position,
+        modifiers: gpui::Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    };
+    let up = gpui::MouseUpEvent {
+        button: gpui::MouseButton::Right,
+        position,
+        modifiers: gpui::Modifiers::default(),
+        click_count: 1,
+    };
+    window.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
+    window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
+}
 
 #[cfg(test)]
 mod tests {

@@ -131,10 +131,14 @@ impl AccountSize {
 }
 
 fn size_of(id: String, label: String, address: String, store: &Mutex<Store>) -> AccountSize {
-    let got = store
-        .lock()
-        .ok()
-        .and_then(|s| Some((s.stats().ok()?, s.local_bytes().ok()?)));
+    let count = |s: &Store| Some((s.stats().ok()?, s.local_bytes().ok()?));
+    // on a own read-only connection: the count goes over all mail texts and held the
+    // main lock that long, the list and the reader waited for it
+    let spec = store.lock().ok().and_then(|s| s.reader_spec());
+    let got = match spec.and_then(|spec| spec.open().ok()) {
+        Some(own) => count(&own),
+        None => store.lock().ok().and_then(|s| count(&s)),
+    };
     match got {
         Some((stats, local)) => AccountSize {
             id,

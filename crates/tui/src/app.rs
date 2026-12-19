@@ -231,7 +231,7 @@ pub struct App {
     pub tasks: crate::tasks::Tasks,
     /// the AI box (i): what was asked and the answer
     pub ai: crate::assist::Ai,
-    /// the assistants of Settings > Agents, read at the start
+    /// the assistants of Settings > AI assistants, read at the start
     pub agents: settings::Agents,
     /// a drafted text that goes on top of the next reply
     pub reply_text: Option<String>,

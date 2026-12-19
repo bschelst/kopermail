@@ -132,6 +132,13 @@ impl ComposeView {
                 if key == "f" && m.secondary() && !m.alt && !m.shift {
                     cx.stop_propagation();
                     v.open_find(window, cx);
+                } else if key == "enter" && m.secondary() && !m.alt && !m.shift {
+                    // ctrl+enter sends, like in Outlook. The same way as the button, with
+                    // the check for no subject and the forgotten file
+                    cx.stop_propagation();
+                    if !v.sending && !v.send_waiting() {
+                        v.send(window, cx);
+                    }
                 } else if key == "escape" && v.find_typing(window, cx) {
                     cx.stop_propagation();
                     v.close_find(window, cx);

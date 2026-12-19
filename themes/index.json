@@ -791,6 +791,62 @@
         "name": "pink-parade-preview.png",
         "sha256": "176ad6ba81e8cb3f76b1d3d39c68a663dc80dd13f5aa45d9620069823373af15"
       }
+    },
+    {
+      "id": "kitten-night",
+      "name": "Kitten Night",
+      "author": "Kopermail",
+      "description": "Dark and warm with real photos of kittens, two of them peeking over the top bar.",
+      "files": [
+        {
+          "name": "kitten-night.json",
+          "sha256": "2ccad68355378415783c0e8f037e8daa4b1de5a8e85e09fd8214dc6e87501121"
+        },
+        {
+          "name": "kitten-night-top.jpg",
+          "sha256": "4c2e029bc144dd72ae625ff257d2d46cd5fec32a245bbeaa834146fdc76892de"
+        },
+        {
+          "name": "kitten-night-folders.jpg",
+          "sha256": "7daeb864eece31d8dcdb5bf0d9f93398332959bb75f11dc88caa2c7f7285070d"
+        },
+        {
+          "name": "kitten-night-reader.jpg",
+          "sha256": "350957a9053883ec7f118397478332e77b4cd39892aaeda8b2fe43e82e6c28ce"
+        }
+      ],
+      "preview": {
+        "name": "kitten-night-preview.png",
+        "sha256": "4767df2c9504f7d4924beef18e9cc3f81266331535db1c895db2c3d5d9ea2d62"
+      }
+    },
+    {
+      "id": "ginger-garden",
+      "name": "Ginger Garden",
+      "author": "Kopermail",
+      "description": "A ginger tabby in a sunny garden, grass green and warm orange.",
+      "files": [
+        {
+          "name": "ginger-garden.json",
+          "sha256": "24a5442c6e5878d1b1ba2b7eb7ccbf078b25488257cce19ae8715b6211c14116"
+        },
+        {
+          "name": "ginger-garden-top.jpg",
+          "sha256": "1a06f060f1fc3793b4081a3149292c1df7580e0d43323eb6860cb122ff55f58b"
+        },
+        {
+          "name": "ginger-garden-folders.jpg",
+          "sha256": "0ae99730ac6c96fb0623d6f23cae98c0581f9ccacdc9bf6eff4c053a1a7e271b"
+        },
+        {
+          "name": "ginger-garden-reader.jpg",
+          "sha256": "e1a654f7b4c030092999e19dca46a61ba1d230a16d0e38c06ff3e1c325d179cf"
+        }
+      ],
+      "preview": {
+        "name": "ginger-garden-preview.png",
+        "sha256": "272e77c6fd242530c3ffa1395cdc6a3ea29ec95c626226126f7d8349f6ef759f"
+      }
     }
   ]
 }

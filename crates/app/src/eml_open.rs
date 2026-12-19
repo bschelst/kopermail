@@ -271,8 +271,8 @@ impl Shell {
             self.open_eml_bytes(name, bytes, cx);
             return;
         }
-        if open && crate::mail_ops::is_risky_file(&name) {
-            self.notice = Some(format!("{name} can run code: save it and check it first"));
+        if let Some(msg) = mail::attachments::risky_notice(&name).filter(|_| open) {
+            self.notice = Some(msg);
             cx.notify();
             return;
         }

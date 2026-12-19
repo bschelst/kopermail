@@ -147,6 +147,7 @@ impl Shell {
             head_w: std::rc::Rc::new(std::cell::Cell::new(1000.)),
             mail_x: gpui::ScrollHandle::new(),
             mail_x_key: std::cell::RefCell::new(None),
+            mail_x_bar: std::cell::Cell::new((gpui::Pixels::ZERO, None)),
             sign_in_clicked: Default::default(),
             sign_in_hidden: Default::default(),
             account_gen: 0,

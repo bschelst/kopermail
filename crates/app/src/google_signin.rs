@@ -113,7 +113,7 @@ impl Shell {
     /// Start a sign-in in the browser. The result comes back in `google_done`.
     pub(crate) fn start_google_sign_in(&mut self, target: GoogleTarget, cx: &mut Context<Self>) {
         let Some(client) = self.google_client() else {
-            self.notice = Some("Set a Google client id first (Settings > Account)".into());
+            self.notice = Some("Set a Google client id first (Settings > Accounts)".into());
             cx.notify();
             return;
         };

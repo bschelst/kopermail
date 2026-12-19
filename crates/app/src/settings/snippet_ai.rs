@@ -248,9 +248,9 @@ impl Shell {
     pub(super) fn snippet_ai_button(&self, labeled: bool, cx: &mut Context<Self>) -> Button {
         let open = self.snippet_edit.as_ref().is_some_and(|e| e.ai.open);
         let why = if !self.ai_on() {
-            Some("AI is off, turn it on in Settings > Agents")
+            Some("AI is off, turn it on in Settings > AI assistants")
         } else if self.chosen_ai().is_none() {
-            Some("Pick an assistant first in Settings > Agents")
+            Some("Pick an assistant first in Settings > AI assistants")
         } else {
             None
         };
@@ -307,7 +307,7 @@ impl Shell {
                     div()
                         .text_sm()
                         .text_color(p.muted)
-                        .child("Pick an assistant first in Settings > Agents."),
+                        .child("Pick an assistant first in Settings > AI assistants."),
                 ),
             );
         };

@@ -2,7 +2,7 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The contact groups in Settings > Calendar & contacts: a box with one group per line.
+//! The contact groups in Settings > Calendar & contact accounts: a box with one group per line.
 
 use gpui::{
     AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div,

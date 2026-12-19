@@ -283,6 +283,16 @@ impl Shell {
 
     pub(crate) fn answer(&mut self, yes: bool, cx: &mut Context<Self>) {
         if yes && let Some(d) = self.dialog.as_mut() {
+            // a empty field closed the dialog without a word, now it stays and says why
+            let empty = d.input.as_ref().is_some_and(|i| {
+                let v = i.read(cx).value();
+                if d.secret { v.is_empty() } else { v.trim().is_empty() }
+            });
+            if empty {
+                d.error = Some("Type something first".into());
+                cx.notify();
+                return;
+            }
             let bad = match (&d.check, &d.input) {
                 (Some(check), Some(i)) => {
                     let v = i.read(cx).value();
@@ -354,7 +364,7 @@ impl Shell {
             .when(!d.text.is_empty(), |b| {
                 b.child(div().text_sm().line_height(gpui::relative(1.45)).child(d.text.clone()))
             })
-            .children(d.input.as_ref().map(|i| gpui_kit::component::input::Input::new(i)))
+            .children(d.input.as_ref().map(gpui_kit::component::input::Input::new))
             .children(
                 d.error
                     .as_ref()

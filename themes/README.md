@@ -104,7 +104,7 @@ can still share a theme as a file, through "Add theme file…".
 
 ## Photo credits
 
-All photos in the themes below are CC0, so free to use.
+The photos in the themes below are CC0 or public domain, so free to use. Ginger Garden is the exception: those are own photos of the cat of the author.
 
 - Cyber Grime: [Neon Tokyo](https://stocksnap.io/photo/neon-tokyo-VWWBOFQBGZ), [Street Neon](https://stocksnap.io/photo/street-neon-4AGMHST0M6)
 - Pixie Dust: [glitter](https://stocksnap.io/photo/shimmering-red-QM21MDOXMG), [blurred lights](https://stocksnap.io/photo/abstract-background-EUEOURVP4A), [bokeh](https://www.rawpixel.com/image/5959146/free-public-domain-cc0-photo)
@@ -123,6 +123,8 @@ All photos in the themes below are CC0, so free to use.
 - Football Pitch: [Soccer Ball](https://stocksnap.io/photo/soccer-ball-1Q2U0J72YG), [Soccer Ball](https://stocksnap.io/photo/soccer-ball-FN9W4V6TK5)
 - Pirate Cove: [Hakone Pirate Ship](https://commons.wikimedia.org/w/index.php?curid=51099128)
 - Kitten Cuddles: [furry kitten](https://www.rawpixel.com/image/3300674/free-photo-image-kitten-cat-animal), [cat face](https://www.rawpixel.com/image/5913327/image-background-face-public-domain), [shorthair kittens](https://www.rawpixel.com/image/5925566/photo-image-public-domain-black-cat), [cat lying down](https://www.rawpixel.com/image/5904107/photo-image-background-public-domain-cat)
+- Kitten Night: [A focused kitten](https://commons.wikimedia.org/wiki/File:A_focused_kitten_(Pixabay).jpg), [A seemingly innocent kitten](https://commons.wikimedia.org/wiki/File:A_seemingly_innocent_kitten_(Pixabay).jpg), [A kitten in the hand](https://commons.wikimedia.org/wiki/File:A_kitten_in_the_hand_(Flickr).jpg), [Kitten stare](https://commons.wikimedia.org/wiki/File:Kitten-stare.jpg) (public domain)
+- Ginger Garden: own photos
 - Pink Parade: [pink flowers](https://www.rawpixel.com/image/3284559/free-photo-image-pink-flowers-botanical), [peonies](https://www.rawpixel.com/image/6037470/peony-background-free-public-domain-cc0-image), [Flowers Nature](https://stocksnap.io/photo/flowers-nature-QXP5H83UIL)
 
 The top bar pictures from Unicorn Dream up to Pirate Cove are drawn for Kopermail.

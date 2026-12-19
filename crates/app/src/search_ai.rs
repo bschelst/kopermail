@@ -232,7 +232,7 @@ impl Shell {
             return;
         }
         let Some(profile) = self.chosen_ai() else {
-            self.notice = Some("Pick an assistant first in Settings > Agents".into());
+            self.notice = Some("Pick an assistant first in Settings > AI assistants".into());
             cx.notify();
             return;
         };

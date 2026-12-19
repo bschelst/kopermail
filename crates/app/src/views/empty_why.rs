@@ -114,7 +114,7 @@ impl EmptyWhy {
 
     fn text(&self) -> String {
         match self {
-            Self::Filter(_) => "The filter looks in the mails that are loaded.".into(),
+            Self::Filter(_) => "The filter looks only in the mails that are loaded here.".into(),
             Self::OtherTab { show, n } => {
                 let count = match n {
                     1 => "1 mail".to_owned(),
@@ -163,6 +163,12 @@ impl Shell {
         (n > 0).then_some(EmptyWhy::OtherTab { show, n: n as u32 })
     }
 
+    /// The filter of a sender or subject as a search on the server, for the button under
+    /// a empty filter: the mails may be there, only not loaded.
+    fn filter_as_search(&self) -> Option<String> {
+        filter_query(self.list_text_filter.as_ref()?)
+    }
+
     /// What to say in the empty list, with the button that shows the mails.
     pub(super) fn empty_why_state(&self, why: &EmptyWhy, p: &Palette, cx: &mut Context<Self>) -> Div {
         let go = why.clone();
@@ -170,7 +176,23 @@ impl Shell {
             EmptyWhy::Filter(_) => IconName::Funnel,
             EmptyWhy::OtherTab { .. } => IconName::Inbox,
         };
+        let search = matches!(why, EmptyWhy::Filter(_)).then(|| self.filter_as_search()).flatten();
         empty_parts(icon, why.title(), why.text(), p)
+            .children(search.map(|q| {
+                Button::new("empty-why-search")
+                    .label("Search the whole mailbox")
+                    .small()
+                    .outline()
+                    .on_click(cx.listener(move |s, _, window, cx| {
+                        let q = q.clone();
+                        s.list_text_filter = None;
+                        s.list_filter = ListFilter::All;
+                        // in the box too, so the user sees what is asked and can change it
+                        s.search.update(cx, |i, cx| i.set_value(q.clone(), window, cx));
+                        s.search_server(q, cx);
+                        cx.notify();
+                    }))
+            }))
             .child(
                 Button::new("empty-why")
                     .label(why.button())
@@ -193,9 +215,36 @@ impl Shell {
     }
 }
 
+/// The filter as a search line. The address comes from a mail header: no spaces or
+/// quotes in it, else it adds own search words. Nothing left gives no button.
+fn filter_query(f: &crate::list_view::TextFilter) -> Option<String> {
+    match f {
+        crate::list_view::TextFilter::From(a) => {
+            let a: String = a.chars().filter(|c| !c.is_whitespace() && !matches!(c, '"' | '\'')).collect();
+            (!a.is_empty()).then(|| format!("from:{a}"))
+        }
+        crate::list_view::TextFilter::Subject(s) => {
+            let s = s.replace('"', "");
+            let s = s.trim();
+            (!s.is_empty()).then(|| format!("subject:\"{s}\""))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_filter_gives_a_safe_search_line() {
+        use crate::list_view::TextFilter as F;
+        let q = |f: F| filter_query(&f);
+        assert_eq!(q(F::From("a@b.c hasattachment:yes".into())).as_deref(), Some("from:a@b.chasattachment:yes"));
+        assert_eq!(q(F::From("\"x@y.z".into())).as_deref(), Some("from:x@y.z"));
+        assert_eq!(q(F::From(" \" ".into())), None);
+        assert_eq!(q(F::Subject("say \"hi\"".into())).as_deref(), Some("subject:\"say hi\""));
+        assert_eq!(q(F::Subject(" \"\" ".into())), None);
+    }
 
     #[test]
     fn says_where_the_mails_are() {

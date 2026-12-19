@@ -429,6 +429,14 @@ mod risky_tests {
             "macro.xlsm",
             "noext",
             "a.desktop",
+            // not on the old list of bad types, the reason for the safe list
+            "help.chm",
+            "start.jnlp",
+            "page.html",
+            "logo.svg",
+            "notes.one",
+            "x.settingcontent-ms",
+            "trailing.",
         ] {
             assert!(is_risky_file(bad), "{bad}");
         }

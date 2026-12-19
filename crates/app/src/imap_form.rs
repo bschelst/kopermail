@@ -39,6 +39,11 @@ pub struct ImapForm {
     pub leave: crate::pop_fields::LeaveFields,
     /// opened as "Gmail": the google sign-in is offered before an address is typed
     pub gmail: bool,
+    /// the test sign-in runs, Add account waits for it
+    pub checking: bool,
+    /// the fields of a failed test: a second Add with the same fields adds it anyway
+    /// (offline, captive portal, a server that limits the logins)
+    pub failed_test: Option<u64>,
 }
 
 /// imap host, smtp host, smtp port for a known mail domain
@@ -135,6 +140,8 @@ impl Shell {
             pop,
             leave: crate::pop_fields::LeaveFields::new(Default::default(), window, cx),
             gmail: false,
+            checking: false,
+            failed_test: None,
         });
         cx.notify();
     }
@@ -248,6 +255,9 @@ impl Shell {
         let Some(f) = &self.imap_form else {
             return;
         };
+        if f.checking {
+            return;
+        }
         let read = |e: &Entity<InputState>| e.read(cx).value().trim().to_string();
         let (address, name, password) = (
             read(&f.address),
@@ -269,23 +279,98 @@ impl Shell {
             Err(e) => Err(e),
         };
         let problem = match &kind {
-            Err(e) => Some(*e),
-            Ok(_) if password.is_empty() => Some("The password is missing"),
-            Ok(_) if self.settings.accounts.len() + 1 >= settings::MAX_ACCOUNTS => {
-                Some("That is the most accounts in one window")
-            }
+            Err(e) => Some((*e).to_owned()),
+            Ok(_) if password.is_empty() => Some("The password is missing".to_owned()),
+            Ok(_) if self.settings.accounts.len() + 1 >= settings::MAX_ACCOUNTS => Some(too_many()),
             Ok(_) => None,
         };
         let kind = match (problem, kind) {
             (None, Ok(k)) => k,
             (p, _) => {
                 if let Some(f) = self.imap_form.as_mut() {
-                    f.error = Some(p.unwrap_or("Something in the form is wrong").into());
+                    f.error = Some(p.unwrap_or_else(|| "Check the fields of the form".to_owned()));
                 }
                 cx.notify();
                 return;
             }
         };
+        // first a sign in: a wrong password shows here in the form, not later as a
+        // failed session in the status bar. The demo has no servers
+        let test = match &kind {
+            _ if self.demo => None,
+            AccountKind::Imap { imap_host, imap_port, smtp_host, smtp_port, username, .. } => {
+                Some((imap_host, *imap_port, smtp_host, *smtp_port, username, false))
+            }
+            AccountKind::Pop { pop_host, pop_port, smtp_host, smtp_port, username, .. } => {
+                Some((pop_host, *pop_port, smtp_host, *smtp_port, username, true))
+            }
+            _ => None,
+        };
+        let Some((host, port, smtp_host, smtp_port, username, pop)) = test else {
+            self.finish_imap_save(address, name, password, kind, cx);
+            return;
+        };
+        let tried = test_key(&address, host, port, username, &password, pop);
+        if self.imap_form.as_ref().and_then(|f| f.failed_test) == Some(tried) {
+            self.finish_imap_save(address, name, password, kind, cx);
+            return;
+        }
+        let account = imapmail::Account {
+            address: address.clone(),
+            name: name.clone(),
+            imap_host: host.clone(),
+            imap_port: port,
+            smtp_host: smtp_host.clone(),
+            smtp_port,
+            username: username.clone(),
+        };
+        // the form this test belongs to: after Cancel and a new form the answer is old
+        let Some(form) = self.imap_form.as_mut().map(|f| {
+            f.checking = true;
+            f.error = None;
+            f.address.entity_id()
+        }) else {
+            return;
+        };
+        let pass = password.clone();
+        let job = self.rt.spawn(async move { imapmail::check_login(&account, &pass, pop).await });
+        cx.spawn(async move |this, cx| {
+            let answer = match job.await {
+                Ok(r) => r.map_err(|e| format!("{e:#}")),
+                Err(e) => Err(format!("the test stopped: {e}")),
+            };
+            let _ = this.update(cx, |s, cx| {
+                // closed with Cancel in the mean time: nothing to save
+                let Some(f) = s.imap_form.as_mut().filter(|f| f.address.entity_id() == form) else {
+                    return;
+                };
+                f.checking = false;
+                match answer {
+                    Ok(()) => s.finish_imap_save(address, name, password, kind, cx),
+                    Err(e) => {
+                        tracing::info!("new mail account: test sign-in failed: {e}");
+                        f.failed_test = Some(tried);
+                        f.error = Some(format!(
+                            "Sign-in did not work: {e}. Fix the fields, or press Add account again to add it anyway"
+                        ));
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The password in the keyring and the account in the settings, after the test.
+    fn finish_imap_save(
+        &mut self,
+        address: String,
+        name: String,
+        password: String,
+        kind: AccountKind,
+        cx: &mut Context<Self>,
+    ) {
         let id = format!("a{}", chrono::Utc::now().timestamp_millis());
         if let Err(e) = vault::secret_set(&crate::accounts::imap_secret_name(&id), &password) {
             if let Some(f) = self.imap_form.as_mut() {
@@ -454,7 +539,8 @@ impl Shell {
                     ))
                     .child(
                         Button::new("imap-save")
-                            .label("Add account")
+                            .label(if f.checking { "Checking the sign-in..." } else { "Add account" })
+                            .loading(f.checking)
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| this.imap_save(cx))),
@@ -497,7 +583,7 @@ impl Shell {
             .text_sm();
         if !self.google_ready() {
             return Some(box_.child(div().text_color(p.muted).child(
-                "Sign in with Google needs your own Google client id (Settings > Account > \
+                "Sign in with Google needs your own Google client id (Settings > Accounts > \
                  Google sign-in). Without it Gmail works with an app password below.",
             )));
         }
@@ -542,7 +628,7 @@ impl Shell {
             .collect();
         if self.settings.accounts.len() + 1 >= settings::MAX_ACCOUNTS {
             if let Some(f) = self.imap_form.as_mut() {
-                f.error = Some("That is the most accounts in one window".into());
+                f.error = Some(too_many());
             }
             cx.notify();
             return;
@@ -555,6 +641,22 @@ impl Shell {
             cx,
         );
     }
+}
+
+/// The first account and the ones next to it together, see settings::MAX_ACCOUNTS
+fn too_many() -> String {
+    format!(
+        "Kopermail holds at most {} accounts in one window: remove one first in Settings > Accounts",
+        settings::MAX_ACCOUNTS
+    )
+}
+
+/// A fingerprint of the fields that were tested, the password not kept as text.
+fn test_key(address: &str, host: &str, port: u16, username: &str, password: &str, pop: bool) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (address, host, port, username, password, pop).hash(&mut h);
+    h.finish()
 }
 
 #[cfg(test)]

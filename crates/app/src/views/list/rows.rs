@@ -123,7 +123,11 @@ pub(super) fn message_row(
         subject_line = subject_line.child(div().text_color(p.flag).child(IconName::Flag));
     }
     // the arrow that opens the conversation, in front of the sender
-    let mut chevron = (count > 1).then(|| conv_chevron(i, &m.conversation_id, open, p, cx));
+    let mut chevron = if count > 1 {
+        Some(conv_chevron(i, &m.conversation_id, open, p, cx).into_any_element())
+    } else {
+        look.arrow_slot.then(|| div().flex_none().w(px(16.)).into_any_element())
+    };
     let mut row = if look.wide {
         // From | subject and preview | date, one line
         let preview = look.preview && !m.preview.trim().is_empty();
@@ -363,7 +367,7 @@ pub(super) fn conv_child_row(
     let row = h_flex()
         .items_center()
         .gap_2()
-        .pl(px(8. + 32. + 12. + CHILD_INDENT))
+        .pl(px(8. + 32. + 12. + CHILD_INDENT + if look.arrow_slot { super::ARROW_SLOT } else { 0. }))
         .pr_4()
         .py(px(3.))
         .text_sm()
@@ -668,6 +672,9 @@ pub(super) struct RowLook {
     pub(super) preview: bool,
     /// reading pane below or off: one line per mail in columns, like outlook
     pub(super) wide: bool,
+    /// a conversation is in the list: every name keeps room for its arrow, so the
+    /// names stay under each other
+    pub(super) arrow_slot: bool,
 }
 
 /// How a row sits in the list: a column row, a normal row or a small mail under a

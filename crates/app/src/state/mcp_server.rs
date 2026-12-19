@@ -97,8 +97,11 @@ impl Shell {
                     Ok(handle) if shell.settings.mcp.enabled => shell.mcp = Some(handle),
                     Ok(_) => {}
                     Err(e) => {
+                        tracing::warn!("local server on port {port} did not start: {e:#}");
+                        shell.status_log.detail(format!("{e:#}"));
                         shell.notice = Some(format!(
-                            "MCP server: {e:#}. Is the port in use? Pick another in Settings > MCP"
+                            "The local server for other apps could not start on port {port}. \
+                             Is the port in use? Pick another in Settings > Local server (MCP)"
                         ))
                     }
                 }

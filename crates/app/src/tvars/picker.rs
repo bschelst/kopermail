@@ -27,7 +27,7 @@ pub struct VarPicked(pub Option<SharedString>);
 const COOKIE: &str = "{{KM_Cookie}}";
 /// meaning of {{KM_Cookie}} while the quote list is empty
 pub(crate) const NO_QUOTES: &str =
-    "No quotes yet: add them in Settings > Signatures, Your quotes";
+    "No quotes yet: add them in Settings > Signatures & templates, Your quotes";
 
 /// One line of the list: a variable of the catalog, or a signature by its name.
 #[derive(Clone)]

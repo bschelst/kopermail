@@ -218,6 +218,9 @@ impl ComposeView {
                 });
             }),
         );
+        // the person card state of this compose (recip_field.rs hover_place) goes with it
+        let card_place = format!("c:{}", cx.entity_id());
+        cx.on_release(move |_, _| crate::hover_card::forget(&card_place)).detach();
         // a typed {{ word: the list of variables follows it
         subs.push(cx.observe(&editor, |this, _, cx| {
             this.follow_vars(cx);

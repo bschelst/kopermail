@@ -367,8 +367,9 @@ fn is_all(texts: &[TextBox], a: Spot, b: Spot) -> bool {
 }
 
 impl crate::state::Shell {
-    fn drawn_text(&self) -> Option<Vec<TextBox>> {
-        self.mail_view.current().map(|d| d.texts.as_ref().clone())
+    /// shared, no copy of up to 20000 text pieces at each Ctrl+C or Ctrl+A
+    fn drawn_text(&self) -> Option<std::sync::Arc<Vec<TextBox>>> {
+        self.mail_view.current().map(|d| d.texts.clone())
     }
 
     /// The selected text of the drawn mail, none when nothing is selected. Borrowed,

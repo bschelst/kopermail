@@ -239,7 +239,7 @@ pub fn start(langs: Vec<String>, own: Vec<String>) {
             .collect();
         if dicts.is_empty() {
             tracing::info!(
-                "spelling: no dictionaries found (get one in Settings > Mail, or put .dic/.aff files in {})",
+                "spelling: no dictionaries found (get one in Settings > Compose & reply, or put .dic/.aff files in {})",
                 dirs()
                     .first()
                     .map(|p| p.display().to_string())

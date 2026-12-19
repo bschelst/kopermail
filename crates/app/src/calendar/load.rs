@@ -113,7 +113,7 @@ impl Shell {
         if mail_server && other_accounts.is_empty() {
             self.cal.loaded = Some((start, end));
             self.cal.error = self.dav_calendars().is_empty().then(|| {
-                "IMAP and POP accounts have no calendar. In Settings > Calendar: add one on this computer, or a CalDAV account".into()
+                "IMAP and POP accounts have no calendar. In Settings > Calendar & contact accounts: add one on this computer, or a CalDAV account".into()
             });
             return;
         }

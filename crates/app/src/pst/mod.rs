@@ -339,8 +339,13 @@ impl Shell {
             },
             move |s, out, cx| match out {
                 Ok(saved) if open => {
-                    if crate::mail_ops::is_risky_file(&saved.to_string_lossy()) {
-                        s.notice = Some(format!("Saved to {}: it can run code, check it first", saved.display()));
+                    // the name in the pst can differ from the one in the list, so the saved one
+                    let name = saved
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    if let Some(msg) = mail::attachments::risky_notice(&name) {
+                        s.notice = Some(msg);
                     } else {
                         s.notice = None;
                         cx.open_with_system(&saved);

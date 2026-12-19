@@ -39,12 +39,19 @@ struct Watched {
 #[derive(Default)]
 struct Janitor {
     watched: Vec<Watched>,
+    /// the addresses of the watched pictures, so a watch is no walk over 8000 of them
+    /// for every picture of a mail. The list holds each Arc, so a address is not reused
+    seen: HashSet<usize>,
+}
+
+fn addr(img: &Arc<Image>) -> usize {
+    Arc::as_ptr(img) as usize
 }
 
 impl Janitor {
     fn watch(&mut self, img: &Arc<Image>) {
         // an empty picture is never drawn, the same Arc twice would hold itself for ever
-        if img.bytes.is_empty() || self.watched.iter().any(|w| Arc::ptr_eq(&w.img, img)) {
+        if img.bytes.is_empty() || self.seen.contains(&addr(img)) {
             return;
         }
         if self.watched.len() >= MAX_WATCHED {
@@ -54,8 +61,10 @@ impl Janitor {
                 .iter()
                 .position(|w| w.img.bytes.len() < BIG_BYTES)
                 .unwrap_or(0);
-            self.watched.remove(at);
+            let gone = self.watched.remove(at);
+            self.seen.remove(&addr(&gone.img));
         }
+        self.seen.insert(addr(img));
         self.watched.push(Watched {
             img: img.clone(),
             alone_since: None,
@@ -72,28 +81,38 @@ impl Janitor {
             .map(|w| w.img.id)
             .collect();
         let mut free = Vec::new();
+        let seen = &mut self.seen;
         self.watched.retain_mut(|w| {
-            if Arc::strong_count(&w.img) > 1 {
-                w.alone_since = None;
-                return true;
+            let keep = keep_watching(w, &live, now, &mut free);
+            if !keep {
+                seen.remove(&addr(&w.img));
             }
-            if live.contains(&w.img.id) {
-                // an other one with the same bytes is shown: let go, not freed
-                return false;
-            }
-            match w.alone_since {
-                None => {
-                    w.alone_since = Some(now);
-                    true
-                }
-                Some(t) if now.saturating_duration_since(t) < SETTLE => true,
-                Some(_) => {
-                    free.push(w.img.clone());
-                    false
-                }
-            }
+            keep
         });
         free
+    }
+}
+
+/// Still watched? A picture to free now goes in `free`.
+fn keep_watching(w: &mut Watched, live: &HashSet<u64>, now: Instant, free: &mut Vec<Arc<Image>>) -> bool {
+    if Arc::strong_count(&w.img) > 1 {
+        w.alone_since = None;
+        return true;
+    }
+    if live.contains(&w.img.id) {
+        // an other one with the same bytes is shown: let go, not freed
+        return false;
+    }
+    match w.alone_since {
+        None => {
+            w.alone_since = Some(now);
+            true
+        }
+        Some(t) if now.saturating_duration_since(t) < SETTLE => true,
+        Some(_) => {
+            free.push(w.img.clone());
+            false
+        }
     }
 }
 
@@ -167,6 +186,7 @@ mod tests {
         assert!(j.sweep(t + SETTLE / 2).is_empty());
         assert_eq!(j.sweep(t + SETTLE).len(), 1);
         assert!(j.watched.is_empty());
+        assert!(j.seen.is_empty(), "the addresses go with the list");
     }
 
     #[test]
@@ -221,5 +241,6 @@ mod tests {
             j.watch(a);
         }
         assert_eq!(j.watched.len(), MAX_WATCHED);
+        assert_eq!(j.seen.len(), MAX_WATCHED);
     }
 }

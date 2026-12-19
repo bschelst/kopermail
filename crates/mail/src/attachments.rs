@@ -358,7 +358,25 @@ pub fn save_to(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
         .open(&path)
         .with_context(|| format!("cannot write {}", path.display()))?;
     f.write_all(bytes)?;
+    drop(f);
+    mark_from_internet(&path);
     Ok(path)
+}
+
+/// Windows: the file came from outside (the Mark of the Web, like a browser download).
+/// Office opens it in protected view then and blocks its macros, Windows asks before a
+/// program runs. Not on NTFS (a usb stick in FAT): nothing to mark, that is fine
+pub fn mark_from_internet(path: &Path) {
+    #[cfg(windows)]
+    {
+        let mut ads = path.as_os_str().to_owned();
+        ads.push(":Zone.Identifier");
+        if let Err(e) = std::fs::write(&ads, "[ZoneTransfer]\r\nZoneId=3\r\n") {
+            tracing::debug!("no internet mark on a saved file: {e}");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = path;
 }
 
 
@@ -383,22 +401,85 @@ pub async fn item_mime(api: &impl MailApi, message_id: &str, info: &AttachmentIn
     Ok(mime)
 }
 
-/// A file that can run code when it is opened: programs, scripts, installers, links.
-/// Those are only saved, never opened from a mail with one click.
+/// A file that can run code when it is opened: everything that is not on the list of
+/// known harmless types. Those are only saved, never opened from a mail with one
+/// click. A list of bad types always missed one (chm, jnlp, html, svg, one...)
 pub fn is_risky_file(name: &str) -> bool {
+    risky_reason(name).is_some()
+}
+
+/// Why a file is not opened from the app, in plain words; None for a harmless one.
+/// The safe list decides, the kinds below only give a better reason then
+/// "unknown" for the ones we know
+pub fn risky_reason(name: &str) -> Option<&'static str> {
     let ext = name
         .rsplit_once('.')
         .map(|(_, e)| e.trim().to_ascii_lowercase())
         .unwrap_or_default();
-    const RISKY: &[&str] = &[
-        "exe", "com", "bat", "cmd", "msi", "msix", "msp", "scr", "pif", "cpl", "dll", "ps1",
-        "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "jar", "lnk", "url", "reg", "inf",
-        "sh", "bash", "zsh", "run", "bin", "appimage", "desktop", "deb", "rpm", "app", "command",
-        "pkg", "dmg", "iso", "img", "py", "pl", "rb", "docm", "xlsm", "pptm",
+    if SAFE.contains(&ext.as_str()) {
+        return None;
+    }
+    const PROGRAMS: &[&str] = &[
+        "exe", "com", "scr", "pif", "msi", "msp", "msix", "appx", "appxbundle", "bat", "cmd",
+        "ps1", "psm1", "psd1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "cpl", "msc",
+        "lnk", "url", "reg", "inf", "scf", "jar", "jnlp", "sh", "bash", "zsh", "csh", "ksh",
+        "command", "py", "pyw", "pl", "rb", "php", "lua", "desktop", "appimage", "run", "bin",
+        "deb", "rpm", "apk", "flatpakref", "snap", "app", "pkg", "dmg", "mpkg", "scpt",
+        "applescript", "workflow", "gadget", "application", "settingcontent-ms", "chm", "dll",
+        "sys", "drv", "ocx", "so", "dylib", "elf", "out", "xll", "webloc",
     ];
-    // no extension: unknown what it does
-    ext.is_empty() || RISKY.contains(&ext.as_str())
+    const WEB: &[&str] = &[
+        "html", "htm", "xhtml", "shtml", "mht", "mhtml", "svg", "svgz", "xml", "xsl", "xslt",
+    ];
+    const MACROS: &[&str] = &[
+        "docm", "dotm", "xlsm", "xltm", "xlam", "xlsb", "xla", "pptm", "potm", "ppsm",
+        "ppam", "sldm", "accdb", "accde", "mdb", "mde", "pub",
+    ];
+    const DISKS: &[&str] = &["iso", "img", "vhd", "vhdx", "udf"];
+    let e = ext.as_str();
+    Some(if PROGRAMS.contains(&e) {
+        "Programs and scripts can harm your computer"
+    } else if WEB.contains(&e) {
+        "Web pages can run scripts in your browser"
+    } else if MACROS.contains(&e) {
+        "This file can hold macros"
+    } else if e == "rtf" {
+        "Rich text files can hold hidden objects"
+    } else if e == "msg" {
+        "Outlook item files can hold hidden files"
+    } else if e == "one" || e == "onepkg" {
+        "OneNote files can hold hidden files"
+    } else if DISKS.contains(&e) {
+        "Disk images can hide programs"
+    } else {
+        // no extension too: unknown what it does
+        "Unknown file type"
+    })
 }
+
+/// The one line every place shows when it does not open a file
+pub fn risky_notice(name: &str) -> Option<String> {
+    risky_reason(name).map(|r| not_opened_notice(name, r))
+}
+
+/// same wording as risky_notice, for a caller that has the reason already
+pub fn not_opened_notice(name: &str, reason: &str) -> String {
+    format!("{name} was not opened: {reason}. Save it and open it yourself if you trust it.")
+}
+
+// documents without macros, pictures, sound and video, text, archives, mail and
+// calendar. No html or svg: those run script in the browser they open in. No rtf
+// (ole objects, the word exploits) and no msg (outlook opens what is in it)
+const SAFE: &[&str] = &[
+    "pdf", "txt", "csv", "tsv", "log", "md", "json",
+    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "odg", "pages",
+    "numbers", "key", "vsdx", "epub",
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "avif", "ico",
+    "mp3", "m4a", "wav", "ogg", "oga", "flac", "aac", "opus", "mp4", "m4v", "mov", "avi",
+    "mkv", "webm", "wmv",
+    "zip", "7z", "gz", "tgz", "bz2", "xz", "tar", "rar",
+    "eml", "ics", "vcs", "vcf",
+];
 
 #[cfg(test)]
 mod tests {
@@ -461,6 +542,44 @@ mod tests {
         }
         assert!(recall_pictures("keep-a").is_none());
         assert!(recall_pictures("never-seen").is_none());
+    }
+
+    #[test]
+    fn risky_files_get_a_plain_reason() {
+        for ok in ["report.pdf", "Plan.DOCX", "old.doc", "sheet.xls", "deck.ppt", "a.b.txt"] {
+            assert_eq!(risky_reason(ok), None, "{ok}");
+            assert!(!is_risky_file(ok), "{ok}");
+            assert!(risky_notice(ok).is_none(), "{ok}");
+        }
+        let cases = [
+            ("setup.exe", "Programs and scripts can harm your computer"),
+            ("run.SH", "Programs and scripts can harm your computer"),
+            ("invoice.pdf.exe", "Programs and scripts can harm your computer"),
+            ("a.desktop", "Programs and scripts can harm your computer"),
+            ("page.html", "Web pages can run scripts in your browser"),
+            ("page.HTM", "Web pages can run scripts in your browser"),
+            ("logo.svg", "Web pages can run scripts in your browser"),
+            ("data.xml", "Web pages can run scripts in your browser"),
+            ("macro.xlsm", "This file can hold macros"),
+            ("letter.docm", "This file can hold macros"),
+            ("deck.pptm", "This file can hold macros"),
+            ("note.rtf", "Rich text files can hold hidden objects"),
+            ("fwd.msg", "Outlook item files can hold hidden files"),
+            ("disk.iso", "Disk images can hide programs"),
+            ("noext", "Unknown file type"),
+            ("trailing.", "Unknown file type"),
+            ("thing.weird", "Unknown file type"),
+        ];
+        for (name, why) in cases {
+            assert_eq!(risky_reason(name), Some(why), "{name}");
+            // the old check and the reason never disagree
+            assert!(is_risky_file(name), "{name}");
+        }
+        assert_eq!(
+            risky_notice("setup.exe").unwrap(),
+            "setup.exe was not opened: Programs and scripts can harm your computer. \
+             Save it and open it yourself if you trust it."
+        );
     }
 
     #[test]

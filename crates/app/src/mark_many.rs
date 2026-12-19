@@ -28,6 +28,16 @@ impl Shell {
         }
     }
 
+    /// Ctrl+U, like outlook: unread, also when it is unread already (no toggle).
+    pub fn mark_unread_targets(&mut self, cx: &mut Context<Self>) {
+        if self.selection.len() > 1 {
+            self.mark_many_to(Mark::Read, Some(false), cx)
+        } else if let Some(id) = self.selected().filter(|m| m.is_read).map(|m| m.id.clone()) {
+            // the same way as Ctrl+Q on one mail, so the open mail stays unread
+            self.set_read(&id, false, cx);
+        }
+    }
+
     /// Insert and the Flag button: the whole selection, or the open mail.
     pub fn toggle_flag_targets(&mut self, cx: &mut Context<Self>) {
         if self.selection.len() > 1 {
@@ -38,6 +48,11 @@ impl Shell {
     }
 
     fn mark_many(&mut self, what: Mark, cx: &mut Context<Self>) {
+        self.mark_many_to(what, None, cx)
+    }
+
+    /// `to`: that state for all, None: like outlook (see new_state)
+    fn mark_many_to(&mut self, what: Mark, to: Option<bool>, cx: &mut Context<Self>) {
         if self.archive_read_only() {
             return;
         }
@@ -55,7 +70,11 @@ impl Shell {
         if current.is_empty() {
             return;
         }
-        let on = new_state(&current);
+        let on = to.unwrap_or_else(|| new_state(&current));
+        // all are so already: no calls to the server for nothing
+        if current.iter().all(|c| *c == on) {
+            return;
+        }
         // each one in the cache of its own account
         self.local_each(&on_mails, |s, id| match what {
             Mark::Read => s.set_read(id, on),

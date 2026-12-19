@@ -296,6 +296,19 @@ impl Cards {
             .child(div().text_xs().text_color(p.muted).child(SharedString::from(size)));
         let (me, id) = (self.clone(), a.id.clone());
         let a2 = a.clone();
+        let shield = risk_of(&a).map(|why| {
+            let why = SharedString::from(why);
+            div()
+                .id((SharedString::from(format!("{}-att-risky", self.place)), i))
+                .flex_none()
+                .text_color(p.muted)
+                .child(gpui_kit::component::Icon::new(IconName::ShieldAlert).size(px(14.)))
+                .when(tips, |d| {
+                    d.tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(why.clone()).build(window, cx)
+                    })
+                })
+        });
         h_flex()
             .id((SharedString::from(format!("{}-att", self.place)), i))
             .flex_1()
@@ -318,7 +331,7 @@ impl Cards {
             })
             .on_click(move |ev: &ClickEvent, window, cx| {
                 if ev.click_count() >= 2 {
-                    (me.on_preview)(a2.clone(), window, cx);
+                    me.preview(a2.clone(), window, cx);
                     return;
                 }
                 select(&me.key(), &id, ev.modifiers().secondary());
@@ -326,6 +339,7 @@ impl Cards {
             })
             .child(tile)
             .child(text)
+            .children(shield)
             .child(self.chevron(i, a))
             .into_any_element()
     }
@@ -344,15 +358,25 @@ impl Cards {
                         .icon(icon)
                         .on_click(move |_, window, cx| f(&c, a.clone(), window, cx))
                 };
+                // a risky file: open and print are there but grey, the reason under them
+                let risk = risk_of(&a);
                 let mut m = menu
-                    .item(item("Preview", IconName::Eye, |c, a, w, cx| (c.on_preview)(a, w, cx)))
-                    .item(item("Open", IconName::ExternalLink, |c, a, _, cx| c.open(a, cx)));
+                    .item(item("Preview", IconName::Eye, |c, a, w, cx| c.preview(a, w, cx)))
+                    .item(item("Open", IconName::ExternalLink, |c, a, _, cx| c.open(a, cx)).disabled(risk.is_some()));
                 if crate::att_actions::has_bytes(&a) {
-                    m = m
-                        .item(item("Quick print", IconName::Printer, |c, a, _, cx| {
+                    m = m.item(
+                        item("Quick print", IconName::Printer, |c, a, _, cx| {
                             let mid = c.mid.clone();
                             c.with_shell(cx, |s, cx| s.quick_print_attachment(&c.account, mid, a, cx));
-                        }))
+                        })
+                        .disabled(risk.is_some()),
+                    );
+                }
+                if let Some(why) = risk {
+                    m = m.item(PopupMenuItem::label(format!("{why}. Save it first.")));
+                }
+                if crate::att_actions::has_bytes(&a) {
+                    m = m
                         .separator()
                         .item(item("Save as...", IconName::Save, |c, a, _, cx| {
                             let mid = c.mid.clone();
@@ -360,9 +384,9 @@ impl Cards {
                         }));
                     m = match me.saved.get(&a.id).cloned().flatten() {
                         // a saved .desktop or .sh can run code: the same rule as open and preview,
-                        // the user opens such one himself from the folder
+                        // the user opens such one himself from the folder. only a info line, no button
                         Some(path) if crate::mail_ops::is_risky_file(&path.to_string_lossy()) => m.item(
-                            PopupMenuItem::new("Saved, it can run code: open it yourself").icon(IconName::Check),
+                            PopupMenuItem::label("Saved, open it yourself from the folder"),
                         ),
                         Some(path) => m.item(
                             PopupMenuItem::new("Open saved file")
@@ -393,6 +417,20 @@ impl Cards {
             })
     }
 
+    /// Preview or the double click. A risky file the app can not show itself is not
+    /// handed on to open, the user gets the reason in stead
+    fn preview(&self, a: AttachmentInfo, window: &mut Window, cx: &mut App) {
+        if let Some(why) = risk_of(&a).filter(|_| !shown_inside(&a)) {
+            let msg = mail::attachments::not_opened_notice(&a.name, why);
+            self.with_shell(cx, |s, cx| {
+                s.notice = Some(msg);
+                cx.notify();
+            });
+            return;
+        }
+        (self.on_preview)(a, window, cx);
+    }
+
     /// Open: with its program, a cloud file in the browser
     fn open(&self, a: AttachmentInfo, cx: &mut App) {
         let mid = self.mid.clone();
@@ -401,6 +439,21 @@ impl Cards {
             None => s.open_attachment_of(&self.account, mid, a, cx),
         });
     }
+}
+
+/// why this attachment is not opened from here, None when it can be. A cloud file opens
+/// in the browser and an attached mail is fetched as .eml, those never are refused
+fn risk_of(a: &AttachmentInfo) -> Option<&'static str> {
+    if a.link.is_some() || a.is_item {
+        return None;
+    }
+    mail::attachments::risky_reason(&a.name)
+}
+
+/// the picture viewer or the preview of the app shows it, nothing runs then
+fn shown_inside(a: &AttachmentInfo) -> bool {
+    crate::att_actions::has_bytes(a)
+        && (crate::picviewer::is_picture_name(&a.name) || crate::docviewer::can_preview(a))
 }
 
 #[cfg(test)]

@@ -124,6 +124,10 @@ impl Shell {
                         }
                         None => w.load(store, cx),
                     }
+                    // the person card of this window goes with it (views/sender.rs hover_place)
+                    let place = format!("w:{}", w.msg.id);
+                    cx.on_release(move |_: &mut MailWindow, _| crate::hover_card::forget(&place))
+                        .detach();
                     // the main window state changes (a saved file), this window shows it
                     if let Some(shell) = w.shell.upgrade() {
                         w._watch = Some(cx.observe(&shell, |_, _, cx| cx.notify()));

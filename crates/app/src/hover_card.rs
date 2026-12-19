@@ -69,7 +69,21 @@ thread_local! {
 }
 
 fn with<R>(place: &str, f: impl FnOnce(&mut State) -> R) -> R {
-    CARDS.with(|c| f(c.borrow_mut().entry(place.to_owned()).or_default()))
+    CARDS.with(|c| {
+        let mut cards = c.borrow_mut();
+        // no new String at each mouse move, only the first time for a place
+        if let Some(st) = cards.get_mut(place) {
+            return f(st);
+        }
+        f(cards.entry(place.to_owned()).or_default())
+    })
+}
+
+/// A mail window closed: its card state goes, else one stays behind per window
+pub(crate) fn forget(place: &str) {
+    CARDS.with(|c| {
+        c.borrow_mut().remove(place);
+    });
 }
 
 /// What a timer does when it fires. Pure, so the rules are tested.

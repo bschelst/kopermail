@@ -35,6 +35,8 @@ pub(crate) struct Line {
     account: String,
     text: String,
     problem: bool,
+    /// the raw error behind a plain line, only in the list
+    detail: Option<String>,
 }
 
 #[derive(Default)]
@@ -43,6 +45,14 @@ pub(crate) struct StatusLog {
     /// what was last taken from the notice and the sync, to see a new one
     last_notice: Option<String>,
     last_sync: Option<String>,
+    /// the session error that was last logged, so it goes only once in the log
+    last_session: Option<String>,
+    /// the details for the next notice, see `detail`
+    detail_next: Option<String>,
+    /// a problem stays in the bar until the user closes it, a info line goes after SHOW_FOR
+    sticky: Option<String>,
+    /// the account of that problem: a good sync of a other account leaves it
+    sticky_account: String,
     pub(crate) open: bool,
     /// when the latest line came and in which module, the bar shows it only a short
     /// while and not in an other module
@@ -53,8 +63,24 @@ pub(crate) struct StatusLog {
 }
 
 impl StatusLog {
-    fn push(&mut self, account: String, text: String, problem: bool) {
+    /// The raw error that belongs with the notice set right after this. The bar shows the
+    /// plain notice, the list shows this under it. Call it before setting the notice.
+    pub(crate) fn detail(&mut self, detail: impl Into<String>) {
+        self.detail_next = Some(detail.into());
+    }
+
+    fn push(&mut self, account: String, text: String, problem: bool, detail: Option<String>) {
         let text = readable(&text);
+        if problem {
+            self.sticky = Some(text.clone());
+            self.sticky_account = account.clone();
+        } else if text.starts_with("Synced")
+            && self.sticky_account == account
+            && self.sticky.as_deref().is_some_and(|s| s.starts_with("Sync failed"))
+        {
+            // the sync works again, its old error does not need to hang there
+            self.sticky = None;
+        }
         if self.lines.back().is_some_and(|l| l.text == text) {
             return;
         }
@@ -66,6 +92,7 @@ impl StatusLog {
             account,
             text,
             problem,
+            detail: detail.map(|d| readable(&d)).filter(|d| !d.trim().is_empty()),
         });
     }
 }
@@ -120,6 +147,8 @@ impl Shell {
         let view = self.view;
         let log = &mut self.status_log;
         let before = log.lines.back().map(|l| (l.at, l.text.clone()));
+        // taken every frame, a detail without a new notice may not stick to a later one
+        let detail = log.detail_next.take();
         if self.notice != log.last_notice {
             log.last_notice = self.notice.clone();
             if let Some(n) = &self.notice {
@@ -129,7 +158,7 @@ impl Shell {
                 // Only on debug: a notice can carry a subject or a file name, those
                 // stay out of the normal log. The file log masks addresses by itself
                 tracing::debug!(problem, "shown to the user: {n}");
-                log.push(account.clone(), n.clone(), problem);
+                log.push(account.clone(), n.clone(), problem, detail);
             }
         }
         let sync = sync_line(&self.sync);
@@ -137,8 +166,21 @@ impl Shell {
         if text != log.last_sync {
             log.last_sync = text;
             if let Some((t, problem)) = sync {
-                log.push(account, t, problem);
+                log.push(account, t, problem, None);
             }
+        }
+        // the status bar shows a stopped session only in plain words, the why goes
+        // in the log here, once per error
+        let session_error = match &self.session {
+            outlook_core::SessionState::Failed(e) => Some(e.clone()),
+            _ => None,
+        };
+        if session_error != log.last_session {
+            if let Some(e) = &session_error {
+                tracing::warn!("session stopped: {}", crate::actions::log_safe(e));
+                tracing::debug!("session stopped: {e}");
+            }
+            log.last_session = session_error;
         }
         let fresh = log.lines.back().map(|l| (l.at, l.text.clone())) != before;
         if fresh {
@@ -156,27 +198,54 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Vec<gpui::AnyElement> {
         let mut out = Vec::new();
-        let latest = self.status_log.lines.back();
-        let (text, color) = if self.sync == SyncStatus::Running {
-            ("Syncing...".to_owned(), p.muted)
-        } else {
-            let log = &self.status_log;
-            let now = std::time::Instant::now();
-            match latest {
-                Some(l) if still_shown(log.shown_at, now, log.shown_view, self.view) => {
-                    (l.text.clone(), if l.problem { p.danger } else { p.muted })
-                }
-                _ => (String::new(), p.muted),
-            }
+        let log = &self.status_log;
+        let now = std::time::Instant::now();
+        // a fresh info line goes for its few seconds over a kept problem, a problem
+        // line itself only shows as long as it is not closed
+        let fresh_info = log
+            .lines
+            .back()
+            .filter(|l| !l.problem && still_shown(log.shown_at, now, log.shown_view, self.view));
+        let (text, color, closable) = match (fresh_info, &log.sticky) {
+            (Some(l), _) => (l.text.clone(), p.muted, false),
+            (None, Some(s)) => (s.clone(), p.danger, true),
+            (None, None) => (String::new(), p.muted, false),
         };
-        out.extend((!text.is_empty()).then(|| {
-            div()
-                .max_w(crate::theme::spx(640.))
-                .truncate()
-                .text_color(color)
-                .child(text)
-                .into_any_element()
-        }));
+        if self.sync == SyncStatus::Running {
+            out.push(div().text_color(p.muted).child("Syncing...").into_any_element());
+        }
+        if !text.is_empty() {
+            out.push(
+                div()
+                    .id("status-latest")
+                    .max_w(crate::theme::spx(640.))
+                    .truncate()
+                    .text_color(color)
+                    // a click opens the list, the details of a error are there
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.status_log.open = true;
+                        this.status_log.accounts_open = false;
+                        cx.notify();
+                    }))
+                    .child(text)
+                    .into_any_element(),
+            );
+        }
+        if closable {
+            out.push(
+                Button::new("status-dismiss")
+                    .icon(IconName::Close)
+                    .xsmall()
+                    .ghost()
+                    .tooltip("Dismiss")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.status_log.sticky = None;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
         if !self.status_log.lines.is_empty() {
             let open = self.status_log.open;
             out.push(
@@ -244,11 +313,18 @@ impl Shell {
                             .child(l.account.clone()),
                     )
                     .child(
-                        div()
+                        v_flex()
                             .flex_1()
                             .min_w_0()
-                            .text_color(if l.problem { p.danger } else { p.text })
-                            .child(l.text.clone()),
+                            .child(
+                                div()
+                                    .text_color(if l.problem { p.danger } else { p.text })
+                                    .child(l.text.clone()),
+                            )
+                            // the technical reason, small under the plain line
+                            .children(l.detail.clone().map(|d| {
+                                div().text_xs().text_color(p.muted).child(d)
+                            })),
                     ),
             );
         }
@@ -332,15 +408,15 @@ mod tests {
     #[test]
     fn the_list_keeps_new_lines_once_and_drops_the_oldest() {
         let mut log = StatusLog::default();
-        log.push("A".into(), "Synced: 3 folders".into(), false);
-        log.push("A".into(), "Synced: 3 folders".into(), false);
+        log.push("A".into(), "Synced: 3 folders".into(), false, None);
+        log.push("A".into(), "Synced: 3 folders".into(), false, None);
         assert_eq!(
             log.lines.len(),
             1,
             "the same line twice in a row is kept once"
         );
         for i in 0..MAX_LINES + 5 {
-            log.push("A".into(), format!("line {i}"), false);
+            log.push("A".into(), format!("line {i}"), false, None);
         }
         assert_eq!(log.lines.len(), MAX_LINES);
         assert_eq!(log.lines.back().map(|l| l.text.as_str()), Some("line 54"));
@@ -355,6 +431,21 @@ mod tests {
             sync_line(&SyncStatus::Failed("x".into())).map(|s| s.1),
             Some(true)
         );
+    }
+
+    #[test]
+    fn a_problem_stays_until_closed_and_a_good_sync_clears_its_error() {
+        let mut log = StatusLog::default();
+        log.push("A".into(), "Moving the folder did not work".into(), true, Some("http 500".into()));
+        assert_eq!(log.sticky.as_deref(), Some("Moving the folder did not work"));
+        assert_eq!(log.lines.back().and_then(|l| l.detail.as_deref()), Some("http 500"));
+        log.push("A".into(), "Sent".into(), false, None);
+        assert!(log.sticky.is_some(), "a info line does not take the problem away");
+        log.push("A".into(), "Sync failed: timeout".into(), true, None);
+        log.push("B".into(), "Synced: 1 folder".into(), false, None);
+        assert!(log.sticky.is_some(), "a other account its sync leaves the error of A");
+        log.push("A".into(), "Synced: 3 folders".into(), false, None);
+        assert!(log.sticky.is_none());
     }
 
     #[test]

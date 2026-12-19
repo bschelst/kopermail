@@ -52,7 +52,10 @@ impl Shell {
             return;
         }
         let Some(handle) = handle else {
-            self.notice = Some(format!("{what}: sign in first, the change is only local"));
+            // these calls are not queued (only mail changes go trough pending.rs), so
+            // nothing of this reaches the server later
+            self.notice = Some(format!("{what} is not done on the server, sign in first"));
+            cx.notify();
             return;
         };
         self.server_via(handle, what, make, then, cx);
@@ -120,11 +123,17 @@ impl Shell {
                         let full = format!("{e:#}");
                         tracing::warn!("{what} failed: {}", log_safe(&full));
                         tracing::debug!("{what} failed: {full}");
-                        shell.notice = Some(format!("{what} failed: {e:#}"));
-                        fail(shell, format!("{e:#}"));
+                        // plain words in the bar, the server text under it in the list
+                        shell.status_log.detail(full.clone());
+                        shell.notice = Some(format!("{what} did not work. Click here for details"));
+                        fail(shell, full);
                     }
                     Err(e) => {
-                        shell.notice = Some(format!("{what} crashed: {e}"));
+                        tracing::error!("{what} crashed: {e}");
+                        shell.status_log.detail(e.to_string());
+                        shell.notice = Some(format!(
+                            "{what} stopped on an error in the app. Click here for details"
+                        ));
                         fail(shell, e.to_string());
                     }
                 }
@@ -137,10 +146,19 @@ impl Shell {
     pub(crate) fn with_store(&mut self, f: impl FnOnce(&mut store::Store) -> store::Result<()>) {
         let result = match self.store.lock() {
             Ok(mut s) => f(&mut s),
-            Err(_) => return,
+            Err(_) => {
+                // a other thread panicked with the lock, the change is not made
+                tracing::error!("the cache lock is poisoned, a change was not saved");
+                self.notice =
+                    Some("Could not save the change in the local cache. Restart the app".into());
+                return;
+            }
         };
         if let Err(e) = result {
-            self.notice = Some(format!("Cache: {e}"));
+            tracing::warn!("cache: {e}");
+            self.status_log.detail(e.to_string());
+            self.notice =
+                Some("Could not save the change in the local cache. Click here for details".into());
         }
     }
 

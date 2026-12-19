@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! AI in the mail window: make the text better, shorter, more formal, translate it or
-//! write it out from bullet points. It uses the assistant chosen in Settings > Agents,
+//! write it out from bullet points. It uses the assistant chosen in Settings > AI assistants,
 //! and only after "Allow for this session" (the same yes as the panel next to a mail).
 
 use gpui::{
@@ -136,7 +136,7 @@ impl ComposeView {
         cx.notify();
     }
 
-    /// the AI switch in Settings > Agents, off: no AI in the compose window at all
+    /// the AI switch in Settings > AI assistants, off: no AI in the compose window at all
     pub(super) fn ai_on(&self, cx: &gpui::App) -> bool {
         self.shell
             .upgrade()
@@ -161,7 +161,7 @@ impl ComposeView {
         cx.notify();
     }
 
-    /// Translate with the languages of Settings > Agents, flags and all.
+    /// Translate with the languages of Settings > AI assistants, flags and all.
     fn translate_button(&self, busy: bool, cx: &mut Context<Self>) -> impl gpui::IntoElement + use<> {
         use gpui_kit::component::menu::DropdownMenu as _;
         let this = cx.entity().downgrade();
@@ -637,7 +637,7 @@ impl ComposeView {
                     div()
                         .text_sm()
                         .text_color(p.muted)
-                        .child("Pick an assistant first in Settings > Agents."),
+                        .child("Pick an assistant first in Settings > AI assistants."),
                 )
             }
             Some((prof, false)) => {

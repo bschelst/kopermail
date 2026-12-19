@@ -10,6 +10,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{Div, FontWeight, ParentElement as _, SharedString, Styled as _, div};
 use gpui_kit::component::h_flex;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::assets::IconName;
 
 use crate::theme::Palette;
 
@@ -144,17 +145,22 @@ pub(crate) fn status_link(link: &str, p: &Palette) -> Div {
 }
 
 /// "Copy link" (the real target) and "Copy protected link" for the right click on a
-/// link; nothing when no link is under the mouse.
-pub(crate) fn link_items(menu: PopupMenu, link: Option<String>) -> PopupMenu {
+/// link; nothing when no link is under the mouse. `copy_does_it`: the plain Copy below
+/// takes the link already (no selection), then a second item for the same is only noise
+pub(crate) fn link_items(menu: PopupMenu, link: Option<String>, copy_does_it: bool) -> PopupMenu {
     let Some(link) = link else {
         return menu;
     };
     let (real, wrapped) = unwrap(&link);
-    let menu = menu.item(PopupMenuItem::new("Copy link").on_click(move |_, _, cx| {
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(real.clone()))
-    }));
+    let menu = if copy_does_it {
+        menu
+    } else {
+        menu.item(PopupMenuItem::new("Copy link").icon(IconName::Link).on_click(move |_, _, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(real.clone()))
+        }))
+    };
     let menu = if wrapped {
-        menu.item(PopupMenuItem::new("Copy protected link").on_click(move |_, _, cx| {
+        menu.item(PopupMenuItem::new("Copy protected link").icon(IconName::Link).on_click(move |_, _, cx| {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.clone()))
         }))
     } else {

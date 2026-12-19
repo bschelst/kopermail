@@ -117,8 +117,8 @@ impl ComposeView {
 
     fn open_bytes(&mut self, name: String, content_type: String, bytes: Vec<u8>, window: &mut Window, cx: &mut Context<Self>) {
         // said here and not in the main window, that one can be behind this one
-        if crate::mail_ops::is_risky_file(&name) {
-            self.error = Some(format!("{name} can run code, it is not opened from here"));
+        if let Some(msg) = mail::attachments::risky_notice(&name) {
+            self.error = Some(msg);
             cx.notify();
             return;
         }

@@ -215,7 +215,7 @@ pub(super) fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
                 ..::settings::Privacy::default()
             };
         }
-        // Settings > Agents, with the AI switch on or off
+        // Settings > AI assistants, with the AI switch on or off
         "agents" | "agents-off" => {
             s.settings.agents.enabled = open == "agents";
             crate::demo_more::run(s, &open, cx);

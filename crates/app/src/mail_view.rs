@@ -55,6 +55,36 @@ const AHEAD: usize = 3;
 pub use crate::render_pool::SharedRenderer;
 use crate::render_pool::IDLE_CHECK;
 
+/// The newest mail the reader asked to draw. One browser draws one mail at a time, so
+/// with the arrow key held down the draws waited in a row and each one was made in
+/// full and thrown away; now a draw that gets its turn after a newer ask is skipped
+static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// one reader draw at a time, so a waiting one can see it is old before it starts
+fn draw_gate() -> &'static tokio::sync::Mutex<()> {
+    static GATE: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    GATE.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+/// A draw that was not made, a newer mail was asked meanwhile. No error for the user
+#[derive(Debug)]
+struct Skipped;
+
+impl std::fmt::Display for Skipped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a newer mail was asked")
+    }
+}
+
+impl std::error::Error for Skipped {}
+
+/// Wait for the turn of draw `turn`, None when a newer mail was asked by then. The
+/// guard keeps the turn till the draw is done
+async fn turn_of(turn: u64) -> Option<tokio::sync::MutexGuard<'static, ()>> {
+    let guard = draw_gate().lock().await;
+    (ASKED.load(std::sync::atomic::Ordering::SeqCst) == turn).then_some(guard)
+}
+
 /// Mails in dark colours: only when the user wants it and the theme is dark.
 pub(crate) fn wants_dark(setting: bool, cx: &gpui::App) -> bool {
     setting && crate::theme::palette(cx).bg.l < 0.5
@@ -97,7 +127,29 @@ pub struct Drawn {
     pub side: crate::views::mail_pictures::SideLayout,
 }
 
+/// the drawn mails in the cache together, about; the count alone let 30 tall mails
+/// keep a lot of memory
+const CACHE_BYTES: usize = 96 * 1024 * 1024;
+
+/// `drawn` in the cache, the oldest out when there are too many or they take too much
+pub(crate) fn keep_in_cache(cache: &mut Vec<Arc<Drawn>>, drawn: Arc<Drawn>) {
+    cache.retain(|d| d.key != drawn.key);
+    cache.push(drawn);
+    let mut total: usize = cache.iter().map(|d| d.bytes()).sum();
+    // the newest stays, also when it is bigger then the budget on its own
+    while cache.len() > 1 && (cache.len() > CACHE || total > CACHE_BYTES) {
+        total = total.saturating_sub(cache[0].bytes());
+        cache.remove(0);
+    }
+}
+
 impl Drawn {
+    /// about what it keeps in memory: the picture and the text pieces
+    fn bytes(&self) -> usize {
+        let text: usize = self.texts.iter().map(|t| t.text.len() + 48).sum();
+        self.image.bytes.len() + text
+    }
+
     fn new(key: (String, bool), mut d: Drawing, asked: u32, zoom: f32) -> Arc<Self> {
         // the png bytes go into the image, not kept twice (up to 30 mails in the cache)
         let png = std::mem::take(&mut d.mail.png);
@@ -360,6 +412,8 @@ impl Shell {
         self.mail_view.blocked = !allow && body.html.as_deref().is_some_and(session::wants_remote);
         self.mail_view.error = None;
         let width = width_for(self.reader_width.get());
+        // also a mail from the cache counts: a draw still waiting for a older one stops
+        let turn = ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let fits = |d: &&Arc<Drawn>| d.key == key && d.asked.abs_diff(width) <= WIDTH_SLACK;
         if let Some(hit) = self.mail_view.cache.iter().find(fits).cloned() {
             tracing::info!("mail shown at once, it was drawn already (width {width})");
@@ -386,7 +440,8 @@ impl Shell {
         let has_inline = body
             .html
             .as_deref()
-            .is_some_and(|h| h.to_ascii_lowercase().contains("cid:"));
+            // without a lower case copy of a html of some MB at each open
+            .is_some_and(|h| h.as_bytes().windows(4).any(|w| w.eq_ignore_ascii_case(b"cid:")));
         // a big mail: the top of it first (a second or so), the whole one after it
         let quick = big_mail(&body, self.settings.mail.new_drawing);
         let second = (has_inline || quick)
@@ -395,6 +450,9 @@ impl Shell {
         let era = self.mail_view.era;
         let zoom = self.mail_zoom();
         let task = self.rt.spawn(async move {
+            let Some(_turn) = turn_of(turn).await else {
+                return Err(anyhow::Error::new(Skipped));
+            };
             let t = std::time::Instant::now();
             let page = mail::format::for_render(body.html.as_deref(), &body.text, &[]);
             let out = draw_zoomed(cell, browser, page, opts, zoom, true, quick).await;
@@ -412,6 +470,10 @@ impl Shell {
         let key2 = key.clone();
         cx.spawn(async move |this, cx| {
             let outcome = task.await;
+            if matches!(&outcome, Ok(Err(e)) if e.is::<Skipped>()) {
+                tracing::debug!("mail draw skipped, a newer one was asked");
+                return;
+            }
             match &outcome {
                 Ok(Ok(d)) => tracing::debug!(
                     "mail drawn {}x{}, {} links",
@@ -430,11 +492,7 @@ impl Shell {
                 match outcome {
                     Ok(Ok(d)) => {
                         let drawn = Drawn::new(key, d, width, zoom);
-                        shell.mail_view.cache.retain(|d| d.key != drawn.key);
-                        shell.mail_view.cache.push(drawn.clone());
-                        if shell.mail_view.cache.len() > CACHE {
-                            shell.mail_view.cache.remove(0);
-                        }
+                        keep_in_cache(&mut shell.mail_view.cache, drawn.clone());
                         shell.mail_view.drawn = Some(drawn);
                         if let Some(t) = shell.mail_view.opened.take() {
                             tracing::info!(
@@ -458,6 +516,9 @@ impl Shell {
                 Err(_) => return,
             };
             let job = rt.spawn(async move {
+                let Some(_turn) = turn_of(turn).await else {
+                    return Err(anyhow::Error::new(Skipped));
+                };
                 let t = std::time::Instant::now();
                 let page = page_of(&body, handle.as_ref(), Some(&*kept_store)).await;
                 let fetched = t.elapsed().as_millis();
@@ -468,8 +529,23 @@ impl Shell {
                 );
                 out
             });
-            let Ok(Ok(d)) = job.await else {
-                return;
+            let d = match job.await {
+                Ok(Ok(d)) => d,
+                // skipped: the drawing in the cache is the one without pictures or only
+                // the top, out with it so a next open draws the whole mail
+                Ok(Err(e)) if e.is::<Skipped>() => {
+                    let _ = this.update(cx, |shell, cx| {
+                        shell.mail_view.cache.retain(|d| d.key != key2);
+                        // the same mail is still on screen (it came from the cache): draw
+                        // it whole now, else it stays without pictures
+                        if shell.mail_view.key.as_ref() == Some(&key2) && shell.mail_view.era == era {
+                            shell.render_mail(key2.1, cx);
+                            cx.notify();
+                        }
+                    });
+                    return;
+                }
+                _ => return,
             };
             let _ = this.update(cx, |shell, cx| {
                 // tracker protection changed meanwhile: this drawing has the old rule
@@ -477,11 +553,7 @@ impl Shell {
                     return;
                 }
                 let drawn = Drawn::new(key2.clone(), d, width, zoom);
-                shell.mail_view.cache.retain(|d| d.key != drawn.key);
-                shell.mail_view.cache.push(drawn.clone());
-                if shell.mail_view.cache.len() > CACHE {
-                    shell.mail_view.cache.remove(0);
-                }
+                keep_in_cache(&mut shell.mail_view.cache, drawn.clone());
                 // only when that mail is still the one on screen
                 if shell.mail_view.key.as_ref() == Some(&key2) {
                     shell.mail_view.drawn = Some(drawn);

@@ -109,7 +109,7 @@ impl PendingOp {
             Self::Move(Place::Junk) => "Move to Junk",
             Self::Move(Place::DeletedItems) | Self::Delete { permanent: false } => "Delete",
             Self::Move(_) => "Move",
-            Self::Delete { permanent: true } => "Delete for good",
+            Self::Delete { permanent: true } => "Delete permanently",
         }
     }
 

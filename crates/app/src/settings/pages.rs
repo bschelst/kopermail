@@ -938,7 +938,7 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Calendar & contacts", p))
+            .child(ui::heading("Calendar & contact accounts", p))
             .child(self.dav_section(p, cx))
     }
 

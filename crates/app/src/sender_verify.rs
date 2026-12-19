@@ -44,6 +44,43 @@ fn failed(result: &str) -> bool {
     matches!(result, "fail" | "softfail" | "permerror" | "temperror" | "hardfail")
 }
 
+/// What a check result means, in words: "softfail" says nothing to most people. The
+/// raw word stays behind it in brackets for who knows it
+pub(crate) fn plain_check(method: &str, result: &str) -> String {
+    let m = method.to_ascii_lowercase();
+    let r = result.to_ascii_lowercase();
+    let said = match (m.as_str(), r.as_str()) {
+        (_, "pass" | "softpass") => "OK",
+        ("spf", "fail" | "hardfail") => "the sending server is not allowed for this domain",
+        ("spf", "softfail") => "the sending server is probably not allowed for this domain",
+        ("dkim", "fail" | "hardfail" | "softfail") => "the signature does not match",
+        ("dmarc", "fail" | "hardfail" | "softfail") => "the mail does not match the rules of the domain",
+        (_, "fail" | "hardfail" | "softfail") => "failed",
+        (_, "none") => "not set up by the sender",
+        (_, "neutral") => "no answer from the domain",
+        (_, "permerror") => "the setup of the sender is broken",
+        (_, "temperror") => "could not be checked just now",
+        _ => return result.to_owned(),
+    };
+    format!("{said} ({result})")
+}
+
+/// "spf fail, dmarc fail" of the server in words, for the line under the warning.
+pub(crate) fn plain_reason(reason: &str) -> String {
+    reason
+        .split(',')
+        .filter_map(|part| {
+            let part = part.trim();
+            // a part without a result stays as the server said it
+            let Some((method, result)) = part.split_once(' ') else {
+                return (!part.is_empty()).then(|| part.to_owned());
+            };
+            Some(format!("{}: {}", method.to_ascii_uppercase(), plain_check(method, result.trim())))
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// One line of the details: label, value, and red when it is a reason for the warning.
 struct Line {
     label: &'static str,
@@ -84,7 +121,7 @@ fn lines(info: &mail::extras::SenderInfo, from: &str) -> Vec<Line> {
         out.push(Line { label: "Answers go to", value: r.to_owned(), bad });
     }
     for (label, result) in &info.auth.checks {
-        out.push(Line { label, value: result.clone(), bad: failed(result) });
+        out.push(Line { label, value: plain_check(label, result), bad: failed(result) });
     }
     if let Some(by) = &info.auth.checked_by {
         out.push(Line { label: "Checked by", value: by.clone(), bad: false });
@@ -156,8 +193,22 @@ impl Shell {
                                 .small()
                                 .tooltip("Settings > Privacy & security takes it back")
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.verify_open = None;
-                                    this.verify_sender(&mark, cx)
+                                    // for good and also for a faked mail: ask once more
+                                    let mark = mark.clone();
+                                    this.ask(
+                                        "Mark the sender as verified?",
+                                        format!(
+                                            "Mails from {mark} get no warning anymore, also a faked one. \
+                                             Settings > Privacy & security takes it back."
+                                        ),
+                                        "Mark as verified",
+                                        true,
+                                        move |this, cx| {
+                                            this.verify_open = None;
+                                            this.verify_sender(&mark, cx)
+                                        },
+                                        cx,
+                                    );
                                 })),
                         )
                         .child(
@@ -178,6 +229,18 @@ impl Shell {
 mod tests {
     use super::*;
     use outlook_core::sender_auth::details;
+
+    #[test]
+    fn check_words_are_plain() {
+        assert_eq!(plain_check("SPF", "softfail"), "the sending server is probably not allowed for this domain (softfail)");
+        assert_eq!(plain_check("DKIM", "pass"), "OK (pass)");
+        assert_eq!(plain_check("X", "weird"), "weird");
+        assert_eq!(
+            plain_reason("spf fail, dmarc fail"),
+            "SPF: the sending server is not allowed for this domain (fail); DMARC: the mail does not match the rules of the domain (fail)"
+        );
+        assert_eq!(plain_reason("spf fail, odd"), "SPF: the sending server is not allowed for this domain (fail); odd");
+    }
 
     #[test]
     fn domains_of_one_org() {

@@ -266,7 +266,7 @@ mod tests {
         let profile = with_program(AgentProfile::cursor_host(), "cursor-agent");
         assert_eq!(
             profile.command,
-            "cursor-agent -p --trust --approve-mcps {prompt}"
+            "cursor-agent -p --trust {prompt}"
         );
     }
 }
