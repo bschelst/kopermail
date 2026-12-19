@@ -880,7 +880,11 @@ async fn watch_page(
             if !on_login {
                 hidden_login_since = None;
                 person_since = None;
-                outlook_ever_token |= outlook_has_token(tokens);
+                // the cache keeps the tokens of the run before (the sign-in window), so a
+                // token alone said nothing: the hidden restart stood on the access page of
+                // the cloud app proxy for ever, without a window. Outlook must be the page too
+                outlook_ever_token |= outlook_has_token(tokens)
+                    && is_outlook_host(&host_of(&url_rx.borrow()));
                 // also on other pages: a signed out outlook.com goes to the start page
                 // of www.microsoft.com, no login page and no outlook, and before this
                 // the account stayed on "Starting" for ever
@@ -926,7 +930,9 @@ async fn watch_page(
             // microsoft signed in by itself and no login page was seen in the window.
             // a token of outlook itself, not of a side service (loki.delve came first
             // and the window went away before outlook.live.com had its token)
-            let outlook_ready = outlook_has_token(tokens);
+            // and outlook is the page, a old token of the run before is no proof
+            let outlook_ready =
+                outlook_has_token(tokens) && is_outlook_host(&host_of(&url_rx.borrow()));
             if sign_in_window && outlook_ready {
                 ready_polls += 1;
                 if ready_polls >= READY_POLLS {

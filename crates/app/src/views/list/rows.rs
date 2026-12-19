@@ -126,7 +126,9 @@ pub(super) fn message_row(
     let mut chevron = if count > 1 {
         Some(conv_chevron(i, &m.conversation_id, open, p, cx).into_any_element())
     } else {
-        look.arrow_slot.then(|| div().flex_none().w(px(16.)).into_any_element())
+        // only the wide rows keep a empty slot, there the sender is a column that has to line up.
+        // in the narrow row it was just a gap in front of the name
+        (look.wide && look.arrow_slot).then(|| div().flex_none().w(px(16.)).into_any_element())
     };
     let mut row = if look.wide {
         // From | subject and preview | date, one line
