@@ -348,10 +348,8 @@ impl Shell {
         let dot = self.dot_rgb(&addr);
         let avatar = crate::presence_dots::with_dot(avatar, dot, crate::theme::palette(cx).surface);
         self.ask_dots(&addr, cx);
-        let unverified = self
-            .invites
-            .get(&m.id)
-            .is_some_and(|x| matches!(x.sender, mail::extras::SenderCheck::Failed { .. }));
+        // the same as the warning box: a sender marked as verified gets no badge either
+        let unverified = self.sender_warned(&m.id, &m.from_address);
         let who = super::sender::Sender {
             place: "r",
             mail_id: &m.id,

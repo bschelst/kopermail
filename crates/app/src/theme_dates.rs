@@ -1,3 +1,6 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 //! Dates of the gallery themes for sorting the add-ons: when a theme came out and
 //! when it was changed last. They come from themes/dates.json, signed like the index
 //! (themes/dates.sh makes it from git, sign.sh signs it). A separate file so older

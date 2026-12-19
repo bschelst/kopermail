@@ -112,6 +112,29 @@ fn export_then_import_gives_the_same_mail() {
 }
 
 #[test]
+fn an_inline_picture_stays_inline() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("inline.pst");
+    let mime = "From: a@example.org\r\nTo: b@example.org\r\nSubject: picture\r\nMIME-Version: 1.0\r\n\
+        Content-Type: multipart/related; boundary=\"r1\"\r\n\r\n--r1\r\n\
+        Content-Type: text/html; charset=utf-8\r\n\r\n<p>see <img src=\"cid:img1@x\"></p>\r\n--r1\r\n\
+        Content-Type: image/png; name=\"dot.png\"\r\nContent-ID: <img1@x>\r\nContent-Disposition: inline; filename=\"dot.png\"\r\n\
+        Content-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--r1--\r\n";
+    let mut w = PstWriter::create(&path, "x").unwrap();
+    w.add(&ExportMail { mime: mime.as_bytes().to_vec(), read: true, flagged: false, draft: false, received: 0 }).unwrap();
+    w.finish().unwrap();
+    let folder = pstmail::folders(&path).unwrap().into_iter().find(|f| f.name == "Inbox").unwrap();
+    let (list, _) = pstmail::list_messages(&path, 0, folder.nid, &Cancel::default()).unwrap();
+    let Some(pstmail::PstId::Mail { nid, .. }) = pstmail::parse_id(&list[0].id) else { panic!() };
+    let opened = pstmail::open_mail(&path, 0, nid).unwrap();
+    let a = &opened.attachments[0];
+    assert!(a.inline, "{a:?}");
+    assert_eq!(a.content_id.as_deref(), Some("img1@x"));
+    let html = opened.body.html.unwrap_or_default();
+    assert!(html.contains("data:image/png;base64,iVBORw0KGgo="), "{html}");
+}
+
+#[test]
 fn a_stopped_export_leaves_no_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("stopped.pst");

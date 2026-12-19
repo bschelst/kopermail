@@ -1,3 +1,6 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 //! The kopermail logo in the desktop notifications (new mail, reminders, ...).
 //!
 //! A icon name from the theme ("kopermail") only works when the icon is installed,

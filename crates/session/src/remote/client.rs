@@ -24,6 +24,11 @@ use crate::tokens::Secret;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// tries when the gateway is not there yet (the vm still boots), 2 s then 4 s between
 const TRIES: u32 = 3;
+/// pause before asking again when an other sign-in window is open on the gateway.
+/// The gateway self already holds us up to 12 s before it says busy
+const BUSY_PAUSE: Duration = Duration::from_secs(3);
+/// how long we keep waiting on an other sign-in, after that the error is shown
+const BUSY_MAX: Duration = Duration::from_secs(20 * 60);
 
 /// Where the browser of a account runs when it is not on this machine.
 #[derive(Debug, Clone)]
@@ -264,9 +269,16 @@ pub async fn connect_with_retry(
 ) -> Result<(Cdp, UnboundedReceiver<CdpEvent>, RemoteBrowser)> {
     let mut wait = Duration::from_secs(2);
     let mut attempt = 1;
+    let busy_until = tokio::time::Instant::now() + BUSY_MAX;
     loop {
         match connect(target, label, headless, start).await {
             Ok(ok) => return Ok(ok),
+            // an other app has its sign-in window open, wait our turn. Does not count as a try
+            Err(e) if is_sign_in_busy(&e) && tokio::time::Instant::now() < busy_until => {
+                tracing::info!("gateway: an other sign-in window is open there, waiting for it");
+                tokio::time::sleep(BUSY_PAUSE).await;
+                continue;
+            }
             Err(e @ GatewayError::Unreachable(..)) if attempt < TRIES => {
                 tracing::warn!("gateway try {attempt} of {TRIES}: {e}");
             }
@@ -276,6 +288,11 @@ pub async fn connect_with_retry(
         wait *= 2;
         attempt += 1;
     }
+}
+
+/// The gateway said an other sign-in window is open, so this one has to wait.
+fn is_sign_in_busy(e: &GatewayError) -> bool {
+    matches!(e, GatewayError::Refused(reason) if reason == proto::SIGN_IN_BUSY)
 }
 
 #[cfg(test)]
@@ -308,5 +325,12 @@ mod tests {
     fn locked_text_reads_well() {
         assert!(GatewayError::Locked(1).to_string().ends_with("1 minute"));
         assert!(GatewayError::Locked(15).to_string().ends_with("15 minutes"));
+    }
+
+    #[test]
+    fn only_the_busy_text_means_wait() {
+        assert!(is_sign_in_busy(&GatewayError::Refused(proto::SIGN_IN_BUSY.into())));
+        assert!(!is_sign_in_busy(&GatewayError::Refused("bad label".into())));
+        assert!(!is_sign_in_busy(&GatewayError::Denied));
     }
 }

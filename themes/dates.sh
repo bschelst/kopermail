@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Makes themes/dates.json from git: released = first commit of the theme, updated =
 # last commit that touched its folder. Run it before sign.sh, after a commit of a
 # theme (an uncommitted theme has no date yet and gets today).

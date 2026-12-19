@@ -1,3 +1,6 @@
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 name: Set up the Linux build
 description: >-
   Build dependencies of Kopermail on Linux: the headers gpui needs (fonts,

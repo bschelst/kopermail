@@ -1,167 +1,151 @@
-// Taken from MailCraft (MIT), see LICENSE-MIT
-//! Finding a node or a block in the file's two B-trees (MS-PST 2.2.2.7.7).
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 
-use std::io;
-use std::rc::Rc;
+//! The node b-tree (NBT) and block b-tree (BBT) of [MS-PST] 2.2.2.7.7: 512 byte pages,
+//! looked up from the root in the header. Each step down must be one level lower, so a
+//! lookup ends after at most 9 pages whatever the file says.
 
-use super::*;
-use crate::util::{invalid, u8_at, u16_at, u32_at, u64_at};
+use super::reader::Ndb;
+use super::{BID_RESERVED, Bref, Format, MAX_BT_LEVEL, PAGE};
+use crate::crc::crc32;
+use crate::error::{Error, Result};
+use crate::le::{u8_at, u16_at, u32_at, uint_at};
 
-/// Levels a B-tree may have: each page must be one level below the page naming it, so a tree
-/// that names itself ends here.
-pub(crate) const MAX_LEVELS: u8 = 8;
+pub(crate) const PTYPE_BBT: u8 = 0x80;
+pub(crate) const PTYPE_NBT: u8 = 0x81;
 
-/// A node's entry in the node B-tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct NodeEntry {
+/// A leaf entry of the NBT ([MS-PST] 2.2.2.7.7.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NbtEntry {
     pub(crate) nid: u32,
-    pub(crate) data: u64,
-    pub(crate) sub: u64,
+    pub(crate) bid_data: u64,
+    pub(crate) bid_sub: u64,
     pub(crate) parent: u32,
 }
 
-/// A block's entry in the block B-tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct BlockEntry {
-    pub(crate) bid: u64,
-    pub(crate) ib: u64,
-    pub(crate) size: u16,
-    pub(crate) refs: u16,
+/// A leaf entry of the BBT ([MS-PST] 2.2.2.7.7.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BbtEntry {
+    pub(crate) bref: Bref,
+    pub(crate) cb: u16,
 }
 
-/// What a B-tree page says about itself (`BTPAGE`).
+/// The parsed fixed part of a BTPAGE.
 pub(crate) struct BtPage {
-    pub(crate) page: Rc<[u8]>,
+    pub(crate) bytes: std::sync::Arc<[u8]>,
     pub(crate) count: usize,
-    pub(crate) entry: usize,
+    pub(crate) size: usize,
     pub(crate) level: u8,
 }
 
-impl BtPage {
-    /// Takes in a page and checks its entries fit it. `leaf`: the size of the tree's leaf
-    /// entries.
-    pub(crate) fn parse(page: Rc<[u8]>, format: Format, leaf: usize) -> io::Result<BtPage> {
-        let top = format.bt_entries();
-        let count = usize::from(u8_at(&page, top)?);
-        let entry = usize::from(u8_at(&page, top + 2)?);
-        let level = u8_at(&page, top + 3)?;
-        let wanted = if level == 0 { leaf } else { Self::index_entry(format) };
-        // `cbEnt` may be more than the entries need (MS-PST 2.2.2.7.7.4): each is read by it.
-        if entry < wanted || count.saturating_mul(entry) > top {
-            return Err(invalid("a B-tree page is damaged"));
+/// Size of the entry area and where the cEnt.. bytes are.
+pub(crate) fn page_area(format: Format) -> usize {
+    if format.wide() { 488 } else { 496 }
+}
+
+/// Checks the page trailer (type, crc, bid) and reads the counts.
+pub(crate) fn read_page(ndb: &Ndb, bref: Bref, ptype: u8) -> Result<BtPage> {
+    let format = ndb.format();
+    let bytes = ndb.page_bytes(bref.ib)?;
+    let t = PAGE - format.trailer_size();
+    if u8_at(&bytes, t, "page")? != ptype || u8_at(&bytes, t + 1, "page")? != ptype {
+        return Err(Error::Corrupt("b-tree page of the wrong type"));
+    }
+    let (crc, bid) = if format.wide() {
+        (u32_at(&bytes, t + 4, "page")?, uint_at(&bytes, t + 8, true, "page")?)
+    } else {
+        (u32_at(&bytes, t + 8, "page")?, uint_at(&bytes, t + 4, false, "page")?)
+    };
+    if crc32(&bytes[..t]) != crc {
+        return Err(Error::Crc("b-tree page"));
+    }
+    if bid & !BID_RESERVED != bref.bid & !BID_RESERVED {
+        return Err(Error::Corrupt("b-tree page has another id"));
+    }
+    let area = page_area(format);
+    let count = usize::from(u8_at(&bytes, area, "page")?);
+    let size = usize::from(u8_at(&bytes, area + 2, "page")?);
+    let level = u8_at(&bytes, area + 3, "page")?;
+    if level > MAX_BT_LEVEL || size == 0 || count.checked_mul(size).is_none_or(|n| n > area) {
+        return Err(Error::Corrupt("b-tree page counts"));
+    }
+    Ok(BtPage { bytes, count, size, level })
+}
+
+fn entry(page: &BtPage, i: usize) -> &[u8] {
+    // count * size <= area was checked
+    &page.bytes[i * page.size..(i + 1) * page.size]
+}
+
+/// The leaf entry bytes for `key`, walking down from `root`.
+fn lookup<'a>(ndb: &Ndb, root: Bref, ptype: u8, key: u64, min_leaf: usize, out: &'a mut Option<BtPage>) -> Result<Option<&'a [u8]>> {
+    let wide = ndb.format().wide();
+    let w = ndb.format().id_size();
+    let mut bref = root;
+    let mut want_level: Option<u8> = None;
+    loop {
+        let page = read_page(ndb, bref, ptype)?;
+        if want_level.is_some_and(|l| l != page.level) {
+            return Err(Error::Corrupt("b-tree levels do not go down by one"));
         }
-        Ok(BtPage { page, count, entry, level })
-    }
-
-    /// The size of an entry naming a page one level down (`BTENTRY`).
-    pub(crate) fn index_entry(format: Format) -> usize {
-        format.id_size() + format.id_size() * 2
-    }
-
-    /// The first field of entry `i`: its key.
-    pub(crate) fn key(&self, i: usize, format: Format) -> io::Result<u64> {
-        let at = i.checked_mul(self.entry).ok_or_else(crate::util::short)?;
-        id_at(&self.page, at, format)
-    }
-
-    /// The last entry whose key is at most `key`.
-    fn floor(&self, key: u64, format: Format) -> io::Result<Option<usize>> {
-        let (mut low, mut high) = (0, self.count);
-        while low < high {
-            let mid = low + (high - low) / 2;
-            if self.key(mid, format)? <= key {
-                low = mid + 1;
-            } else {
-                high = mid;
+        if page.level == 0 {
+            if page.size < min_leaf {
+                return Err(Error::Corrupt("b-tree leaf entry too small"));
             }
+            let hit = (0..page.count).find(|i| uint_at(entry(&page, *i), 0, wide, "entry").ok() == Some(key));
+            return Ok(match hit {
+                Some(i) => {
+                    let p = out.insert(page);
+                    Some(entry(p, i))
+                }
+                None => None,
+            });
         }
-        Ok(low.checked_sub(1))
-    }
-
-    /// The page entry `i` names (only for pages above the leaves).
-    pub(crate) fn child(&self, i: usize, format: Format) -> io::Result<Bref> {
-        let at = i.checked_mul(self.entry).ok_or_else(crate::util::short)? + format.id_size();
-        Ok(Bref { bid: id_at(&self.page, at, format)?, ib: id_at(&self.page, at + format.id_size(), format)? })
-    }
-}
-
-pub(crate) fn id_at(b: &[u8], at: usize, format: Format) -> io::Result<u64> {
-    if format.wide() { u64_at(b, at) } else { u32_at(b, at).map(u64::from) }
-}
-
-pub(crate) fn node_entry_size(format: Format) -> usize {
-    if format.wide() { 32 } else { 16 }
-}
-
-pub(crate) fn block_entry_size(format: Format) -> usize {
-    if format.wide() { 24 } else { 12 }
-}
-
-/// Node entry `i` of a leaf page.
-pub(crate) fn node_entry(p: &BtPage, i: usize, format: Format) -> io::Result<NodeEntry> {
-    let at = i.checked_mul(p.entry).ok_or_else(crate::util::short)?;
-    let w = format.id_size();
-    #[allow(clippy::cast_possible_truncation)] // a node's ID is its key's low 32 bits
-    let nid = id_at(&p.page, at, format)? as u32;
-    Ok(NodeEntry { nid, data: id_at(&p.page, at + w, format)?, sub: id_at(&p.page, at + 2 * w, format)?, parent: u32_at(&p.page, at + 3 * w)? })
-}
-
-/// Block entry `i` of a leaf page.
-pub(crate) fn block_entry(p: &BtPage, i: usize, format: Format) -> io::Result<BlockEntry> {
-    let at = i.checked_mul(p.entry).ok_or_else(crate::util::short)?;
-    let w = format.id_size();
-    Ok(BlockEntry {
-        bid: id_at(&p.page, at, format)?,
-        ib: id_at(&p.page, at + w, format)?,
-        size: u16_at(&p.page, at + 2 * w)?,
-        refs: u16_at(&p.page, at + 2 * w + 2)?,
-    })
-}
-
-impl PstFile {
-    /// The leaf page `key` falls in, and where in it.
-    fn descend(&self, root: Bref, ptype: u8, leaf: usize, key: u64) -> io::Result<Option<(BtPage, usize)>> {
-        let format = self.header.format;
-        let mut at = root;
-        let mut above: Option<u8> = None;
-        loop {
-            let p = BtPage::parse(self.page(at.ib, ptype, at.bid)?, format, leaf)?;
-            if p.level >= MAX_LEVELS || above.is_some_and(|l| p.level + 1 != l) {
-                return Err(invalid("a B-tree doesn't go down level by level"));
-            }
-            let Some(i) = p.floor(key, format)? else { return Ok(None) };
-            if p.level == 0 {
-                return Ok(Some((p, i)));
-            }
-            above = Some(p.level);
-            at = p.child(i, format)?;
+        if page.size < 3 * w {
+            return Err(Error::Corrupt("b-tree entry too small"));
         }
+        // the last child whose key is not above the one we look for
+        let mut next = None;
+        for i in 0..page.count {
+            let e = entry(&page, i);
+            if uint_at(e, 0, wide, "entry")? > key {
+                break;
+            }
+            next = Some(Bref { bid: uint_at(e, w, wide, "entry")?, ib: uint_at(e, 2 * w, wide, "entry")? });
+        }
+        let Some(child) = next else { return Ok(None) };
+        want_level = Some(page.level - 1);
+        bref = child;
+    }
+}
+
+impl Ndb {
+    /// The NBT entry of a top level node.
+    pub(crate) fn node(&self, nid: u32) -> Result<NbtEntry> {
+        let wide = self.format().wide();
+        let w = self.format().id_size();
+        let mut keep = None;
+        let min = if wide { 28 } else { 16 };
+        let e = lookup(self, self.header.root.nbt, PTYPE_NBT, u64::from(nid), min, &mut keep)?.ok_or(Error::NotFound("node"))?;
+        Ok(NbtEntry {
+            nid,
+            bid_data: uint_at(e, w, wide, "nbt entry")?,
+            bid_sub: uint_at(e, 2 * w, wide, "nbt entry")?,
+            parent: u32_at(e, 3 * w, "nbt entry")?,
+        })
     }
 
-    /// The node `nid`.
-    pub(crate) fn node(&self, nid: u32) -> io::Result<NodeEntry> {
-        let format = self.header.format;
-        let found = self.descend(self.header.root.nbt, PT_NBT, node_entry_size(format), u64::from(nid))?;
-        if let Some((p, i)) = found {
-            let e = node_entry(&p, i, format)?;
-            if e.nid == nid {
-                return Ok(e);
-            }
-        }
-        Err(io::Error::new(io::ErrorKind::NotFound, format!("no node {nid:#x}")))
-    }
-
-    /// The block `bid` (its lowest bit is ignored: MS-PST 2.2.2.2).
-    pub(crate) fn block_entry(&self, bid: u64) -> io::Result<BlockEntry> {
-        let format = self.header.format;
-        let key = bid & !1;
-        let found = self.descend(self.header.root.bbt, PT_BBT, block_entry_size(format), key)?;
-        if let Some((p, i)) = found {
-            let e = block_entry(&p, i, format)?;
-            if e.bid & !1 == key {
-                return Ok(e);
-            }
-        }
-        Err(io::Error::new(io::ErrorKind::NotFound, format!("no block {bid:#x}")))
+    /// The BBT entry of a block; the reserved bit of the id is ignored.
+    pub(crate) fn block_entry(&self, bid: u64) -> Result<BbtEntry> {
+        let wide = self.format().wide();
+        let w = self.format().id_size();
+        let key = bid & !BID_RESERVED;
+        let mut keep = None;
+        let e = lookup(self, self.header.root.bbt, PTYPE_BBT, key, 2 * w + 4, &mut keep)?.ok_or(Error::NotFound("block"))?;
+        Ok(BbtEntry {
+            bref: Bref { bid: uint_at(e, 0, wide, "bbt entry")?, ib: uint_at(e, w, wide, "bbt entry")? },
+            cb: u16_at(e, 2 * w, "bbt entry")?,
+        })
     }
 }

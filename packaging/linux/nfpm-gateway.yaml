@@ -1,3 +1,6 @@
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # .deb, .rpm and Arch packages of kopermail-gateway (nfpm: https://nfpm.goreleaser.com). Run by
 # package-gateway.sh, it stages the files, puts their path in ${STAGE} and the glibc floor of the
 # binary in ${GLIBC_MIN}, and exports VERSION, NFPM_ARCH and KOPERMAIL_MAINTAINER.

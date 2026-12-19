@@ -1,3 +1,6 @@
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # every day the finished runs older than one day go, so the actions list only shows the last day.
 # Releases and their files stay, only the run and its log are removed. A running build is never touched.
 name: Cleanup

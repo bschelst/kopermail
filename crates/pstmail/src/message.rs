@@ -5,21 +5,22 @@
 //! One mail of a .pst: its parts (people, bodies, attachments) as plain values, for the
 //! reader and for the mime of a copy.
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::rc::Rc;
 
 use anyhow::{Context, Result, bail};
 use base64::Engine as _;
 use outlook_core::MessageBody;
-use pst::{Attachment, AttachmentData, Message, PstStore, Row};
+use pst::{Attachment, AttachmentData, Message, Pst, Row};
 
 use crate::props::*;
 use crate::read::open_store;
 
-/// attached mails in attached mails, at most this deep
-const MAX_NESTED: usize = 8;
-/// attachments of one mail read at most
+/// attached mails in attached mails, at most this deep (files with 64 levels exist)
+const MAX_NESTED: usize = 100;
+/// attachments of one mail read at most, and of a mail with all its attached mails
 const MAX_ATTACHMENTS: usize = 500;
+const MAX_ALL_ATTACHMENTS: usize = 5000;
 /// all attachment bytes of one mail together, for a mime copy
 const MAX_MAIL_BYTES: usize = 256 * 1024 * 1024;
 /// inline pictures put in the html as data urls: one, and all of one mail
@@ -81,10 +82,11 @@ pub(crate) struct MailParts {
     pub(crate) attachments: Vec<AttPart>,
 }
 
+/// PidTagHtml is bytes in PidTagInternetCodepage, or else in the code page of the mail.
 fn decode_html(bytes: &[u8], codepage: Option<i32>) -> String {
-    match codepage {
-        Some(65001) | None => String::from_utf8_lossy(bytes).into_owned(),
-        Some(_) => ansi(bytes),
+    match codepage.and_then(|c| u32::try_from(c).ok()) {
+        Some(c) if pst::codepage_encoding(c).is_some() => pst::decode_string8(bytes, c),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
     }
 }
 
@@ -95,14 +97,14 @@ fn person_of(cols: &Cols<'_>, row: &Row) -> Person {
 }
 
 fn bodies(p: &pst::Properties) -> (String, Option<String>) {
-    let codepage = int_of(p.get(INTERNET_CODEPAGE));
+    let codepage = int_of(p.get(INTERNET_CODEPAGE)).or_else(|| int_of(p.get(MESSAGE_CODEPAGE)));
     let mut html = match p.get(HTML) {
-        Some(pst::PropertyValue::Binary(b)) => Some(decode_html(b.buffer(), codepage)),
-        v @ Some(_) => Some(text_of(v)),
+        Some(pst::PropertyValue::Binary(b)) => Some(decode_html(b, codepage)),
+        v @ Some(_) => Some(text_in(v, codepage_of(p))),
         None => None,
     }
     .filter(|h| !h.trim().is_empty());
-    let mut text = text(p, BODY);
+    let mut text = text_in(p.get(BODY), codepage_of(p));
     if html.is_none()
         && text.trim().is_empty()
         && let Some(rtf) = binary_of(p.get(RTF_COMPRESSED))
@@ -121,11 +123,93 @@ fn bodies(p: &pst::Properties) -> (String, Option<String>) {
     (text, html)
 }
 
-pub(crate) fn parts_of(m: &Rc<Message>, depth: usize, load: &dyn Fn(&AttPart) -> bool) -> Result<MailParts> {
-    if depth > MAX_NESTED {
+/// What one walk over a mail and its attached mails may still do. Shared by every
+/// level, so a mail that attaches itself (or 500 x 500 x ...) stops early.
+pub(crate) struct Walk<'a> {
+    load: &'a dyn Fn(&AttPart) -> bool,
+    attachments: usize,
+    bytes: usize,
+    /// attachment and body bytes of the whole walk at most
+    max_bytes: usize,
+    /// the mails we are in now, from the top down
+    path: Vec<(u64, u64)>,
+}
+
+impl<'a> Walk<'a> {
+    pub(crate) fn new(load: &'a dyn Fn(&AttPart) -> bool) -> Walk<'a> {
+        Walk { load, attachments: 0, bytes: 0, max_bytes: MAX_MAIL_BYTES, path: Vec::new() }
+    }
+}
+
+pub(crate) fn parts_of(m: &Message, walk: &mut Walk<'_>) -> Result<MailParts> {
+    if walk.path.len() > MAX_NESTED {
         bail!("attached mails nested too deep");
     }
-    let p = m.properties();
+    if walk.path.contains(&m.data_id()) {
+        bail!("a mail that is attached in itself");
+    }
+    walk.path.push(m.data_id());
+    let out = parts_inner(m, walk);
+    walk.path.pop();
+    out
+}
+
+fn parts_inner(m: &Message, walk: &mut Walk<'_>) -> Result<MailParts> {
+    let mut out = head_of(m.properties());
+    // the bodies of attached mails count with the attachments
+    walk.bytes = walk.bytes.saturating_add(out.text.len() + out.html.as_ref().map_or(0, String::len));
+    if walk.path.len() > 1 && walk.bytes > walk.max_bytes {
+        bail!("attached mails together too big");
+    }
+    if let Some(t) = m.recipient_table().context("the people of this mail can not be read")? {
+        let cols = Cols::in_codepage(&t, codepage_of(m.properties()));
+        for row in t.rows().iter().take(2000) {
+            let who = person_of(&cols, row);
+            match cols.int(row, RECIPIENT_TYPE) {
+                Some(2) => out.cc.push(who),
+                Some(3) => out.bcc.push(who),
+                _ => out.to.push(who),
+            }
+        }
+    }
+    let ids: Vec<u32> = match m.attachment_table() {
+        Ok(Some(t)) => t.rows().iter().map(Row::id).collect(),
+        Ok(None) => Vec::new(),
+        Err(e) => {
+            tracing::debug!("pst: attachment table not readable: {e}");
+            Vec::new()
+        }
+    };
+    for nid in ids.into_iter().take(MAX_ATTACHMENTS) {
+        walk.attachments += 1;
+        if walk.attachments > MAX_ALL_ATTACHMENTS {
+            tracing::warn!("pst: too many attachments in one mail, the rest is left out");
+            break;
+        }
+        let a = match m.attachment(nid) {
+            Ok(a) => a,
+            Err(e) => {
+                tracing::debug!("pst: attachment {nid:#x} not readable: {e}");
+                continue;
+            }
+        };
+        let mut part = att_part(&a, nid, walk);
+        if let AttData::Bytes(b) = &part.data {
+            walk.bytes = walk.bytes.saturating_add(b.len());
+            if walk.bytes > walk.max_bytes {
+                tracing::warn!("pst: attachments of one mail over the limit, {} left out", part.name);
+                part.data = AttData::Nothing;
+            }
+        }
+        out.attachments.push(part);
+    }
+    Ok(out)
+}
+
+/// Subject, people, dates and bodies out of the properties of a mail.
+fn head_of(p: &pst::Properties) -> MailParts {
+    let cp = codepage_of(p);
+    let text_of = |v| text_in(v, cp);
     let (text, html) = bodies(p);
     let flags = int_of(p.get(MESSAGE_FLAGS)).unwrap_or(MSGFLAG_READ);
     let smtp = text_of(p.get(SENDER_SMTP)).to_owned();
@@ -139,8 +223,8 @@ pub(crate) fn parts_of(m: &Rc<Message>, depth: usize, load: &dyn Fn(&AttPart) ->
     if name.is_empty() {
         name = text_of(p.get(SENDER_NAME));
     }
-    let mut out = MailParts {
-        subject: text_of(p.get(SUBJECT)),
+    MailParts {
+        subject: pst::display_subject(&text_of(p.get(SUBJECT))).to_owned(),
         from: Person { name, addr: if addr.contains('@') { addr } else { String::new() } },
         date: time_of(p.get(CLIENT_SUBMIT_TIME)).or_else(|| time_of(p.get(DELIVERY_TIME))).unwrap_or(0),
         message_id: text_of(p.get(INTERNET_MESSAGE_ID)),
@@ -153,42 +237,12 @@ pub(crate) fn parts_of(m: &Rc<Message>, depth: usize, load: &dyn Fn(&AttPart) ->
         flagged: int_of(p.get(FLAG_STATUS)) == Some(FLAGGED),
         high: int_of(p.get(IMPORTANCE)) == Some(2),
         ..MailParts::default()
-    };
-    if let Some(t) = m.recipient_table() {
-        let cols = Cols::new(t);
-        for row in t.rows_matrix().take(2000) {
-            let who = person_of(&cols, row);
-            match cols.int(row, RECIPIENT_TYPE) {
-                Some(2) => out.cc.push(who),
-                Some(3) => out.bcc.push(who),
-                _ => out.to.push(who),
-            }
-        }
     }
-    let ids: Vec<u32> = m.attachment_table().map(|t| t.rows_matrix().map(Row::id).collect()).unwrap_or_default();
-    let mut held = 0usize;
-    for nid in ids.into_iter().take(MAX_ATTACHMENTS) {
-        let a = match Attachment::read(m.clone(), nid) {
-            Ok(a) => a,
-            Err(e) => {
-                tracing::debug!("pst: attachment {nid:#x} not readable: {e}");
-                continue;
-            }
-        };
-        let mut part = att_part(&a, nid, depth, load)?;
-        if let AttData::Bytes(b) = &part.data {
-            held = held.saturating_add(b.len());
-            if held > MAX_MAIL_BYTES {
-                tracing::warn!("pst: attachments of one mail over the limit, {} left out", part.name);
-                part.data = AttData::Nothing;
-            }
-        }
-        out.attachments.push(part);
-    }
-    Ok(out)
 }
 
-fn att_part(a: &Attachment, nid: u32, depth: usize, load: &dyn Fn(&AttPart) -> bool) -> Result<AttPart> {
+/// One attachment; what can not be read of it is logged and left out, the mail
+/// around it still reads.
+fn att_part(a: &Attachment, nid: u32, walk: &mut Walk<'_>) -> AttPart {
     let p = a.properties();
     let mut name = text_of(p.get(ATTACH_LONG_FILENAME));
     for id in [ATTACH_FILENAME, DISPLAY_NAME] {
@@ -208,30 +262,43 @@ fn att_part(a: &Attachment, nid: u32, depth: usize, load: &dyn Fn(&AttPart) -> b
         size: 0,
         data: AttData::Nothing,
     };
-    match a.data() {
-        Some(AttachmentData::Binary(b)) => {
-            part.size = b.buffer().len() as u64;
-            if load(&part) {
-                part.data = AttData::Bytes(b.buffer().to_vec());
-            }
-        }
-        Some(AttachmentData::Message(m)) => {
-            let inner = parts_of(m, depth + 1, load)?;
-            if part.name.is_empty() {
-                part.name = inner.subject.clone();
-            }
-            part.mime = "message/rfc822".into();
-            part.data = AttData::Mail(Box::new(inner));
-        }
-        None => {}
+    let embedded = a.properties().get(ATTACH_METHOD).and_then(pst::PropertyValue::as_i32) == Some(ATTACH_EMBEDDED);
+    part.size = a.data_size().unwrap_or(0);
+    if !embedded && !(walk.load)(&part) {
+        return named(part, nid);
     }
+    match a.data() {
+        Ok(AttachmentData::Binary(b)) => {
+            part.size = b.len() as u64;
+            part.data = AttData::Bytes(b);
+        }
+        Ok(AttachmentData::Message(m)) => {
+            part.mime = "message/rfc822".into();
+            match parts_of(&m, walk) {
+                Ok(inner) => {
+                    if part.name.is_empty() {
+                        part.name = inner.subject.clone();
+                    }
+                    part.data = AttData::Mail(Box::new(inner));
+                }
+                Err(e) => tracing::warn!("pst: attached mail {nid:#x} left out: {e:#}"),
+            }
+        }
+        Ok(AttachmentData::None) => {}
+        Err(e) => tracing::debug!("pst: attachment {nid:#x} data not readable: {e}"),
+    }
+    named(part, nid)
+}
+
+/// A name and a type for an attachment that came without.
+fn named(mut part: AttPart, nid: u32) -> AttPart {
     if part.name.is_empty() {
         part.name = format!("attachment-{nid:x}");
     }
     if part.mime.is_empty() {
         part.mime = "application/octet-stream".into();
     }
-    Ok(part)
+    part
 }
 
 /// An attachment of an opened mail, as the reader lists it.
@@ -252,8 +319,8 @@ pub struct OpenedMail {
     pub attachments: Vec<PstAttachment>,
 }
 
-fn read_mail(store: &Rc<PstStore>, nid: u32) -> Result<Rc<Message>> {
-    Message::read(store.clone(), nid).context("this mail can not be read from the file")
+fn read_mail(store: &Pst, nid: u32) -> Result<Message> {
+    store.message(nid).context("this mail can not be read from the file")
 }
 
 /// A mail for the reader: people, text and html, the inline pictures put in as data urls.
@@ -261,20 +328,21 @@ pub fn open_mail(path: &Path, slot: usize, nid: u32) -> Result<OpenedMail> {
     let store = open_store(path)?;
     let m = read_mail(&store, nid)?;
     let small_picture = |a: &AttPart| a.inline && a.size as usize <= MAX_PICTURE;
-    let parts = parts_of(&m, 0, &small_picture)?;
-    let mut html = parts.html.clone();
+    let parts = parts_of(&m, &mut Walk::new(&small_picture))?;
     let mut budget = MAX_PICTURES;
-    if let Some(h) = html.as_mut() {
-        for a in &parts.attachments {
-            if let (Some(cid), AttData::Bytes(b)) = (&a.content_id, &a.data)
-                && b.len() <= budget
-            {
-                budget -= b.len();
-                let data = format!("data:{};base64,{}", a.mime, base64::engine::general_purpose::STANDARD.encode(b));
-                *h = replace_cid(h, cid, &data);
-            }
+    let mut pictures = HashMap::new();
+    for a in &parts.attachments {
+        if let (Some(cid), AttData::Bytes(b)) = (&a.content_id, &a.data)
+            && b.len() <= budget
+            && !pictures.contains_key(&cid.to_ascii_lowercase())
+        {
+            budget -= b.len();
+            let data = format!("data:{};base64,{}", a.mime, base64::engine::general_purpose::STANDARD.encode(b));
+            pictures.insert(cid.to_ascii_lowercase(), data);
         }
     }
+    // one pass over the html for all pictures, not one per picture
+    let html = parts.html.as_deref().map(|h| if pictures.is_empty() { h.to_owned() } else { replace_cids(h, &pictures) });
     let list = |l: &[Person]| l.iter().map(Person::shown).filter(|s| !s.is_empty()).collect();
     let body = MessageBody {
         id: crate::message_id(slot, nid),
@@ -305,18 +373,25 @@ fn eml_name(name: &str) -> String {
     if name.to_ascii_lowercase().ends_with(".eml") { name.to_owned() } else { format!("{name}.eml") }
 }
 
-/// `cid:<id>` in the html (any case of "cid:") becomes `data`.
-fn replace_cid(html: &str, cid: &str, data: &str) -> String {
-    let needle = format!("cid:{}", cid.to_ascii_lowercase());
+/// Every `cid:<id>` in the html (any case) whose id is in `data` (lower case keys)
+/// becomes its data url. One pass, other cids stay as they are.
+fn replace_cids(html: &str, data: &HashMap<String, String>) -> String {
     let lower = html.to_ascii_lowercase();
     let mut out = String::with_capacity(html.len());
     let mut at = 0;
-    while let Some(i) = lower.get(at..).and_then(|l| l.find(&needle)) {
-        out.push_str(html.get(at..at + i).unwrap_or_default());
-        out.push_str(data);
-        at += i + needle.len();
+    while let Some(i) = lower.get(at..).and_then(|l| l.find("cid:")) {
+        let start = at + i + 4;
+        let len = lower[start..].find(|c: char| "\"'()<> \t\r\n".contains(c)).unwrap_or(lower.len() - start);
+        match data.get(&lower[start..start + len]) {
+            Some(url) => {
+                out.push_str(&html[at..at + i]);
+                out.push_str(url);
+            }
+            None => out.push_str(&html[at..start + len]),
+        }
+        at = start + len;
     }
-    out.push_str(html.get(at..).unwrap_or_default());
+    out.push_str(&html[at..]);
     out
 }
 
@@ -326,8 +401,11 @@ pub fn attachment_bytes(path: &Path, nid: u32, att: &str) -> Result<(String, Vec
     let want = att.strip_prefix('a').and_then(|h| u32::from_str_radix(h, 16).ok()).context("not an attachment of this file")?;
     let store = open_store(path)?;
     let m = read_mail(&store, nid)?;
-    let a = Attachment::read(m, want).context("the attachment can not be read")?;
-    let part = att_part(&a, want, 0, &|_| true)?;
+    let a = m.attachment(want).context("the attachment can not be read")?;
+    let all = |_: &AttPart| true;
+    let mut walk = Walk::new(&all);
+    walk.path.push(m.data_id());
+    let part = att_part(&a, want, &mut walk);
     match part.data {
         AttData::Bytes(b) => Ok((part.name, b)),
         AttData::Mail(inner) => Ok((eml_name(&part.name), crate::to_mime::build(&inner, 0))),
@@ -341,9 +419,34 @@ mod tests {
 
     #[test]
     fn cid_is_replaced_case_blind() {
-        let h = r#"<img src="CID:Pic1@x"><img src="cid:pic1@x"><img src="cid:other">"#;
-        let out = replace_cid(h, "pic1@x", "data:x");
-        assert_eq!(out, r#"<img src="data:x"><img src="data:x"><img src="cid:other">"#);
+        let data = HashMap::from([("pic1@x".to_owned(), "data:x".to_owned()), ("pic2".to_owned(), "data:y".to_owned())]);
+        let h = r#"<img src="CID:Pic1@x"><img src='cid:pic2'><img src="cid:other"><img src=cid:pic1@xyz> cid:"#;
+        let out = replace_cids(h, &data);
+        assert_eq!(out, r#"<img src="data:x"><img src='data:y'><img src="cid:other"><img src=cid:pic1@xyz> cid:"#);
+        assert_eq!(replace_cids("Ünïcode cid:PIC2)", &data), "Ünïcode data:y)");
+    }
+
+    #[test]
+    fn bodies_of_attached_mails_count_in_the_walk() {
+        use pst::write::{AttachmentContent, NewAttachment, NewMessage, Writer, WriterOptions};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested.pst");
+        let mut w = Writer::create(&path, &WriterOptions::default()).unwrap();
+        let top = w.ipm_subtree();
+        let inbox = w.create_folder(top, "Inbox", "IPF.Note").unwrap();
+        let inner = NewMessage { subject: "inner".into(), body: "x".repeat(1000), ..Default::default() };
+        let att = NewAttachment { filename: "inner".into(), content: AttachmentContent::Message(Box::new(inner)), ..Default::default() };
+        let id = w.add_message(inbox, NewMessage { subject: "outer".into(), body: "hi".into(), attachments: vec![att], ..Default::default() }).unwrap();
+        w.finish().unwrap();
+        let m = Pst::open(&path).unwrap().message(id).unwrap();
+        let all = |_: &AttPart| true;
+        let full = parts_of(&m, &mut Walk::new(&all)).unwrap();
+        assert!(matches!(full.attachments[0].data, AttData::Mail(_)));
+        let mut small = Walk::new(&all);
+        small.max_bytes = 500;
+        let cut = parts_of(&m, &mut small).unwrap();
+        assert_eq!(cut.subject, "outer");
+        assert!(matches!(cut.attachments[0].data, AttData::Nothing));
     }
 
     #[test]

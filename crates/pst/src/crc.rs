@@ -1,106 +1,87 @@
-// Taken from MailCraft (MIT), see LICENSE-MIT
-//! The CRC of MS-PST 5.3: CRC-32 (reflected polynomial 0xEDB88320), started at 0 and not inverted
-//! at the end. Eight bytes are taken at a time ("slicing"), since every page and block is checked.
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 
-use std::sync::atomic::{AtomicBool, Ordering};
+//! The 32 bit CRC of [MS-PST] 5.3. Seed zero and no final xor, so it is not the zip
+//! crc32 even if the table is the same one (reflected polynom 0xEDB88320).
 
-static CHECKSUMS_TAKEN_AS_RIGHT: AtomicBool = AtomicBool::new(false);
-
-/// For the fuzz targets: every CRC is taken for right from now on, or damage would rarely reach
-/// what lies behind the checks. Does nothing in any other build.
-#[doc(hidden)]
-#[allow(unexpected_cfgs)] // `cargo fuzz` sets it
-pub fn take_checksums_as_right(on: bool) {
-    if cfg!(fuzzing) {
-        CHECKSUMS_TAKEN_AS_RIGHT.store(on, Ordering::Relaxed);
-    }
-}
-
-/// Whether `data` has the CRC `stored` for it.
-pub(crate) fn matches(data: &[u8], stored: u32) -> bool {
-    CHECKSUMS_TAKEN_AS_RIGHT.load(Ordering::Relaxed) || crc(data) == stored
-}
-
-const fn tables() -> [[u32; 256]; 8] {
-    let mut t = [[0u32; 256]; 8];
+const fn make_table() -> [u32; 256] {
+    let mut table = [0u32; 256];
     let mut i = 0;
     while i < 256 {
         let mut c = i as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
-            bit += 1;
-        }
-        t[0][i] = c;
-        i += 1;
-    }
-    let mut i = 0;
-    while i < 256 {
-        let mut k = 1;
+        let mut k = 0;
         while k < 8 {
-            let prev = t[k - 1][i];
-            t[k][i] = t[0][(prev & 0xFF) as usize] ^ (prev >> 8);
+            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
             k += 1;
         }
+        table[i] = c;
         i += 1;
     }
-    t
+    table
 }
 
-static TABLES: [[u32; 256]; 8] = tables();
+static TABLE: [u32; 256] = make_table();
 
-fn at(table: usize, byte: u32) -> u32 {
-    TABLES.get(table).and_then(|t| t.get((byte & 0xFF) as usize)).copied().unwrap_or(0)
-}
-
-/// `data`'s CRC, carrying on from `crc`.
-pub(crate) fn update(mut crc: u32, data: &[u8]) -> u32 {
-    let (chunks, rest) = data.as_chunks::<8>();
-    for c in chunks {
-        let [a, b, c0, d, e, f, g, h] = *c;
-        let low = crc ^ u32::from_le_bytes([a, b, c0, d]);
-        let high = u32::from_le_bytes([e, f, g, h]);
-        crc = at(7, low)
-            ^ at(6, low >> 8)
-            ^ at(5, low >> 16)
-            ^ at(4, low >> 24)
-            ^ at(3, high)
-            ^ at(2, high >> 8)
-            ^ at(1, high >> 16)
-            ^ at(0, high >> 24);
-    }
-    for b in rest {
-        crc = at(0, crc ^ u32::from(*b)) ^ (crc >> 8);
-    }
-    crc
-}
-
-/// `data`'s CRC: the one of MS-PST's pages and blocks, and of MS-OXRTFCP 2.1.3.2 (which a
-/// contact group's checksum of its members is, MS-OXOCNTC 2.2.2.2.3).
-pub fn crc(data: &[u8]) -> u32 {
-    update(0, data)
+/// CRC of `data` as the header, pages and blocks use it ([MS-PST] 5.3, seed 0).
+pub fn crc32(data: &[u8]) -> u32 {
+    data.iter().fold(0u32, |crc, b| TABLE[((crc ^ u32::from(*b)) & 0xFF) as usize] ^ (crc >> 8))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// One byte at a time, as MS-PST 5.3 writes it.
-    fn plain(data: &[u8]) -> u32 {
-        data.iter().fold(0u32, |crc, b| at(0, crc ^ u32::from(*b)) ^ (crc >> 8))
+    #[test]
+    fn table_is_the_one_of_the_spec() {
+        // a few values of CrcTableOffset32 as [MS-PST] 5.3 prints them
+        assert_eq!(TABLE[0], 0x0000_0000);
+        assert_eq!(TABLE[1], 0x7707_3096);
+        assert_eq!(TABLE[2], 0xEE0E_612C);
+        assert_eq!(TABLE[8], 0x0EDB_8832);
+        assert_eq!(TABLE[128], 0xEDB8_8320);
+        assert_eq!(TABLE[255], 0x2D02_EF8D);
     }
 
     #[test]
-    fn slicing_gives_what_one_byte_at_a_time_does() {
-        let data: Vec<u8> = (0..10_000u32).map(|i| (i.wrapping_mul(31) >> 3) as u8).collect();
-        for n in [0, 1, 7, 8, 9, 63, 64, 512, 8176, 10_000] {
-            assert_eq!(crc(&data[..n]), plain(&data[..n]), "{n}");
+    fn seed_zero_no_final_xor() {
+        assert_eq!(crc32(&[]), 0);
+        // one byte b gives TABLE[b] exactly when the seed is zero
+        assert_eq!(crc32(&[1]), TABLE[1]);
+        // same input same crc, other input other crc
+        assert_eq!(crc32(b"kopermail"), crc32(b"kopermail"));
+        assert_ne!(crc32(b"kopermail"), crc32(b"kopermaim"));
+    }
+
+    #[test]
+    fn sample_header_crc_of_the_spec() {
+        // [MS-PST] 3.2: the sample header, dwCRCPartial 0x379AA90E over 471 bytes from 8
+        let mut h = vec![0u8; 0x234];
+        let rows: [(usize, &[u8]); 16] = [
+            (0x00, &[0x21, 0x42, 0x44, 0x4E, 0x0E, 0xA9, 0x9A, 0x37, 0x53, 0x4D, 0x17, 0x00, 0x13, 0x00, 0x01, 0x01]),
+            (0x10, &[0x5C, 0x07, 0x00, 0x00, 0xD0, 0x7B, 0x99, 0x0B, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00]),
+            (0x20, &[0x54, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x45, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00]),
+            (0x30, &[0x00, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x02, 0x00, 0x01, 0x00]),
+            (0x40, &[0x04, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00]),
+            (0x50, &[0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00]),
+            (0x60, &[0x04, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00]),
+            (0x70, &[0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00]),
+            (0x80, &[0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00]),
+            (0x90, &[0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00]),
+            (0xA0, &[0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x0F, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
+            (0xB0, &[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24, 0x9F, 0x00, 0x00, 0x00, 0x00, 0x00]),
+            (0xC0, &[0x00, 0x44, 0x9B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0xF2, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00]),
+            (0xD0, &[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x4B, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
+            (0xE0, &[0x00, 0x52, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x53, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
+            (0xF0, &[0x00, 0x0A, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
+        ];
+        for (at, bytes) in rows {
+            h[at..at + 16].copy_from_slice(bytes);
         }
-    }
-
-    #[test]
-    fn a_known_value() {
-        // The usual CRC-32 of this text is 0xCBF43926: pre- and post-inverted; undone here.
-        assert_eq!(update(u32::MAX, b"123456789") ^ u32::MAX, 0xCBF4_3926);
+        h[0x100..0x200].fill(0xFF);
+        let tail = [0x80, 0x01, 0x00, 0x00, 0x34, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xD6, 0x83, 0xD2, 0x1F];
+        h[0x200..0x210].copy_from_slice(&tail);
+        assert_eq!(crc32(&h[8..8 + 471]), 0x379A_A90E);
+        assert_eq!(crc32(&h[8..8 + 516]), 0x1FD2_83D6);
     }
 }

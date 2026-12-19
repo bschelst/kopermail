@@ -1,20 +1,19 @@
-# Taken from MailCraft (MIT), see LICENSE-MIT
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 [package]
 name = "pst"
-version.workspace = true
 edition.workspace = true
-license = "MIT"
+version.workspace = true
+license = "GPL-3.0-only"
 publish.workspace = true
-description = "Outlook data files (.pst, MS-PST): read them, add to them and write new ones"
-
-[lints.rust]
-unsafe_code = "forbid"
-
-[lints.clippy]
-dbg_macro = "warn"
-todo = "warn"
-too_many_arguments = "allow"
-type_complexity = "allow"
 
 [dependencies]
+encoding_rs.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true

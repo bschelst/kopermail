@@ -1,111 +1,136 @@
-// Taken from MailCraft (MIT), see LICENSE-MIT
-//! The name-to-ID map (MS-PST 2.4.7): which ID a named property has in this file.
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 
-use std::io;
+//! The named property map ([MS-PST] 2.4.7): property sets with a number or a name,
+//! mapped to the ids 0x8000 and up that the store uses for them.
 
-use crate::ltp::{GuidValue, Properties, PropertyValue};
-use crate::util::{invalid, u16_at, u32_at};
+use std::collections::HashMap;
 
-const OLE: [u8; 8] = [0xC0, 0, 0, 0, 0, 0, 0, 0x46];
-/// The two property sets a map has no GUID for.
-pub const PS_MAPI: GuidValue = GuidValue::new(0x0002_0328, 0, 0, OLE);
-pub const PS_PUBLIC_STRINGS: GuidValue = GuidValue::new(0x0002_0329, 0, 0, OLE);
+use crate::error::{Error, Result};
+use crate::le::{u16_at, u32_at};
+use crate::ltp::{Properties, PropertyValue};
 
-/// `PidTagNameidBucketCount`, the GUID, entry and string streams.
-pub(crate) const BUCKET_COUNT: u16 = 0x0001;
-pub(crate) const STREAM_GUID: u16 = 0x0002;
-pub(crate) const STREAM_ENTRY: u16 = 0x0003;
-pub(crate) const STREAM_STRING: u16 = 0x0004;
+const GUID_STREAM: u16 = 0x0002;
+const ENTRY_STREAM: u16 = 0x0003;
+const STRING_STREAM: u16 = 0x0004;
+/// PS_MAPI and PS_PUBLIC_STRINGS, bytes as stored
+pub const PS_MAPI: [u8; 16] = [0x28, 0x03, 0x02, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+pub const PS_PUBLIC_STRINGS: [u8; 16] = [0x29, 0x03, 0x02, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+/// a named string is never this long in a sane file
+const MAX_NAME: usize = 4096;
+/// the index of an entry is 15 bits ([MS-PST] 2.4.7.1), more entries can not be
+const MAX_ENTRIES: usize = 1 << 15;
+/// names may be used twice, but all names together stay near the string stream
+const NAME_SLACK: usize = 1 << 20;
 
-/// Which property set an entry is in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NamedPropertyGuid {
-    None,
-    Mapi,
-    PublicStrings,
-    /// An index in the map's GUID stream.
-    GuidIndex(u16),
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PropertyName {
+    Id(u32),
+    Name(String),
 }
 
-/// What an entry names: a number, or a string (where it is in the string stream).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NamedPropertyId {
-    Number(u32),
-    StringOffset(u32),
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedProperty {
+    /// the property id in the store, 0x8000 + index
+    pub prop_id: u16,
+    pub guid: [u8; 16],
+    pub name: PropertyName,
 }
 
-/// One name's entry (`NAMEID`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NamedEntry {
-    id: NamedPropertyId,
-    guid: NamedPropertyGuid,
-    index: u16,
+#[derive(Debug, Clone, Default)]
+pub struct NameMap {
+    entries: Vec<NamedProperty>,
 }
 
-impl NamedEntry {
-    fn parse(b: &[u8]) -> io::Result<NamedEntry> {
-        let (value, guid, index) = (u32_at(b, 0)?, u16_at(b, 4)?, u16_at(b, 6)?);
-        if index >= 0x8000 {
-            return Err(invalid("a named property's index past those there are"));
+fn bytes_of(props: &Properties, id: u16) -> &[u8] {
+    props.get(id).and_then(PropertyValue::as_bytes).unwrap_or(&[])
+}
+
+fn guid_of(guids: &[u8], w: u16) -> Result<[u8; 16]> {
+    match w {
+        0 => Ok([0; 16]),
+        1 => Ok(PS_MAPI),
+        2 => Ok(PS_PUBLIC_STRINGS),
+        n => {
+            let at = usize::from(n - 3) * 16;
+            let g = guids.get(at..at + 16).ok_or(Error::Corrupt("named property guid"))?;
+            let mut out = [0u8; 16];
+            out.copy_from_slice(g);
+            Ok(out)
         }
-        let id = if guid & 1 == 0 { NamedPropertyId::Number(value) } else { NamedPropertyId::StringOffset(value) };
-        let guid = match guid >> 1 {
-            0 => NamedPropertyGuid::None,
-            1 => NamedPropertyGuid::Mapi,
-            2 => NamedPropertyGuid::PublicStrings,
-            n => NamedPropertyGuid::GuidIndex(n - 3),
+    }
+}
+
+fn name_at(strings: &[u8], at: usize) -> Result<String> {
+    let len = u32_at(strings, at, "named property string")? as usize;
+    if len > MAX_NAME || !len.is_multiple_of(2) {
+        return Err(Error::Corrupt("named property string"));
+    }
+    let start = at.checked_add(4).ok_or(Error::Corrupt("named property string"))?;
+    let b = strings.get(start..start + len).ok_or(Error::Corrupt("named property string"))?;
+    let units: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+    Ok(String::from_utf16_lossy(&units))
+}
+
+/// The string stream, each name read once per offset and all of them counted.
+struct Names<'a> {
+    strings: &'a [u8],
+    seen: HashMap<usize, String>,
+    total: usize,
+}
+
+impl Names<'_> {
+    fn at(&mut self, at: usize) -> Result<String> {
+        let name = match self.seen.get(&at) {
+            Some(n) => n.clone(),
+            None => {
+                let n = name_at(self.strings, at)?;
+                self.seen.insert(at, n.clone());
+                n
+            }
         };
-        Ok(NamedEntry { id, guid, index })
-    }
-
-    pub fn id(&self) -> NamedPropertyId {
-        self.id
-    }
-
-    pub fn guid(&self) -> NamedPropertyGuid {
-        self.guid
-    }
-
-    /// The ID the named property has in this file.
-    pub fn prop_id(&self) -> u16 {
-        0x8000 + self.index
-    }
-}
-
-/// A file's name-to-ID map.
-pub struct NamedMap {
-    props: Properties,
-}
-
-impl NamedMap {
-    pub(crate) fn new(props: Properties) -> NamedMap {
-        NamedMap { props }
-    }
-
-    pub fn properties(&self) -> &Properties {
-        &self.props
-    }
-
-    fn binary(&self, id: u16) -> &[u8] {
-        match self.props.get(id) {
-            Some(PropertyValue::Binary(b)) => b.buffer(),
-            _ => &[],
+        self.total += name.len();
+        if self.total > self.strings.len().saturating_mul(2) + NAME_SLACK {
+            return Err(Error::TooLarge("named property names"));
         }
+        Ok(name)
+    }
+}
+
+impl NameMap {
+    pub(crate) fn read(props: &Properties) -> Result<NameMap> {
+        let guids = bytes_of(props, GUID_STREAM);
+        let entries = bytes_of(props, ENTRY_STREAM);
+        let strings = bytes_of(props, STRING_STREAM);
+        if entries.len() / 8 > MAX_ENTRIES {
+            return Err(Error::TooLarge("named property entries"));
+        }
+        let mut names = Names { strings, seen: HashMap::new(), total: 0 };
+        let mut out = Vec::with_capacity(entries.len() / 8);
+        for e in entries.as_chunks::<8>().0 {
+            let value = u32_at(e, 0, "nameid")?;
+            let flags = u16_at(e, 4, "nameid")?;
+            let index = u16_at(e, 6, "nameid")?;
+            let name = if flags & 1 == 1 { PropertyName::Name(names.at(value as usize)?) } else { PropertyName::Id(value) };
+            let prop_id = 0x8000u16.checked_add(index).ok_or(Error::Corrupt("nameid index"))?;
+            out.push(NamedProperty { prop_id, guid: guid_of(guids, flags >> 1)?, name });
+        }
+        Ok(NameMap { entries: out })
     }
 
-    /// The property sets entries name by index.
-    pub fn stream_guid(&self) -> Vec<GuidValue> {
-        self.binary(STREAM_GUID).as_chunks::<16>().0.iter().filter_map(|c| GuidValue::parse(c).ok()).collect()
+    pub fn entries(&self) -> &[NamedProperty] {
+        &self.entries
     }
 
-    /// Every entry, as many as read.
-    pub fn stream_entry(&self) -> Vec<NamedEntry> {
-        self.binary(STREAM_ENTRY).as_chunks::<8>().0.iter().filter_map(|c| NamedEntry::parse(c).ok()).collect()
+    /// The store id of a named property, if the store knows it.
+    pub fn find(&self, guid: &[u8; 16], name: &PropertyName) -> Option<u16> {
+        self.entries.iter().find(|e| &e.guid == guid && &e.name == name).map(|e| e.prop_id)
     }
 
-    /// The bytes string names are in.
-    pub fn stream_string(&self) -> &[u8] {
-        self.binary(STREAM_STRING)
+    /// The name of a store id 0x8000 and up.
+    pub fn name_of(&self, prop_id: u16) -> Option<&NamedProperty> {
+        self.entries.iter().find(|e| e.prop_id == prop_id)
     }
 }
 
@@ -113,26 +138,52 @@ impl NamedMap {
 mod tests {
     use super::*;
 
-    /// One entry that can't be read costs that entry, not those after it.
     #[test]
-    fn a_bad_entry_is_passed_over() {
-        let entry = |index: u16| [7u32.to_le_bytes().as_slice(), 2u16.to_le_bytes().as_slice(), index.to_le_bytes().as_slice()].concat();
-        let stream = [entry(1), entry(0x9000), entry(2)].concat();
-        let map = NamedMap::new(Properties([(STREAM_ENTRY, PropertyValue::Binary(crate::ltp::Bytes(stream)))].into_iter().collect()));
-        assert_eq!(map.stream_entry().iter().map(NamedEntry::prop_id).collect::<Vec<_>>(), vec![0x8001, 0x8002]);
+    fn reads_number_and_string_names() {
+        let mut p = Properties::default();
+        let own = [9u8; 16];
+        p.insert(GUID_STREAM, PropertyValue::Binary(own.to_vec()));
+        let mut entries = Vec::new();
+        entries.extend_from_slice(&0x8501u32.to_le_bytes());
+        entries.extend_from_slice(&(3u16 << 1).to_le_bytes());
+        entries.extend_from_slice(&0u16.to_le_bytes());
+        entries.extend_from_slice(&0u32.to_le_bytes());
+        entries.extend_from_slice(&((2u16 << 1) | 1).to_le_bytes());
+        entries.extend_from_slice(&1u16.to_le_bytes());
+        p.insert(ENTRY_STREAM, PropertyValue::Binary(entries));
+        let mut s = 4u32.to_le_bytes().to_vec();
+        s.extend_from_slice(&[b'h', 0, b'i', 0]);
+        p.insert(STRING_STREAM, PropertyValue::Binary(s));
+        let map = NameMap::read(&p).unwrap();
+        assert_eq!(map.find(&own, &PropertyName::Id(0x8501)), Some(0x8000));
+        assert_eq!(map.find(&PS_PUBLIC_STRINGS, &PropertyName::Name("hi".into())), Some(0x8001));
+        assert!(map.name_of(0x8002).is_none());
     }
 
     #[test]
-    fn an_entry_says_its_set_its_name_and_its_id() {
-        let mut b = 0x8102u32.to_le_bytes().to_vec();
-        b.extend(((5u16) << 1).to_le_bytes());
-        b.extend(3u16.to_le_bytes());
-        let e = NamedEntry::parse(&b).unwrap();
-        assert_eq!((e.id(), e.guid(), e.prop_id()), (NamedPropertyId::Number(0x8102), NamedPropertyGuid::GuidIndex(2), 0x8003));
-        let mut b = 8u32.to_le_bytes().to_vec();
-        b.extend(((2u16 << 1) | 1).to_le_bytes());
-        b.extend(0u16.to_le_bytes());
-        let e = NamedEntry::parse(&b).unwrap();
-        assert_eq!((e.id(), e.guid(), e.prop_id()), (NamedPropertyId::StringOffset(8), NamedPropertyGuid::PublicStrings, 0x8000));
+    fn broken_maps_error() {
+        let mut p = Properties::default();
+        p.insert(ENTRY_STREAM, PropertyValue::Binary(vec![0, 0, 0, 0, 7 << 1, 0, 0, 0]));
+        assert!(NameMap::read(&p).is_err());
+        let mut p = Properties::default();
+        p.insert(ENTRY_STREAM, PropertyValue::Binary(vec![0xFF, 0xFF, 0, 0, 1, 0, 0, 0]));
+        assert!(NameMap::read(&p).is_err());
+    }
+
+    #[test]
+    fn too_many_entries_or_names_are_refused() {
+        let mut p = Properties::default();
+        p.insert(ENTRY_STREAM, PropertyValue::Binary(vec![0u8; 8 * (MAX_ENTRIES + 1)]));
+        assert!(matches!(NameMap::read(&p), Err(Error::TooLarge(_))));
+        // 30000 entries all on the same long name: refused, not 120 MB of strings
+        let mut s = 4000u32.to_le_bytes().to_vec();
+        s.extend(std::iter::repeat_n(b'a', 4000));
+        let one: Vec<u8> = [0u32.to_le_bytes().as_slice(), &1u16.to_le_bytes(), &0u16.to_le_bytes()].concat();
+        p.insert(ENTRY_STREAM, PropertyValue::Binary(one.repeat(30000)));
+        p.insert(STRING_STREAM, PropertyValue::Binary(s));
+        assert!(matches!(NameMap::read(&p), Err(Error::TooLarge(_))));
+        // a name offset near the end of the range must not overflow
+        p.insert(ENTRY_STREAM, PropertyValue::Binary([u32::MAX.to_le_bytes().as_slice(), &1u16.to_le_bytes(), &0u16.to_le_bytes()].concat()));
+        assert!(NameMap::read(&p).is_err());
     }
 }

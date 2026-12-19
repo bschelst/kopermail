@@ -1,238 +1,169 @@
-// Taken from MailCraft (MIT), see LICENSE-MIT
-//! Data trees and subnode trees written, and let go of (MS-PST 2.2.2.8.3).
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 
-use std::io::{self, Read};
+//! Writing blocks ([MS-PST] 2.2.2.8): data blocks with their trailer, data trees of
+//! XBLOCKs / XXBLOCKs for streams over one block, and subnode trees (SLBLOCK, SIBLOCK).
 
-use super::edit::Editor;
-use super::heap::BuiltProps;
-use super::put_id;
-use crate::ndb::btree::id_at;
-use crate::ndb::*;
-use crate::util::{invalid, short, u8_at, u16_at};
+use super::space::Space;
+use crate::crc::crc32;
+use crate::crypt;
+use crate::error::{Error, Result};
+use crate::ndb::block::{BTYPE_SUBNODE, BTYPE_XBLOCK, block_size};
+use crate::ndb::{BID_INTERNAL, Bref, Crypt, Format, signature};
 
-/// Subnode trees nested at most when one is let go of: attached messages in attached messages,
-/// two levels each, and a file whose tree names itself ends here.
-const MAX_RELEASE_DEPTH: usize = 2 * crate::messaging::MAX_EMBEDDED_DEPTH + 8;
+const FORMAT: Format = Format::Unicode;
+/// data of one block in a Unicode file
+pub(crate) const BLOCK_DATA: usize = 8176;
+/// bids in one XBLOCK / XXBLOCK: (8176 - 8) / 8
+const X_FANOUT: usize = 1021;
+/// SLENTRYs in one SLBLOCK and SIENTRYs in one SIBLOCK
+const SL_FANOUT: usize = 340;
+const SI_FANOUT: usize = 510;
+/// lcbTotal is 32 bits
+const MAX_STREAM: u64 = u32::MAX as u64;
 
-impl Editor {
-    /// How many IDs a list block (`XBLOCK`, `XXBLOCK`) holds.
-    fn list_room(&self) -> usize {
-        let f = self.format();
-        (f.block_data() - 8) / f.id_size()
+/// A leaf entry of the BBT to be.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BlockEntry {
+    pub(crate) bref: Bref,
+    pub(crate) cb: u16,
+}
+
+/// One subnode of a node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SubRef {
+    pub(crate) nid: u32,
+    pub(crate) bid_data: u64,
+    pub(crate) bid_sub: u64,
+}
+
+pub(crate) struct Blocks {
+    pub(crate) space: Space,
+    crypt: Crypt,
+    /// the next block bid counter, bids step by 4
+    next_bid: u64,
+    pub(crate) entries: Vec<BlockEntry>,
+}
+
+impl Blocks {
+    pub(crate) fn new(space: Space, crypt: Crypt) -> Blocks {
+        Blocks { space, crypt, next_bid: 1, entries: Vec::new() }
     }
 
-    /// Writes a block listing `ids`, at `level`, of `total` bytes under it.
-    fn write_list(&mut self, level: u8, ids: &[u64], total: u32) -> io::Result<u64> {
-        let f = self.format();
-        let mut b = Vec::with_capacity(8 + ids.len() * f.id_size());
-        b.extend([BT_DATA, level]);
-        b.extend(u16::try_from(ids.len()).map_err(|_| short())?.to_le_bytes());
-        b.extend(total.to_le_bytes());
-        for id in ids {
-            put_id(&mut b, f, *id)?;
-        }
-        self.write_block(&b, true)
+    /// bidNextB for the header
+    pub(crate) fn next_bid(&self) -> u64 {
+        self.next_bid << 2
     }
 
-    /// The tree over these leaf blocks (their IDs and sizes): one by itself needs none, and none
-    /// is one empty block.
-    fn tree_over(&mut self, leaves: &[(u64, usize)]) -> io::Result<u64> {
-        match leaves {
-            [] => return self.write_block(&[], false),
-            [(bid, _)] => return Ok(*bid),
-            _ => {}
+    /// One block. External data is encoded, internal blocks never are.
+    pub(crate) fn block(&mut self, data: &[u8], internal: bool) -> Result<u64> {
+        if data.len() > BLOCK_DATA {
+            return Err(Error::Invalid("block data too big"));
         }
-        let room = self.list_room().max(1);
-        let total = |part: &[(u64, usize)]| -> io::Result<u32> {
-            u32::try_from(part.iter().map(|(_, n)| *n as u64).sum::<u64>()).map_err(|_| invalid("a value too big to keep"))
-        };
-        let mut lists = Vec::with_capacity(leaves.len() / room + 1);
-        for part in leaves.chunks(room) {
-            let ids: Vec<u64> = part.iter().map(|(b, _)| *b).collect();
-            let sum = total(part)?;
-            lists.push((self.write_list(1, &ids, sum)?, sum));
+        let bid = (self.next_bid << 2) | if internal { BID_INTERNAL } else { 0 };
+        self.next_bid += 1;
+        let size = block_size(FORMAT, data.len());
+        let ib = self.space.alloc(size as u64, 64)?;
+        let mut buf = vec![0u8; size];
+        buf[..data.len()].copy_from_slice(data);
+        if !internal {
+            crypt::encode(self.crypt, bid, &mut buf[..data.len()]);
         }
-        if let [(bid, _)] = lists.as_slice() {
-            return Ok(*bid);
-        }
-        if lists.len() > room {
-            return Err(invalid("a value too big to keep"));
-        }
-        let ids: Vec<u64> = lists.iter().map(|(b, _)| *b).collect();
-        self.write_list(2, &ids, total(leaves)?)
+        let crc = crc32(&buf[..data.len()]);
+        let t = size - 16;
+        buf[t..t + 2].copy_from_slice(&(data.len() as u16).to_le_bytes());
+        buf[t + 2..t + 4].copy_from_slice(&signature(ib, bid).to_le_bytes());
+        buf[t + 4..t + 8].copy_from_slice(&crc.to_le_bytes());
+        buf[t + 8..t + 16].copy_from_slice(&bid.to_le_bytes());
+        self.space.write(ib, &buf)?;
+        self.entries.push(BlockEntry { bref: Bref { bid, ib }, cb: data.len() as u16 });
+        Ok(bid)
     }
 
-    /// Writes `data` as a data tree, every block full but the last.
-    pub(crate) fn write_tree(&mut self, data: &[u8]) -> io::Result<u64> {
-        let size = self.format().block_data();
-        let mut leaves = Vec::with_capacity(data.len() / size + 1);
-        for chunk in data.chunks(size) {
-            leaves.push((self.write_block(chunk, false)?, chunk.len()));
+    /// A stream cut in full blocks; 0 for no data.
+    pub(crate) fn stream(&mut self, data: &[u8]) -> Result<u64> {
+        if data.is_empty() {
+            return Ok(0);
         }
-        self.tree_over(&leaves)
+        let parts: Vec<&[u8]> = data.chunks(BLOCK_DATA).collect();
+        self.tree(&parts)
     }
 
-    /// Writes these blocks as a data tree (a heap's, or a table's rows).
-    pub(crate) fn write_leaves(&mut self, blocks: &[Vec<u8>]) -> io::Result<u64> {
-        let mut leaves = Vec::with_capacity(blocks.len());
-        for b in blocks {
-            leaves.push((self.write_block(b, false)?, b.len()));
+    /// Data blocks as given (a heap keeps its own block cuts), with a data tree over
+    /// them when there is more then one.
+    pub(crate) fn tree(&mut self, parts: &[&[u8]]) -> Result<u64> {
+        let total: u64 = parts.iter().map(|p| p.len() as u64).sum();
+        if total > MAX_STREAM {
+            return Err(Error::TooLarge("stream over 4 GB"));
         }
-        self.tree_over(&leaves)
+        if parts.len() == 1 {
+            return self.block(parts[0], false);
+        }
+        if parts.len() > X_FANOUT * X_FANOUT {
+            return Err(Error::TooLarge("stream"));
+        }
+        let mut level1 = Vec::new();
+        for group in parts.chunks(X_FANOUT) {
+            let mut bids = Vec::with_capacity(group.len());
+            for p in group {
+                bids.push(self.block(p, false)?);
+            }
+            let lcb: u64 = group.iter().map(|p| p.len() as u64).sum();
+            level1.push((self.xblock(1, &bids, lcb)?, lcb));
+        }
+        if level1.len() == 1 {
+            return Ok(level1[0].0);
+        }
+        let bids: Vec<u64> = level1.iter().map(|x| x.0).collect();
+        self.xblock(2, &bids, total)
     }
 
-    /// Writes a property set: its values kept outside the heap into subnodes added to `subs`, then
-    /// the heap's blocks as a data tree, whose ID it gives.
-    pub(crate) fn write_props_into(&mut self, built: BuiltProps, subs: &mut SubNodes) -> io::Result<u64> {
-        for (nid, bytes) in built.external {
-            let bid = self.write_tree(&bytes)?;
-            subs.insert(nid, (bid, 0));
+    fn xblock(&mut self, level: u8, bids: &[u64], lcb: u64) -> Result<u64> {
+        let mut b = Vec::with_capacity(8 + bids.len() * 8);
+        b.extend_from_slice(&[BTYPE_XBLOCK, level]);
+        b.extend_from_slice(&(bids.len() as u16).to_le_bytes());
+        b.extend_from_slice(&(lcb as u32).to_le_bytes());
+        for bid in bids {
+            b.extend_from_slice(&bid.to_le_bytes());
         }
-        self.write_leaves(&built.blocks)
+        self.block(&b, true)
     }
 
-    /// Writes exactly `size` bytes read from `source` as a data tree, a block at a time.
-    pub(crate) fn write_stream(&mut self, source: &mut dyn Read, size: u64) -> io::Result<u64> {
-        let block = self.format().block_data();
-        let mut buf = vec![0u8; block];
-        let mut leaves = Vec::new();
-        let mut left = size;
-        while left > 0 {
-            let want = crate::util::size(left.min(block as u64))?;
-            let chunk = buf.get_mut(..want).ok_or_else(short)?;
-            source.read_exact(chunk)?;
-            leaves.push((self.write_block(chunk, false)?, want));
-            left -= want as u64;
-        }
-        let mut extra = [0u8; 1];
-        if source.read(&mut extra)? != 0 {
-            return Err(invalid("a file gave more than its size"));
-        }
-        self.tree_over(&leaves)
-    }
-
-    /// Writes a subnode tree of these entries; 0 when there are none.
-    pub(crate) fn write_subnodes(&mut self, subs: &SubNodes) -> io::Result<u64> {
+    /// The subnode tree of a node; 0 when it has none.
+    pub(crate) fn subnodes(&mut self, subs: &mut [SubRef]) -> Result<u64> {
         if subs.is_empty() {
             return Ok(0);
         }
-        let f = self.format();
-        let id = f.id_size();
-        let head = f.sub_header();
-        let room = (f.block_data() - head) / (id * 3);
-        let list: Vec<(u32, (u64, u64))> = subs.iter().map(|(k, v)| (*k, *v)).collect();
-        let mut leaves = Vec::new();
-        for part in list.chunks(room.max(1)) {
-            let mut b = Vec::with_capacity(head + part.len() * id * 3);
-            b.extend([BT_SUBNODE, 0]);
-            b.extend(u16::try_from(part.len()).map_err(|_| short())?.to_le_bytes());
-            b.resize(head, 0);
-            for (nid, (data, sub)) in part {
-                put_id(&mut b, f, u64::from(*nid))?;
-                put_id(&mut b, f, *data)?;
-                put_id(&mut b, f, *sub)?;
+        subs.sort_by_key(|s| s.nid);
+        if subs.windows(2).any(|w| w[0].nid == w[1].nid) {
+            return Err(Error::Invalid("two subnodes with the same id"));
+        }
+        let mut sls = Vec::new();
+        for group in subs.chunks(SL_FANOUT) {
+            let mut b = vec![BTYPE_SUBNODE, 0];
+            b.extend_from_slice(&(group.len() as u16).to_le_bytes());
+            b.extend_from_slice(&[0; 4]);
+            for s in group {
+                b.extend_from_slice(&u64::from(s.nid).to_le_bytes());
+                b.extend_from_slice(&s.bid_data.to_le_bytes());
+                b.extend_from_slice(&s.bid_sub.to_le_bytes());
             }
-            leaves.push((part.first().map_or(0, |(k, _)| *k), self.write_block(&b, true)?));
+            sls.push((group[0].nid, self.block(&b, true)?));
         }
-        if let [(_, bid)] = leaves.as_slice() {
-            return Ok(*bid);
+        if sls.len() == 1 {
+            return Ok(sls[0].1);
         }
-        let room = (f.block_data() - head) / (id * 2);
-        if leaves.len() > room {
-            return Err(invalid("more subnodes than a tree holds"));
+        if sls.len() > SI_FANOUT {
+            return Err(Error::TooLarge("subnodes of one node"));
         }
-        let mut b = Vec::with_capacity(head + leaves.len() * id * 2);
-        b.extend([BT_SUBNODE, 1]);
-        b.extend(u16::try_from(leaves.len()).map_err(|_| short())?.to_le_bytes());
-        b.resize(head, 0);
-        for (nid, bid) in &leaves {
-            put_id(&mut b, f, u64::from(*nid))?;
-            put_id(&mut b, f, *bid)?;
+        let mut b = vec![BTYPE_SUBNODE, 1];
+        b.extend_from_slice(&(sls.len() as u16).to_le_bytes());
+        b.extend_from_slice(&[0; 4]);
+        for (nid, bid) in &sls {
+            b.extend_from_slice(&u64::from(*nid).to_le_bytes());
+            b.extend_from_slice(&bid.to_le_bytes());
         }
-        self.write_block(&b, true)
-    }
-
-    /// Lets go of the data tree at `bid`: the blocks nothing else refers to go.
-    pub(crate) fn release_tree(&mut self, bid: u64) -> io::Result<()> {
-        if bid == 0 {
-            return Ok(());
-        }
-        let Some(raw) = self.released_list(bid)? else { return Ok(()) };
-        let f = self.format();
-        let level = u8_at(&raw, 1)?;
-        for i in 0..usize::from(u16_at(&raw, 2)?) {
-            let child = id_at(&raw, 8 + i * f.id_size(), f)?;
-            match level {
-                1 => {
-                    self.drop_ref(child)?;
-                }
-                2 => {
-                    if child & BID_INTERNAL == 0 {
-                        return Err(invalid("a data tree's list names a block where a list should be"));
-                    }
-                    let Some(list) = self.released_list(child)? else { continue };
-                    if u8_at(&list, 1)? != 1 {
-                        return Err(invalid("a data tree doesn't go down level by level"));
-                    }
-                    for j in 0..usize::from(u16_at(&list, 2)?) {
-                        self.drop_ref(id_at(&list, 8 + j * f.id_size(), f)?)?;
-                    }
-                }
-                _ => return Err(invalid("a data tree of a depth none has")),
-            }
-        }
-        Ok(())
-    }
-
-    /// One reference less to the block `bid`: the list it holds when that was its last and it
-    /// wasn't let go of before, whose children then lose one too.
-    fn released_list(&mut self, bid: u64) -> io::Result<Option<Vec<u8>>> {
-        let raw = if bid & BID_INTERNAL != 0 { Some(self.pst.raw_block(bid)?) } else { None };
-        if !self.drop_ref(bid)? || !self.first_release(bid) {
-            return Ok(None);
-        }
-        let Some(raw) = raw else { return Ok(None) };
-        if u8_at(&raw, 0)? != BT_DATA {
-            return Err(invalid("a data tree's list is damaged"));
-        }
-        Ok(Some(raw))
-    }
-
-    /// Lets go of a node's data and everything under it.
-    pub(crate) fn release_node_data(&mut self, data: u64, sub: u64) -> io::Result<()> {
-        self.release_node_within(data, sub, 0)
-    }
-
-    fn release_node_within(&mut self, data: u64, sub: u64, depth: usize) -> io::Result<()> {
-        if depth > MAX_RELEASE_DEPTH {
-            return Err(invalid("subnodes nested deeper than any are"));
-        }
-        self.release_tree(data)?;
-        self.release_subnodes(sub, depth)
-    }
-
-    /// Lets go of the subnode tree at `bid`, and of what its subnodes hold.
-    fn release_subnodes(&mut self, bid: u64, depth: usize) -> io::Result<()> {
-        if bid == 0 {
-            return Ok(());
-        }
-        let subs = self.pst.subnodes(bid)?;
-        let raw = self.pst.raw_block(bid)?;
-        // Still in use elsewhere: what it lists stays, and so does what its subnodes hold.
-        if !self.drop_ref(bid)? || !self.first_release(bid) {
-            return Ok(());
-        }
-        // The tree's own blocks: those it lists when it is two levels.
-        if u8_at(&raw, 1)? == 1 {
-            let f = self.format();
-            let head = f.sub_header();
-            for i in 0..usize::from(u16_at(&raw, 2)?) {
-                self.drop_ref(id_at(&raw, head + i * 2 * f.id_size() + f.id_size(), f)?)?;
-            }
-        }
-        for (data, sub) in subs.into_values() {
-            self.release_node_within(data, sub, depth + 1)?;
-        }
-        Ok(())
+        self.block(&b, true)
     }
 }

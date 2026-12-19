@@ -1,30 +1,26 @@
-// Taken from MailCraft (MIT), see LICENSE-MIT
-//! The file's header (MS-PST 2.2.2.6), which says what kind of file it is and where it all begins.
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 
-use std::io;
+//! The HEADER and its ROOT ([MS-PST] 2.2.2.5, 2.2.2.6), read for both formats and
+//! written for Unicode.
 
-use crate::crc::{crc, matches};
-use crate::crypt::Crypt;
-use crate::util::{invalid, short, u8_at, u16_at, u32_at, u64_at};
+use super::{Bref, Crypt, Format};
+use crate::crc::crc32;
+use crate::error::{Error, Result};
+use crate::le::{put, u8_at, u16_at, u32_at, uint_at};
 
-/// The file's two formats: Outlook 2003 and later, or Outlook 97–2002.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format {
-    Unicode,
-    Ansi,
-}
+/// bytes read from the start of the file, enough for both layouts
+pub(crate) const HEADER_READ: usize = 564;
+const MAGIC: &[u8; 4] = b"!BDN";
+const MAGIC_CLIENT: &[u8; 2] = b"SM";
+/// wVer we write, and wVerClient ([MS-PST] 2.2.2.6)
+const VER_UNICODE: u16 = 23;
+const VER_CLIENT: u16 = 19;
 
-/// A block or page and where it is (`BREF`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Bref {
-    pub(crate) bid: u64,
-    pub(crate) ib: u64,
-}
-
-/// `ROOT`: where the B-trees and allocation maps stand.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Root {
-    pub(crate) eof: u64,
+    pub(crate) file_eof: u64,
     pub(crate) amap_last: u64,
     pub(crate) amap_free: u64,
     pub(crate) pmap_free: u64,
@@ -33,206 +29,129 @@ pub(crate) struct Root {
     pub(crate) amap_valid: u8,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Header {
     pub(crate) format: Format,
     pub(crate) crypt: Crypt,
-    pub(crate) root: Root,
-    pub(crate) next_page: u64,
-    pub(crate) next_block: u64,
+    pub(crate) bid_next_b: u64,
+    pub(crate) bid_next_p: u64,
     pub(crate) unique: u32,
-    /// `rgnid`: the next index for each node type.
-    pub(crate) nids: [u32; 32],
-    /// The bytes it was read from: what isn't changed stays as it was.
-    pub(crate) raw: Vec<u8>,
+    pub(crate) rgnid: [u32; 32],
+    pub(crate) root: Root,
 }
 
-/// Bytes read to take in either format's header: a Unicode one's, the longer.
-pub(crate) const HEADER_READ: usize = 564;
-/// An ANSI header's length.
-const HEADER_ANSI: usize = 512;
+/// Where the parts sit in each layout.
+struct Layout {
+    wide: bool,
+    bid_next_b: usize,
+    bid_next_p: usize,
+    unique: usize,
+    rgnid: usize,
+    root: usize,
+    crypt: usize,
+}
 
-/// `dwMagic` and `wMagicClient`.
-pub(crate) const MAGIC: &[u8; 4] = b"!BDN";
-pub(crate) const CLIENT: &[u8; 2] = b"SM";
-const CRC_START: usize = 8;
-const CRC_PARTIAL: usize = 471;
-const CRC_FULL: usize = 516;
+const UNICODE: Layout = Layout { wide: true, bid_next_b: 516, bid_next_p: 32, unique: 40, rgnid: 44, root: 180, crypt: 513 };
+const ANSI: Layout = Layout { wide: false, bid_next_b: 24, bid_next_p: 28, unique: 32, rgnid: 36, root: 164, crypt: 461 };
 
-impl Format {
-
-    /// Whether IDs and offsets are 64 bits wide.
-    pub(crate) fn wide(self) -> bool {
-        self == Format::Unicode
-    }
-
-    /// Bytes in a page before its trailer.
-    pub(crate) fn page_data(self) -> usize {
-        if self.wide() { 496 } else { 500 }
-    }
-
-    /// The room for a B-tree page's entries, before its counts (`rgentries`, MS-PST 2.2.2.7.7.1).
-    pub(crate) fn bt_entries(self) -> usize {
-        if self.wide() { 488 } else { 496 }
-    }
-
-    /// Where a map page's bits start: an ANSI one has 4 bytes of padding first (MS-PST 2.2.2.7.2.1).
-    pub(crate) fn map_bits_at(self) -> usize {
-        if self.wide() { 0 } else { 4 }
-    }
-
-    /// A subnode block's header, before its entries (MS-PST 2.2.2.8.3.3): a Unicode one is padded
-    /// to 8 bytes.
-    pub(crate) fn sub_header(self) -> usize {
-        if self.wide() { 8 } else { 4 }
-    }
-
-    /// The header's length (MS-PST 2.2.2.6).
-    pub(crate) fn header_size(self) -> usize {
-        if self.wide() { HEADER_READ } else { HEADER_ANSI }
-    }
-
-    /// An ID's or an offset's size.
-    pub(crate) fn id_size(self) -> usize {
-        if self.wide() { 8 } else { 4 }
-    }
-
-    /// A block's trailer.
-    pub(crate) fn block_trailer(self) -> usize {
-        if self.wide() { 16 } else { 12 }
-    }
-
-    /// The most data a block holds.
-    pub(crate) fn block_data(self) -> usize {
-        crate::ndb::MAX_BLOCK - self.block_trailer()
-    }
+fn read_root(b: &[u8], at: usize, wide: bool) -> Result<Root> {
+    let w = if wide { 8 } else { 4 };
+    let f = |i: usize| uint_at(b, at + 4 + i * w, wide, "header root");
+    // dwReserved, then four sizes, then two brefs, then fAMapValid
+    let brefs = at + 4 + 4 * w;
+    let bref = |i: usize| -> Result<Bref> {
+        let p = brefs + i * 2 * w;
+        Ok(Bref { bid: uint_at(b, p, wide, "header root")?, ib: uint_at(b, p + w, wide, "header root")? })
+    };
+    Ok(Root {
+        file_eof: f(0)?,
+        amap_last: f(1)?,
+        amap_free: f(2)?,
+        pmap_free: f(3)?,
+        nbt: bref(0)?,
+        bbt: bref(1)?,
+        amap_valid: u8_at(b, brefs + 4 * w, "header root")?,
+    })
 }
 
 impl Header {
-    /// `(rgnid, ROOT, bCryptMethod)`'s offsets.
-    fn offsets(format: Format) -> (usize, usize, usize) {
-        if format.wide() { (44, 180, 513) } else { (36, 164, 461) }
-    }
-
-    /// `wVer`.
-    pub(crate) fn version(&self) -> u16 {
-        u16_at(&self.raw, 10).unwrap_or(0)
-    }
-
-    pub(crate) fn parse(b: &[u8]) -> io::Result<Header> {
-        if b.get(..4) != Some(&MAGIC[..]) || b.get(8..10) != Some(&CLIENT[..]) {
-            return Err(invalid("not an Outlook data file"));
+    /// The header from the first bytes of the file, with its checksums checked.
+    pub(crate) fn parse(b: &[u8]) -> Result<Header> {
+        if b.len() < 512 || &b[0..4] != MAGIC || &b[8..10] != MAGIC_CLIENT {
+            return Err(Error::NotPst);
         }
-        let format = match u16_at(b, 10)? {
-            14 | 15 => Format::Ansi,
-            // 23 or more (MS-PST 2.2.2.6); from 36, files keep 4 KiB pages, which it doesn't lay out.
-            23..=35 => Format::Unicode,
-            v => return Err(invalid(format!("data file version {v} isn't one this reads"))),
+        let ver = u16_at(b, 10, "header")?;
+        let (format, l) = match ver {
+            14 | 15 => (Format::Ansi, &ANSI),
+            // only 23 has the layout we know: 36 uses 4k pages and 37 may hold data
+            // protected by WIP ([MS-PST] 2.2.2.6), those we refuse in stead of misread
+            VER_UNICODE => (Format::Unicode, &UNICODE),
+            _ => return Err(Error::Unsupported("file format version")),
         };
-        if !matches(b.get(CRC_START..CRC_START + CRC_PARTIAL).ok_or_else(short)?, u32_at(b, 4)?) {
-            return Err(invalid("the file's header is damaged"));
+        // the whole header must be there: 564 bytes (Unicode) or 512 (ANSI)
+        let need = if format == Format::Unicode { HEADER_READ } else { 512 };
+        if b.len() < need {
+            return Err(Error::Corrupt("header cut short"));
         }
-        if format.wide() && !matches(b.get(CRC_START..CRC_START + CRC_FULL).ok_or_else(short)?, u32_at(b, 524)?) {
-            return Err(invalid("the file's header is damaged"));
+        if crc32(&b[8..8 + 471]) != u32_at(b, 4, "header")? {
+            return Err(Error::Crc("header"));
         }
-        let (nids_at, root_at, crypt_at) = Self::offsets(format);
-        let crypt = Crypt::from_byte(u8_at(b, crypt_at)?).ok_or_else(|| invalid("an unknown block encoding"))?;
-        let mut nids = [0u32; 32];
-        for (i, n) in nids.iter_mut().enumerate() {
-            *n = u32_at(b, nids_at + i * 4)?;
+        if format == Format::Unicode {
+            let full = b.get(8..524).ok_or(Error::NotPst)?;
+            if crc32(full) != u32_at(b, 524, "header")? {
+                return Err(Error::Crc("header"));
+            }
         }
-        let root = if format.wide() { Self::root_wide(b, root_at)? } else { Self::root_narrow(b, root_at)? };
-        let (next_page, next_block, unique) = if format.wide() {
-            (u64_at(b, 32)?, u64_at(b, 516)?, u32_at(b, 40)?)
-        } else {
-            (u64::from(u32_at(b, 28)?), u64::from(u32_at(b, 24)?), u32_at(b, 32)?)
-        };
-        Ok(Header { format, crypt, root, next_page, next_block, unique, nids, raw: b.get(..format.header_size()).ok_or_else(short)?.to_vec() })
-    }
-
-    fn root_wide(b: &[u8], at: usize) -> io::Result<Root> {
-        Ok(Root {
-            eof: u64_at(b, at + 4)?,
-            amap_last: u64_at(b, at + 12)?,
-            amap_free: u64_at(b, at + 20)?,
-            pmap_free: u64_at(b, at + 28)?,
-            nbt: Bref { bid: u64_at(b, at + 36)?, ib: u64_at(b, at + 44)? },
-            bbt: Bref { bid: u64_at(b, at + 52)?, ib: u64_at(b, at + 60)? },
-            amap_valid: u8_at(b, at + 68)?,
+        let crypt = Crypt::from_byte(u8_at(b, l.crypt, "header")?).ok_or(Error::Unsupported("data encryption"))?;
+        let mut rgnid = [0u32; 32];
+        for (i, n) in rgnid.iter_mut().enumerate() {
+            *n = u32_at(b, l.rgnid + i * 4, "header")?;
+        }
+        Ok(Header {
+            format,
+            crypt,
+            bid_next_b: uint_at(b, l.bid_next_b, l.wide, "header")?,
+            bid_next_p: uint_at(b, l.bid_next_p, l.wide, "header")?,
+            unique: u32_at(b, l.unique, "header")?,
+            rgnid,
+            root: read_root(b, l.root, l.wide)?,
         })
     }
 
-    fn root_narrow(b: &[u8], at: usize) -> io::Result<Root> {
-        let w = |o: usize| u32_at(b, at + o).map(u64::from);
-        Ok(Root {
-            eof: w(4)?,
-            amap_last: w(8)?,
-            amap_free: w(12)?,
-            pmap_free: w(16)?,
-            nbt: Bref { bid: w(20)?, ib: w(24)? },
-            bbt: Bref { bid: w(28)?, ib: w(32)? },
-            amap_valid: u8_at(b, at + 36)?,
-        })
-    }
-
-    /// The header as it goes in the file: its fields written over the bytes it was read from and
-    /// its CRCs worked out again. An ID past what an ANSI file's fields hold is an error.
-    pub(crate) fn to_bytes(&self) -> io::Result<Vec<u8>> {
-        fn put(b: &mut [u8], at: usize, bytes: &[u8]) -> io::Result<()> {
-            b.get_mut(at..at + bytes.len()).ok_or_else(short)?.copy_from_slice(bytes);
-            Ok(())
+    /// The 564 header bytes of a Unicode file, both checksums filled in.
+    pub(crate) fn to_unicode_bytes(&self) -> Result<Vec<u8>> {
+        if self.format != Format::Unicode {
+            return Err(Error::Unsupported("writing ANSI files"));
         }
-        let narrow = |n: u64| u32::try_from(n).map_err(|_| invalid("past what an ANSI data file can hold"));
-        let mut b = self.raw.clone();
-        let (nids_at, root_at, crypt_at) = Self::offsets(self.format);
-        for (i, n) in self.nids.iter().enumerate() {
-            put(&mut b, nids_at + i * 4, &n.to_le_bytes())?;
+        let mut b = vec![0u8; HEADER_READ];
+        put(&mut b, 0, MAGIC)?;
+        put(&mut b, 8, MAGIC_CLIENT)?;
+        put(&mut b, 10, &VER_UNICODE.to_le_bytes())?;
+        put(&mut b, 12, &VER_CLIENT.to_le_bytes())?;
+        put(&mut b, 14, &[1, 1])?;
+        put(&mut b, 32, &self.bid_next_p.to_le_bytes())?;
+        put(&mut b, 40, &self.unique.to_le_bytes())?;
+        for (i, n) in self.rgnid.iter().enumerate() {
+            put(&mut b, 44 + i * 4, &n.to_le_bytes())?;
         }
-        put(&mut b, crypt_at, &[self.crypt.byte()])?;
         let r = &self.root;
-        if self.format.wide() {
-            put(&mut b, 32, &self.next_page.to_le_bytes())?;
-            put(&mut b, 516, &self.next_block.to_le_bytes())?;
-            put(&mut b, 40, &self.unique.to_le_bytes())?;
-            let fields = [
-                (4, r.eof),
-                (12, r.amap_last),
-                (20, r.amap_free),
-                (28, r.pmap_free),
-                (36, r.nbt.bid),
-                (44, r.nbt.ib),
-                (52, r.bbt.bid),
-                (60, r.bbt.ib),
-            ];
-            for (o, v) in fields {
-                put(&mut b, root_at + o, &v.to_le_bytes())?;
-            }
-            put(&mut b, root_at + 68, &[r.amap_valid])?;
-        } else {
-            put(&mut b, 28, &narrow(self.next_page)?.to_le_bytes())?;
-            put(&mut b, 24, &narrow(self.next_block)?.to_le_bytes())?;
-            put(&mut b, 32, &self.unique.to_le_bytes())?;
-            let fields = [
-                (4, r.eof),
-                (8, r.amap_last),
-                (12, r.amap_free),
-                (16, r.pmap_free),
-                (20, r.nbt.bid),
-                (24, r.nbt.ib),
-                (28, r.bbt.bid),
-                (32, r.bbt.ib),
-            ];
-            for (o, v) in fields {
-                put(&mut b, root_at + o, &narrow(v)?.to_le_bytes())?;
-            }
-            put(&mut b, root_at + 36, &[r.amap_valid])?;
+        let at = 180;
+        for (i, v) in [r.file_eof, r.amap_last, r.amap_free, r.pmap_free].iter().enumerate() {
+            put(&mut b, at + 4 + i * 8, &v.to_le_bytes())?;
         }
-        let partial = crc(b.get(CRC_START..CRC_START + CRC_PARTIAL).ok_or_else(short)?);
+        for (i, bref) in [r.nbt, r.bbt].iter().enumerate() {
+            put(&mut b, at + 36 + i * 16, &bref.bid.to_le_bytes())?;
+            put(&mut b, at + 44 + i * 16, &bref.ib.to_le_bytes())?;
+        }
+        put(&mut b, at + 68, &[r.amap_valid])?;
+        // rgbFM and rgbFP are deprecated and MUST be all 0xFF
+        b[256..512].fill(0xFF);
+        put(&mut b, 512, &[0x80, self.crypt.byte()])?;
+        put(&mut b, 516, &self.bid_next_b.to_le_bytes())?;
+        let partial = crc32(&b[8..8 + 471]);
         put(&mut b, 4, &partial.to_le_bytes())?;
-        if self.format.wide() {
-            let full = crc(b.get(CRC_START..CRC_START + CRC_FULL).ok_or_else(short)?);
-            put(&mut b, 524, &full.to_le_bytes())?;
-        }
+        let full = crc32(&b[8..524]);
+        put(&mut b, 524, &full.to_le_bytes())?;
         Ok(b)
     }
 }
@@ -241,45 +160,81 @@ impl Header {
 mod tests {
     use super::*;
 
-    /// A header of `format`, valid, with nothing in it but what these tests look at.
-    pub(crate) fn blank(format: Format) -> Vec<u8> {
-        let mut b = vec![0u8; format.header_size()];
-        b[..4].copy_from_slice(MAGIC);
-        b[8..10].copy_from_slice(CLIENT);
-        b[10..12].copy_from_slice(&(if format.wide() { 23u16 } else { 14u16 }).to_le_bytes());
-        let header = Header { format, crypt: Crypt::Permute, root: Root::default(), next_page: 7, next_block: 8, unique: 9, nids: [1; 32], raw: b };
-        header.to_bytes().unwrap()
-    }
-
-    #[test]
-    fn a_header_written_reads_back() {
-        for format in [Format::Unicode, Format::Ansi] {
-            let mut h = Header::parse(&blank(format)).unwrap();
-            h.root.eof = 0x1_0000;
-            h.root.nbt = Bref { bid: 0x20, ib: 0x4600 };
-            h.next_block = 0x1234;
-            h.nids[4] = 0x400;
-            let again = Header::parse(&h.to_bytes().unwrap()).unwrap();
-            assert_eq!((again.format, again.crypt, again.root.eof), (format, Crypt::Permute, 0x1_0000));
-            assert_eq!((again.root.nbt, again.next_block, again.nids[4], again.next_page), (Bref { bid: 0x20, ib: 0x4600 }, 0x1234, 0x400, 7));
+    fn sample() -> Header {
+        let mut rgnid = [0x400u32; 32];
+        rgnid[2] = 0x404;
+        Header {
+            format: Format::Unicode,
+            crypt: Crypt::Permute,
+            bid_next_b: 0x1434,
+            bid_next_p: 0x254,
+            unique: 0x45,
+            rgnid,
+            root: Root {
+                file_eof: 0x9F_2400,
+                amap_last: 0x9B_4400,
+                amap_free: 0x12_F240,
+                pmap_free: 0,
+                nbt: Bref { bid: 0x24B, ib: 0x90_5200 },
+                bbt: Bref { bid: 0x253, ib: 0x90_0A00 },
+                amap_valid: 2,
+            },
         }
     }
 
     #[test]
-    fn a_damaged_header_is_refused() {
-        for format in [Format::Unicode, Format::Ansi] {
-            let mut b = blank(format);
-            b[100] ^= 1;
-            assert!(Header::parse(&b).is_err());
-        }
-        assert!(Header::parse(b"not a pst at all").is_err());
-        assert!(Header::parse(&[]).is_err());
+    fn unicode_header_goes_round() {
+        let h = sample();
+        let bytes = h.to_unicode_bytes().unwrap();
+        assert_eq!(bytes.len(), HEADER_READ);
+        assert_eq!(Header::parse(&bytes).unwrap(), h);
+        // the root lands where [MS-PST] 3.2 has it
+        assert_eq!(&bytes[0xB8..0xC0], &[0x00, 0x24, 0x9F, 0, 0, 0, 0, 0]);
+        assert_eq!(&bytes[0xD8..0xDC], &[0x4B, 0x02, 0, 0]);
     }
 
     #[test]
-    fn past_what_an_ansi_file_holds_is_an_error() {
-        let mut h = Header::parse(&blank(Format::Ansi)).unwrap();
-        h.root.eof = 1 << 33;
-        assert!(h.to_bytes().is_err());
+    fn damaged_headers_are_refused() {
+        let good = sample().to_unicode_bytes().unwrap();
+        assert!(matches!(Header::parse(&good[..100]), Err(Error::NotPst)));
+        assert!(matches!(Header::parse(&good[..HEADER_READ - 1]), Err(Error::Corrupt(_))));
+        let mut bad = good.clone();
+        bad[0] = b'X';
+        assert!(matches!(Header::parse(&bad), Err(Error::NotPst)));
+        let mut bad = good.clone();
+        bad[50] ^= 1;
+        assert!(matches!(Header::parse(&bad), Err(Error::Crc(_))));
+        let mut bad = good;
+        bad[520] ^= 1; // in bidNextB, only the full crc covers it
+        assert!(matches!(Header::parse(&bad), Err(Error::Crc(_))));
+    }
+
+    #[test]
+    fn other_unicode_versions_are_unsupported() {
+        for ver in [22u16, 24, 36, 37] {
+            let mut b = sample().to_unicode_bytes().unwrap();
+            b[10..12].copy_from_slice(&ver.to_le_bytes());
+            assert!(matches!(Header::parse(&b), Err(Error::Unsupported(_))), "{ver}");
+        }
+    }
+
+    #[test]
+    fn ansi_header_is_read() {
+        let mut b = vec![0u8; 512];
+        b[0..4].copy_from_slice(MAGIC);
+        b[8..10].copy_from_slice(MAGIC_CLIENT);
+        b[10] = 14;
+        b[24..28].copy_from_slice(&0x40u32.to_le_bytes());
+        b[164 + 4..164 + 8].copy_from_slice(&0x5000u32.to_le_bytes());
+        b[164 + 20..164 + 24].copy_from_slice(&0x77u32.to_le_bytes());
+        b[461] = 1;
+        let crc = crc32(&b[8..479]);
+        b[4..8].copy_from_slice(&crc.to_le_bytes());
+        let h = Header::parse(&b).unwrap();
+        assert_eq!(h.format, Format::Ansi);
+        assert_eq!(h.crypt, Crypt::Permute);
+        assert_eq!(h.bid_next_b, 0x40);
+        assert_eq!(h.root.file_eof, 0x5000);
+        assert_eq!(h.root.nbt.bid, 0x77);
     }
 }

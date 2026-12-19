@@ -23,6 +23,10 @@ pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// the reply can take longer: the gateway may first wait for the old browser of the
 /// account to close, then start a new one (a cold Edge start is slow)
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(45);
+/// The Failed reason when an other app has its sign-in window open on the gateway.
+/// Kopermail knows this text and tries again, an older client shows it as it is
+pub const SIGN_IN_BUSY: &str =
+    "an other sign-in window is open on the gateway, this one comes after it";
 pub const MAX_LABEL: usize = 64;
 pub const MAX_USER: usize = 32;
 pub const MIN_PASSWORD: usize = 12;

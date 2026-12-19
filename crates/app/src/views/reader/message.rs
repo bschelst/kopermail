@@ -117,14 +117,21 @@ impl Shell {
             let mut page = div()
                 .relative()
                 .overflow_hidden()
-                .w(gpui::px(w))
+                // a mail drawn up to WIDTH_SLACK smaller is reused, the page colour still
+                // fills the hole pane so no strip stays at the right next to the warnings
+                .w_full()
+                .min_w(gpui::px(w))
                 .h(gpui::px(h))
                 .flex_none()
                 // no frame of its own, the card around the mail is the only border
                 .bg(crate::mail_view::page_color(view.dark, d.native.is_some()));
             page = match &d.native {
                 Some(n) => page.children(super::super::native_page::elements(n, w, h)),
-                None => page.child(gpui::img(d.image.clone()).size_full()),
+                None => page.child(
+                    gpui::img(d.image.clone())
+                        .w(gpui::px(w))
+                        .h(gpui::px(h)),
+                ),
             };
             // The selection is worked out while the picture is drawn, with where it is
             // at that moment: a place kept from an earlier frame was stale after a scroll

@@ -1,3 +1,6 @@
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Flatpak manifest for Kopermail, attached to releases (packaging/linux/flatpak-bundle.sh).
 #
 # It repackages the prebuilt binary from package.sh's tarball, so the Flatpak is the same

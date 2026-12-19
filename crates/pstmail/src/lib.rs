@@ -27,7 +27,7 @@ pub use to_mime::{MimeMail, folder_mail_nids, mail_as_mime};
 pub const MAX_VALUE: u64 = 128 * 1024 * 1024;
 /// folders read from one file at most, and how deep
 pub const MAX_FOLDERS: usize = 20_000;
-pub const MAX_DEPTH: usize = 64;
+pub const MAX_DEPTH: usize = 2048;
 /// rows of one folder shown in the list at most (newest first)
 pub const MAX_LIST: usize = 20_000;
 

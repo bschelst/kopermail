@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Signs the windows update packages of a release, after the release build is done:
 #   scripts/sign-windows-updates.sh v0.4.160
 # The installed copies (app and gateway) take a update only with this signature

@@ -1,3 +1,6 @@
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 [workspace]
 members = ["crates/*"]
 exclude = ["vendor"]
@@ -5,7 +8,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2024"
-version = "0.4.186"
+version = "0.5.8"
 license = "GPL-3.0-only"
 repository = "https://github.com/bschelst/kopermail"
 publish = false
@@ -14,6 +17,7 @@ publish = false
 agents = { path = "crates/agents" }
 anyhow = "1"
 directories = "6"
+encoding_rs = "0.8"
 gpui-kit = "=0.7.1"
 # sqlcipher with its own openssl: the cache is encrypted and needs no system libs
 rusqlite = { version = "0.43", features = ["bundled-sqlcipher-vendored-openssl"] }

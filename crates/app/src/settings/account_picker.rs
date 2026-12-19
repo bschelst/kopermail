@@ -1,3 +1,6 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 //! one "Account" button on top of pages that work per account, so you dont
 //! have to leave settings to change the account first
 

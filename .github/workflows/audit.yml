@@ -1,3 +1,6 @@
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # `cargo audit`: the dependencies against the RustSec advisories. At every change of
 # the lock file, and once a week, new advisories come also for a lock file that stays
 # the same. Advisories we can not fix yet are in .cargo/audit.toml, with the reason.

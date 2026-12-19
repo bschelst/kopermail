@@ -1,3 +1,6 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 //! "Load older mail" in All inboxes. That view has no folder on a server, its id
 //! "::all-inboxes" went as it was to the server and gave "400 Id is malformed".
 //! Now every account in the view gets the page before its own oldest inbox mail.

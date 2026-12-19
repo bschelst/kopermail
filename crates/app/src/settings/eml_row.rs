@@ -1,3 +1,6 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 //! "Open .eml files with Kopermail": makes Kopermail the program a double click on an
 //! .eml starts, per system in file_assoc (a process or the registry, so in the back).
 

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Signs themes/index.json, after every change of the gallery. The app takes the
 # list only with a good signature of this key, so a changed list on github (stolen
 # token, a bad merge) is refused. The private key never goes in the repo.

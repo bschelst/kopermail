@@ -1,3 +1,6 @@
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 //! An .eml file in Kopermail itself: from the file manager (kopermail file.eml, also
 //! handed to a copy that runs already), from File > Open, or an attached mail. It
 //! shows in a mail window, read only: the mail is on no server, so reply, move and

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, anyhow};
-use session::remote::proto::{self, HANDSHAKE_TIMEOUT, Hello, Reply};
+use session::remote::proto::{self, HANDSHAKE_TIMEOUT, Hello, Reply, SIGN_IN_BUSY};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_rustls::TlsAcceptor;
@@ -19,6 +19,7 @@ use tokio_rustls::server::TlsStream;
 use crate::config::{Config, Paths};
 use crate::lockout::{Locked, Lockout};
 use crate::logging::{pseudo, scrub};
+use crate::sign_in_turn::SignInTurn;
 use crate::status::{Claim, Health, Status};
 use crate::traffic::Traffic;
 use crate::users::Users;
@@ -31,6 +32,13 @@ const MAX_PENDING: usize = 32;
 const FAIL_DELAY: Duration = Duration::from_secs(1);
 /// a new connection for a profile that is still open waits this long for the old one
 const TAKEOVER_WAIT: Duration = Duration::from_secs(10);
+/// a sign-in window waits this long for an other one to go, then the client hears it is
+/// busy. Small enough that takeover and a cold browser start still fit in its reply time:
+/// 12 s turn + 10 s TAKEOVER_WAIT leaves about 23 s of the 45 s REPLY_TIMEOUT for the browser
+const TURN_WAIT: Duration = Duration::from_secs(12);
+/// a sign-in window kept open longer then this does not block the next one anymore.
+/// Long enough for a slow mfa, the window closes itself after sign-in anyway
+const TURN_STALE: Duration = Duration::from_secs(10 * 60);
 /// keepalive probes after this much quiet, then every interval (linux and android send
 /// 9 probes before they drop the connection)
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
@@ -62,6 +70,8 @@ pub struct Shared {
     /// the android app paused the traffic (by hand or on mobile data): the connections
     /// stay, but no command goes to a browser and no new session starts
     pub paused: std::sync::atomic::AtomicBool,
+    /// one sign-in window at a time, kopermail and teams broke each others mfa
+    pub sign_in_turn: Arc<SignInTurn>,
 }
 
 /// The android app, it keeps a WebView per session, each in its own process (a WebView
@@ -100,6 +110,7 @@ impl Shared {
             webview_host,
             tick_now: tokio::sync::Notify::new(),
             paused: std::sync::atomic::AtomicBool::new(false),
+            sign_in_turn: Arc::new(SignInTurn::default()),
         })
     }
 
@@ -439,6 +450,27 @@ async fn handle(
 
     // windows and macos ignore case in paths: one profile per label whatever the case
     let label = hello.label.to_ascii_lowercase();
+    // a window is only asked for a sign-in: one at a time, the turn goes when it closes.
+    // The same user+label may take it over, its old connection goes in claim_slot
+    let owner = format!("{}\0{label}", hello.user);
+    let _turn = if hello.headless {
+        None
+    } else {
+        match shared.sign_in_turn.take(&owner, TURN_WAIT, TURN_STALE).await {
+            Some(turn) => Some(turn),
+            None => {
+                tracing::info!(
+                    "{}: an other sign-in window is still open, this one waits",
+                    hello.user
+                );
+                let r = Reply::Failed {
+                    reason: SIGN_IN_BUSY.to_owned(),
+                };
+                reply(&mut tls, &r).await;
+                return Ok(());
+            }
+        }
+    };
     let cfg = shared.config();
     let claimed = claim_slot(shared, &hello.user, &label, peer, cfg.max_connections).await;
     let (id, stop) = match claimed {

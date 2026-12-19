@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- kopermail project - Schelstraete Bart
+     https://github.com/bschelst/kopermail
+     SPDX-License-Identifier: GPL-3.0-only -->
 <!-- small icon of the notifications: one color, android paints it itself -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"

@@ -8,7 +8,7 @@
 
 use gpui::{Context, Div, ParentElement as _, Styled as _, div, px};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 
 use crate::state::Shell;
@@ -169,6 +169,8 @@ impl Shell {
             );
         }
         let (mark, close) = (addr.to_owned(), mail.to_owned());
+        let headers_of = mail.to_owned();
+        let domain = crate::sender_online::lookup_domain(addr);
         Some(
             v_flex()
                 .gap_2()
@@ -185,6 +187,8 @@ impl Shell {
                 .child(
                     h_flex()
                         .gap_2()
+                        // four buttons, a narrow pane puts them under each other
+                        .flex_wrap()
                         .child(
                             Button::new("verify-mark")
                                 .outline()
@@ -212,8 +216,30 @@ impl Shell {
                                 })),
                         )
                         .child(
+                            Button::new("verify-online")
+                                .outline()
+                                .icon(IconName::ExternalLink)
+                                .label("Check headers…")
+                                .small()
+                                .tooltip("Check the headers online at the Microsoft Message Header Analyzer, it asks first")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.check_headers_online(&headers_of, cx)
+                                })),
+                        )
+                        .children(domain.map(|d| {
+                            Button::new("verify-domain")
+                                .outline()
+                                .icon(IconName::Globe)
+                                .label("Check domain…")
+                                .small()
+                                .tooltip("Check the SPF and DMARC rules of the domain online at MXToolbox, it asks first")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.check_domain_online(&d, cx)
+                                }))
+                        }))
+                        .child(
                             Button::new("verify-close")
-                                .ghost()
+                                .outline()
                                 .label("Close")
                                 .small()
                                 .on_click(cx.listener(move |this, _, _, cx| {

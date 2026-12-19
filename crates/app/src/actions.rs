@@ -176,8 +176,28 @@ impl Shell {
             self.combined_open() && self.open_from_all(&id, cx)
         };
         if !opened {
+            // the mail is not in the cache of the open account but in an other one: ask
+            // that account, the open one answers 404 "not found in the store"
+            if let Some(owner) = self.owner_elsewhere(&id) {
+                tracing::warn!("mail of an other account opened, switching to that one first");
+                self.switch_account(&owner, cx);
+            }
             self.open_message_here(id, cx);
         }
+    }
+
+    /// The account that has this mail when the open one does not have it. A .pst or
+    /// archive mail is in no account cache, and the open cache goes first: a remembered
+    /// owner of a new mail can be old and ids can repeat over accounts
+    fn owner_elsewhere(&self, id: &str) -> Option<String> {
+        if id.starts_with(pstmail::FOLDER_PREFIX) || self.in_archive() {
+            return None;
+        }
+        let here = self.store.lock().ok().and_then(|s| s.message(id).ok().flatten());
+        if here.is_some() {
+            return None;
+        }
+        self.owner_of(id).filter(|o| *o != self.active_id)
     }
 
     /// Open a mail of the open account. It never goes to an other account, so the two
@@ -258,7 +278,8 @@ impl Shell {
                 // cache it belongs to, and on the screen only when nothing changed
                 let store = self.store.clone();
                 let generation = self.account_gen;
-                self.server(
+                let failed_id = id.clone();
+                self.server_or(
                     "Opening the message",
                     move |h| async move {
                         let t = std::time::Instant::now();
@@ -293,6 +314,15 @@ impl Shell {
                             shell.body = Some(body);
                             shell.body_loading = false;
                             shell.after_open(&id, cx);
+                        }
+                    },
+                    // the status bar says what went wrong, the pane shows the preview in
+                    // stead of a spinner that never stops
+                    move |shell, _| {
+                        if shell.account_gen == generation
+                            && shell.selected_message.as_deref() == Some(failed_id.as_str())
+                        {
+                            shell.body_loading = false;
                         }
                     },
                     cx,

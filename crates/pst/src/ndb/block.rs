@@ -1,263 +1,182 @@
-// Taken from MailCraft (MIT), see LICENSE-MIT
-//! Reading blocks (MS-PST 2.2.2.8): one by itself, a data tree of them, and a subnode tree.
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::BTreeMap;
-use std::io;
+//! Blocks ([MS-PST] 2.2.2.8): one block with its trailer checked, and data trees of
+//! XBLOCKs and XXBLOCKs read into the list of their data blocks.
 
-use super::btree::id_at;
-use super::*;
-use crate::crc::matches;
-use crate::util::{align64, invalid, size, u8_at, u16_at, u32_at, u64_at};
+use super::reader::Ndb;
+use super::{BID_RESERVED, Format, is_internal};
+use crate::crc::crc32;
+use crate::crypt;
+use crate::error::{Error, Result};
+use crate::le::{u8_at, u16_at, u32_at, uint_at};
 
-/// A subnode tree's entries read at most: what a tree of the two levels MS-PST allows holds.
-const MAX_SUBNODES: usize = 1 << 20;
+/// btype of XBLOCK/XXBLOCK and of SLBLOCK/SIBLOCK
+pub(crate) const BTYPE_XBLOCK: u8 = 0x01;
+pub(crate) const BTYPE_SUBNODE: u8 = 0x02;
 
-/// What a walk over a data tree hands over.
-enum Piece {
-    /// About how many bytes are to come, before the first block; never more than the tree can
-    /// hold, whatever its top block claims.
-    Expect(usize),
-    /// A block's data, in order.
-    Block(Vec<u8>),
+/// Bytes a block takes in the file: data and trailer, rounded up to 64.
+pub(crate) fn block_size(format: Format, cb: usize) -> usize {
+    (cb + format.trailer_size()).div_ceil(64) * 64
 }
 
-/// A node's subnodes (`SLENTRY`s): for each, its data block and its own subnode tree.
-pub(crate) type SubNodes = BTreeMap<u32, (u64, u64)>;
+/// What a data tree walk has seen so far, checked against the top lcbTotal.
+struct Walk {
+    /// blocks named so far: a tree names no block twice
+    seen: std::collections::HashSet<u64>,
+    total: u64,
+    lcb: Option<u64>,
+    blocks: usize,
+    max_blocks: usize,
+}
 
-impl PstFile {
-    /// The block `bid`'s data as it is in the file, its trailer checked.
-    pub(crate) fn raw_block(&self, bid: u64) -> io::Result<Vec<u8>> {
-        let format = self.header.format;
+impl Ndb {
+    /// The data of one block, its trailer and crc checked and an external block decoded.
+    pub(crate) fn block(&self, bid: u64) -> Result<Vec<u8>> {
+        let format = self.format();
         let entry = self.block_entry(bid)?;
-        let len = usize::from(entry.size);
-        let trailer = format.block_trailer();
-        let total = align64(len + trailer);
-        if len > format.block_data() || total > MAX_BLOCK {
-            return Err(invalid("a block of a size no block can have"));
+        let cb = usize::from(entry.cb);
+        if cb > format.max_block_data() {
+            return Err(Error::Corrupt("block size"));
         }
-        let mut b = vec![0u8; total];
-        self.read_at(entry.ib, &mut b)?;
-        let at = total - trailer;
-        let (cb, stored, id) = if format.wide() {
-            (u16_at(&b, at)?, u32_at(&b, at + 4)?, u64_at(&b, at + 8)?)
+        let size = block_size(format, cb);
+        let mut buf = self.read_at(entry.bref.ib, size)?;
+        let t = size - format.trailer_size();
+        let (crc, tbid) = if format.wide() {
+            (u32_at(&buf, t + 4, "block trailer")?, uint_at(&buf, t + 8, true, "block trailer")?)
         } else {
-            (u16_at(&b, at)?, u32_at(&b, at + 8)?, u64::from(u32_at(&b, at + 4)?))
+            (u32_at(&buf, t + 8, "block trailer")?, uint_at(&buf, t + 4, false, "block trailer")?)
         };
-        if usize::from(cb) != len || id & !1 != bid & !1 {
-            return Err(invalid("a block isn't the one named"));
+        if usize::from(u16_at(&buf, t, "block trailer")?) != cb {
+            return Err(Error::Corrupt("block trailer size"));
         }
-        b.truncate(len);
-        if !matches(&b, stored) {
-            return Err(invalid("a block is damaged"));
+        if tbid & !BID_RESERVED != bid & !BID_RESERVED {
+            return Err(Error::Corrupt("block trailer has another id"));
         }
-        Ok(b)
-    }
-
-    /// The data block `bid`'s data, readable.
-    fn data_block(&self, bid: u64) -> io::Result<Vec<u8>> {
-        let mut b = self.raw_block(bid)?;
-        self.crypt().decode(&mut b, bid);
-        Ok(b)
-    }
-
-    /// The leaf blocks of the data tree at `bid`, up to `limit` bytes in all (past it: an error,
-    /// before any of it is read), handed to `each` in order. A tree is read only as far as the
-    /// size its top block declares, so blocks named over and over can't make it bigger than
-    /// that.
-    fn walk_tree(&self, bid: u64, limit: u64, each: &mut dyn FnMut(Piece) -> io::Result<()>) -> io::Result<()> {
-        if bid & BID_INTERNAL == 0 {
-            let b = self.data_block(bid)?;
-            if b.len() as u64 > limit {
-                return Err(too_big(b.len() as u64, limit));
+        buf.truncate(cb);
+        let internal = is_internal(bid);
+        if crc32(&buf) != crc {
+            // the crc is of the bytes as stored; a file that took it over the plain
+            // bytes is let through too
+            let mut plain = buf.clone();
+            if !internal {
+                crypt::decode(self.crypt(), bid, &mut plain);
             }
-            return each(Piece::Block(b));
-        }
-        let top = self.raw_block(bid)?;
-        let list = Internal::parse(&top, self.header.format)?;
-        if u64::from(list.total) > limit {
-            return Err(too_big(u64::from(list.total), limit));
-        }
-        if !matches!(list.level, 1 | 2) {
-            return Err(invalid("a data tree of a depth none has"));
-        }
-        let data = self.header.format.block_data();
-        let per_list = if list.level == 2 { data / self.header.format.id_size() } else { 1 };
-        let most = list.count.saturating_mul(per_list).saturating_mul(data);
-        each(Piece::Expect(size(u64::from(list.total))?.min(most)))?;
-        let mut left = u64::from(list.total);
-        for i in 0..list.count {
-            if left == 0 {
-                break;
+            if internal || crc32(&plain) != crc {
+                return Err(Error::Crc("block"));
             }
-            let child = list.id(&top, i)?;
-            if list.level == 1 {
-                if child & BID_INTERNAL != 0 {
-                    return Err(invalid("a data tree names a list where a block should be"));
-                }
-                left = self.take_leaf(child, left, each)?;
-            } else {
-                if child & BID_INTERNAL == 0 {
-                    return Err(invalid("a data tree names a block where a list should be"));
-                }
-                let middle = self.raw_block(child)?;
-                let inner = Internal::parse(&middle, self.header.format)?;
-                if inner.level != 1 {
-                    return Err(invalid("a data tree doesn't go down level by level"));
-                }
-                for j in 0..inner.count {
-                    if left == 0 {
-                        break;
-                    }
-                    let leaf = inner.id(&middle, j)?;
-                    if leaf & BID_INTERNAL != 0 {
-                        return Err(invalid("a data tree names a list where a block should be"));
-                    }
-                    left = self.take_leaf(leaf, left, each)?;
-                }
-            }
+            return Ok(plain);
         }
-        Ok(())
-    }
-
-    fn take_leaf(&self, bid: u64, left: u64, each: &mut dyn FnMut(Piece) -> io::Result<()>) -> io::Result<u64> {
-        let mut b = self.data_block(bid)?;
-        // a list of empty blocks never gets `left` down, a damaged file walked a million of them
-        if b.is_empty() {
-            return Err(invalid("an empty block in a data tree"));
+        if !internal {
+            crypt::decode(self.crypt(), bid, &mut buf);
         }
-        let n = (b.len() as u64).min(left);
-        b.truncate(size(n)?);
-        each(Piece::Block(b))?;
-        Ok(left - n)
+        Ok(buf)
     }
 
-    /// The data tree at `bid` whole, up to the file's limit.
-    pub(crate) fn read_value(&self, bid: u64) -> io::Result<Vec<u8>> {
-        self.read_value_within(bid, self.max_value())
-    }
-
-    /// The data tree at `bid` whole, up to `limit` bytes (and the file's limit).
-    pub(crate) fn read_value_within(&self, bid: u64, limit: u64) -> io::Result<Vec<u8>> {
-        let mut out = Vec::new();
-        self.walk_tree(bid, limit.min(self.max_value()), &mut |piece| {
-            match piece {
-                Piece::Expect(n) => out.try_reserve_exact(n).map_err(|_| too_big(n as u64, limit))?,
-                Piece::Block(b) if out.capacity() == 0 => out = b,
-                Piece::Block(b) => {
-                    out.try_reserve(b.len()).map_err(|_| too_big(b.len() as u64, limit))?;
-                    out.extend_from_slice(&b);
-                }
-            }
-            Ok(())
-        })?;
-        Ok(out)
-    }
-
-    /// The data tree at `bid`, block by block, up to the file's limit.
-    pub(crate) fn read_blocks(&self, bid: u64) -> io::Result<Vec<Vec<u8>>> {
-        let mut out = Vec::new();
-        self.walk_tree(bid, self.max_value(), &mut |piece| {
-            if let Piece::Block(b) = piece {
-                out.push(b);
-            }
-            Ok(())
-        })?;
-        Ok(out)
-    }
-
-    /// The subnodes in the tree at `bid` (0: none).
-    pub(crate) fn subnodes(&self, bid: u64) -> io::Result<SubNodes> {
-        let mut out = SubNodes::new();
+    /// The data blocks of a node or subnode in order: one block, or the leafs of an
+    /// XBLOCK / XXBLOCK tree. All together at most `max_value` bytes.
+    pub(crate) fn stream_blocks(&self, bid: u64) -> Result<Vec<Vec<u8>>> {
         if bid == 0 {
-            return Ok(out);
+            return Ok(Vec::new());
         }
-        let format = self.header.format;
-        let top = self.raw_block(bid)?;
-        let list = SubnodeBlock::parse(&top, format)?;
-        match list.level {
-            0 => list.leaves(&top, format, &mut out)?,
-            1 => {
-                for i in 0..list.count {
-                    let child = id_at(&top, list.first + i * list.entry + format.id_size(), format)?;
-                    let inner = self.raw_block(child)?;
-                    let leaf = SubnodeBlock::parse(&inner, format)?;
-                    if leaf.level != 0 {
-                        return Err(invalid("a subnode tree doesn't go down level by level"));
-                    }
-                    leaf.leaves(&inner, format, &mut out)?;
-                }
-            }
-            _ => return Err(invalid("a subnode tree of a depth none has")),
+        if !is_internal(bid) {
+            return Ok(vec![self.block(bid)?]);
         }
+        let mut out = Vec::new();
+        self.walk_tree(bid, &mut |b| out.push(b))?;
         Ok(out)
     }
-}
 
-fn too_big(n: u64, limit: u64) -> io::Error {
-    io::Error::new(io::ErrorKind::FileTooLarge, format!("a value of {n} bytes, over the limit of {limit}"))
-}
-
-/// A block listing data blocks (`XBLOCK` or `XXBLOCK`).
-struct Internal {
-    level: u8,
-    count: usize,
-    total: u32,
-    format: Format,
-}
-
-impl Internal {
-    fn parse(b: &[u8], format: Format) -> io::Result<Internal> {
-        if u8_at(b, 0)? != BT_DATA {
-            return Err(invalid("a data tree's list is damaged"));
-        }
-        let level = u8_at(b, 1)?;
-        let count = usize::from(u16_at(b, 2)?);
-        let total = u32_at(b, 4)?;
-        if count.saturating_mul(format.id_size()).saturating_add(8) > b.len() {
-            return Err(invalid("a data tree's list ends past its block"));
-        }
-        Ok(Internal { level, count, total, format })
-    }
-
-    fn id(&self, b: &[u8], i: usize) -> io::Result<u64> {
-        id_at(b, 8 + i * self.format.id_size(), self.format)
-    }
-}
-
-/// A block of a subnode tree (`SLBLOCK` or `SIBLOCK`).
-struct SubnodeBlock {
-    level: u8,
-    count: usize,
-    first: usize,
-    entry: usize,
-}
-
-impl SubnodeBlock {
-    fn parse(b: &[u8], format: Format) -> io::Result<SubnodeBlock> {
-        if u8_at(b, 0)? != BT_SUBNODE {
-            return Err(invalid("a subnode tree is damaged"));
-        }
-        let level = u8_at(b, 1)?;
-        let count = usize::from(u16_at(b, 2)?);
-        let id = format.id_size();
-        let (first, entry) = (format.sub_header(), if level == 0 { 3 * id } else { 2 * id });
-        if count.saturating_mul(entry).saturating_add(first) > b.len() {
-            return Err(invalid("a subnode tree's block ends past its data"));
-        }
-        Ok(SubnodeBlock { level, count, first, entry })
-    }
-
-    fn leaves(&self, b: &[u8], format: Format, out: &mut SubNodes) -> io::Result<()> {
-        let w = format.id_size();
-        for i in 0..self.count {
-            if out.len() >= MAX_SUBNODES {
-                return Err(invalid("a subnode tree of more entries than any has"));
-            }
-            let at = self.first + i * self.entry;
-            #[allow(clippy::cast_possible_truncation)] // a node's ID is its key's low 32 bits
-            let nid = id_at(b, at, format)? as u32;
-            out.insert(nid, (id_at(b, at + w, format)?, id_at(b, at + 2 * w, format)?));
+    fn walk_tree(&self, bid: u64, sink: &mut dyn FnMut(Vec<u8>)) -> Result<()> {
+        let mut walk = Walk { seen: Default::default(), total: 0, lcb: None, blocks: 0, max_blocks: 0 };
+        self.tree(bid, 2, sink, &mut walk)?;
+        if Some(walk.total) != walk.lcb {
+            return Err(Error::Corrupt("data tree size"));
         }
         Ok(())
+    }
+
+    /// One XBLOCK (level 1) or XXBLOCK (level 2), its data blocks put in `out`.
+    fn tree(&self, bid: u64, max_level: u8, out: &mut dyn FnMut(Vec<u8>), walk: &mut Walk) -> Result<()> {
+        let format = self.format();
+        let b = self.block(bid)?;
+        if u8_at(&b, 0, "xblock")? != BTYPE_XBLOCK {
+            return Err(Error::Corrupt("not a data tree block"));
+        }
+        let level = u8_at(&b, 1, "xblock")?;
+        if level == 0 || level > max_level {
+            return Err(Error::Corrupt("data tree level"));
+        }
+        let count = usize::from(u16_at(&b, 2, "xblock")?);
+        let lcb = u32_at(&b, 4, "xblock")?;
+        if u64::from(lcb) > self.max_value {
+            return Err(Error::TooLarge("value in the data file"));
+        }
+        if walk.lcb.is_none() {
+            // a sane tree has full blocks, so the block count follows from the size
+            walk.lcb = Some(u64::from(lcb));
+            walk.max_blocks = (lcb as usize) / 1024 + 16;
+        }
+        let w = format.id_size();
+        for i in 0..count {
+            let child = uint_at(&b, 8 + i * w, format.wide(), "xblock")?;
+            if !walk.seen.insert(child & !BID_RESERVED) {
+                return Err(Error::Corrupt("data tree names a block twice"));
+            }
+            if level == 2 {
+                if !is_internal(child) {
+                    return Err(Error::Corrupt("xxblock points to data"));
+                }
+                self.tree(child, 1, out, walk)?;
+            } else {
+                if is_internal(child) {
+                    return Err(Error::Corrupt("xblock points to an inner block"));
+                }
+                let data = self.block(child)?;
+                walk.total = walk.total.saturating_add(data.len() as u64);
+                walk.blocks += 1;
+                if Some(walk.total) > walk.lcb {
+                    return Err(Error::Corrupt("data tree bigger then it says"));
+                }
+                out(data);
+            }
+            if walk.blocks > walk.max_blocks {
+                return Err(Error::Corrupt("data tree bigger then it says"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Size of a stream from its top block only (lcbTotal of a data tree).
+    pub(crate) fn stream_size(&self, bid: u64) -> Result<u64> {
+        if bid == 0 {
+            return Ok(0);
+        }
+        if !is_internal(bid) {
+            return Ok(u64::from(self.block_entry(bid)?.cb));
+        }
+        let b = self.block(bid)?;
+        if u8_at(&b, 0, "xblock")? != BTYPE_XBLOCK {
+            return Err(Error::Corrupt("not a data tree block"));
+        }
+        Ok(u64::from(u32_at(&b, 4, "xblock")?))
+    }
+
+    /// A node or subnode stream as one buffer, filled in place (no second copy).
+    pub(crate) fn stream(&self, bid: u64) -> Result<Vec<u8>> {
+        if bid == 0 {
+            return Ok(Vec::new());
+        }
+        if !is_internal(bid) {
+            return self.block(bid);
+        }
+        let size = self.stream_size(bid)?;
+        if size > self.max_value {
+            return Err(Error::TooLarge("value in the data file"));
+        }
+        let mut out = Vec::with_capacity(size as usize);
+        self.walk_tree(bid, &mut |b| out.extend_from_slice(&b))?;
+        Ok(out)
     }
 }

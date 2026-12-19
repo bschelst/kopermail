@@ -14,6 +14,7 @@ pub mod lockout;
 pub mod logging;
 pub mod relay;
 pub mod server;
+pub mod sign_in_turn;
 pub mod status;
 pub mod tls;
 pub mod traffic;

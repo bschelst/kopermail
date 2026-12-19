@@ -10,9 +10,8 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use base64::Engine as _;
-use pst::Message;
 
-use crate::message::{AttData, MailParts, Person, parts_of};
+use crate::message::{AttData, MailParts, Person, Walk, parts_of};
 use crate::read::open_store;
 
 /// A mail of the file as mime, with the state the list showed for it.
@@ -27,8 +26,9 @@ pub struct MimeMail {
 /// The mail at node `nid` as mime.
 pub fn mail_as_mime(path: &Path, nid: u32) -> Result<MimeMail> {
     let store = open_store(path)?;
-    let m = Message::read(store, nid).context("this mail can not be read from the file")?;
-    let parts = parts_of(&m, 0, &|_| true)?;
+    let m = store.message(nid).context("this mail can not be read from the file")?;
+    let all = |_: &crate::message::AttPart| true;
+    let parts = parts_of(&m, &mut Walk::new(&all))?;
     Ok(MimeMail {
         bytes: build(&parts, 0),
         read: parts.flags & crate::props::MSGFLAG_READ != 0,
@@ -40,8 +40,8 @@ pub fn mail_as_mime(path: &Path, nid: u32) -> Result<MimeMail> {
 /// The node of every mail in a folder, in the order of its table.
 pub fn folder_mail_nids(path: &Path, folder: u32) -> Result<Vec<u32>> {
     let store = open_store(path)?;
-    let f = store.open_folder(folder)?;
-    Ok(f.read_contents_table()?.map(|t| t.rows_matrix().map(pst::Row::id).collect()).unwrap_or_default())
+    let table = store.contents_table(folder).context("this folder can not be read from the file")?;
+    Ok(table.map(|t| t.rows().iter().map(pst::Row::id).collect()).unwrap_or_default())
 }
 
 /// No CR, LF or other control characters in a header value: a value from the file can
@@ -166,25 +166,39 @@ pub(crate) fn build(p: &MailParts, depth: usize) -> Vec<u8> {
     out.extend_from_slice(format!("Content-Type: multipart/mixed; boundary=\"{mix}\"\r\n\r\n--{mix}\r\n{body}").as_bytes());
     for a in files {
         out.extend_from_slice(format!("--{mix}\r\n").as_bytes());
-        let how = if a.inline { "inline" } else { "attachment" };
-        let cid = a.content_id.as_deref().map(|c| format!("Content-ID: <{}>\r\n", clean(c))).unwrap_or_default();
-        let bytes = match &a.data {
-            AttData::Bytes(b) => std::borrow::Cow::Borrowed(b.as_slice()),
-            AttData::Mail(inner) => std::borrow::Cow::Owned(build(inner, depth + 1)),
-            AttData::Nothing => continue,
-        };
-        let kind = if matches!(a.data, AttData::Mail(_)) { "message/rfc822".to_owned() } else { mime_type(&a.mime) };
-        let name = file_name(&a.name);
-        out.extend_from_slice(
-            format!(
-                "Content-Type: {kind}; name={name}\r\nContent-Disposition: {how}; filename={name}\r\n{cid}Content-Transfer-Encoding: base64\r\n\r\n"
-            )
-            .as_bytes(),
-        );
-        out.extend_from_slice(b64_lines(&bytes).as_bytes());
+        attachment_part(&mut out, a, depth);
     }
     out.extend_from_slice(format!("--{mix}--\r\n").as_bytes());
     out
+}
+
+/// One attachment as a part of the mixed body.
+fn attachment_part(out: &mut Vec<u8>, a: &crate::message::AttPart, depth: usize) {
+    let how = if a.inline { "inline" } else { "attachment" };
+    let cid = a.content_id.as_deref().map(|c| format!("Content-ID: <{}>\r\n", clean(c))).unwrap_or_default();
+    let name = file_name(&a.name);
+    match &a.data {
+        AttData::Bytes(b) => {
+            let kind = mime_type(&a.mime);
+            out.extend_from_slice(
+                format!(
+                    "Content-Type: {kind}; name={name}\r\nContent-Disposition: {how}; filename={name}\r\n{cid}Content-Transfer-Encoding: base64\r\n\r\n"
+                )
+                .as_bytes(),
+            );
+            out.extend_from_slice(b64_lines(b).as_bytes());
+        }
+        AttData::Mail(inner) => {
+            // message/rfc822 goes as it is, never base64 (RFC 2046 5.2.1): base64 in
+            // base64 grows a third per level, 64 attached levels would be gigabytes
+            out.extend_from_slice(
+                format!("Content-Type: message/rfc822; name={name}\r\nContent-Disposition: {how}; filename={name}\r\n{cid}Content-Transfer-Encoding: 8bit\r\n\r\n").as_bytes(),
+            );
+            out.extend_from_slice(&build(inner, depth + 1));
+            out.extend_from_slice(b"\r\n");
+        }
+        AttData::Nothing => {}
+    }
 }
 
 #[cfg(test)]

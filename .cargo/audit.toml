@@ -1,3 +1,6 @@
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Advisories that can not be fixed on the moment. The pgp crate (0.21.1, newest)
 # pins these versions, check again on every new pgp release.
 [advisories]

@@ -1,3 +1,6 @@
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # keep the editor light on this laptop: no full cargo check on every save
 # (that ran on all cores next to the real builds), fewer threads, no warm up of
 # every crate at start

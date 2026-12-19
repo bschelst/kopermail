@@ -1,3 +1,6 @@
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Quick static checks for the Linux packaging (seconds, no Rust build): the packaging shell
 # scripts, the desktop entry and AppStream metadata, AppRun's desktop integration and the
 # verified AppImage tool downloads. The packages themselves are built in build.yml.

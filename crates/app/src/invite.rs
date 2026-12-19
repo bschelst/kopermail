@@ -304,6 +304,25 @@ impl Shell {
         buttons
     }
 
+    /// The server could not confirm the sender and the user did not mark it as real.
+    /// The warning box and the Unverified badge in the header both ask this
+    pub(crate) fn sender_warned(&self, mail: &str, from: &str) -> bool {
+        let failed = self
+            .invites
+            .get(mail)
+            .is_some_and(|x| matches!(x.sender, mail::extras::SenderCheck::Failed { .. }));
+        if !failed {
+            return false;
+        }
+        let addr = from.trim().to_ascii_lowercase();
+        // the user said this sender is real (issue 5: internal alert mails without
+        // spf or dkim). In Junk the warning stays, there it is a reason more. A
+        // unknown folder counts as junk here, maybe_junk, like the pictures
+        addr.is_empty()
+            || self.maybe_junk(mail)
+            || !self.settings.mail.verified_senders.contains(&addr)
+    }
+
     /// The warning on top of a mail whose sender the server could not verify.
     pub(crate) fn sender_warning(
         &self,
@@ -312,20 +331,14 @@ impl Shell {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
+        if !self.sender_warned(mail, from) {
+            return None;
+        }
         let mail::extras::SenderCheck::Failed { reason } = &self.invites.get(mail)?.sender else {
             return None;
         };
         let addr = from.trim().to_ascii_lowercase();
         let junk = self.in_junk(mail);
-        // the user said this sender is real (issue 5: internal alert mails without
-        // spf or dkim). In Junk the warning stays, there it is a reason more. A
-        // unknown folder counts as junk here, maybe_junk, like the pictures
-        if !addr.is_empty()
-            && !self.maybe_junk(mail)
-            && self.settings.mail.verified_senders.contains(&addr)
-        {
-            return None;
-        }
         let mut col = v_flex().gap_1().min_w_0().child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
@@ -366,7 +379,7 @@ impl Shell {
                         let mail = mail.to_owned();
                         row.child(
                             Button::new("warn-verify")
-                                .ghost()
+                                .outline()
                                 .icon(IconName::BadgeCheck)
                                 .label("Verify sender…")
                                 .small()

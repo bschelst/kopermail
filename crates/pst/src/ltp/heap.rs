@@ -1,132 +1,105 @@
-// Taken from MailCraft (MIT), see LICENSE-MIT
-//! A node's bytes as a heap of small allocations (MS-PST 2.3.1).
+// kopermail project - Schelstraete Bart
+// https://github.com/bschelst/kopermail
+// SPDX-License-Identifier: GPL-3.0-only
 
-use std::io;
+//! Reading a heap-on-node ([MS-PST] 2.3.1): the data blocks of a node with a page map
+//! at the end of each, items found by HID.
 
-use super::HN_SIG;
-use crate::ndb::PstFile;
-use crate::util::{invalid, short, u8_at, u16_at, u32_at};
+use crate::error::{Error, Result};
+use crate::le::{u8_at, u16_at, u32_at};
 
-/// Blocks a heap can have: a heap ID's block index is 16 bits.
-const MAX_BLOCKS: usize = 1 << 16;
+pub(crate) const HN_SIG: u8 = 0xEC;
+pub(crate) const CLIENT_TC: u8 = 0x7C;
+pub(crate) const CLIENT_BTH: u8 = 0xB5;
+pub(crate) const CLIENT_PC: u8 = 0xBC;
+/// a heap item is never bigger ([MS-PST] 2.3.3.3)
+pub(crate) const MAX_ITEM: usize = 3580;
+/// hidBlockIndex is 16 bits ([MS-PST] 2.3.1.6.2)
+pub(crate) const MAX_HEAP_BLOCKS: usize = 1 << 16;
 
-/// An allocation in a heap (`HID`): five type bits (zero), its index from 1, then its block.
-pub(crate) type HeapId = u32;
-
-/// A node's data, read as a heap.
 pub(crate) struct Heap {
     blocks: Vec<Vec<u8>>,
-    /// What the heap is for (`bClientSig`).
+    /// rgibAlloc of every block: cAlloc + 1 offsets
+    maps: Vec<Vec<u16>>,
     pub(crate) client: u8,
-    /// The heap's root allocation.
-    pub(crate) root: HeapId,
+    pub(crate) user_root: u32,
 }
 
-/// Where a block's map of allocations is (`ibHnpm`): always a block's first two bytes.
-fn page_map_at(block: &[u8]) -> io::Result<usize> {
-    u16_at(block, 0).map(usize::from)
+fn page_map(block: &[u8]) -> Result<Vec<u16>> {
+    let at = usize::from(u16_at(block, 0, "heap page")?);
+    let count = usize::from(u16_at(block, at, "heap page map")?);
+    let mut offs = Vec::with_capacity(count + 1);
+    for i in 0..=count {
+        offs.push(u16_at(block, at + 4 + i * 2, "heap page map")?);
+    }
+    // offsets go up and stay before the map
+    if offs.windows(2).any(|w| w[0] > w[1]) || offs.last().is_some_and(|l| usize::from(*l) > at) {
+        return Err(Error::Corrupt("heap page map"));
+    }
+    Ok(offs)
 }
 
 impl Heap {
-    /// The heap in the data tree at `bid`.
-    pub(crate) fn read(pst: &PstFile, bid: u64) -> io::Result<Heap> {
-        let blocks = pst.read_blocks(bid)?;
-        Heap::of(blocks)
+    pub(crate) fn parse(blocks: Vec<Vec<u8>>) -> Result<Heap> {
+        if blocks.is_empty() || blocks.len() > MAX_HEAP_BLOCKS {
+            return Err(Error::Corrupt("heap blocks"));
+        }
+        let first = &blocks[0];
+        if u8_at(first, 2, "heap header")? != HN_SIG {
+            return Err(Error::Corrupt("heap signature"));
+        }
+        let client = u8_at(first, 3, "heap header")?;
+        let user_root = u32_at(first, 4, "heap header")?;
+        let maps = blocks.iter().map(|b| page_map(b)).collect::<Result<Vec<_>>>()?;
+        Ok(Heap { blocks, maps, client, user_root })
     }
 
-    /// The heap held in these blocks.
-    pub(crate) fn of(blocks: Vec<Vec<u8>>) -> io::Result<Heap> {
-        if blocks.len() > MAX_BLOCKS {
-            return Err(invalid("a heap of more blocks than one can have"));
+    /// The bytes of heap item `hid`; HID 0 is an empty item.
+    pub(crate) fn item(&self, hid: u32) -> Result<&[u8]> {
+        if hid == 0 {
+            return Ok(&[]);
         }
-        let first = blocks.first().ok_or_else(|| invalid("a heap with no block"))?;
-        if u8_at(first, 2)? != HN_SIG {
-            return Err(invalid("a heap's header is damaged"));
-        }
-        let (client, root) = (u8_at(first, 3)?, u32_at(first, 4)?);
-        Ok(Heap { blocks, client, root })
-    }
-
-    /// The allocation `hid`.
-    pub(crate) fn alloc(&self, hid: HeapId) -> io::Result<&[u8]> {
         if hid & 0x1F != 0 {
-            return Err(invalid("not a heap ID"));
+            return Err(Error::Corrupt("not a heap id"));
         }
-        let block_index = usize::try_from(hid >> 16).map_err(|_| short())?;
-        let index = usize::try_from((hid >> 5) & 0x7FF).map_err(|_| short())?;
-        let block = self.blocks.get(block_index).ok_or_else(|| invalid("a heap ID past its heap's blocks"))?;
-        let map = page_map_at(block)?;
-        let count = usize::from(u16_at(block, map)?);
-        if index == 0 || index > count {
-            return Err(invalid("a heap ID past its block's allocations"));
+        let index = ((hid >> 5) & 0x7FF) as usize;
+        let block = (hid >> 16) as usize;
+        let map = self.maps.get(block).ok_or(Error::Corrupt("heap id block"))?;
+        if index == 0 || index >= map.len() {
+            return Err(Error::Corrupt("heap id index"));
         }
-        let offset = |i: usize| -> io::Result<usize> { u16_at(block, map + 4 + i * 2).map(usize::from) };
-        let (start, end) = (offset(index - 1)?, offset(index)?);
-        block.get(start..end).ok_or_else(|| invalid("a heap allocation past its block"))
+        let (start, end) = (usize::from(map[index - 1]), usize::from(map[index]));
+        self.blocks[block].get(start..end).ok_or(Error::Corrupt("heap item"))
     }
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
+    use crate::ltp::samples::SAMPLE_STORE_HN;
 
-    /// A heap's one block, of these allocations.
-    pub(crate) fn heap_block(client: u8, root: HeapId, allocations: &[&[u8]]) -> Vec<u8> {
-        let mut b = vec![0u8; 12];
-        let mut offsets = vec![12u16];
-        for a in allocations {
-            b.extend_from_slice(a);
-            offsets.push(u16::try_from(b.len()).unwrap());
-        }
-        if !b.len().is_multiple_of(2) {
-            b.push(0);
-        }
-        let map = u16::try_from(b.len()).unwrap();
-        b.extend(u16::try_from(allocations.len()).unwrap().to_le_bytes());
-        b.extend(0u16.to_le_bytes());
-        for o in offsets {
-            b.extend(o.to_le_bytes());
-        }
-        b[0..2].copy_from_slice(&map.to_le_bytes());
-        b[2] = HN_SIG;
-        b[3] = client;
-        b[4..8].copy_from_slice(&root.to_le_bytes());
-        b
-    }
-
-    pub(crate) fn hid(block: u32, index: u32) -> HeapId {
-        (block << 16) | (index << 5)
+    #[test]
+    fn sample_heap_of_the_spec() {
+        // [MS-PST] 3.8: 8 items, the first (HID 0x20) the bth header at 0x0C..0x14
+        let h = Heap::parse(vec![SAMPLE_STORE_HN.to_vec()]).unwrap();
+        assert_eq!(h.client, CLIENT_PC);
+        assert_eq!(h.user_root, 0x20);
+        assert_eq!(h.item(0x20).unwrap(), &[0xB5, 0x02, 0x06, 0x00, 0x40, 0x00, 0x00, 0x00]);
+        assert_eq!(h.item(0x40).unwrap().len(), 0x58);
+        assert_eq!(h.item(0x100).unwrap().len(), 0xEC - 0xD4);
+        assert!(h.item(0x120).is_err());
+        assert!(h.item(0x10020).is_err());
+        assert!(h.item(0x21).is_err());
     }
 
     #[test]
-    fn allocations_read_by_their_ids() {
-        let h = Heap::of(vec![heap_block(0xBC, hid(0, 1), &[b"one", b"", b"three"])]).unwrap();
-        assert_eq!((h.client, h.root), (0xBC, hid(0, 1)));
-        assert_eq!(h.alloc(hid(0, 1)).unwrap(), b"one");
-        assert_eq!(h.alloc(hid(0, 2)).unwrap(), b"");
-        assert_eq!(h.alloc(hid(0, 3)).unwrap(), b"three");
-    }
-
-    #[test]
-    fn ids_past_the_heap_and_damaged_headers_are_errors() {
-        let h = Heap::of(vec![heap_block(0xBC, hid(0, 1), &[b"one"])]).unwrap();
-        for bad in [hid(0, 0), hid(0, 2), hid(1, 1), hid(0, 1) | 1, u32::MAX] {
-            assert!(h.alloc(bad).is_err(), "{bad:#x}");
-        }
-        let mut block = heap_block(0xBC, hid(0, 1), &[b"one"]);
-        block[2] = 0;
-        assert!(Heap::of(vec![block]).is_err());
-        assert!(Heap::of(vec![]).is_err());
-        assert!(Heap::of(vec![vec![]]).is_err());
-    }
-
-    #[test]
-    fn a_map_with_offsets_past_its_block_is_an_error() {
-        let mut block = heap_block(0xBC, hid(0, 1), &[b"one"]);
-        let map = usize::from(u16::from_le_bytes([block[0], block[1]]));
-        block[map + 6] = 0xFF;
-        block[map + 7] = 0xFF;
-        let h = Heap::of(vec![block]).unwrap();
-        assert!(h.alloc(hid(0, 1)).is_err());
+    fn broken_page_maps_error() {
+        let mut b = SAMPLE_STORE_HN.to_vec();
+        b[0] = 0xFF; // map offset past the end
+        assert!(Heap::parse(vec![b]).is_err());
+        let mut b = SAMPLE_STORE_HN.to_vec();
+        b[0xEC + 4] = 0x50; // offsets out of order
+        assert!(Heap::parse(vec![b]).is_err());
+        assert!(Heap::parse(Vec::new()).is_err());
     }
 }

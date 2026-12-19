@@ -59,6 +59,12 @@ fn demo_me(s: &mut Shell) {
 pub(crate) fn run(s: &mut Shell, what: &str, cx: &mut Context<Shell>) -> bool {
     match what {
         "pst-open" => {
+            // KOPERMAIL_DEMO_PST opens a .pst you have in stead of the made up one, to try real files
+            if let Some(real) = std::env::var_os("KOPERMAIL_DEMO_PST").filter(|p| !p.is_empty()) {
+                s.pst.demo_show = true;
+                s.open_pst_path(real.into(), cx);
+                return true;
+            }
             let dir = match settings::project_dirs() {
                 Ok(d) => d.cache_dir().to_path_buf(),
                 Err(_) => std::env::temp_dir(),

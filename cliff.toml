@@ -1,3 +1,6 @@
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Release notes for GitHub releases, built by git-cliff from conventional commits
 # (build.yml, release job). Commit and PR titles are the lines users read.
 [changelog]

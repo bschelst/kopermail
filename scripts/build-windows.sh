@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
 # Builds Kopermail on Windows (run it in Git Bash, needs jq).
 # gpui-pre-windows needs the patches in scripts/gpui-windows-patches, a plain
 # `cargo build -p app` does not compile without them. This makes a patched copy in
