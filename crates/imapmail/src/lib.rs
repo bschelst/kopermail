@@ -303,6 +303,10 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
                     .context("that attachment is not in the mail")?,
             )
         }
+        Op::Headers(id) => {
+            let head = imap.header(&id).await?;
+            Some(convert::header_list(&id, &head))
+        }
         Op::Mime(id) => {
             let raw = imap.raw_capped(&id).await?;
             return Ok(Some(Value::String(

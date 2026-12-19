@@ -39,6 +39,8 @@ pub enum Op {
     Attachment(String, String),
     /// the whole mail as mime ($value)
     Mime(String),
+    /// only the header lines of a mail ($select=InternetMessageHeaders)
+    Headers(String),
     Patch(String, serde_json::Value),
     Move(String, String),
     Delete(String),
@@ -199,6 +201,13 @@ pub fn route(req: &FetchRequest) -> Op {
         {
             Op::LoadDraft((*id).to_owned())
         }
+        (Method::Get, [m, id])
+            if m.eq_ignore_ascii_case("messages")
+                && query_value(query, "$select")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("InternetMessageHeaders")) =>
+        {
+            Op::Headers((*id).to_owned())
+        }
         (Method::Get, [m, id]) if m.eq_ignore_ascii_case("messages") => {
             Op::Message((*id).to_owned())
         }
@@ -349,6 +358,10 @@ mod tests {
         assert_eq!(
             route(&get("/api/beta/me/messages/m.a%2Eb.1.2?$select=Body")),
             Op::Message("m.a.b.1.2".into())
+        );
+        assert_eq!(
+            route(&get("/api/beta/me/messages/m.x?$select=InternetMessageHeaders")),
+            Op::Headers("m.x".into())
         );
         assert_eq!(
             route(&get(

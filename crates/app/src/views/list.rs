@@ -352,7 +352,8 @@ impl Shell {
         }
         if self.conv_children.contains_key(&m.id) {
             let folder = self.other_folder_name(m);
-            return conv_child_row(i, m, selected, look, folder, self.drag_ids(&m.id), p, cx)
+            let face = (self.photos.get(&m.from_address), self.scale);
+            return conv_child_row(i, m, selected, look, folder, face, self.drag_ids(&m.id), p, cx)
                 .into_any_element();
         }
         let open = self.expanded_convs.contains(&m.conversation_id);

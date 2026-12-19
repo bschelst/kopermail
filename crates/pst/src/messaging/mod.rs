@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use message::{Attachment, AttachmentData, Message};
-pub use named::{NameMap, NamedProperty, PropertyName};
+pub use named::{NameMap, NamedProperty, PS_PUBLIC_STRINGS, PropertyName};
 pub use text::{codepage_encoding, decode_string8, display_subject, subject_parts};
 
 use crate::error::{Error, Result};

@@ -119,6 +119,23 @@ pub(crate) fn text_in(v: Option<&PropertyValue>, cp: Option<u32>) -> String {
     s.trim_end_matches('\0').to_owned()
 }
 
+/// The texts of a multi valued string (categories), a single string counts as one.
+/// Empty ones and doubles go, a odd file can have both.
+pub(crate) fn texts_in(v: Option<&PropertyValue>, cp: Option<u32>) -> Vec<String> {
+    let all: Vec<String> = match v {
+        Some(PropertyValue::Multiple(_, vals)) => vals.iter().map(|x| text_in(Some(x), cp)).collect(),
+        one => vec![text_in(one, cp)],
+    };
+    let mut out: Vec<String> = Vec::new();
+    for t in all {
+        let t = t.trim().to_owned();
+        if !t.is_empty() && !out.contains(&t) {
+            out.push(t);
+        }
+    }
+    out
+}
+
 pub(crate) fn int_of(v: Option<&PropertyValue>) -> Option<i32> {
     match v {
         Some(PropertyValue::Integer32(n)) => Some(*n),

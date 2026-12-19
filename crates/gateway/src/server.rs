@@ -615,7 +615,7 @@ async fn run_webview(
     if let Err(error) = proto::write_json(&mut tls, &Reply::Ok).await {
         let (user, l) = (hello.user.clone(), label.to_owned());
         let _ = tokio::task::spawn_blocking(move || host.closed(&user, &l)).await;
-        return Err(error.into());
+        return Err(error);
     }
     tracing::info!(
         "{} connected for {} ({}, webview)",

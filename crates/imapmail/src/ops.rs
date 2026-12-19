@@ -399,6 +399,25 @@ impl Imap {
         self.fetch_raw(id, Some(crate::pop::client::MAX_MAIL)).await
     }
 
+    /// Only the headers of a mail, not the body. Capped too, a header block of
+    /// megabytes is no header
+    pub async fn header(&mut self, id: &str) -> Result<Vec<u8>> {
+        let (r, s) = self.open(id).await?;
+        let fetched: Vec<_> = s
+            .uid_fetch(
+                r.uid.to_string(),
+                format!("(UID BODY.PEEK[HEADER]<0.{}>)", crate::convert::MAX_HEADER),
+            )
+            .await?
+            .try_collect()
+            .await?;
+        let head = fetched
+            .iter()
+            .find_map(|f| f.header())
+            .context("the mail is not on the server anymore")?;
+        Ok(head[..head.len().min(crate::convert::MAX_HEADER)].to_vec())
+    }
+
     async fn fetch_raw(&mut self, id: &str, cap: Option<u64>) -> Result<Vec<u8>> {
         let (r, s) = self.open(id).await?;
         // with a cap only a part of one byte over it is asked: a server that lies about

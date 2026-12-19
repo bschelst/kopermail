@@ -30,7 +30,8 @@ pub use crc::crc32;
 pub use error::{Error, Result};
 pub use ltp::{Column, Properties, PropertyValue, Row, Table, prop_type};
 pub use messaging::{
-    Attachment, AttachmentData, DEFAULT_MAX_VALUE, Message, NameMap, NamedProperty, OpenOptions, PropertyName, Pst, codepage_encoding,
+    Attachment, AttachmentData, DEFAULT_MAX_VALUE, Message, NameMap, NamedProperty, OpenOptions, PS_PUBLIC_STRINGS, PropertyName, Pst,
+    codepage_encoding,
     decode_string8, display_subject, entry_id_nid, subject_parts,
 };
 pub use ndb::{Crypt, Format, nid};

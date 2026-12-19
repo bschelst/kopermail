@@ -363,6 +363,32 @@ pub async fn mime(api: &impl MailApi, id: &str) -> Result<String> {
     Ok(r)
 }
 
+/// Only the header lines of a mail as text, one "Name: Value" per line. Empty when
+/// the server gave none, then the caller can fall back to the whole mail.
+pub async fn headers(api: &impl MailApi, id: &str) -> Result<String> {
+    let path = format!(
+        "{}?$select=InternetMessageHeaders",
+        crate::actions::message_path(id)
+    );
+    let v = api.get_json(&path).await?;
+    let lines: Vec<String> = crate::parse::field(&v, "InternetMessageHeaders")
+        .and_then(serde_json::Value::as_array)
+        .map(|list| {
+            list.iter()
+                .take(500)
+                .filter_map(|h| {
+                    let name = crate::parse::field(h, "Name")?.as_str()?;
+                    let value = crate::parse::field(h, "Value")?.as_str()?;
+                    // a line break in a value would end the block early, later headers lost
+                    let clean = |s: &str| s.replace(['\r', '\n'], " ");
+                    Some(format!("{}: {}", clean(name), clean(value)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(lines.join("\r\n"))
+}
+
 /// Unread count of one folder from the server, after mails left it.
 pub async fn unread_count(api: &impl MailApi, folder_id: &str) -> Result<u32> {
     let v = api

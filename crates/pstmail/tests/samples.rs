@@ -134,3 +134,42 @@ fn ansi_and_unicode_give_the_same_names() {
     }
     assert!(ansi.folders.iter().any(|(n, _)| n.contains("連絡先")));
 }
+
+#[test]
+#[ignore]
+fn categories_come_along_in_the_list() {
+    let Some(dir) = std::env::var_os("PST_SAMPLES").map(PathBuf::from) else { return };
+    for file in ["nc-sound_mixed.pst", "nc-sound_mixed-ansi.pst"] {
+        let path = dir.join(file);
+        let cancel = Cancel::default();
+        let mut found = None;
+        for f in pstmail::folders(&path).unwrap() {
+            let (list, _) = pstmail::list_messages(&path, 0, f.nid, &cancel).unwrap();
+            if let Some(m) = list.into_iter().find(|m| m.subject.starts_with("Invoice")) {
+                found = Some(m);
+            }
+        }
+        let m = found.unwrap_or_else(|| panic!("{file}: no invoice mail"));
+        println!("{file}: categories {:?}", m.categories);
+        // the corpus says the invoice has categories, the others have none
+        assert!(!m.categories.is_empty(), "{file}");
+    }
+}
+
+#[test]
+#[ignore]
+fn a_contact_opens_as_a_card() {
+    let Some(dir) = std::env::var_os("PST_SAMPLES").map(PathBuf::from) else { return };
+    for file in ["nc-sound_mixed.pst", "nc-sound_mixed-ansi.pst"] {
+        let path = dir.join(file);
+        let cancel = Cancel::default();
+        let contacts = pstmail::folders(&path).unwrap().into_iter().find(|f| f.name == "Contacts").unwrap();
+        let (list, _) = pstmail::list_messages(&path, 0, contacts.nid, &cancel).unwrap();
+        let m = list.first().unwrap_or_else(|| panic!("{file}: no contact"));
+        let Some(pstmail::PstId::Mail { nid, .. }) = pstmail::parse_id(&m.id) else { panic!("{file}: id") };
+        let text = pstmail::open_mail(&path, 0, nid).unwrap().body.text;
+        println!("{file}:\n{text}");
+        assert!(text.contains("Name: Erica Mustermann"), "{file}");
+        assert!(text.contains("Email: erica@example.com"), "{file}");
+    }
+}

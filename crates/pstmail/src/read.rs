@@ -161,7 +161,14 @@ const FLAG_READ_MAX: usize = 5000;
 const SUMMARY_PROPS: [u16; 11] =
     [SUBJECT, SENT_REPR_NAME, SENDER_EMAIL, DELIVERY_TIME, CLIENT_SUBMIT_TIME, MESSAGE_FLAGS, MESSAGE_SIZE, HAS_ATTACHMENTS, DISPLAY_TO, IMPORTANCE, FLAG_STATUS];
 
-fn summary(slot: usize, folder_id: &str, nid: u32, cp: Option<u32>, get: &dyn Fn(u16) -> Option<pst::PropertyValue>) -> MessageSummary {
+/// The id of the categories in this file: a named property (Keywords in
+/// PS_PUBLIC_STRINGS), so every file has its own id. None when no mail has one.
+pub(crate) fn keywords_id(store: &Pst) -> Option<u16> {
+    let names = store.named_properties().ok()?;
+    names.find(&pst::PS_PUBLIC_STRINGS, &pst::PropertyName::Name("Keywords".into()))
+}
+
+fn summary(slot: usize, folder_id: &str, nid: u32, cp: Option<u32>, keywords: u16, get: &dyn Fn(u16) -> Option<pst::PropertyValue>) -> MessageSummary {
     let t = |id| text_in(get(id).as_ref(), cp);
     let flags = int_of(get(MESSAGE_FLAGS).as_ref()).unwrap_or(MSGFLAG_READ);
     let received = time_of(get(DELIVERY_TIME).as_ref()).or_else(|| time_of(get(CLIENT_SUBMIT_TIME).as_ref())).unwrap_or(0);
@@ -185,6 +192,8 @@ fn summary(slot: usize, folder_id: &str, nid: u32, cp: Option<u32>, get: &dyn Fn
         to: t(DISPLAY_TO),
         size: int_of(get(MESSAGE_SIZE).as_ref()).and_then(|n| u64::try_from(n).ok()).unwrap_or(0),
         high_importance: int_of(get(IMPORTANCE).as_ref()) == Some(2),
+        // a id of 0 is never a named property, the get finds nothing then
+        categories: texts_in(get(keywords).as_ref(), cp),
         ..MessageSummary::default()
     }
 }
@@ -199,24 +208,40 @@ pub fn list_messages(path: &Path, slot: usize, folder: u32, cancel: &Cancel) -> 
     let folder_id = crate::folder_id(slot, folder);
     let cp = file_codepage(&store);
     let cols = Cols::in_codepage(&table, cp);
+    let keywords = keywords_id(&store).unwrap_or(0);
     // a table without the subject is of some other program: then every mail is opened
     let from_table = cols.has(SUBJECT);
-    // the flag is in few tables (not in ours either): then from the mail, for a normal size
-    // folder only, a huge one would take too long
-    let flag_apart = from_table && !cols.has(FLAG_STATUS) && table.rows().len() <= FLAG_READ_MAX;
+    // the flag and the categories are in few tables (not in ours either): then from the
+    // mail, for a normal size folder only, a huge one would take too long
+    let small = table.rows().len() <= FLAG_READ_MAX;
+    let flag_apart = from_table && !cols.has(FLAG_STATUS) && small;
+    let words_apart = from_table && keywords != 0 && !cols.has(keywords) && small;
+    let apart: Vec<u16> = [(flag_apart, FLAG_STATUS), (words_apart, keywords)]
+        .into_iter()
+        .filter_map(|(want, id)| want.then_some(id))
+        .collect();
+    let mut summary_props = SUMMARY_PROPS.to_vec();
+    if keywords != 0 {
+        summary_props.push(keywords);
+    }
     let mut out = Vec::new();
     for row in table.rows() {
         cancel.check()?;
         let nid = row.id();
         let s = if from_table {
-            let mut s = summary(slot, &folder_id, nid, cp, &|id| cols.get(row, id));
-            if flag_apart && let Ok(p) = store.message_properties(nid, &[FLAG_STATUS]) {
-                s.flagged = int_of(p.get(FLAG_STATUS)) == Some(FLAGGED);
+            let mut s = summary(slot, &folder_id, nid, cp, keywords, &|id| cols.get(row, id));
+            if !apart.is_empty() && let Ok(p) = store.message_properties(nid, &apart) {
+                if flag_apart {
+                    s.flagged = int_of(p.get(FLAG_STATUS)) == Some(FLAGGED);
+                }
+                if words_apart {
+                    s.categories = texts_in(p.get(keywords), codepage_of(&p).or(cp));
+                }
             }
             s
         } else {
-            match store.message_properties(nid, &SUMMARY_PROPS) {
-                Ok(p) => summary(slot, &folder_id, nid, codepage_of(&p).or(cp), &|id| p.get(id).cloned()),
+            match store.message_properties(nid, &summary_props) {
+                Ok(p) => summary(slot, &folder_id, nid, codepage_of(&p).or(cp), keywords, &|id| p.get(id).cloned()),
                 Err(e) => {
                     tracing::debug!("pst: mail {nid:#x} not readable: {e}");
                     continue;
@@ -240,6 +265,8 @@ pub fn search(path: &Path, slot: usize, query: &str, max: usize, cancel: &Cancel
     }
     let store = open_store(path)?;
     let cp = file_codepage(&store);
+    // only when the table has them, a search does not open every mail
+    let keywords = keywords_id(&store).unwrap_or(0);
     let mut out = Vec::new();
     // all hits counted, `out` keeps only the newest ones (pruned on the way)
     let mut found = 0usize;
@@ -257,7 +284,7 @@ pub fn search(path: &Path, slot: usize, query: &str, max: usize, cancel: &Cancel
                 if t.is_ascii() { t } else { t.to_lowercase() }
             });
             if words.iter().all(|w| hay.iter().any(|h| contains_blind(h, w))) {
-                out.push(summary(slot, &folder_id, row.id(), cp, &|id| cols.get(row, id)));
+                out.push(summary(slot, &folder_id, row.id(), cp, keywords, &|id| cols.get(row, id)));
                 found += 1;
                 if out.len() > keep {
                     out.sort_by_key(|m| std::cmp::Reverse(m.received));

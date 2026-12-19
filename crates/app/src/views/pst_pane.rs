@@ -117,7 +117,7 @@ impl Shell {
                 .items_center()
                 .justify_between()
                 .gap_1()
-                .pl(px(8. + INDENT * (*depth as f32 + 1.)))
+                .pl(px(8. + INDENT * ((*depth).min(super::folders::INDENT_LEVELS) as f32 + 1.)))
                 .pr_4()
                 .py_0p5()
                 .border_l_2()

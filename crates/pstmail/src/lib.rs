@@ -7,6 +7,7 @@
 //! the mime of mails. The file format itself is the `pst` crate.
 
 mod export;
+mod contact;
 mod ids;
 mod message;
 mod props;

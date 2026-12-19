@@ -83,9 +83,19 @@ impl Shell {
     fn copy_headers_and_open(&mut self, mail: String, cx: &mut Context<Self>) {
         self.server(
             "Copying the headers",
-            move |h| async move { mail::folders::mime(&h, &mail).await },
-            |this, mime: String, cx| {
-                let head = header_part(&mime);
+            move |h| async move {
+                // just the headers first, the whole mail only when the server gave none
+                // a server that does not know the $select gives an error, also then the whole mail
+                match mail::folders::headers(&h, &mail).await {
+                    Ok(head) if !head.trim().is_empty() => return Ok(head),
+                    Ok(_) => {}
+                    Err(e) => tracing::debug!("only headers failed, whole mail now: {e:#}"),
+                }
+                let mime = mail::folders::mime(&h, &mail).await?;
+                anyhow::Ok(header_part(&mime).to_owned())
+            },
+            |this, head: String, cx| {
+                let head = header_part(&head);
                 if head.trim().is_empty() {
                     this.notice = Some("This mail has no headers to check".into());
                     cx.notify();

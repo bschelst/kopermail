@@ -344,8 +344,11 @@ pub(in crate::views) fn conv_count(
         .child(count.to_string())
 }
 
+/// size of the sender picture in a row under a conversation
+const CHILD_FACE: f32 = 20.;
+
 /// One mail under a opened conversation in the normal list: smaller and indented, with
-/// sender, folder when it is a other one, date and size.
+/// sender, folder when it is a other one, date and size, and under it the first words.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn conv_child_row(
     i: usize,
@@ -353,6 +356,7 @@ pub(super) fn conv_child_row(
     selected: bool,
     look: RowLook,
     folder: Option<String>,
+    face: (Option<std::sync::Arc<super::super::avatar::Pic>>, f32),
     drag_ids: Rc<[String]>,
     p: &Palette,
     cx: &mut Context<Shell>,
@@ -363,14 +367,13 @@ pub(super) fn conv_child_row(
     } else {
         m.from.clone()
     };
-    // past the avatar column (pl_2, picture, gap) and then one step further in
-    let row = h_flex()
+    let (photo, scale) = face;
+    let pic = super::super::avatar::avatar(&who, photo, CHILD_FACE, scale);
+    // the first words of the mail, so you see what this one said, the line had only a name
+    let preview: String = m.preview.split_whitespace().collect::<Vec<_>>().join(" ");
+    let top = h_flex()
         .items_center()
         .gap_2()
-        .pl(px(8. + 32. + 12. + CHILD_INDENT + if look.arrow_slot { super::ARROW_SLOT } else { 0. }))
-        .pr_4()
-        .py(px(3.))
-        .text_sm()
         .child(
             div()
                 .flex_1()
@@ -407,6 +410,31 @@ pub(super) fn conv_child_row(
                 .text_color(p.muted)
                 .child(super::super::list_columns::size_label(m.size)),
         );
+    // past the avatar column of the conversation (pl_2, picture, gap), then a small
+    // picture of this sender where the arrow and the name of the top row start
+    let text = v_flex()
+        .flex_1()
+        .min_w_0()
+        .child(top)
+        .when(!preview.is_empty(), |d| {
+            d.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child(SharedString::from(preview)),
+            )
+        });
+    let row = h_flex()
+        .items_start()
+        .gap_2()
+        .pl(px(8. + 32. + 12.))
+        .pr_4()
+        .py(px(3.))
+        .text_sm()
+        .child(div().flex_none().mt_0p5().child(pic))
+        .child(text);
     row_frame(i, m, selected, Frame::Child, drag_ids, row, p, cx)
 }
 

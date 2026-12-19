@@ -29,6 +29,12 @@ pub(crate) trait Backend {
         }
         Ok(raw)
     }
+    /// only the header part of a mail, for the header check. Default cuts it from the
+    /// whole mail (pop has it local anyway)
+    async fn header(&mut self, id: &str) -> Result<Vec<u8>> {
+        let raw = self.raw_capped(id).await?;
+        Ok(crate::convert::header_bytes(&raw).to_vec())
+    }
     async fn message(&mut self, id: &str) -> Result<Value>;
     async fn keep_sent(&mut self, bytes: &[u8]) -> Result<()>;
     /// a whole mail put into a folder as it is (a copy out of a .pst)
@@ -73,6 +79,9 @@ impl Backend for Imap {
     }
     async fn raw_capped(&mut self, id: &str) -> Result<Vec<u8>> {
         Imap::raw_capped(self, id).await
+    }
+    async fn header(&mut self, id: &str) -> Result<Vec<u8>> {
+        Imap::header(self, id).await
     }
     async fn message(&mut self, id: &str) -> Result<Value> {
         Imap::message(self, id).await

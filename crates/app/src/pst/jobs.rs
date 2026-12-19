@@ -139,12 +139,17 @@ enum Cmd {
 /// The writer on a thread of its own: the pst crate is not Send, the file stays there.
 fn writer_thread(path: PathBuf, name: String, mut rx: tokio::sync::mpsc::Receiver<Cmd>, skipped: Arc<AtomicUsize>) -> anyhow::Result<usize> {
     let mut w = PstWriter::create(&path, &name)?;
+    // the feeder counts in `skipped` too (mails it could not fetch), so only the
+    // new ones of the writer are added, a store would wipe those
+    let mut seen = 0;
     while let Some(cmd) = rx.blocking_recv() {
         match cmd {
             Cmd::Folder(names) => w.folder(&names)?,
             Cmd::Mail(m) => {
                 w.add(&m)?;
-                skipped.store(w.progress().skipped, Relaxed);
+                let now = w.progress().skipped;
+                skipped.fetch_add(now.saturating_sub(seen), Relaxed);
+                seen = now;
             }
             Cmd::Finish => {
                 let done = w.finish()?;
@@ -383,5 +388,69 @@ impl Shell {
         .detach();
         self.tick_while_running(cx);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mime(subject: &str) -> Vec<u8> {
+        format!("From: a@example.com\r\nTo: b@example.com\r\nSubject: {subject}\r\nDate: Mon, 1 Jan 2024 10:00:00 +0000\r\n\r\nhi\r\n").into_bytes()
+    }
+
+    fn mail(bytes: Vec<u8>) -> Cmd {
+        Cmd::Mail(Box::new(ExportMail { mime: bytes, read: true, flagged: false, draft: false, received: 0 }))
+    }
+
+    #[test]
+    fn the_writer_keeps_the_skips_of_the_feeder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("out.pst");
+        let (tx, rx) = tokio::sync::mpsc::channel::<Cmd>(16);
+        // the feeder could not fetch two mails already
+        let skipped = Arc::new(AtomicUsize::new(2));
+        let feed = std::thread::spawn(move || {
+            tx.blocking_send(Cmd::Folder(vec!["Inbox".into()])).unwrap();
+            tx.blocking_send(mail(mime("one"))).unwrap();
+            tx.blocking_send(mail(Vec::new())).unwrap();
+            tx.blocking_send(mail(mime("two"))).unwrap();
+            tx.blocking_send(Cmd::Finish).unwrap();
+        });
+        let written = writer_thread(path.clone(), "Export".into(), rx, skipped.clone()).unwrap();
+        feed.join().unwrap();
+        assert_eq!(written, 2);
+        assert_eq!(skipped.load(Relaxed), 3);
+        let folders = pstmail::folders(&path).unwrap();
+        assert!(folders.iter().any(|f| f.name == "Inbox" && f.total == 2));
+    }
+
+    #[test]
+    fn a_stopped_export_leaves_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("out.pst");
+        let (tx, rx) = tokio::sync::mpsc::channel::<Cmd>(16);
+        tx.blocking_send(Cmd::Folder(vec!["Inbox".into()])).unwrap();
+        tx.blocking_send(mail(mime("one"))).unwrap();
+        drop(tx);
+        let out = writer_thread(path.clone(), "Export".into(), rx, Arc::default());
+        assert!(out.is_err());
+        assert!(!path.exists());
+        assert!(!dir.path().join("out.pst.part").exists());
+    }
+
+    #[test]
+    fn names_go_from_the_top_down() {
+        let f = |id: &str, parent: Option<&str>| Folder {
+            id: id.into(),
+            name: id.to_uppercase(),
+            parent_id: parent.map(Into::into),
+            ..Folder::default()
+        };
+        let list = [f("a", None), f("b", Some("a")), f("c", Some("b"))];
+        assert_eq!(names_to(&list, "c"), ["A", "B", "C"]);
+        assert_eq!(file_safe("me/you:x"), "me_you_x");
+        assert_eq!(file_safe("///"), "___");
+        assert_eq!(file_safe("  "), "mail");
     }
 }

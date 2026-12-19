@@ -322,6 +322,51 @@ fn thread_refs(m: &mail_parser::Message) -> Value {
     Value::Array(list)
 }
 
+/// the most of a header block that is read, the rest is cut
+pub(crate) const MAX_HEADER: usize = 256 * 1024;
+
+/// The header part of a whole mail: everything before the first empty line, capped.
+pub(crate) fn header_bytes(raw: &[u8]) -> &[u8] {
+    let raw = &raw[..raw.len().min(MAX_HEADER)];
+    let end = raw
+        .windows(2)
+        .position(|w| w == b"\n\n")
+        .map(|i| i + 1)
+        .into_iter()
+        .chain(raw.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 2))
+        .min()
+        .unwrap_or(raw.len());
+    &raw[..end]
+}
+
+/// The headers as the web api gives them: a list of Name and Value, folded lines
+/// put back on one line. Lines without a colon are left out.
+pub(crate) fn header_list(id: &str, head: &[u8]) -> Value {
+    let text = String::from_utf8_lossy(header_bytes(head));
+    let mut list: Vec<(String, String)> = Vec::new();
+    for line in text.lines() {
+        if line.starts_with([' ', '\t']) {
+            if let Some((_, v)) = list.last_mut() {
+                v.push(' ');
+                v.push_str(line.trim());
+            }
+            continue;
+        }
+        if let Some((name, value)) = line.split_once(':')
+            && !name.is_empty()
+            && !name.contains(char::is_whitespace)
+        {
+            list.push((name.to_owned(), value.trim().to_owned()));
+        }
+    }
+    let list: Vec<Value> = list
+        .into_iter()
+        .take(500)
+        .map(|(n, v)| json!({"Name": n, "Value": v}))
+        .collect();
+    json!({"Id": id, "InternetMessageHeaders": list})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,5 +499,17 @@ Content-Transfer-Encoding: base64\r\n\r\naGVsbG8=\r\n--B--\r\n";
         assert!(attachment_one(raw, "a9").is_none());
         assert!(attachment_one(raw, "x").is_none());
         assert!(attachment_one(raw, "a0").is_none());
+    }
+
+    #[test]
+    fn headers_come_as_a_list_with_folded_lines_joined() {
+        let raw = b"Received: from a\r\n\tby b\r\nSubject: hi\r\nbad line\r\n\r\nBody: no";
+        let v = header_list("m1", raw);
+        let h = v["InternetMessageHeaders"].as_array().unwrap();
+        assert_eq!(h.len(), 2);
+        assert_eq!(h[0], json!({"Name": "Received", "Value": "from a by b"}));
+        assert_eq!(h[1]["Name"], "Subject");
+        assert_eq!(header_bytes(b"A: 1\n\nbody"), b"A: 1\n");
+        assert_eq!(header_bytes(b"A: 1"), b"A: 1");
     }
 }

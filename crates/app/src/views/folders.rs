@@ -31,7 +31,11 @@ use crate::theme::Palette;
 const INDENT: f32 = 14.;
 /// left inset of a favorite row: its icon sits where the tree arrows are
 const FAV_INSET: f32 = 26.;
-const MAX_DEPTH: usize = 8;
+/// a .pst can nest deep (old archives), 8 levels cut real folders off. Past this the
+/// depth number stops growing, the folders are still shown. Loops are stopt by a seen set
+const MAX_DEPTH: usize = 64;
+// past this many levels the rows dont shift further, else a deep tree runs out of the pane
+pub(crate) const INDENT_LEVELS: usize = 12;
 /// the info cards on hover wait this long, else they cover the tree while moving over it
 const INFO_CARD_DELAY: std::time::Duration = std::time::Duration::from_millis(1200);
 /// a stats tooltip grows with a long value (a date range) up to this
@@ -54,36 +58,46 @@ pub(crate) fn tree_ordered<'a>(
     folders: &'a [Folder],
     order: &[String],
 ) -> Vec<(usize, &'a Folder)> {
-    let known = |id: &str| folders.iter().any(|f| f.id == id);
-    let mut out = Vec::with_capacity(folders.len());
-    fn walk<'a>(
-        f: &'a Folder,
-        depth: usize,
-        all: &'a [Folder],
-        order: &[String],
-        out: &mut Vec<(usize, &'a Folder)>,
-    ) {
-        out.push((depth, f));
-        if depth >= MAX_DEPTH {
-            return;
-        }
-        let mut kids: Vec<&Folder> = all
-            .iter()
-            .filter(|c| c.parent_id.as_deref() == Some(f.id.as_str()))
-            .collect();
-        kids.sort_by_key(|c| c.name.to_lowercase());
-        settings::sort_by_order(&mut kids, order, |c| c.id.as_str());
-        for k in kids {
-            walk(k, depth + 1, all, order, out);
+    let ids: std::collections::HashSet<&str> = folders.iter().map(|f| f.id.as_str()).collect();
+    // the kids of every parent once, not a scan of all folders per folder
+    let mut kids: std::collections::HashMap<&str, Vec<&'a Folder>> = std::collections::HashMap::new();
+    let mut roots: Vec<&'a Folder> = Vec::new();
+    for f in folders {
+        match f.parent_id.as_deref().filter(|p| ids.contains(p) && *p != f.id) {
+            Some(p) => kids.entry(p).or_default().push(f),
+            None => roots.push(f),
         }
     }
-    let mut roots: Vec<&Folder> = folders
-        .iter()
-        .filter(|f| f.parent_id.as_deref().is_none_or(|p| !known(p)))
-        .collect();
+    for list in kids.values_mut() {
+        list.sort_by_key(|c| c.name.to_lowercase());
+        settings::sort_by_order(list, order, |c| c.id.as_str());
+    }
     settings::sort_by_order(&mut roots, order, |f| f.id.as_str());
-    for f in roots {
-        walk(f, 0, folders, order, &mut out);
+    let mut out = Vec::with_capacity(folders.len());
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    // a stack in reverse, so the first brother comes out first. Seen stops a loop, the
+    // depth only stops growing, so a very deep folder is still there
+    let mut walk = |start: Vec<&'a Folder>, out: &mut Vec<(usize, &'a Folder)>| {
+        let mut stack: Vec<(usize, &'a Folder)> = start.into_iter().rev().map(|f| (0, f)).collect();
+        while let Some((depth, f)) = stack.pop() {
+            if !seen.insert(f.id.as_str()) {
+                continue;
+            }
+            out.push((depth, f));
+            if let Some(list) = kids.get(f.id.as_str()) {
+                let next = (depth + 1).min(MAX_DEPTH);
+                stack.extend(list.iter().rev().map(|k| (next, *k)));
+            }
+        }
+    };
+    walk(roots, &mut out);
+    // folders that are each others parent have no way in from the top: they go at the
+    // end as top folders, else they would be gone
+    for f in folders {
+        if out.len() == folders.len() {
+            break;
+        }
+        walk(vec![f], &mut out);
     }
     out
 }
@@ -368,7 +382,7 @@ impl Shell {
         // the name field with a close button, escape closes it too
         let edit_row = |edit: &FolderEdit, depth: usize, cx: &mut Context<Self>| {
             h_flex()
-                .pl(px(16. + INDENT * depth as f32))
+                .pl(px(16. + INDENT * depth.min(INDENT_LEVELS) as f32))
                 .pr_2()
                 .py_1()
                 .gap_1()
@@ -503,7 +517,7 @@ impl Shell {
             let tip = self.folder_row_tip(
                 &self.active_id,
                 f,
-                24. + INDENT * *depth as f32 + ROW_PARTS_W,
+                24. + INDENT * (*depth).min(INDENT_LEVELS) as f32 + ROW_PARTS_W,
             );
             col = col.child(
                 div()
@@ -513,7 +527,7 @@ impl Shell {
                     .justify_between()
                     .gap_1()
                     // the top folders under the account name, like outlook
-                    .pl(px(24. + INDENT * *depth as f32))
+                    .pl(px(24. + INDENT * (*depth).min(INDENT_LEVELS) as f32))
                     .pr_4()
                     .py_0p5()
                     .map(|d| super::folder_pick::row_look(d, selected, p))
@@ -757,5 +771,45 @@ mod tests {
             .map(|(d, f)| (d, f.id.as_str()))
             .collect();
         assert_eq!(t, [(0, "inbox"), (1, "a"), (2, "aa"), (1, "b"), (0, "x")]);
+    }
+
+    #[test]
+    fn a_deep_tree_shows_past_eight_levels() {
+        let list: Vec<Folder> = (0..20)
+            .map(|i| Folder {
+                id: format!("f{i}"),
+                name: format!("f{i}"),
+                parent_id: (i > 0).then(|| format!("f{}", i - 1)),
+                ..Folder::default()
+            })
+            .collect();
+        let t = tree(&list);
+        assert_eq!(t.len(), 20);
+        assert_eq!(t.last().map(|(d, f)| (*d, f.id.as_str())), Some((19, "f19")));
+    }
+
+    #[test]
+    fn a_folder_that_is_its_own_parent_still_shows() {
+        let list = [Folder {
+            id: "me".into(),
+            name: "me".into(),
+            parent_id: Some("me".into()),
+            ..Folder::default()
+        }];
+        assert_eq!(tree(&list).len(), 1);
+    }
+
+    #[test]
+    fn two_folders_that_are_each_others_parent_still_show() {
+        let f = |id: &str, parent: &str| Folder {
+            id: id.into(),
+            name: id.into(),
+            parent_id: Some(parent.into()),
+            ..Folder::default()
+        };
+        let list = [f("a", "b"), f("b", "a")];
+        let t = tree(&list);
+        assert_eq!(t.len(), 2);
+        assert_eq!(t[0].0, 0);
     }
 }

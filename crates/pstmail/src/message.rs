@@ -344,13 +344,25 @@ pub fn open_mail(path: &Path, slot: usize, nid: u32) -> Result<OpenedMail> {
     // one pass over the html for all pictures, not one per picture
     let html = parts.html.as_deref().map(|h| if pictures.is_empty() { h.to_owned() } else { replace_cids(h, &pictures) });
     let list = |l: &[Person]| l.iter().map(Person::shown).filter(|s| !s.is_empty()).collect();
+    // a contact has no text of its own: its card, with the notes under it
+    let card = crate::contact::is_contact(m.properties())
+        .then(|| {
+            let ids = store.named_properties().map(|n| crate::contact::email_ids(&n)).unwrap_or_default();
+            crate::contact::card(m.properties(), &ids)
+        })
+        .flatten();
+    let text = match card {
+        Some(c) if parts.text.trim().is_empty() => c,
+        Some(c) => format!("{c}\n\n{}", parts.text),
+        None => parts.text.clone(),
+    };
     let body = MessageBody {
         id: crate::message_id(slot, nid),
         to: list(&parts.to),
         cc: list(&parts.cc),
         bcc: list(&parts.bcc),
         from: parts.from.shown(),
-        text: parts.text.clone(),
+        text,
         html,
     };
     let attachments = parts
