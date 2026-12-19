@@ -68,7 +68,7 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
   <tr>
     <td valign="top">
       <b>Your old archives</b><br>
-      <sub>Open Outlook .pst files read-only, export folders to .mbox.</sub>
+      <sub>Open Outlook .pst files read-only, with categories and contacts, and export folders to .pst or .mbox.</sub>
     </td>
     <td valign="top">
       <b>Company PC or phone as gateway</b><br>
@@ -90,7 +90,7 @@ Kopermail never sees your password. If you are looking for Teams in Rust, there 
     </td>
     <td valign="top">
       <b>Trackers and phishing</b><br>
-      <sub>Spy pixels out, tracking out of links, warnings for misleading links and look-alike senders.</sub>
+      <sub>Spy pixels out, tracking out of links, warnings for misleading links and look-alike senders, and a sender check you can verify online.</sub>
     </td>
   </tr>
   <tr>
@@ -201,5 +201,5 @@ cargo build -p app --release
 
 Kopermail is free software under the [GNU General Public License v3.0](LICENSE).
 
-The `.pst` reader and writer in `crates/pst` stays under the MIT license, see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES). The flags are from the flag-icons
-project, also MIT, see [assets/flags/LICENSE](assets/flags/LICENSE).
+The `.pst` reader and writer in `crates/pst` is written from Microsoft's open MS-PST specification and is GPL like the rest. The flags are from the flag-icons
+project, under the MIT license, see [assets/flags/LICENSE](assets/flags/LICENSE).
