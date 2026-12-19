@@ -115,9 +115,6 @@ impl Shell {
             while let Some(ev) = rx.recv().await {
                 let alive = this.update(cx, |shell, cx| {
                     shell.account_event(&id, ev, cx);
-                    // its shared mailboxes follow the owner (signed in, new handle)
-                    shell.repair_shared_owners(cx);
-                    shell.bind_shared_all();
                     cx.notify();
                 });
                 if alive.is_err() {
@@ -129,9 +126,23 @@ impl Shell {
 
     /// An event of some account's session: the active one goes the usual way.
     pub fn account_event(&mut self, id: &str, ev: SessionEvent, cx: &mut Context<Self>) {
+        // only a new state matters for them, the many endpoint events not
+        let state_changed = matches!(ev, SessionEvent::State(_));
         self.on_account_event(id, ev, cx);
+        if state_changed {
+            self.bind_shared_of_owner(cx);
+        }
         // the terminal version sees the new state (signed in, a new session) at once
         self.publish_link();
+    }
+
+    fn bind_shared_of_owner(&mut self, cx: &mut Context<Self>) {
+        // its shared mailboxes follow the owner (signed in, new handle). This was only in
+        // the pump of a background account, the session that started as the open one
+        // has its own pump: after a switch to a shared mailbox of it, that mailbox kept
+        // "Opening the sign-in window" while the owner was connected long ago
+        self.repair_shared_owners(cx);
+        self.bind_shared_all();
     }
 
     fn on_account_event(&mut self, id: &str, ev: SessionEvent, cx: &mut Context<Self>) {
