@@ -352,10 +352,45 @@ async fn kill_tree(process_id: u32) {
     run_quietly(&taskkill_tree(process_id)).await;
 }
 
+/// The whole output of a short command (a model list), at most `max` bytes of it.
+/// Same start, pipes and kill as a probe
+pub async fn probe_output(
+    invocation: &Invocation,
+    limit: std::time::Duration,
+    max: usize,
+) -> Result<String, String> {
+    let output = run_probe(invocation, limit, max).await?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    Err(first_line(&output.stderr)
+        .or_else(|| first_line(&output.stdout))
+        .unwrap_or_else(|| "the list command failed".to_string()))
+}
+
 async fn probe_within(
     invocation: &Invocation,
     limit: std::time::Duration,
 ) -> Result<String, String> {
+    let output = run_probe(invocation, limit, MAX_PROBE).await?;
+    if output.status.success() {
+        return Ok(first_line(&output.stdout)
+            .or_else(|| first_line(&output.stderr))
+            .unwrap_or_default());
+    }
+    Err(first_line(&output.stderr)
+        .or_else(|| first_line(&output.stdout))
+        .unwrap_or_else(|| match output.status.code() {
+            Some(code) => format!("exited with code {code}"),
+            None => "exited without a result".to_string(),
+        }))
+}
+
+async fn run_probe(
+    invocation: &Invocation,
+    limit: std::time::Duration,
+    max: usize,
+) -> Result<Probed, String> {
     let mut command = command_for(invocation);
     command
         .stdin(Stdio::null())
@@ -374,7 +409,7 @@ async fn probe_within(
     // only the start of the output is kept, a probe that floods its pipes stays small
     let collect = async {
         let (out, err, status) = tokio::join!(
-            read_capped(stdout, MAX_PROBE),
+            read_capped(stdout, max),
             read_capped(stderr, MAX_PROBE),
             child.wait()
         );
@@ -393,17 +428,7 @@ async fn probe_within(
             return Err(format!("no answer within {} seconds", limit.as_secs()));
         }
     };
-    if output.status.success() {
-        return Ok(first_line(&output.stdout)
-            .or_else(|| first_line(&output.stderr))
-            .unwrap_or_default());
-    }
-    Err(first_line(&output.stderr)
-        .or_else(|| first_line(&output.stdout))
-        .unwrap_or_else(|| match output.status.code() {
-            Some(code) => format!("exited with code {code}"),
-            None => "exited without a result".to_string(),
-        }))
+    Ok(output)
 }
 
 #[cfg(all(test, unix))]

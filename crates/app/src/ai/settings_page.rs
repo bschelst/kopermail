@@ -15,7 +15,7 @@ use gpui::{
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 
 use crate::state::Shell;
 use crate::theme::Palette;
@@ -29,6 +29,8 @@ pub struct ProfileForm {
     pub model: Entity<InputState>,
     pub key: Entity<InputState>,
     pub models: Vec<String>,
+    /// the families in that list, for "Newest <family>"
+    pub families: Vec<String>,
     pub error: Option<String>,
 }
 
@@ -60,7 +62,7 @@ fn presets() -> Vec<Preset> {
 }
 
 impl Shell {
-    fn open_profile_form(
+    pub(crate) fn open_profile_form(
         &mut self,
         base: AgentProfile,
         id: Option<String>,
@@ -74,7 +76,7 @@ impl Shell {
             AgentBackend::Anthropic {
                 model, base_url, ..
             } => (base_url.clone(), model.clone()),
-            AgentBackend::Command => Default::default(),
+            AgentBackend::Command => (String::new(), base.model.clone()),
         };
         let mut field = |hint: &str, v: String| {
             let hint = hint.to_owned();
@@ -87,26 +89,58 @@ impl Shell {
         let has_key = id
             .as_ref()
             .is_some_and(|i| vault::secret_get(&super::key_name(i)).is_some());
+        // a local server (ollama) needs no key, a list from it costs nothing
+        let local = matches!(&base.backend, AgentBackend::OpenAi { base_url, .. }
+            if base_url.starts_with("http://") && !agents::is_plain_http_remote(base_url));
+        // a agent that can tell its models: ask it at once too (only its own list
+        // command, nothing of a mail goes along)
+        let fetch = if base.is_command() {
+            agents::can_list_models(&base)
+        } else {
+            has_key || local
+        };
+        let anthropic = matches!(base.backend, AgentBackend::Anthropic { .. });
         let form = ProfileForm {
             name: field("Name", base.name.clone()),
-            url: field("Server address, like http://127.0.0.1:11434/v1", url),
-            model: field("Model", model),
+            url: field(
+                if anthropic {
+                    "Empty: the official api.anthropic.com"
+                } else {
+                    "Server address, like http://127.0.0.1:11434/v1"
+                },
+                url,
+            ),
+            model: field(
+                if base.is_command() {
+                    "Empty: the default of the agent, that follows its updates"
+                } else {
+                    "A model, or newest:<family>"
+                },
+                model,
+            ),
             key: field(
                 if has_key {
                     "A key is stored, leave empty to keep it"
+                } else if local {
+                    "API key (a local server mostly needs none)"
                 } else {
-                    "API key (not needed for Ollama)"
+                    "API key"
                 },
                 String::new(),
             ),
             id,
             base,
             models: Vec::new(),
+            families: Vec::new(),
             error: None,
         };
         // a api key is a secret too, hidden till the eye is clicked
         form.key.update(cx, |s, cx| s.set_masked(true, window, cx));
         self.ai.form = Some(form);
+        // the list at once, so the Newest families are there without a extra click
+        if fetch {
+            self.load_models(cx);
+        }
         cx.notify();
     }
 
@@ -162,7 +196,16 @@ impl Shell {
                 *base_url = url;
                 *m = model;
             }
-            AgentBackend::Command => {}
+            AgentBackend::Command => {
+                // it goes on the command line of the agent, so only a plain name
+                // newest: is only for a api, a agent picks its newest self (Automatic)
+                if !model.is_empty()
+                    && (!agents::valid_model(&model) || agents::newest::family_setting(&model).is_some())
+                {
+                    return fail(self, "Not a valid model name", cx);
+                }
+                p.model = model;
+            }
         }
         let id = match &f.id {
             Some(id) => id.clone(),
@@ -239,26 +282,20 @@ impl Shell {
             return;
         }
         let id = p.id.clone();
+        // one test per assistant at a time, a second click does nothing
+        if !self.ai.testing.insert(id.clone()) {
+            return;
+        }
         let p = super::with_key(p);
         // shown at once, a test that hangs ends after a while with a clear message
-        self.ai.tested.insert(id.clone(), Ok("testing...".into()));
+        self.ai.tested.insert(id.clone(), Ok("testing: asks the model to say OK".into()));
         cx.notify();
-        let job = self.rt.spawn(async move {
-            let run = async {
-                if p.is_command() {
-                    agents::probe(&agents::version_check_invocation(&p)).await
-                } else {
-                    agents::probe_backend(&p).await
-                }
-            };
-            match tokio::time::timeout(std::time::Duration::from_secs(20), run).await {
-                Ok(r) => r,
-                Err(_) => Err("no answer within 20 seconds".into()),
-            }
-        });
+        // a real question with its own model, it ends by itself after a while
+        let job = self.rt.spawn(agents::assist::test_profile(p));
         cx.spawn(async move |this, cx| {
             let out = job.await.unwrap_or_else(|e| Err(e.to_string()));
             let _ = this.update(cx, |s, cx| {
+                s.ai.testing.remove(&id);
                 s.ai.tested.insert(id, out);
                 cx.notify();
             });
@@ -290,14 +327,38 @@ impl Shell {
             }
             p
         };
-        let job = self.rt.spawn(async move { agents::list_models(&p).await });
+        // the answer only goes in the same form, not in one opened later
+        let asked = (f.id.clone(), f.base.id.clone());
+        // a cli without list command gets the ids of a saved api profile of its vendor
+        let api = agents::cli_uses_api_ids(&p)
+            .then(|| {
+                self.settings
+                    .agents
+                    .profiles
+                    .iter()
+                    .find(|q| matches!(q.backend, AgentBackend::Anthropic { .. }))
+                    .cloned()
+                    .map(super::with_key)
+            })
+            .flatten();
+        let job = self.rt.spawn(async move {
+            if p.is_command() {
+                // the agent self tells its models, it has no families
+                agents::list_cli_models(&p, api.as_ref()).await.map(|m| (m, Vec::new()))
+            } else {
+                agents::list_models_and_families(&p).await
+            }
+        });
         cx.spawn(async move |this, cx| {
             let out = job.await.unwrap_or_else(|e| Err(e.to_string()));
             let _ = this.update(cx, |s, cx| {
-                if let Some(f) = s.ai.form.as_mut() {
+                if let Some(f) = s.ai.form.as_mut()
+                    && (f.id.clone(), f.base.id.clone()) == asked
+                {
                     match out {
-                        Ok(list) => {
+                        Ok((list, families)) => {
                             f.models = list;
+                            f.families = families;
                             f.error = None;
                         }
                         Err(e) => f.error = Some(format!("No models: {e}")),
@@ -368,7 +429,12 @@ impl Shell {
                             .on_click(cx.listener(|this, _, _, cx| this.find_agents(cx))),
                     ),
             );
-        if let Some(f) = &self.ai.form {
+        // a new one gets its form on top, a edit opens right under its own row, on
+        // top it looked like the wrong assistant was edited
+        let editing = |id: &str| self.ai.form.as_ref().is_some_and(|f| f.id.as_deref() == Some(id));
+        if let Some(f) = &self.ai.form
+            && !a.profiles.iter().any(|q| editing(&q.id))
+        {
             page = page.child(self.profile_form(f, p, cx));
         }
         if a.profiles.is_empty() {
@@ -376,6 +442,7 @@ impl Shell {
         }
         for (i, prof) in a.profiles.iter().enumerate() {
             let chosen = a.chosen.as_deref() == Some(prof.id.as_str());
+            let busy = self.ai.testing.contains(&prof.id);
             let (use_id, del_id, test_p, edit_p) =
                 (prof.id.clone(), prof.id.clone(), prof.clone(), prof.clone());
             let tested = self.ai.tested.get(&prof.id).map(|r| match r {
@@ -421,16 +488,27 @@ impl Shell {
                     .when(chosen, |d| {
                         d.child(div().text_sm().text_color(p.accent).child("In use"))
                     })
+                    .when(busy, |d| {
+                        d.child(
+                            gpui_kit::component::spinner::Spinner::new()
+                                .icon(IconName::Settings)
+                                .color(p.accent)
+                                .small(),
+                        )
+                    })
                     .child(
                         Button::new(("ai-test", i))
                             .label("Test")
                             .small()
                             .ghost()
+                            .disabled(busy)
+                            .tooltip("Asks this assistant to say OK with its own model (costs a few tokens)")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.test_profile(test_p.clone(), cx)
                             })),
                     )
-                    .when(!prof.is_command(), |d| {
+                    // a command line agent only when we know its model switch
+                    .when(!prof.is_command() || prof.model_flag().is_some(), |d| {
                         d.child(
                             Button::new(("ai-edit", i))
                                 .label("Edit")
@@ -463,6 +541,11 @@ impl Shell {
                             })),
                     ),
             );
+            if let Some(f) = &self.ai.form
+                && editing(&prof.id)
+            {
+                page = page.child(self.profile_form(f, p, cx));
+            }
         }
         // the list of assistants comes right under Add assistant, the general
         // choices after it. Before people clicked Add and found them far down
@@ -525,8 +608,17 @@ impl Shell {
     fn profile_form(&self, f: &ProfileForm, p: &Palette, cx: &mut Context<Self>) -> Div {
         let label = |t: &'static str| div().text_xs().text_color(p.muted).child(t);
         let is_openai = matches!(f.base.backend, AgentBackend::OpenAi { .. });
+        let is_cmd = f.base.is_command();
         let model_input = f.model.clone();
         let models = f.models.clone();
+        // the families come from the list of the server, nothing fixed in here: a
+        // new model or family of a provider shows up without a new kopermail
+        let families = f.families.clone();
+        let choice_input = f.model.clone();
+        let can_list = agents::can_list_models(&f.base);
+        // what is in the field now, that one gets a check mark in the menus
+        let now = f.model.read(cx).value().trim().to_owned();
+        let now_pick = now.clone();
         v_flex()
             .gap_2()
             .p_4()
@@ -555,22 +647,78 @@ impl Shell {
                         .child(Input::new(&f.url).small())
                 },
             )
-            .child(label("API key"))
-            .child(Input::new(&f.key).small().mask_toggle())
-            .child(label("Model"))
+            .when(!is_cmd, |d| {
+                d.child(label("API key"))
+                    .child(Input::new(&f.key).small().mask_toggle())
+            })
+            .child(label(if is_cmd {
+                "Model (empty: the default of the agent, that follows its updates)"
+            } else {
+                "Model (newest:<family> follows new releases by itself)"
+            }))
             .child(
                 h_flex()
                     .gap_2()
                     .child(div().flex_1().child(Input::new(&f.model).small()))
-                    .child(
-                        Button::new("ai-models")
-                            .outline()
-                            .label("Load models")
-                            .small()
-                            .tooltip("Ask the server which models it has")
-                            .on_click(cx.listener(|this, _, _, cx| this.load_models(cx))),
-                    )
+                    // a agent: back to its own default with one click
+                    .when(is_cmd, |d| {
+                        let input = choice_input.clone();
+                        d.child(
+                            Button::new("ai-model-default")
+                                .outline()
+                                .label("Use default")
+                                .small()
+                                .tooltip("Empty the model: the agent takes its own default, that follows its updates")
+                                .on_click(move |_, window, cx| {
+                                    input.update(cx, |s, cx| s.set_value("", window, cx));
+                                }),
+                        )
+                    })
+                    // a api: newest of each family the server has, nothing fixed here
+                    .when(!is_cmd && !families.is_empty(), |d| {
+                        d.child(
+                            Button::new("ai-model-family")
+                                .outline()
+                                .label("Newest of a family")
+                                .small()
+                                .dropdown_caret(true)
+                                .dropdown_menu(move |menu, _, _| {
+                                    families.iter().take(200).fold(
+                                        menu.max_h(gpui::px(360.)).scrollable(true),
+                                        |m, fam| {
+                                            let input = choice_input.clone();
+                                            let value = format!("{}{fam}", agents::newest::NEWEST);
+                                            // newest:claude-sonnet and the family sonnet are one
+                                            let same = agents::newest::family_setting(&now)
+                                                .is_some_and(|f| agents::newest::same_family(f, fam));
+                                            let mark = if same { "✓ " } else { "" };
+                                            m.item(PopupMenuItem::new(format!("{mark}Newest {fam}")).on_click(
+                                                move |_, window, cx| {
+                                                    let v = value.clone();
+                                                    input.update(cx, |s, cx| s.set_value(v, window, cx));
+                                                },
+                                            ))
+                                        },
+                                    )
+                                }),
+                        )
+                    })
+                    .when(!is_cmd || can_list, |d| {
+                        d.child(
+                            Button::new("ai-models")
+                                .outline()
+                                .label("Load models")
+                                .small()
+                                .tooltip(if is_cmd {
+                                    "Ask the agent which models it has"
+                                } else {
+                                    "Ask the server which models it has"
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| this.load_models(cx))),
+                        )
+                    })
                     .when(!models.is_empty(), |d| {
+                        let now = now_pick.clone();
                         d.child(
                             Button::new("ai-model-pick")
                                 .outline()
@@ -582,7 +730,8 @@ impl Shell {
                                         menu.max_h(gpui::px(360.)).scrollable(true),
                                         |m, name| {
                                             let (input, name) = (model_input.clone(), name.clone());
-                                            m.item(PopupMenuItem::new(name.clone()).on_click(
+                                            let mark = if name == now { "✓ " } else { "" };
+                                            m.item(PopupMenuItem::new(format!("{mark}{name}")).on_click(
                                                 move |_, window, cx| {
                                                     input.update(cx, |s, cx| {
                                                         s.set_value(name.clone(), window, cx)

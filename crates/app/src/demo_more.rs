@@ -277,6 +277,23 @@ pub(crate) fn run(s: &mut Shell, open: &str, cx: &mut Context<Shell>) -> bool {
             s.settings.agents.translate_into = vec!["en".into(), "nl".into(), "fr".into()];
             return open == "agents-langs";
         }
+        // the model choice: a agent on automatic, one with a picked model, a api on
+        // the newest of a family
+        "agents-models" | "agents-form-cli" | "agents-form-api" => {
+            let mut picked = agents::AgentProfile::claude_host();
+            picked.model = "opus".into();
+            let mut open_ai = agents::AgentProfile::openai();
+            if let agents::AgentBackend::OpenAi { model, .. } = &mut open_ai.backend {
+                *model = format!("{}gpt-mini", agents::newest::NEWEST);
+            }
+            s.settings.agents.profiles = vec![
+                picked,
+                agents::AgentProfile::codex_host(),
+                agents::AgentProfile::anthropic(),
+                open_ai,
+            ];
+            s.settings.agents.chosen = Some("claude-host".into());
+        }
         "translate-pick" | "translate-menu" => {
             if let Some(first) = s.visible_messages().first().map(|m| m.id.clone()) {
                 s.open_message(first, cx);
@@ -431,4 +448,19 @@ fn org_setup(s: &mut Shell, light: bool, cx: &mut Context<Shell>) {
         s.update_settings(|st| st.appearance.shade = ::settings::Shade::Light, cx);
     }
     s.view = crate::state::View::Org;
+}
+
+/// demo: the form of a assistant open, a api one with a model list as if loaded
+pub(crate) fn agents_form(s: &mut Shell, api: bool, window: &mut gpui::Window, cx: &mut gpui::Context<Shell>) {
+    let Some(p) = s.settings.agents.profiles.get(if api { 2 } else { 0 }).cloned() else {
+        return;
+    };
+    let id = p.id.clone();
+    s.open_profile_form(p, Some(id), window, cx);
+    if api && let Some(f) = s.ai.form.as_mut() {
+        f.models = ["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5", "claude-sonnet-5-5"]
+            .map(String::from)
+            .to_vec();
+        f.families = ["haiku", "opus", "sonnet"].map(String::from).to_vec();
+    }
 }

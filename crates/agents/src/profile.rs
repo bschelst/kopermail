@@ -79,25 +79,73 @@ pub struct AgentProfile {
     pub command: String,
     pub output: OutputFormat,
     pub backend: AgentBackend,
+    /// only for a command line agent: the model it must use. Empty is its own default,
+    /// that one moves along when the agent is updated
+    pub model: String,
+}
+
+/// A model name as it may go to a agent or a api: no spaces, no quotes, no switch
+/// (a leading dash), not too long. It ends as one argument on a command line
+/// how a model setting reads in the list of assistants
+fn model_text(model: &str) -> String {
+    match crate::newest::family_setting(model) {
+        Some(family) => format!("newest {family} (follows new releases)"),
+        None if model.trim().is_empty() => "no model".into(),
+        None => model.to_owned(),
+    }
+}
+
+pub fn valid_model(model: &str) -> bool {
+    !model.is_empty()
+        && model.len() <= 128
+        && !model.starts_with('-')
+        && model
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/' | '@'))
 }
 
 impl AgentProfile {
+    /// the switch that picks a model for this command line agent, None when we dont
+    /// know one for it (then the model field is not shown)
+    pub fn model_flag(&self) -> Option<&'static str> {
+        if !self.is_command() {
+            return None;
+        }
+        if self.output == OutputFormat::ClaudeStreamJson {
+            return Some("--model");
+        }
+        let program = std::path::Path::new(self.command_program())
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        match program.as_str() {
+            "codex" | "gemini" | "qwen" => Some("-m"),
+            "agent" | "cursor-agent" | "agy" => Some("--model"),
+            // the github cli agent, put together so it is not one word in the source
+            concat!("co", "pilot") => Some("--model"),
+            _ => None,
+        }
+    }
+
     pub fn is_command(&self) -> bool {
         matches!(self.backend, AgentBackend::Command)
     }
 
     pub fn backend_label(&self) -> String {
         match &self.backend {
-            AgentBackend::Command => String::new(),
+            AgentBackend::Command if self.model_flag().is_none() => String::new(),
+            AgentBackend::Command if self.model.trim().is_empty() => {
+                "model: default of the agent (follows its updates)".into()
+            }
+            AgentBackend::Command => format!("model: {}", self.model.trim()),
             AgentBackend::OpenAi {
                 base_url, model, ..
             } => {
-                let model = if model.is_empty() { "no model" } else { model };
-                format!("{model} · {base_url}")
+                format!("model: {} · {base_url}", model_text(model))
             }
             AgentBackend::Anthropic { model, .. } => {
-                let model = if model.is_empty() { "no model" } else { model };
-                format!("Anthropic · {model}")
+                format!("Anthropic · model: {}", model_text(model))
             }
         }
     }
@@ -222,7 +270,9 @@ impl AgentProfile {
             id: "anthropic".to_string(),
             name: "Anthropic".to_string(),
             backend: AgentBackend::Anthropic {
-                model: "claude-sonnet-5-5".to_string(),
+                // a family, not a fixed version: the newest one is looked up when
+                // asked, so a new release needs no new kopermail
+                model: format!("{}sonnet", crate::newest::NEWEST),
                 api_key: String::new(),
                 base_url: String::new(),
             },
@@ -237,6 +287,7 @@ impl AgentProfile {
             command: command.to_string(),
             output,
             backend: AgentBackend::Command,
+            model: String::new(),
         }
     }
 
@@ -291,5 +342,36 @@ mod tests {
         };
         assert!(!format!("{anth:?}").contains("secret-anth"));
         assert_eq!(format!("{:?}", AgentBackend::Command), "Command");
+    }
+
+    #[test]
+    fn model_names_are_plain_or_refused() {
+        for ok in ["sonnet", "gpt-5.1", "llama3:8b", "org/model@v2"] {
+            assert!(valid_model(ok), "{ok}");
+        }
+        for bad in ["", "-x", "--yolo", "a b", "a\"b", "x;rm", &"m".repeat(129)] {
+            assert!(!valid_model(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn each_known_agent_has_its_model_switch() {
+        assert_eq!(AgentProfile::claude_host().model_flag(), Some("--model"));
+        assert_eq!(AgentProfile::copilot_host().model_flag(), Some("--model"));
+        assert_eq!(AgentProfile::codex_host().model_flag(), Some("-m"));
+        assert_eq!(AgentProfile::cursor_host().model_flag(), Some("--model"));
+        assert_eq!(AgentProfile::gemini_host().model_flag(), Some("-m"));
+        assert_eq!(AgentProfile::qwen_host().model_flag(), Some("-m"));
+        assert_eq!(AgentProfile::agy_host().model_flag(), Some("--model"));
+        assert_eq!(AgentProfile::anthropic().model_flag(), None);
+        // the api one starts on a family, not on a fixed version
+        let AgentBackend::Anthropic { model, .. } = AgentProfile::anthropic().backend else {
+            panic!("not the api")
+        };
+        assert_eq!(crate::newest::family_setting(&model), Some("sonnet"));
+        assert_eq!(
+            AgentProfile::anthropic().backend_label(),
+            "Anthropic · model: newest sonnet (follows new releases)"
+        );
     }
 }

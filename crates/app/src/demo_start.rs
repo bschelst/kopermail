@@ -216,8 +216,8 @@ pub(super) fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
             };
         }
         // Settings > AI assistants, with the AI switch on or off
-        "agents" | "agents-off" => {
-            s.settings.agents.enabled = open == "agents";
+        "agents" | "agents-off" | "agents-models" | "agents-form-cli" | "agents-form-api" => {
+            s.settings.agents.enabled = open != "agents-off";
             crate::demo_more::run(s, &open, cx);
         }
         // a rule with the recipient conditions, to see it back in the list
@@ -432,7 +432,8 @@ pub(super) fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
         "dict-picker" | "section-compose" | "speech-getting" => settings::Section::Compose,
         "section-sync" => settings::Section::Sync,
         "section-translate" => settings::Section::Translate,
-        "agents" | "agents-off" | "agents-langs" => settings::Section::Agents,
+        "agents" | "agents-off" | "agents-langs" | "agents-models" | "agents-form-cli"
+        | "agents-form-api" => settings::Section::Agents,
         "smime-settings" => settings::Section::Encryption,
         // the rest of the pages, so a visual check can see every page
         "section-notifications" => settings::Section::Notifications,
@@ -460,6 +461,9 @@ pub(super) fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
             }
             if open == "dict-picker" {
                 s.open_dict_picker(window, cx);
+            }
+            if open.starts_with("agents-form") {
+                crate::demo_more::agents_form(s, open == "agents-form-api", window, cx);
             }
         });
     });
