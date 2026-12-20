@@ -2,8 +2,13 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use serde_json::{Value, json};
 
+use crate::newest;
 use crate::profile::{AgentBackend, AgentProfile};
 
 const TURN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
@@ -25,13 +30,57 @@ pub async fn complete_text(
     system: &str,
     user: &str,
 ) -> Result<String, String> {
-    let (url, key, anthropic, model) = endpoint(profile)?;
-    let body = if anthropic {
-        anthropic_body(&model, system, user)
-    } else {
-        openai_body(&model, system, user)
+    let (url, key, anthropic, setting) = endpoint(profile)?;
+    let family = newest::family_setting(&setting).map(str::to_owned);
+    let model = match &family {
+        Some(f) => newest_of_family(profile, f, false).await?,
+        None => setting.clone(),
     };
-    let value = post(&url, &key, anthropic, &body).await?;
+    let first = ask(&url, &key, anthropic, &model, system, user).await;
+    let Err(e) = &first else { return first };
+    // the model is gone or renamed at the provider: once more with the newest of
+    // the same family as the server lists it now, not from the cache
+    let Some(family) = family.or_else(|| newest::family_of(&model)) else {
+        return first;
+    };
+    if !model_refused(e) {
+        return first;
+    }
+    match newest_of_family(profile, &family, true).await {
+        Ok(other) if other != model => {
+            tracing::warn!("ai: model {model} was refused, now {other}");
+            ask(&url, &key, anthropic, &other, system, user).await
+        }
+        _ => first,
+    }
+}
+
+/// One short question with the model of the profile and no other model when it
+/// fails, for the test button. Gives the model that was used and the answer
+pub async fn test_ask(profile: &AgentProfile, user: &str) -> Result<(String, String), String> {
+    let (url, key, messages_api, setting) = endpoint(profile)?;
+    let model = match newest::family_setting(&setting) {
+        Some(f) => newest_of_family(profile, f, false).await?,
+        None => setting,
+    };
+    let answer = ask(&url, &key, messages_api, &model, "", user).await?;
+    Ok((model, answer))
+}
+
+async fn ask(
+    url: &str,
+    key: &str,
+    anthropic: bool,
+    model: &str,
+    system: &str,
+    user: &str,
+) -> Result<String, String> {
+    let body = if anthropic {
+        anthropic_body(model, system, user)
+    } else {
+        openai_body(model, system, user)
+    };
+    let value = post(url, key, anthropic, &body).await?;
     if anthropic {
         parse_anthropic(&value)
     } else {
@@ -39,11 +88,80 @@ pub async fn complete_text(
     }
 }
 
+/// a error that says the model is not there (gone, renamed, a typo). A quota, a
+/// overloaded server, a key or a too long mail is not: a other model does not help
+fn model_refused(error: &str) -> bool {
+    let low = error.to_ascii_lowercase();
+    low.starts_with("http 404")
+        || low.contains("model_not_found")
+        || low.contains("not_found_error")
+        || low.contains("not_found")
+}
+
 const MODEL_LIST_LIMIT: usize = 400;
 
+/// how long a looked up newest model is used before the list is asked again
+const FAMILY_TTL: Duration = Duration::from_secs(6 * 3600);
+
+/// server + family -> the model id it was and when we asked
+static FAMILY_CACHE: Mutex<Option<HashMap<String, (String, Instant)>>> = Mutex::new(None);
+
+/// `newest:claude-sonnet` -> the newest of that family the server has now (any
+/// provider), so a profile never stays on a old fixed version. Asked once per few
+/// hours. When the list fails a older answer is still good, else the error
+/// `fresh` skips the cache, after a refused model
+async fn newest_of_family(
+    profile: &AgentProfile,
+    family: &str,
+    fresh: bool,
+) -> Result<String, String> {
+    let (url, key, anthropic) = models_endpoint(profile)?;
+    // per key too: a other account can see other models. Only a hash, the key
+    // self stays out of this map
+    let slot = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        key.hash(&mut h);
+        format!("{url} {:x} {family}", h.finish())
+    };
+    let cached = FAMILY_CACHE
+        .lock()
+        .ok()
+        .and_then(|c| c.as_ref().and_then(|m| m.get(&slot).cloned()));
+    if let Some((id, at)) = &cached
+        && !fresh
+        && at.elapsed() < FAMILY_TTL
+    {
+        return Ok(id.clone());
+    }
+    let found = get(&key, &url, anthropic).await.and_then(|v| {
+        newest::newest_id(&v, family, is_chat_model)
+            .ok_or_else(|| format!("the server has no {family} model"))
+    });
+    match (found, cached) {
+        (Ok(id), _) => {
+            tracing::debug!("ai: {family} is now {id}");
+            if let Ok(mut c) = FAMILY_CACHE.lock() {
+                c.get_or_insert_with(HashMap::new).insert(slot, (id.clone(), Instant::now()));
+            }
+            Ok(id)
+        }
+        (Err(_), Some((id, _))) => Ok(id),
+        (Err(e), None) => Err(format!("could not look up the newest {family}: {e}")),
+    }
+}
+
 pub async fn list_models(profile: &AgentProfile) -> Result<Vec<String>, String> {
+    list_models_and_families(profile).await.map(|(names, _)| names)
+}
+
+/// the model names and the families in them (for "Newest <family>")
+pub async fn list_models_and_families(
+    profile: &AgentProfile,
+) -> Result<(Vec<String>, Vec<String>), String> {
     let (url, key, anthropic) = models_endpoint(profile)?;
     let value = get(&key, &url, anthropic).await?;
+    let families = newest::families(&value, is_chat_model);
     let mut names = model_names(&value);
     names.sort_by_key(|left| left.to_ascii_lowercase());
     names.dedup();
@@ -51,7 +169,7 @@ pub async fn list_models(profile: &AgentProfile) -> Result<Vec<String>, String> 
     if names.is_empty() {
         return Err("the endpoint listed no models".to_owned());
     }
-    Ok(names)
+    Ok((names, families))
 }
 
 pub async fn probe_backend(profile: &AgentProfile) -> Result<String, String> {
@@ -272,9 +390,26 @@ async fn read_json(request: reqwest::RequestBuilder) -> Result<Value, String> {
         }
     })?;
     if !status.is_success() {
-        return Err(api_error(&value).unwrap_or_else(|| format!("HTTP {status}")));
+        // the status and the kind of error go along: only a gone model is a reason
+        // to try a other one (model_refused), a quota or a key never is
+        let kind = error_kind(&value).map(|k| format!(" {k}")).unwrap_or_default();
+        let message = api_error(&value).or_else(|| api_error(&value[0]));
+        return Err(match message {
+            Some(m) => format!("HTTP {}{kind}: {m}", status.as_u16()),
+            None => format!("HTTP {status}{kind}"),
+        });
     }
     Ok(value)
+}
+
+/// `model_not_found` (openai), `not_found_error` (anthropic) and the like
+fn error_kind(value: &Value) -> Option<String> {
+    let e = if value["error"].is_object() { &value["error"] } else { &value[0]["error"] };
+    e["code"]
+        .as_str()
+        .or_else(|| e["type"].as_str())
+        .or_else(|| e["status"].as_str())
+        .map(str::to_owned)
 }
 
 fn api_error(value: &Value) -> Option<String> {
@@ -327,24 +462,14 @@ fn is_chat_model(id: &str) -> bool {
 }
 
 fn model_names(value: &Value) -> Vec<String> {
-    let list = value["models"]
-        .as_array()
-        .or_else(|| value["data"].as_array());
-    list.map(|models| {
-        models
-            .iter()
-            // the id is what the api takes: openrouter also has a "name", but that is a
-            // label ("Meta: Llama ..."). ollama /api/tags only has the name
-            .filter_map(|model| {
-                model["id"]
-                    .as_str()
-                    .or_else(|| model["name"].as_str())
-                    .map(str::to_owned)
-            })
-            .filter(|id| is_chat_model(id))
-            .collect()
-    })
-    .unwrap_or_default()
+    // the id is what the api takes: openrouter also has a "name", but that is a
+    // label ("Meta: Llama ..."). ollama /api/tags only has the name
+    newest::entries(value)
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| is_chat_model(id))
+        .map(str::to_owned)
+        .collect()
 }
 
 #[cfg(test)]
@@ -498,5 +623,17 @@ mod tests {
         assert!(is_plain_http_remote("http://localhost.evil.com/v1"));
         assert!(is_plain_http_remote("http://127.0.0.1.evil.com/v1"));
         assert!(!is_plain_http_remote("http://127.0.0.2:8080"));
+    }
+
+    #[test]
+    fn only_model_errors_try_a_other_model() {
+        assert!(model_refused("HTTP 404 not_found_error: model: claude-x"));
+        assert!(model_refused("HTTP 400 model_not_found: The model `gpt-x` does not exist"));
+        assert!(model_refused("HTTP 404 Not Found"));
+        assert!(!model_refused("HTTP 401 authentication_error: invalid x-api-key"));
+        assert!(!model_refused("HTTP 429 RESOURCE_EXHAUSTED: quota for model gemini-x"));
+        assert!(!model_refused("HTTP 400 invalid_request_error: This model does not support prefill"));
+        assert!(!model_refused("HTTP 529 overloaded_error: Overloaded"));
+        assert!(!model_refused("error sending request"));
     }
 }

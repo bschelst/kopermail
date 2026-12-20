@@ -112,6 +112,50 @@ fn lean_args(profile: &AgentProfile) -> String {
     }
 }
 
+/// The model switch when the user picked one. Empty model is the own default of the
+/// agent, that one goes along with its updates. A bad name (from a edited settings
+/// file) is a error, never a extra switch on the command line
+fn model_args(profile: &AgentProfile) -> Result<String, String> {
+    let model = profile.model.trim();
+    let Some(flag) = profile.model_flag().filter(|_| !model.is_empty()) else {
+        return Ok(String::new());
+    };
+    if !crate::valid_model(model) {
+        return Err(format!("the model name \"{}\" is not valid", model.chars().take(40).collect::<String>()));
+    }
+    Ok(format!("{flag} {model}"))
+}
+
+/// back to one line the way split_command reads it: quotes, no escapes
+fn quote_token(t: &str) -> String {
+    let plain = !t.is_empty() && !t.contains(char::is_whitespace) && !t.contains(['"', '\'']);
+    if plain {
+        t.to_owned()
+    } else if !t.contains('"') {
+        format!("\"{t}\"")
+    } else {
+        format!("'{t}'")
+    }
+}
+
+/// The model switch in the command, in front of the prompt: agy and codex read no
+/// switches after it. A `-p` that takes the prompt as its value stays with it
+fn with_model(mut profile: AgentProfile) -> Result<AgentProfile, String> {
+    let args = model_args(&profile)?;
+    if args.is_empty() {
+        return Ok(profile);
+    }
+    let mut tokens = crate::template::split_command(&profile.command);
+    let at = match tokens.iter().position(|t| t.contains("{prompt}")) {
+        Some(p) if p > 1 && matches!(tokens[p - 1].as_str(), "-p" | "--prompt") => p - 1,
+        Some(p) => p,
+        None => tokens.len(),
+    };
+    tokens.splice(at..at, args.split(' ').map(str::to_owned));
+    profile.command = tokens.iter().map(|t| quote_token(t)).collect::<Vec<_>>().join(" ");
+    Ok(profile)
+}
+
 /// Switches that keep a agent away from the tools and mcp servers of the user, the
 /// mail text is the prompt and a mail can ask anything. They go right after the
 /// program: agy reads no flags after the prompt
@@ -154,16 +198,7 @@ fn locked(mut profile: AgentProfile) -> AgentProfile {
     const OPEN_ALL: [&str; 6] =
         ["--approve-mcps", "--force", "--yolo", "--dangerously-skip-permissions", "--allow-all-tools", "--allow-all"];
     // back to one line the way split_command reads it: quotes, no escapes
-    let quote = |t: &str| {
-        let plain = !t.is_empty() && !t.contains(char::is_whitespace) && !t.contains(['"', '\'']);
-        if plain {
-            t.to_owned()
-        } else if !t.contains('"') {
-            format!("\"{t}\"")
-        } else {
-            format!("'{t}'")
-        }
-    };
+    let quote = quote_token;
     // and switches with a value that would undo the lock again when they come later,
     // the later one wins. Both "--x value" and "--x=value"
     const WITH_VALUE: [&str; 9] = [
@@ -241,22 +276,64 @@ pub async fn run(
     }
 }
 
+/// With a picked model first. When the agent fails on it (a model that is gone or
+/// renamed, a typo) once more without, then the agent takes its own default
 async fn run_command(
     profile: AgentProfile,
     prompt: String,
     own: String,
-    stop: tokio::sync::oneshot::Receiver<()>,
+    mut stop: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<String, String> {
+    let picked = profile.model_flag().is_some() && !profile.model.trim().is_empty();
+    let full = format!("{}\n\n{prompt}", system_text(&own));
+    let first = run_command_once(profile.clone(), &full, &mut stop).await;
+    match first {
+        Err(RunError::Failed(e)) if picked => {
+            tracing::warn!("ai: the agent failed with its picked model, again with its own default");
+            let plain = AgentProfile { model: String::new(), ..profile };
+            run_command_once(plain, &full, &mut stop)
+                .await
+                .map_err(|e2| format!("{e} (also without the picked model: {})", e2.text()))
+        }
+        other => other.map_err(|e| e.text()),
+    }
+}
+
+/// why one run gave no answer: only a failure of the agent self is worth a retry
+enum RunError {
+    Failed(String),
+    Other(String),
+}
+
+impl RunError {
+    fn text(&self) -> String {
+        match self {
+            Self::Failed(t) | Self::Other(t) => t.clone(),
+        }
+    }
+}
+
+impl From<String> for RunError {
+    fn from(t: String) -> Self {
+        Self::Other(t)
+    }
+}
+
+/// `full` is all text the agent gets, our instructions included
+async fn run_command_once(
+    profile: AgentProfile,
+    full: &str,
+    stop: &mut tokio::sync::oneshot::Receiver<()>,
+) -> Result<String, RunError> {
     // our own action: no switches of one agent (--allowedTools is only for one of
     // them) and an empty folder to work in, there is nothing for it to read there
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let profile = locked(profile);
+    let profile = with_model(locked(profile))?;
     let action = AgentAction {
         working_dir: dir.path().display().to_string(),
         extra_args: lean_args(&profile),
     };
-    let full = format!("{}\n\n{prompt}", system_text(&own));
-    let plan = crate::build_invocation(&profile, &action, &full, &crate::new_session_id())
+    let plan = crate::build_invocation(&profile, &action, full, &crate::new_session_id())
         .map_err(|e| e.to_string())?;
     prompt_fits_in_args(&plan)?;
     // only program and count of args: for the {prompt} agents one arg is the whole
@@ -281,17 +358,78 @@ async fn run_command(
         _ = tokio::time::sleep(AGENT_LIMIT) => {
             let _ = stop_tx.send(());
             let _ = running.await;
-            return Err(format!("no answer within {} seconds", AGENT_LIMIT.as_secs()));
+            return Err(format!("no answer within {} seconds", AGENT_LIMIT.as_secs()).into());
         }
-        _ = stop => {
+        _ = &mut *stop => {
             let _ = stop_tx.send(());
             let _ = running.await;
-            return Err("stopped".into());
+            return Err("stopped".to_owned().into());
         }
     };
     drop(dir);
     tracing::debug!("ai: done in {} ms, exit {:?}", t0.elapsed().as_millis(), out.exit_code);
-    command_result(out.status)
+    let failed = matches!(out.status, RunStatus::Failed { .. });
+    command_result(out.status).map_err(|e| if failed { RunError::Failed(e) } else { RunError::Other(e) })
+}
+
+/// the shortest question that still shows the agent answers with its model
+const TEST_PROMPT: &str = "say only: OK";
+/// a cli needs some seconds to start, a slow model some more
+const TEST_LIMIT: Duration = Duration::from_secs(90);
+
+/// Test a profile for real: one short question with its own model and without the
+/// fallback, so a wrong model, no login or no credit shows here and not later in a
+/// mail. A cli is first asked its version, a missing program is clear fast then
+pub async fn test_profile(profile: AgentProfile) -> Result<String, String> {
+    let t0 = Instant::now();
+    let model = if profile.is_command() { profile.model.trim().to_owned() } else { String::new() };
+    let run = async {
+        if profile.is_command() {
+            let version = crate::probe(&crate::version_check_invocation(&profile)).await?;
+            // the sender stays here, a dropped one counts as stop
+            let (_keep, mut stop) = tokio::sync::oneshot::channel();
+            let answer = run_command_once(profile, TEST_PROMPT, &mut stop).await.map_err(|e| e.text())?;
+            Ok::<String, String>(format!("{version}, {}", answered(&model, &answer, t0)))
+        } else {
+            let (used, answer) = crate::chat::test_ask(&profile, TEST_PROMPT).await?;
+            Ok(answered(&used, &answer, t0))
+        }
+    };
+    match tokio::time::timeout(TEST_LIMIT, run).await {
+        Ok(out) => out.map_err(|e| explain_failure(&e)),
+        Err(_) => Err(format!("no answer within {} seconds", TEST_LIMIT.as_secs())),
+    }
+}
+
+fn answered(model: &str, answer: &str, t0: Instant) -> String {
+    let model = if model.is_empty() { "its default model" } else { model };
+    let said: String = answer.trim().chars().take(20).collect();
+    format!("{model} said \"{said}\" in {:.1} s", t0.elapsed().as_secs_f32())
+}
+
+/// a error of a cli or a api with in front what it most likely means for the user,
+/// the text of the agent self stays after it (cut, it can be long)
+pub fn explain_failure(error: &str) -> String {
+    let low = error.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| low.contains(w));
+    let reason = if has(&["credit balance", "insufficient", "quota", "billing", "payment", "http 402", "out of credits", "usage limit", "limit reached", "plan limit"]) {
+        Some("no credit left or the limit of the plan is reached")
+    } else if has(&["not logged in", "/login", "log in", "login", "sign in", "unauthorized", "invalid api key", "invalid x-api-key", "authentication", "http 401", "http 403", "expired"]) {
+        Some("not logged in, or the key is wrong or expired")
+    } else if has(&["http 429", "rate limit", "rate_limit", "too many requests"]) {
+        Some("too many questions now, try again in a moment")
+    } else if has(&["http 529", "overloaded", "http 503", "unavailable"]) {
+        Some("the service is busy or down, try again later")
+    } else if has(&["model_not_found", "not_found_error", "unknown model", "invalid model", "model not found", "http 404"]) {
+        Some("this model does not exist (any more) for this account")
+    } else {
+        None
+    };
+    let detail: String = error.chars().take(240).collect();
+    match reason {
+        Some(r) => format!("{r}: {detail}"),
+        None => detail,
+    }
 }
 
 /// Every step with its time, so a slow answer shows where the time goes. No text of
@@ -465,5 +603,49 @@ mod tests {
         let ok = RunStatus::Completed { final_text: "fine".into() };
         assert_eq!(command_result(ok), Ok("fine".into()));
         assert_eq!(command_result(RunStatus::Stopped), Err("stopped".into()));
+    }
+
+    #[test]
+    fn model_switch_only_when_picked_and_valid() {
+        let mut p = AgentProfile::claude_host();
+        assert_eq!(model_args(&p), Ok(String::new()));
+        p.model = "opus".into();
+        assert_eq!(model_args(&p), Ok("--model opus".into()));
+        p.model = "--dangerously-skip-permissions".into();
+        assert!(model_args(&p).is_err());
+        // a agent without a known switch gets nothing, also not with a name
+        let mut odd = AgentProfile::agy_host();
+        odd.command = "some-agent {prompt}".into();
+        odd.model = "x".into();
+        assert_eq!(model_args(&odd), Ok(String::new()));
+    }
+
+    #[test]
+    fn model_switch_goes_before_the_prompt() {
+        let cmd = |mut p: AgentProfile, m: &str| {
+            p.model = m.into();
+            with_model(p).unwrap().command
+        };
+        assert_eq!(cmd(AgentProfile::agy_host(), "x"), "agy --model x -p {prompt}");
+        assert_eq!(
+            cmd(AgentProfile::codex_host(), "gpt-5"),
+            "codex exec --skip-git-repo-check -m gpt-5 {prompt}"
+        );
+        assert_eq!(cmd(AgentProfile::cursor_host(), "y"), "agent -p --trust --model y {prompt}");
+        assert!(cmd(AgentProfile::claude_host(), "opus").ends_with("--model opus"));
+        // nothing picked: the command stays as it was
+        assert_eq!(cmd(AgentProfile::agy_host(), ""), AgentProfile::agy_host().command);
+    }
+
+    #[test]
+    fn failures_get_a_plain_reason_in_front() {
+        let e = explain_failure("the agent stopped: Credit balance is too low");
+        assert!(e.starts_with("no credit left"), "{e}");
+        assert!(e.ends_with("Credit balance is too low"));
+        assert!(explain_failure("Invalid API key · Please run /login").starts_with("not logged in"));
+        assert!(explain_failure("HTTP 429 rate_limit_error: slow down").starts_with("too many"));
+        assert!(explain_failure("HTTP 529 overloaded_error: x").starts_with("the service is busy"));
+        assert!(explain_failure("HTTP 404 not_found_error: model: x").starts_with("this model"));
+        assert_eq!(explain_failure("exited with code 3"), "exited with code 3");
     }
 }

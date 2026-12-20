@@ -127,6 +127,8 @@ pub struct AiState {
     pub form: Option<settings_page::ProfileForm>,
     /// result of Test per assistant id
     pub tested: std::collections::HashMap<String, Result<String, String>>,
+    /// assistants whose Test still runs: button grey and a turning gear
+    pub testing: std::collections::HashSet<String>,
     /// Copy was clicked at this moment: the button says "Copied" for a short while
     pub copied_at: Option<std::time::Instant>,
     /// the search field of "Translate into" on the settings page
