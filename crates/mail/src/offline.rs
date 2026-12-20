@@ -37,6 +37,8 @@ pub struct OfflineProgress {
     pub running: AtomicBool,
     /// set by the ui: stop after the mail that is busy now
     pub stop: AtomicBool,
+    /// why the last fill stopped early, shown on the folder (None: no problem)
+    pub error: Mutex<Option<String>>,
 }
 
 impl OfflineProgress {
@@ -46,6 +48,16 @@ impl OfflineProgress {
 
     pub fn bytes(&self) -> u64 {
         self.bytes.load(Relaxed)
+    }
+
+    pub fn error(&self) -> Option<String> {
+        self.error.lock().ok().and_then(|e| e.clone())
+    }
+
+    pub fn set_error(&self, error: Option<String>) {
+        if let Ok(mut e) = self.error.lock() {
+            *e = error;
+        }
     }
 
     /// The counts of the cache, without the server. `server_total` 0: not known.
@@ -133,6 +145,39 @@ async fn list_page(
     Ok((msgs.len(), known))
 }
 
+/// tries of one page before the fill gives up
+const PAGE_TRIES: u32 = 3;
+
+/// A page that fails once (the hidden browser of the account went to a other page
+/// just then, a short network hick) gets two more tries with a pause, before one
+/// such moment stops the whole fill. Without session it gives up at once
+async fn list_page_again(
+    api: &impl MailApi,
+    store: &Mutex<Store>,
+    folder_id: &str,
+    skip: u32,
+    p: &OfflineProgress,
+) -> Result<(usize, usize)> {
+    let mut pause = std::time::Duration::from_secs(3);
+    let mut tried = 1;
+    loop {
+        match list_page(api, store, folder_id, skip).await {
+            Ok(page) => return Ok(page),
+            Err(e)
+                if tried < PAGE_TRIES
+                    && !p.stop.load(Relaxed)
+                    && !format!("{e:#}").contains("session is not running") =>
+            {
+                tracing::debug!("offline list page {skip} failed, again in {pause:?}: {e:#}");
+                tokio::time::sleep(pause).await;
+                pause *= 2;
+                tried += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Everything the folder has on the server into the cache. Stops at a page that was
 /// all known once the cache has as many as the server, so a later run only reads the
 /// newest page.
@@ -147,7 +192,7 @@ async fn list_all(
         if p.stop.load(Relaxed) {
             return Ok(());
         }
-        let (n, known) = list_page(api, store, folder_id, page * PAGE).await?;
+        let (n, known) = list_page_again(api, store, folder_id, page * PAGE, p).await?;
         let cached = lock(store)?.offline_count(folder_id)?.messages;
         p.total.store(server_total.max(cached), Relaxed);
         if n < PAGE as usize || (known == n && cached >= server_total) {
