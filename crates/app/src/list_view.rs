@@ -198,13 +198,23 @@ pub(crate) fn subject_without_prefixes(s: &str) -> &str {
     }
 }
 
-/// The name a row is sorted on for From: in Sent and Drafts that is To.
-fn who(m: &MessageSummary, show_to: bool) -> String {
-    if show_to && !m.to.is_empty() {
-        names_of(&m.to).to_lowercase()
-    } else {
-        m.from.to_lowercase()
+/// The name on a row: in Sent and Drafts that is To. A draft has often no sender
+/// yet, then also To, before such a row had a empty circle and no name at all.
+pub fn row_name(m: &MessageSummary, show_to: bool) -> String {
+    let from = m.from.trim();
+    if show_to || from.is_empty() {
+        let to = names_of(&m.to);
+        // "<>" gives no name, then the sender is still better
+        if !to.is_empty() {
+            return to;
+        }
     }
+    from.to_string()
+}
+
+/// The name a row is sorted on for From, the same one as the row shows.
+fn who(m: &MessageSummary, show_to: bool) -> String {
+    row_name(m, show_to).to_lowercase()
 }
 
 /// Filter, then sort. Newest first or A first is `desc` for dates, `!desc` for text.
@@ -247,11 +257,7 @@ pub fn group_of(m: &MessageSummary, sort: SortBy, show_to: bool) -> String {
     match sort {
         SortBy::Date => String::new(),
         SortBy::From => {
-            let w = if show_to && !m.to.is_empty() {
-                names_of(&m.to)
-            } else {
-                m.from.clone()
-            };
+            let w = row_name(m, show_to);
             if w.is_empty() { "(nobody)".into() } else { w }
         }
         SortBy::Subject => bare_subject(&m.subject)
@@ -314,6 +320,20 @@ mod tests {
             received,
             ..MessageSummary::default()
         }
+    }
+
+    #[test]
+    fn a_draft_without_sender_shows_who_it_goes_to() {
+        let mail = |from: &str, to: &str| MessageSummary { to: to.into(), ..m("x", from, "", 0) };
+        assert_eq!(row_name(&mail("", "Shane Smith <s@x.com>"), false), "Shane Smith");
+        assert_eq!(row_name(&mail("  ", "A <a@x>; B <b@x>"), false), "A; B");
+        assert_eq!(row_name(&mail("Bart", "Shane <s@x.com>"), false), "Bart");
+        assert_eq!(row_name(&mail("Bart", "Shane <s@x.com>"), true), "Shane");
+        assert_eq!(row_name(&mail("Bart", ""), true), "Bart");
+        assert_eq!(row_name(&mail("Bart", "<>"), true), "Bart");
+        assert_eq!(row_name(&mail("", ""), false), "");
+        // the group header says the same as the row
+        assert_eq!(group_of(&mail("", "Shane <s@x.com>"), SortBy::From, false), "Shane");
     }
 
     #[test]
