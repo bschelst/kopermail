@@ -42,6 +42,9 @@ pub(crate) fn badge_tip(progress: Option<(u64, u64, u64, bool)>, online: bool) -
     }
 }
 
+/// the reason in the tooltip is cut after this many characters
+const REASON_CHARS: usize = 160;
+
 /// The tooltip when the last fill stopped on a error: what is there, why it stopped
 /// and when it goes on. The error text is cut, a devtools error can be long
 pub(crate) fn badge_error_tip(progress: Option<(u64, u64, u64, bool)>, error: &str, online: bool) -> String {
@@ -51,7 +54,13 @@ pub(crate) fn badge_error_tip(progress: Option<(u64, u64, u64, bool)>, error: &s
     } else {
         "it tries again when you are online"
     };
-    let why: String = error.chars().take(160).collect();
+    // one line and cut, a devtools error is long and has a chain of causes
+    let line = error.split_whitespace().collect::<Vec<_>>().join(" ");
+    let why = if line.chars().count() > REASON_CHARS {
+        format!("{}...", line.chars().take(REASON_CHARS).collect::<String>())
+    } else {
+        line
+    };
     format!(
         "Available offline: {} of {} mails ready. The download stopped, {when}. Reason: {why}",
         thousands(ready),
@@ -292,7 +301,11 @@ mod tests {
         let t = badge_error_tip(Some((0, 1636, 0, false)), &long, true);
         assert!(t.contains("0 of 1,636"));
         assert!(t.contains("next sync"));
-        assert!(t.len() < 300, "reason is cut");
+        let why = t.split("Reason: ").nth(1).unwrap_or_default();
+        assert_eq!(why.chars().count(), REASON_CHARS + 3, "reason is cut with ...");
+        assert!(why.ends_with("..."));
+        let lines = badge_error_tip(None, "first\n  caused by: second", true);
+        assert!(lines.ends_with("Reason: first caused by: second"));
         assert!(badge_error_tip(None, "gone", false).contains("when you are online"));
     }
 }
