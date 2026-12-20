@@ -205,6 +205,7 @@ impl Shell {
             .clone();
         p.stop.store(false, Relaxed);
         p.running.store(true, Relaxed);
+        p.set_error(None);
         let cap = self.settings.storage.offline_attach_cap();
         let folder_id = folder.to_owned();
         let job = {
@@ -220,6 +221,8 @@ impl Shell {
                 };
                 if let Err(e) = &out {
                     tracing::warn!("offline folder not filled: {e:#}");
+                    // on the folder too, else it just stayed on 0% without a word
+                    p.set_error(Some(format!("{e:#}")));
                 }
                 p.running.store(false, Relaxed);
             })
@@ -243,6 +246,11 @@ impl Shell {
             }
         })
         .detach();
+    }
+
+    /// why the last fill of a folder stopped early, None when it did not
+    pub(crate) fn offline_error(&self, account: &str, folder: &str) -> Option<String> {
+        self.offline_jobs.get(&key(account, folder))?.error()
     }
 
     /// (ready, total, bytes) of an offline folder, None before it was counted.

@@ -42,6 +42,23 @@ pub(crate) fn badge_tip(progress: Option<(u64, u64, u64, bool)>, online: bool) -
     }
 }
 
+/// The tooltip when the last fill stopped on a error: what is there, why it stopped
+/// and when it goes on. The error text is cut, a devtools error can be long
+pub(crate) fn badge_error_tip(progress: Option<(u64, u64, u64, bool)>, error: &str, online: bool) -> String {
+    let (ready, total) = progress.map_or((0, 0), |(r, t, _, _)| (r, t));
+    let when = if online {
+        "it tries again with the next sync"
+    } else {
+        "it tries again when you are online"
+    };
+    let why: String = error.chars().take(160).collect();
+    format!(
+        "Available offline: {} of {} mails ready. The download stopped, {when}. Reason: {why}",
+        thousands(ready),
+        thousands(total)
+    )
+}
+
 /// How far, as "33%" (never 100% before it is all there).
 pub(crate) fn percent(ready: u64, total: u64) -> String {
     if total == 0 {
@@ -67,7 +84,24 @@ impl Shell {
                 .iter()
                 .any(|o| o.id == account && o.handle.is_some())
         };
-        let tip = badge_tip(progress, online);
+        // a fill that stopped on a error: warning color and icon, the reason in the tip
+        let failed = self
+            .offline_error(account, folder)
+            .filter(|_| !progress.is_some_and(|(_, _, _, running)| running));
+        let tip = match &failed {
+            Some(e) => badge_error_tip(progress, e, online),
+            None => badge_tip(progress, online),
+        };
+        let color = match (&failed, &filling) {
+            (Some(_), _) => p.warning,
+            (None, Some(_)) => p.accent,
+            (None, None) => p.muted,
+        };
+        let icon = match (&failed, &filling) {
+            (Some(_), _) => IconName::TriangleAlert,
+            (None, Some(_)) => IconName::CloudDownload,
+            (None, None) => IconName::HardDriveDownload,
+        };
         let id = SharedString::from(format!("offline-{account}-{folder}"));
         Some(
             div().child(
@@ -76,16 +110,11 @@ impl Shell {
                     .gap_1()
                     .items_center()
                     .text_xs()
-                    .text_color(if filling.is_some() { p.accent } else { p.muted })
+                    .text_color(color)
                     // short in the row, the numbers are in the tooltip
                     .children(filling.map(|(ready, total, _, _)| percent(ready, total)))
                     .child(
-                        gpui_kit::component::Icon::new(if filling.is_some() {
-                            IconName::CloudDownload
-                        } else {
-                            IconName::HardDriveDownload
-                        })
-                        .size(px(13.)),
+                        gpui_kit::component::Icon::new(icon).size(px(13.)),
                     )
                     .tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
@@ -255,5 +284,15 @@ mod tests {
         assert!(t.contains("1,240 of 3,800"));
         assert!(t.contains("background"));
         assert!(badge_tip(Some((1, 2, 0, false)), false).contains("online again"));
+    }
+
+    #[test]
+    fn stopped_fill_says_why_and_when_again() {
+        let long = "x".repeat(500);
+        let t = badge_error_tip(Some((0, 1636, 0, false)), &long, true);
+        assert!(t.contains("0 of 1,636"));
+        assert!(t.contains("next sync"));
+        assert!(t.len() < 300, "reason is cut");
+        assert!(badge_error_tip(None, "gone", false).contains("when you are online"));
     }
 }
