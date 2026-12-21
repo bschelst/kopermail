@@ -300,14 +300,8 @@ impl Shell {
                     crate::state::View::Mail if !this.keys_on_list && this.body.is_some() => {
                         this.reader_key(key, cx)
                     }
-                    // a mail is open: PgUp/PgDn scroll that mail, also after a click in
-                    // the list. Home and End stay on the list (first, last mail)
-                    crate::state::View::Mail
-                        if this.body.is_some() && matches!(key, "pageup" | "pagedown") =>
-                    {
-                        this.reader_key(key, cx)
-                    }
-                    // the list has the focus: a page of mails further, like outlook
+                    // the list has the focus (a click in it): a page of mails further, like
+                    // outlook, and not the open mail. A click in the mail gives them back
                     crate::state::View::Mail if this.keys_on_list => this.list_page_key(key, cx),
                     crate::state::View::Calendar => {
                         let s = this.cal.scroll.clone();
