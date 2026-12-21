@@ -62,11 +62,7 @@ pub(super) fn message_row(
     p: &Palette,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let who = if look.show_to && !m.to.is_empty() {
-        crate::list_view::names_of(&m.to)
-    } else {
-        m.from.clone()
-    };
+    let who = crate::list_view::row_name(m, look.show_to);
     let RowLook { compact, fmt, .. } = look;
     let unread = !m.is_read;
     let mut subject_line = h_flex().gap_2().min_w_0().child(
@@ -364,11 +360,7 @@ pub(super) fn conv_child_row(
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let unread = !m.is_read;
-    let who = if look.show_to && !m.to.is_empty() {
-        crate::list_view::names_of(&m.to)
-    } else {
-        m.from.clone()
-    };
+    let who = crate::list_view::row_name(m, look.show_to);
     let (photo, scale) = face;
     let pic = super::super::avatar::avatar(&who, photo, CHILD_FACE, scale);
     // the first words of the mail, so you see what this one said, the line had only a name
@@ -376,6 +368,10 @@ pub(super) fn conv_child_row(
     let top = h_flex()
         .items_center()
         .gap_2()
+        // same red mark as the top row, so a draft in the conversation is seen as one
+        .when(m.is_draft, |d| {
+            d.child(div().flex_none().text_xs().text_color(p.danger).child("[Draft]"))
+        })
         .child(
             div()
                 .flex_1()

@@ -269,7 +269,11 @@ pub fn avatar(name: &str, photo: Option<Arc<Pic>>, size: f32, scale: f32) -> Any
             .flex()
             .items_center()
             .justify_center()
-            .child(initials(name))
+            // no name at all (a draft with nobody in To): a ? in stead of a empty circle
+            .child(match initials(name) {
+                s if s.is_empty() => "?".to_string(),
+                s => s,
+            })
             .into_any_element(),
     }
 }

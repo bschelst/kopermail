@@ -285,11 +285,7 @@ impl Shell {
             ListColumn::Kind => self.kind_cell(i, m, p, cx),
             ListColumn::Attachment => icon(m.has_attachments, IconName::Paperclip, p.muted),
             ListColumn::From => {
-                let who = if self.list_shows_to() && !m.to.is_empty() {
-                    crate::list_view::names_of(&m.to)
-                } else {
-                    m.from.clone()
-                };
+                let who = crate::list_view::row_name(m, self.list_shows_to());
                 let count = self.thread_counts.get(&m.conversation_id).copied();
                 let child = self.conv_children.contains_key(&m.id);
                 let slot = if self.thread_counts.values().any(|&n| n > 1) { super::list::ARROW_SLOT } else { 0. };
