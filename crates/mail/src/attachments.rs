@@ -66,15 +66,18 @@ pub(crate) fn parse_list(v: &Value) -> Vec<AttachmentInfo> {
                 return None;
             }
             let kind = s(a, "@odata.type").to_ascii_lowercase();
+            let content_type = s(a, "ContentType");
+            let is_item = kind.contains("itemattachment");
+            let name = if is_item { s(a, "Name") } else { file_name(&s(a, "Name"), &content_type) };
             Some(AttachmentInfo {
                 id,
-                name: s(a, "Name"),
-                content_type: s(a, "ContentType"),
+                name,
+                content_type,
                 size: field(a, "Size").and_then(Value::as_u64).unwrap_or(0),
                 inline: field(a, "IsInline")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
-                is_item: kind.contains("itemattachment"),
+                is_item,
                 content_id: Some(s(a, "ContentId"))
                     .map(|c| c.trim_matches(['<', '>']).to_owned())
                     .filter(|c| !c.is_empty()),
@@ -86,6 +89,18 @@ pub(crate) fn parse_list(v: &Value) -> Vec<AttachmentInfo> {
         })
         .take(MAX_LIST)
         .collect()
+}
+
+/// A mail attached as file (message/rfc822) comes often with a name like "attachment-2"
+/// without extension. Then it was a unknown type, open was grey and the saved file did
+/// not open in a mail program. It gets .eml, other names stay as they are
+fn file_name(name: &str, content_type: &str) -> String {
+    let mime = content_type.split(';').next().unwrap_or_default().trim();
+    if !mime.eq_ignore_ascii_case("message/rfc822") || name.to_ascii_lowercase().ends_with(".eml") {
+        return name.to_owned();
+    }
+    let stem = name.trim();
+    if stem.is_empty() { "attached mail.eml".to_owned() } else { format!("{stem}.eml") }
 }
 
 pub async fn list(api: &impl MailApi, message_id: &str) -> Result<Vec<AttachmentInfo>> {
@@ -619,6 +634,25 @@ mod tests {
     use super::*;
     use crate::actions::tests::{Recorder, block_on};
     use serde_json::json;
+
+    #[test]
+    fn a_mail_as_file_gets_eml() {
+        let rfc = "message/rfc822";
+        assert_eq!(file_name("attachment-2", rfc), "attachment-2.eml");
+        assert_eq!(file_name("Re: plan v1.2", "Message/RFC822; charset=x"), "Re: plan v1.2.eml");
+        assert_eq!(file_name("old.EML", rfc), "old.EML");
+        assert_eq!(file_name("  ", rfc), "attached mail.eml");
+        assert_eq!(file_name("report", "application/pdf"), "report");
+        let list = parse_list(&json!({"value": [
+            {"Id": "a", "Name": "attachment-2", "ContentType": "message/rfc822", "Size": 193000},
+            {"Id": "b", "Name": "Meeting", "ContentType": "message/rfc822",
+             "@odata.type": "#Microsoft.OutlookServices.ItemAttachment"},
+        ]}));
+        assert_eq!(list[0].name, "attachment-2.eml");
+        assert!(risky_reason(&list[0].name).is_none());
+        // an attached item keeps its own name, it is fetched as .eml anyway
+        assert_eq!(list[1].name, "Meeting");
+    }
 
     #[test]
     fn list_and_download() {
