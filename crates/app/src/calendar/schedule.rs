@@ -154,6 +154,7 @@ async fn fetch(h: session::SessionHandle, addrs: Vec<String>, start: DateTime<Ut
         chunk: None,
         text_body: false,
         image: None,
+        piece: None,
     };
     Ok(h.request(req).await?.unwrap_or(Value::Null))
 }

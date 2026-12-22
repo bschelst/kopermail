@@ -74,6 +74,7 @@ async fn fetch(h: SessionHandle, addrs: Vec<String>) -> anyhow::Result<Vec<(Stri
         chunk: None,
         text_body: false,
         image: None,
+        piece: None,
     };
     let v = h.request(req).await?.unwrap_or(Value::Null);
     Ok(parse_schedules(&v))

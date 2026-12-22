@@ -235,6 +235,7 @@ pub async fn send_mime(api: &impl MailApi, mime: &[u8]) -> Result<()> {
         chunk: None,
         text_body: true,
         image: None,
+        piece: None,
     };
     api.request(req)
         .await

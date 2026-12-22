@@ -155,7 +155,7 @@ fn card_files() -> Vec<(AttachmentInfo, Option<Vec<u8>>)> {
     vec![
         (att("c1", "Quarterly_report_for_the_harbour_board_final_v2.docx", "", 284_311), None),
         (att("c2", "Berth planning week 49.xlsx", "", 91_004), None),
-        (att("c3", "Crane safety training.pptx", "", 4_812_000), None),
+        (att("c3", "Crane safety training.pptx", "", 9_812_000), None),
         (att("c4", "Signed contract Example Freight.pdf", "", 1_204_331), Some(b"%PDF-1.4 made up".to_vec())),
         (att("c5", "logs-build-server-2026-12-02.zip", "", 3_402_100), None),
         (att("c6", "harbour-view.png", "image/png", photo.len() as u64), Some(photo)),
@@ -166,7 +166,7 @@ fn card_files() -> Vec<(AttachmentInfo, Option<Vec<u8>>)> {
         (att("c11", "walkthrough.mp4", "", 5_900_000), None),
         (att("c12", "Crane planning.ics", "", 1_204), None),
         (att("c13", "RE Container 4711.eml", "", 48_221), None),
-        (att("c14", "firmware.bin", "", 640_000), None),
+        (att("c14", "firmware.bin", "", 180_000_000), None),
     ]
 }
 

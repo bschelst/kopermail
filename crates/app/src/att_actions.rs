@@ -19,6 +19,14 @@ pub(crate) fn has_bytes(a: &AttachmentInfo) -> bool {
     !a.is_item && a.link.is_none() && a.size <= mail::attachments::MAX_DOWNLOAD_BYTES
 }
 
+/// the picture viewer decodes it whole, a giant picture is only saved
+const MAX_PICTURE_BYTES: u64 = 32 * 1024 * 1024;
+
+/// a picture attachment the viewer shows
+pub(crate) fn viewer_picture(a: &AttachmentInfo) -> bool {
+    has_bytes(a) && a.size <= MAX_PICTURE_BYTES && is_picture_name(&a.name)
+}
+
 /// the picture attachments of a mail for the viewer, and where `pick` is in them
 pub(crate) fn picture_row(
     mid: &str,
@@ -27,7 +35,7 @@ pub(crate) fn picture_row(
 ) -> (Vec<ViewerPic>, usize) {
     let pics: Vec<&AttachmentInfo> = list
         .iter()
-        .filter(|a| has_bytes(a) && is_picture_name(&a.name))
+        .filter(|a| viewer_picture(a))
         .collect();
     let ix = pics.iter().position(|a| a.id == pick).unwrap_or(0);
     let row = pics
@@ -158,26 +166,40 @@ impl Shell {
             let _ = this.update(cx, |s, cx| {
                 let n = list.len();
                 s.notice = Some(format!("Saving {n} files to {}...", dir.display()));
-                for info in list {
-                    let (me, dir) = (cx.entity().downgrade(), dir.clone());
-                    let name = info.name.clone();
-                    s.attachment_bytes(&account, mid.clone(), info, cx, move |r, cx| {
-                        let out = r.and_then(|b| {
-                            mail::attachments::save_to(&dir, &name, &b).map_err(|e| format!("{e:#}"))
-                        });
-                        let _ = me.update(cx, |s, cx| {
-                            s.notice = Some(match out {
-                                Ok(p) => format!("Saved to {}", p.display()),
-                                Err(e) => format!("Could not save {name}: {e}"),
-                            });
-                            cx.notify();
-                        });
-                    });
-                }
+                s.save_one_by_one(account, mid, dir, list, cx);
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// The files of save all, one after the other: a few big ones at once would sit
+    /// all in memory, in the page and here
+    fn save_one_by_one(
+        &mut self,
+        account: String,
+        mid: String,
+        dir: PathBuf,
+        mut rest: Vec<AttachmentInfo>,
+        cx: &mut Context<Self>,
+    ) {
+        if rest.is_empty() {
+            return;
+        }
+        let info = rest.remove(0);
+        let (me, name) = (cx.entity().downgrade(), info.name.clone());
+        let (acc, m) = (account.clone(), mid.clone());
+        self.attachment_bytes(&account, mid, info, cx, move |r, cx| {
+            let out = r.and_then(|b| mail::attachments::save_to(&dir, &name, &b).map_err(|e| format!("{e:#}")));
+            let _ = me.update(cx, |s, cx| {
+                s.notice = Some(match out {
+                    Ok(p) => format!("Saved to {}", p.display()),
+                    Err(e) => format!("Could not save {name}: {e}"),
+                });
+                cx.notify();
+                s.save_one_by_one(acc, m, dir, rest, cx);
+            });
+        });
     }
 
     /// Copy: a picture as picture, another file as its path in the cache.
@@ -268,7 +290,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if has_bytes(&info) && is_picture_name(&info.name) {
+        if viewer_picture(&info) {
             let (row, ix) = picture_row(&mid, all, &info.id);
             self.open_viewer(row, ix, window, cx);
         } else if crate::docviewer::can_preview(&info) {

@@ -67,6 +67,7 @@ pub(crate) fn req(method: Method, path: String, body: Option<Value>) -> FetchReq
         chunk: None,
         text_body: false,
         image: None,
+        piece: None,
     }
 }
 

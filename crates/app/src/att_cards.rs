@@ -400,6 +400,10 @@ impl Cards {
                     };
                 } else {
                     m = m.separator();
+                    // a file over the limit: say why there is no save, in stead of nothing
+                    if a.link.is_none() && !a.is_item {
+                        m = m.item(PopupMenuItem::label(too_big_line()));
+                    }
                 }
                 m.item(item("Save all attachments...", IconName::FolderDown, |c, _, _, cx| {
                     let (mid, list) = (c.mid.clone(), c.list.to_vec());
@@ -441,6 +445,12 @@ impl Cards {
     }
 }
 
+/// the grey line in the menu of a file over the download limit
+fn too_big_line() -> String {
+    let mb = mail::attachments::MAX_DOWNLOAD_BYTES / (1024 * 1024);
+    format!("Too big to save here (over {mb} MB)")
+}
+
 /// why this attachment is not opened from here, None when it can be. A cloud file opens
 /// in the browser and an attached mail is fetched as .eml, those never are refused
 fn risk_of(a: &AttachmentInfo) -> Option<&'static str> {
@@ -453,7 +463,7 @@ fn risk_of(a: &AttachmentInfo) -> Option<&'static str> {
 /// the picture viewer or the preview of the app shows it, nothing runs then
 fn shown_inside(a: &AttachmentInfo) -> bool {
     crate::att_actions::has_bytes(a)
-        && (crate::picviewer::is_picture_name(&a.name) || crate::docviewer::can_preview(a))
+        && (crate::att_actions::viewer_picture(a) || crate::docviewer::can_preview(a))
 }
 
 #[cfg(test)]

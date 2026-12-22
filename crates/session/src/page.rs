@@ -22,6 +22,10 @@ pub const MAX_BODY_CHARS: usize = 16 * 1024 * 1024;
 /// a big folder through the company proxy can be slow, the page aborts first
 const PAGE_ABORT_MS: u64 = 75_000;
 const RUST_TIMEOUT: Duration = Duration::from_secs(90);
+/// the first piece of a big attachment loads the whole file in the page: 150 MB is
+/// ~200 MB of json, that needs more then the normal abort. The page aborts first
+const PIECE_ABORT_MS: u64 = 280_000;
+const PIECE_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Method {
@@ -62,6 +66,56 @@ pub struct FetchRequest {
     pub text_body: bool,
     /// the body is a picture (a contact photo), with the token like any other request
     pub image: Option<ImageBody>,
+    /// a slice of the ContentBytes of a big attachment, see `Piece`
+    #[serde(default)]
+    pub piece: Option<Piece>,
+}
+
+/// A slice of a big attachment. The page asks the attachment once, keeps its
+/// ContentBytes (base64) and hands them back a slice per call, so no one answer goes
+/// over MAX_BODY_CHARS. The answer is {"PieceTotal": n, "PieceData": "..."}, a api that
+/// does not know pieces (imap) just gives the whole attachment
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Piece {
+    /// in base64 characters, a multiple of 4
+    pub offset: u64,
+    /// in base64 characters, a multiple of 4, at most MAX_PIECE_CHARS
+    pub len: u64,
+}
+
+/// the biggest slice, far under MAX_BODY_CHARS
+pub const MAX_PIECE_CHARS: u64 = 4 * 1024 * 1024;
+/// how long the page keeps a attachment after the last slice was asked
+const PIECE_KEEP_MS: u64 = 120_000;
+
+/// Parts the browser or the server could read as a other place: dots, backslash,
+/// `;` and `#`, also as %-escape. A `%` itself stays allowed, ids come %-encoded
+/// (encode_segment) and a id with a `/` in it has `%2F`, the browser keeps that as is
+fn sneaky_path(path: &str) -> bool {
+    let low = path.to_ascii_lowercase();
+    ["..", "\\", ";", "#", "%2e", "%5c"].iter().any(|s| low.contains(s))
+}
+
+/// A piece goes only for a plain GET of one attachment of a mail on the page host
+fn valid_piece(req: &FetchRequest, p: &Piece) -> bool {
+    let path = req.path.split('?').next().unwrap_or_default();
+    let one_segment = |s: &str| !s.is_empty() && !s.contains('/');
+    let attachment = path.rsplit_once("/attachments/").is_some_and(|(head, id)| {
+        one_segment(id) && head.rsplit_once("/messages/").is_some_and(|(_, m)| one_segment(m))
+    });
+    req.method == Method::Get
+        && !sneaky_path(&req.path)
+        && req.body.is_none()
+        && !req.binary
+        && !req.text_body
+        && req.chunk.is_none()
+        && req.image.is_none()
+        && req.path.starts_with("/api/")
+        && attachment
+        && p.len > 0
+        && p.len <= MAX_PIECE_CHARS
+        && p.offset.is_multiple_of(4)
+        && p.len.is_multiple_of(4)
 }
 
 /// A picture to send as the body: only PUT to the photo of a contact, see `fetch_in_page`.
@@ -363,6 +417,7 @@ impl FetchRequest {
             chunk: None,
             text_body: false,
             image: None,
+            piece: None,
         }
     }
 }
@@ -509,12 +564,14 @@ fn script(req: &FetchRequest, bearer: &str, host: &str, loki: Option<&str>) -> S
         },
         "textBody": req.text_body,
         "max": MAX_BODY_CHARS,
-        "abortMs": PAGE_ABORT_MS,
+        "abortMs": if req.piece.is_some() { PIECE_ABORT_MS } else { PAGE_ABORT_MS },
         "prefer": req.prefer,
         "binary": req.binary,
         "fileHosts": file_hosts,
         "chunk": req.chunk.as_ref().map(|c| json!({"data": c.data, "range": c.range})),
         "image": req.image.as_ref().map(|i| json!({"data": i.data, "type": i.content_type})),
+        "piece": req.piece.map(|p| json!({"offset": p.offset, "len": p.len})),
+        "keepMs": PIECE_KEEP_MS,
     });
     format!(
         r#"(async (a) => {{
@@ -586,6 +643,37 @@ fn script(req: &FetchRequest, bearer: &str, host: &str, loki: Option<&str>) -> S
       target = f.href;
       opts = {{ method: "GET", credentials: "omit", redirect: "error", signal: ctl.signal }};
     }}
+    if (a.piece !== null) {{
+      // a big attachment: asked once, then handed back in slices. Kept a short while
+      // only, and not more then 2 at once, a big one takes a lot of memory
+      const box = (window.__koPieces ??= new Map());
+      let e = box.get(url);
+      // a later slice of a file the page let go: say so, Rust starts over once in
+      // stead of fetching the whole file again for every slice
+      if (e === undefined && a.piece.offset > 0) return {{ status: 200, body: JSON.stringify({{ PieceGone: true }}) }};
+      if (e === undefined || a.piece.offset === 0) {{
+        const r = await fetch(target, opts);
+        if (!r.ok) return {{ status: r.status, body: (await r.text()).slice(0, a.max) }};
+        const j = await r.json();
+        const b = j.ContentBytes ?? j.contentBytes;
+        if (typeof b !== "string") return {{ status: 502, body: "" }};
+        if (e !== undefined) clearTimeout(e.timer);
+        box.delete(url);
+        while (box.size >= 2) {{
+          const k = box.keys().next().value;
+          clearTimeout(box.get(k).timer);
+          box.delete(k);
+        }}
+        e = {{ b, timer: 0 }};
+        box.set(url, e);
+      }}
+      clearTimeout(e.timer);
+      const part = e.b.slice(a.piece.offset, a.piece.offset + a.piece.len);
+      const total = e.b.length;
+      if (a.piece.offset + part.length >= total) box.delete(url);
+      else e.timer = setTimeout(() => box.delete(url), a.keepMs);
+      return {{ status: 200, body: JSON.stringify({{ PieceTotal: total, PieceData: part }}) }};
+    }}
     const r = await fetch(target, opts);
     // graph may redirect (308, the archive does it): the browser follows, but the answer
     // only counts when it ended on https at the same graph host
@@ -646,6 +734,11 @@ pub(crate) async fn fetch_in_page(
             None => validate_path(&req.path)?,
         },
     }
+    if let Some(p) = &req.piece
+        && !valid_piece(req, p)
+    {
+        bail!("a piece only of one attachment of a mail");
+    }
     if let Some(img) = &req.image
         && (req.method != Method::Put
             || !is_contact_photo(&req.path)
@@ -657,13 +750,14 @@ pub(crate) async fn fetch_in_page(
     validate_prefer(req.prefer.as_deref())?;
     // a loki host goes into the script only for a presence path
     let loki = loki.filter(|_| req.chunk.is_none() && loki_path(&req.path).is_some());
+    let timeout = if req.piece.is_some() { PIECE_TIMEOUT } else { RUST_TIMEOUT };
     let params = json!({
         "expression": script(req, bearer, host, loki),
         "awaitPromise": true,
         "returnByValue": true,
     });
     let out = cdp
-        .call_with_timeout("Runtime.evaluate", params, Some(session), RUST_TIMEOUT)
+        .call_with_timeout("Runtime.evaluate", params, Some(session), timeout)
         .await?;
     parse_result(&out)
 }
@@ -810,6 +904,61 @@ mod tests {
         assert!(s.contains(r#""path":"/api/x\"); alert(1); (\"""#));
         assert!(s.contains(r#""bearer":"tok\"en""#));
         assert!(s.trim_end().ends_with("})"));
+    }
+
+    #[test]
+    fn a_piece_only_for_one_attachment_of_a_mail() {
+        let p = Piece { offset: 0, len: MAX_PIECE_CHARS };
+        let req = |path: &str| FetchRequest { piece: Some(p), ..FetchRequest::get(path) };
+        let ok = req("/api/beta/me/messages/m1/attachments/a1");
+        assert!(valid_piece(&ok, &p));
+        assert!(script(&ok, "t", "outlook.office.com", None).contains("__koPieces"));
+        for bad in [
+            "/api/beta/me/messages/m1",
+            "/api/beta/me/messages/m1/attachments/",
+            "/api/beta/me/messages/m1/attachments/a1/$value",
+            "/api/beta/me/events/e1/attachments/a1",
+            "/owa/service.svc?action=GetItem&app=Mail",
+            "/api/beta/me/messages/m1/x/attachments/a1",
+            "/api/beta/me/messages//attachments/a1",
+            "/api/beta/me/messages/m1/attachments/..",
+            "/api/beta/me/messages/../attachments/a1",
+            "/api/beta/me/messages/m1/attachments/%2e%2e",
+            "/api/beta/me/messages/m1/attachments/%2E.",
+            "/api/beta/me/messages/m1/attachments/a1%5c..",
+            "/api/beta/me/messages/m1\\..\\x/attachments/a1",
+            "/api/beta/me/messages/m1/attachments/a1;x",
+            "/api/beta/me/messages/m1/attachments/a1#x",
+        ] {
+            assert!(!valid_piece(&req(bad), &p), "{bad}");
+        }
+        // real ids: base64 with = - _ and %-encoded / + =, in a folder too
+        for good in [
+            "/api/beta/me/messages/AAMkAGI2-x_y=/attachments/AAMkAGI2-AQ_z=",
+            "/api/beta/me/messages/AAMk%2Fx%2By%3D/attachments/AAMk%2Fa%2Bb%3D",
+            "/api/beta/me/mailfolders/inbox/messages/m1/attachments/a1",
+        ] {
+            assert!(valid_piece(&req(good), &p), "{good}");
+        }
+        let s = script(&ok, "t", "outlook.office.com", None);
+        assert!(s.contains("PieceGone"));
+        let post = FetchRequest { method: Method::Post, ..ok.clone() };
+        assert!(!valid_piece(&post, &p));
+        for q in [
+            Piece { offset: 2, len: 4 },
+            Piece { offset: 0, len: 6 },
+            Piece { offset: 0, len: 0 },
+            Piece { offset: 0, len: MAX_PIECE_CHARS + 4 },
+        ] {
+            assert!(!valid_piece(&ok, &q), "{q:?}");
+        }
+        // a old request without the field still reads
+        let old: FetchRequest = serde_json::from_value(json!({
+            "method": "Get", "path": "/api/x", "body": null, "prefer": null,
+            "binary": false, "chunk": null, "text_body": false, "image": null
+        }))
+        .unwrap();
+        assert!(old.piece.is_none());
     }
 
     #[test]

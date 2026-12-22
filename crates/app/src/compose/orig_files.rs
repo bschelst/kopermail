@@ -11,13 +11,16 @@
 
 use gpui::Context;
 use mail::Attachment;
-use mail::attachments::{AttachmentInfo, MAX_DOWNLOAD_BYTES};
+use mail::attachments::AttachmentInfo;
+
+/// a file over what a mail takes in total never goes along, no use fetching it
+const MAX_ORIG_BYTES: u64 = mail::MAX_TOTAL_ATTACHMENT_BYTES as u64;
 
 use super::ComposeView;
 
 /// what a reply or forward takes of `a`
 pub(crate) fn wanted(a: &AttachmentInfo, files_too: bool) -> bool {
-    if a.is_item || a.link.is_some() || a.size > MAX_DOWNLOAD_BYTES {
+    if a.is_item || a.link.is_some() || a.size > MAX_ORIG_BYTES {
         return false;
     }
     let in_text = a.inline && a.content_id.is_some();
@@ -27,7 +30,7 @@ pub(crate) fn wanted(a: &AttachmentInfo, files_too: bool) -> bool {
 /// a too big one or a attached mail can not come along: the user hears it
 pub(crate) fn left_out(list: &[AttachmentInfo]) -> Vec<String> {
     list.iter()
-        .filter(|a| !a.inline && (a.is_item || a.size > MAX_DOWNLOAD_BYTES))
+        .filter(|a| !a.inline && (a.is_item || a.size > MAX_ORIG_BYTES))
         .map(|a| a.name.clone())
         .collect()
 }
@@ -264,7 +267,7 @@ mod tests {
     fn a_forward_takes_files_and_pictures_a_reply_only_pictures() {
         let file = att("plan.docx", false, None, 10);
         let pic = att("logo.png", true, Some("logo1"), 10);
-        let big = att("huge.zip", false, None, MAX_DOWNLOAD_BYTES + 1);
+        let big = att("huge.zip", false, None, MAX_ORIG_BYTES + 1);
         assert!(wanted(&file, true) && wanted(&pic, true) && !wanted(&big, true));
         assert!(!wanted(&file, false) && wanted(&pic, false));
         assert_eq!(left_out(&[file, pic, big]), vec!["huge.zip".to_owned()]);

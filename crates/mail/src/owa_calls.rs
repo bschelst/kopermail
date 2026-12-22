@@ -54,6 +54,7 @@ fn post(action: &str, body: Value) -> FetchRequest {
         chunk: None,
         text_body: false,
         image: None,
+        piece: None,
     }
 }
 

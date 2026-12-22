@@ -16,8 +16,12 @@ use crate::api::MailApi;
 use crate::parse::field;
 use crate::sync::encode_segment;
 
-/// the page hands back 8 MB of text at most, base64 makes that ~6 MB of file
-pub const MAX_DOWNLOAD_BYTES: u64 = 6 * 1024 * 1024;
+/// up to here a attachment comes in one answer of the page, bigger ones in pieces
+/// (session::Piece). Also the cap for things that only come in one go: a attached
+/// mail as MIME and the pictures in the text
+pub const ONE_GO_BYTES: u64 = 6 * 1024 * 1024;
+/// the biggest attachment outlook itself takes, a bigger file is a link
+pub const MAX_DOWNLOAD_BYTES: u64 = 150 * 1024 * 1024;
 const MAX_LIST: usize = 250;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -108,10 +112,10 @@ pub async fn download(
     }
     if info.size > MAX_DOWNLOAD_BYTES {
         bail!(
-            "{} is {} KB, files over {} KB can not be saved yet",
+            "{} is {} MB, files over {} MB can not be saved",
             info.name,
-            info.size / 1024,
-            MAX_DOWNLOAD_BYTES / 1024
+            info.size / (1024 * 1024),
+            MAX_DOWNLOAD_BYTES / (1024 * 1024)
         );
     }
     let path = format!(
@@ -119,6 +123,9 @@ pub async fn download(
         message_path(message_id),
         encode_segment(&info.id)
     );
+    if info.size > ONE_GO_BYTES {
+        return in_pieces(api, &path, info.size).await;
+    }
     let v = api
         .request(FetchRequest::get(path))
         .await?
@@ -126,9 +133,123 @@ pub async fn download(
     let b64 = field(&v, "ContentBytes")
         .and_then(Value::as_str)
         .context("the attachment has no content")?;
+    decode_all(b64)
+}
+
+fn decode_all(b64: &str) -> Result<Vec<u8>> {
     base64::engine::general_purpose::STANDARD
         .decode(b64)
         .context("the attachment content is broken")
+}
+
+/// base64 of the biggest file, with some room: the size outlook gives is not exact
+const MAX_B64_CHARS: u64 = MAX_DOWNLOAD_BYTES / 3 * 4 + 1024 * 1024;
+
+/// one big attachment at a time: the page keeps 2 at most, more at once push eachother
+/// out and then every slice fetches the whole file again
+static ONE_BIG: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+/// The most base64 a attachment of `size` bytes can have (0 is unknown). The size outlook
+/// gives is not exact, so a tenth more and at least 1 MiB slack
+fn b64_limit(size: u64) -> u64 {
+    if size == 0 {
+        return MAX_B64_CHARS;
+    }
+    let b64 = size.saturating_mul(4) / 3;
+    MAX_B64_CHARS.min(b64.saturating_add((b64 / 10).max(1 << 20)))
+}
+
+/// The bytes of a big attachment, slice by slice. When the page lost the file half way
+/// (kept to long or pushed out) it starts over once, a second time is a error
+async fn in_pieces(api: &impl MailApi, path: &str, size: u64) -> Result<Vec<u8>> {
+    let _turn = ONE_BIG
+        .acquire()
+        .await
+        .context("the download queue is closed")?;
+    match pieces_once(api, path, size).await? {
+        Some(bytes) => Ok(bytes),
+        None => pieces_once(api, path, size)
+            .await?
+            .context("the page lost the attachment twice, try again"),
+    }
+}
+
+/// One go through all slices, None when the page says the file is gone. Each slice
+/// is decoded when it comes, so the base64 is never whole in memory. A api without
+/// pieces (imap) answers the whole attachment at once, that is good too
+async fn pieces_once(api: &impl MailApi, path: &str, size: u64) -> Result<Option<Vec<u8>>> {
+    let limit = b64_limit(size);
+    let mut bytes = Vec::new();
+    let mut got = 0u64;
+    let mut first_total = None;
+    loop {
+        let piece = session::Piece {
+            offset: got,
+            len: session::MAX_PIECE_CHARS,
+        };
+        let v = ask_piece(api, path, piece).await?;
+        if got == 0
+            && let Some(all) = field(&v, "ContentBytes").and_then(Value::as_str)
+        {
+            return decode_all(all).map(Some);
+        }
+        if v["PieceGone"].as_bool() == Some(true) {
+            return Ok(None);
+        }
+        let total = v["PieceTotal"].as_u64().context("the attachment has no content")?;
+        let data = v["PieceData"].as_str().context("the attachment has no content")?;
+        let first = *first_total.get_or_insert(total);
+        check_slice(piece, total, first, data.len() as u64, limit)?;
+        if bytes.capacity() == 0 {
+            // grows not by doubling, a 150 MB file twice in memory is to much
+            bytes.reserve_exact((total / 4 * 3 + 3) as usize);
+        }
+        base64::engine::general_purpose::STANDARD
+            .decode_vec(data, &mut bytes)
+            .context("the attachment content is broken")?;
+        got += data.len() as u64;
+        if got >= total {
+            return Ok(Some(bytes));
+        }
+    }
+}
+
+/// A slice that does not fit stops it, else this goes round for ever or gives a broken
+/// file: to big, a other total then the first time, more then asked, or short before
+/// the end (also a empty one)
+fn check_slice(piece: session::Piece, total: u64, first: u64, len: u64, limit: u64) -> Result<()> {
+    if total > limit {
+        bail!("the attachment is bigger then it said");
+    }
+    if total != first || len > piece.len || piece.offset + len > total {
+        bail!("the attachment changed while it came in, try again");
+    }
+    if piece.offset + len < total && len != piece.len {
+        bail!("the attachment stopped half way, try again");
+    }
+    Ok(())
+}
+
+/// One slice. A slice the page or the session gave up on is a slow link, that says so
+async fn ask_piece(api: &impl MailApi, path: &str, piece: session::Piece) -> Result<Value> {
+    let req = FetchRequest {
+        piece: Some(piece),
+        ..FetchRequest::get(path.to_owned())
+    };
+    match api.request(req).await {
+        Ok(v) => v.context("the attachment came back empty"),
+        Err(e) if too_slow(&e) => {
+            tracing::warn!("attachment piece at {} stopped: {e:#}", piece.offset);
+            bail!("the download was too slow and was stopped, try again")
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// the page aborts the fetch (AbortError), or the session stops waiting (timed out)
+fn too_slow(e: &anyhow::Error) -> bool {
+    let text = format!("{e:#}");
+    text.contains("AbortError") || text.contains("timed out")
 }
 
 /// Inline pictures of a mail as (cid, data url), for the html renderer. Pictures that
@@ -223,7 +344,8 @@ pub async fn inline_files(
     let mut out = Vec::new();
     for a in list
         .iter()
-        .filter(|a| a.content_id.is_some())
+        // a picture in the text comes in one go, a giant one stays a empty box
+        .filter(|a| a.content_id.is_some() && a.size <= ONE_GO_BYTES)
         .take(MAX_INLINE)
     {
         let Some(cid) = a.content_id.clone() else {
@@ -395,7 +517,7 @@ pub async fn item_mime(api: &impl MailApi, message_id: &str, info: &AttachmentIn
     if mime.trim().is_empty() {
         bail!("the attached item came back empty");
     }
-    if mime.len() as u64 > MAX_DOWNLOAD_BYTES {
+    if mime.len() as u64 > ONE_GO_BYTES {
         bail!("{} is to big to open here", info.name);
     }
     Ok(mime)
@@ -520,6 +642,164 @@ mod tests {
             ..l[0].clone()
         };
         assert!(block_on(download(&api, "m", &big)).is_err());
+    }
+
+    /// a page that hands the ContentBytes back in slices, like the script in session
+    struct Slices {
+        b64: String,
+        calls: std::sync::Mutex<Vec<session::Piece>>,
+        /// the total it says, to fake a attachment that changes half way
+        lie_after: Option<usize>,
+        /// the calls (from 1) where the page forgot the file and says PieceGone
+        gone_at: &'static [usize],
+    }
+
+    impl MailApi for Slices {
+        async fn get_json(&self, _path: &str) -> Result<Value> {
+            bail!("not used")
+        }
+
+        async fn request(&self, req: FetchRequest) -> Result<Option<Value>> {
+            let p = req.piece.context("a big one goes in pieces")?;
+            let mut calls = self.calls.lock().unwrap();
+            calls.push(p);
+            if self.gone_at.contains(&calls.len()) {
+                return Ok(Some(json!({"PieceGone": true})));
+            }
+            let total = match self.lie_after {
+                Some(n) if calls.len() > n => self.b64.len() + 4,
+                _ => self.b64.len(),
+            };
+            let from = (p.offset as usize).min(self.b64.len());
+            let to = (from + p.len as usize).min(self.b64.len());
+            Ok(Some(json!({"PieceTotal": total, "PieceData": &self.b64[from..to]})))
+        }
+    }
+
+    #[test]
+    fn a_big_attachment_comes_in_pieces() {
+        use base64::Engine as _;
+        let bytes: Vec<u8> = (0..(10 * 1024 * 1024 + 7)).map(|i| (i % 251) as u8).collect();
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        let info = AttachmentInfo {
+            id: "a1".into(),
+            name: "deck.pptx".into(),
+            content_type: String::new(),
+            size: bytes.len() as u64,
+            inline: false,
+            content_id: None,
+            is_item: false,
+            link: None,
+        };
+        let api = Slices { b64: b64.clone(), calls: Default::default(), lie_after: None, gone_at: &[] };
+        // decoded slice by slice, the same bytes as in one go
+        assert_eq!(block_on(download(&api, "m", &info)).unwrap(), bytes);
+        let calls = api.calls.lock().unwrap();
+        // 14 MB of base64 in slices of 4 MB
+        assert_eq!(calls.len(), b64.len().div_ceil(session::MAX_PIECE_CHARS as usize));
+        assert!(calls.iter().all(|p| p.offset.is_multiple_of(4) && p.len == session::MAX_PIECE_CHARS));
+        drop(calls);
+
+        // the size changed half way: a error, no endless loop and no broken file
+        let api = Slices { b64: b64.clone(), calls: Default::default(), lie_after: Some(1), gone_at: &[] };
+        assert!(block_on(download(&api, "m", &info)).is_err());
+
+        // a api without pieces (imap) gives the whole one at once
+        let api = Recorder {
+            answer: Some(json!({"ContentBytes": b64})),
+            ..Default::default()
+        };
+        assert_eq!(block_on(download(&api, "m", &info)).unwrap(), bytes);
+        assert!(api.calls.lock().unwrap()[0].piece.is_some());
+
+        // a empty slice before the end stops it
+        let api = Recorder {
+            answer: Some(json!({"PieceTotal": 100, "PieceData": ""})),
+            ..Default::default()
+        };
+        assert!(block_on(download(&api, "m", &info)).is_err());
+    }
+
+    fn big_info(size: u64) -> AttachmentInfo {
+        AttachmentInfo {
+            id: "a1".into(),
+            name: "big.zip".into(),
+            content_type: String::new(),
+            size,
+            inline: false,
+            content_id: None,
+            is_item: false,
+            link: None,
+        }
+    }
+
+    /// what the download gives when every slice answers `answer`
+    fn with_answer(info: &AttachmentInfo, answer: Value) -> Result<Vec<u8>> {
+        let api = Recorder { answer: Some(answer), ..Default::default() };
+        block_on(download(&api, "m", info))
+    }
+
+    #[test]
+    fn a_slice_that_does_not_fit_stops_the_download() {
+        let max = session::MAX_PIECE_CHARS;
+        let info = big_info(10 * 1024 * 1024 + 7);
+        // short before the end
+        let short = json!({"PieceTotal": max * 2, "PieceData": "AAAA"});
+        assert!(with_answer(&info, short).is_err());
+        // more then asked
+        let long = "A".repeat(max as usize + 4);
+        assert!(with_answer(&info, json!({"PieceTotal": max * 3, "PieceData": long})).is_err());
+        // more then the global cap, and more then the size of this one allows
+        let huge = json!({"PieceTotal": MAX_B64_CHARS + 4, "PieceData": ""});
+        let api = Recorder { answer: Some(huge), ..Default::default() };
+        let e = block_on(in_pieces(&api, "/api/x", 0)).unwrap_err();
+        assert!(format!("{e:#}").contains("bigger"), "{e:#}");
+        let over = b64_limit(info.size) + 4;
+        let e = with_answer(&info, json!({"PieceTotal": over, "PieceData": "AAAA"})).unwrap_err();
+        assert!(format!("{e:#}").contains("bigger"), "{e:#}");
+        assert_eq!(b64_limit(0), MAX_B64_CHARS);
+        assert!(b64_limit(info.size) < MAX_B64_CHARS);
+    }
+
+    #[test]
+    fn a_lost_file_starts_over_once() {
+        use base64::Engine as _;
+        let bytes: Vec<u8> = (0..(9 * 1024 * 1024 + 7)).map(|i| (i % 249) as u8).collect();
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        let info = big_info(bytes.len() as u64);
+        // gone at the 2nd slice: from the start again, the file is still whole
+        let api = Slices { b64: b64.clone(), calls: Default::default(), lie_after: None, gone_at: &[2] };
+        assert_eq!(block_on(download(&api, "m", &info)).unwrap(), bytes);
+        let offsets: Vec<u64> = api.calls.lock().unwrap().iter().map(|p| p.offset).collect();
+        let max = session::MAX_PIECE_CHARS;
+        assert_eq!(offsets, [0, max, 0, max, 2 * max, 3 * max]);
+        // gone twice: a error, no endless loop
+        let api = Slices { b64, calls: Default::default(), lie_after: None, gone_at: &[2, 4] };
+        let e = block_on(download(&api, "m", &info)).unwrap_err();
+        assert!(format!("{e:#}").contains("twice"), "{e:#}");
+    }
+
+    /// a session where the page aborts the slice
+    struct Slow;
+
+    impl MailApi for Slow {
+        async fn get_json(&self, _path: &str) -> Result<Value> {
+            bail!("not used")
+        }
+
+        async fn request(&self, _req: FetchRequest) -> Result<Option<Value>> {
+            bail!("fetch in page failed: AbortError: signal is aborted without reason")
+        }
+    }
+
+    #[test]
+    fn a_slow_link_says_so() {
+        let e = block_on(download(&Slow, "m", &big_info(8 * 1024 * 1024))).unwrap_err();
+        assert!(format!("{e:#}").contains("too slow"), "{e:#}");
+        // a other error stays itself
+        let e = anyhow::anyhow!("/api/x gave http 404: nope");
+        assert!(!too_slow(&e));
+        assert!(too_slow(&anyhow::anyhow!("Runtime.evaluate timed out")));
     }
 
     #[test]
