@@ -8,7 +8,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2024"
-version = "0.5.18"
+version = "0.5.20"
 license = "GPL-3.0-only"
 repository = "https://github.com/bschelst/kopermail"
 publish = false
@@ -66,6 +66,3 @@ stylo_derive = { path = "vendor/stylo_derive" }
 # text shaping: remembers which fonts are variable in stead of opening all files again for
 # each family and weight
 cosmic-text = { path = "vendor/cosmic-text" }
-# x input method text: the original read latin-1 accents (ibus, french keyboard) as utf-8
-# and zed-xim panicked on the error, this one decodes them and never fails
-xim-ctext = { path = "vendor/xim-ctext" }

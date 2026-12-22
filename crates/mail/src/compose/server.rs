@@ -142,12 +142,70 @@ pub async fn save(
     } else {
         kind
     };
+    let had_draft = existing.is_some();
     let mut r = match existing {
         Some(r) => r,
-        None => create(api, make).await?,
+        None => make_draft(api, make, draft).await?,
     };
-    update(api, &mut r, draft).await?;
+    if let Err(e) = update(api, &mut r, draft).await {
+        // the server draft of a earlier save can be gone (deleted, moved, or the outbox
+        // kept a old id), then a new one is made in stead of failing for ever
+        if !had_draft || crate::api::http_status(&e) != Some(404) || !draft_gone(api, &r.id).await {
+            return Err(e);
+        }
+        tracing::warn!("compose: the saved draft is not on the server any more ({e:#}), a new one is made");
+        check_attachments(&draft.attachments, &[])?;
+        r = make_draft(api, make, draft).await?;
+        update(api, &mut r, draft).await?;
+    }
     Ok(r)
+}
+
+/// Make the server draft, a reply to a original that is gone goes as new mail.
+async fn make_draft(api: &impl MailApi, make: &ComposeKind, draft: &Draft) -> Result<DraftRef> {
+    match create(api, make).await {
+        Ok(r) => Ok(r),
+        Err(e) if original_gone(make, &e) => as_new_mail(api, make, draft, e).await,
+        Err(e) => Err(e),
+    }
+}
+
+/// True only when the server says the draft itself is not found, a 404 of one
+/// attachment or a other failure is no reason to make a second draft.
+async fn draft_gone(api: &impl MailApi, id: &str) -> bool {
+    let probe = FetchRequest::get(format!("{}?$select=Id", message_path(id)));
+    match api.request(probe).await {
+        Ok(_) => false,
+        Err(e) => crate::api::http_status(&e) == Some(404),
+    }
+}
+
+/// The original of a reply or forward is not there any more: moved (exchange gives it a
+/// new id then) or deleted, mostly while the mail waited in the outbox.
+fn original_gone(kind: &ComposeKind, e: &anyhow::Error) -> bool {
+    !matches!(kind, ComposeKind::New) && crate::api::http_status(e) == Some(404)
+}
+
+/// A reply that has its own people and subject goes as a new mail, only the link to the
+/// conversation is lost and the quote when compose did not have it self. The people must
+/// be the full list compose worked out (exact_recipients), else the sender could be
+/// missing. A plain forward is not, it would go without the files of the original.
+async fn as_new_mail(
+    api: &impl MailApi,
+    kind: &ComposeKind,
+    draft: &Draft,
+    e: anyhow::Error,
+) -> Result<DraftRef> {
+    let is_reply = matches!(kind, ComposeKind::Reply(_) | ComposeKind::ReplyAll(_));
+    let has_people = draft.exact_recipients && !(draft.to.is_empty() && draft.cc.is_empty());
+    if !is_reply || !has_people || draft.subject.trim().is_empty() {
+        tracing::warn!("compose: the original mail is gone: {e:#}");
+        bail!(
+            "the original mail is not in the mailbox any more (moved or deleted), so this can not go as a reply. Open it and copy the text into a new mail"
+        );
+    }
+    tracing::warn!("compose: the original mail is gone ({e:#}), the reply goes as a new mail");
+    create(api, &ComposeKind::New).await
 }
 
 pub(super) fn can_send(kind: &ComposeKind, draft: &Draft, r: &DraftRef) -> Result<()> {
