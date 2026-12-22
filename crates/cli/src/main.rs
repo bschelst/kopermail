@@ -40,13 +40,13 @@ async fn sync_with_retry(handle: SessionHandle, store: Arc<Mutex<Store>>) -> Res
 
 /// The cache key comes from the keyring, which blocks, so get it before the runtime starts.
 fn main() -> Result<()> {
-    settings::migrate_old_dirs();
+    settings::migrate_old_dirs().map_err(anyhow::Error::msg)?;
     let dirs = settings::project_dirs()?;
     // --folders: show how the cached folder tree hangs together, then stop
     if std::env::args().any(|a| a == "--folders") {
         let (key, _) = vault::cache_key(&dirs.config_dir().join("cache.key"))
             .context("cannot get the cache key")?;
-        let (store, _) = Store::open_encrypted(&dirs.data_dir().join("mail.db"), key.hex())
+        let (store, _) = Store::open_encrypted(&settings::data_dir()?.join("mail.db"), key.hex())
             .context("cannot open the encrypted mail cache")?;
         let folders = store.folders()?;
         let known: std::collections::HashSet<&str> =
@@ -70,10 +70,10 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let store = if std::env::args().any(|a| a == "--sync") {
-        std::fs::create_dir_all(dirs.data_dir())?;
+        std::fs::create_dir_all(settings::data_dir()?)?;
         let (key, _) = vault::cache_key(&dirs.config_dir().join("cache.key"))
             .context("cannot get the cache key")?;
-        let (store, _) = Store::open_encrypted(&dirs.data_dir().join("mail.db"), key.hex())
+        let (store, _) = Store::open_encrypted(&settings::data_dir()?.join("mail.db"), key.hex())
             .context("cannot open the encrypted mail cache")?;
         Some(Arc::new(Mutex::new(store)))
     } else {
@@ -98,11 +98,10 @@ async fn probe(store: Option<Arc<Mutex<Store>>>) -> Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let settings = settings::load(&settings::default_path()?);
-    let dirs = settings::project_dirs()?;
     let cfg = SessionConfig {
         start_url: None,
         browser: settings.general.browser,
-        profile_dir: dirs.data_dir().join("browser-profile"),
+        profile_dir: settings::data_dir()?.join("browser-profile"),
         headless: settings.general.headless && !has("--show"),
         account_hint: settings.general.account.clone(),
         account_name: None,

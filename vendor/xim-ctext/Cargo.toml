@@ -1,0 +1,18 @@
+# patched copy of xim-ctext 0.3.0 by Riey (MIT), https://github.com/Riey/xim-rs
+# kopermail: the decoder reads latin-1 and the other iso 8859 sets and never fails
+[package]
+edition = "2018"
+name = "xim-ctext"
+version = "0.3.0"
+authors = ["Riey <creeper844@gmail.com>"]
+description = "compound text en/decoder"
+license = "MIT"
+repository = "https://github.com/Riey/xim-rs"
+publish = false
+
+[dependencies.encoding_rs]
+version = "0.8.28"
+
+[features]
+default = ["std"]
+std = []

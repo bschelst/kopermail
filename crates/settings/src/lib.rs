@@ -9,6 +9,7 @@ mod auto_copies;
 mod colour_rules;
 mod contact_groups;
 mod dav;
+mod data_move;
 mod emoji;
 mod folder_look;
 mod folder_prefs;
@@ -86,16 +87,26 @@ pub fn project_dirs() -> Result<directories::ProjectDirs, SettingsError> {
 }
 
 /// Move config and data folders from the old app name, only when the new ones do not
-/// exist yet. Never merges and never overwrites.
-pub fn migrate_old_dirs() {
+/// exist yet. Never merges and never overwrites. Err: the data folder is half moved,
+/// the app may not start then (it would make a new empty cache).
+pub fn migrate_old_dirs() -> Result<(), String> {
     let Ok(new) = project_dirs() else {
-        return;
+        return Ok(());
     };
     for name in OLD_APP_NAMES {
         if let Some(old) = directories::ProjectDirs::from("", "", name) {
             move_dirs(&old, &new);
         }
     }
+    // windows: the cache goes out of Roaming, after the name move above
+    data_move::migrate(new.data_dir(), new.data_local_dir(), new.config_dir())
+}
+
+/// The folder of the mail cache, the browser profiles and the logs: on windows in Local
+/// AppData (see `data_move`), elsewhere the normal data folder. The same all run long.
+pub fn data_dir() -> Result<PathBuf, SettingsError> {
+    let d = project_dirs()?;
+    Ok(data_move::data_dir(d.data_dir(), d.data_local_dir()))
 }
 
 fn move_dirs(old: &directories::ProjectDirs, new: &directories::ProjectDirs) {

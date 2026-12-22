@@ -196,7 +196,7 @@ const WINDOW_MIN: (f32, f32) = (900.0, 560.0);
 
 fn paths() -> Result<Paths> {
     let dirs = ::settings::project_dirs()?;
-    let data = dirs.data_dir();
+    let data = &::settings::data_dir()?;
     std::fs::create_dir_all(data).context("cannot create data dir")?;
     Ok(Paths {
         settings: ::settings::default_path()?,
@@ -336,6 +336,23 @@ fn listen_tray(tray: tray::Tray, shell: gpui::Entity<Shell>, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// A start that can not go on. On windows there is no console, so a box: else the app
+/// just did not come and nobody knew why.
+fn start_failed(msg: &str) {
+    eprintln!("kopermail: {msg}");
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let (text, title) = (wide(msg), wide(::settings::DISPLAY_NAME));
+        // SAFETY: both are 0-ended utf-16 buffers that live till the call returns, and a
+        // null owner window is allowed
+        unsafe {
+            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR);
+        }
+    }
 }
 
 /// The main window back: brought forward when it is there, made anew around the same
@@ -488,7 +505,12 @@ fn main() -> Result<()> {
     {
         eprintln!("notifications keep the default app: {e:?}");
     }
-    ::settings::migrate_old_dirs();
+    // half moved data folder: no start, a new empty cache would hide the mail. The demo
+    // touches the real folders not at all
+    if !demo && let Err(e) = ::settings::migrate_old_dirs() {
+        start_failed(&e);
+        anyhow::bail!(e);
+    }
     let paths = paths()?;
     // one window app per user, the lock lives till the end of main
     let _instance = if demo {
@@ -557,8 +579,8 @@ fn main() -> Result<()> {
         &log_dir,
     );
     // left overs of a import that was killed, wiped on a own thread
-    if !demo && let Ok(dirs) = ::settings::project_dirs() {
-        mail_import::wipe_tmp_at_start(dirs.data_dir());
+    if !demo && let Ok(data) = ::settings::data_dir() {
+        mail_import::wipe_tmp_at_start(&data);
     }
     // the proxy before any client or browser is made
     netproxy::set(settings.general.proxy());

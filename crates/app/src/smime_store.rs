@@ -103,8 +103,8 @@ impl Shell {
 
     /// Next to the cache of the open account (the demo) or the data folder.
     pub(crate) fn smime_dir(&self) -> PathBuf {
-        match settings::project_dirs() {
-            Ok(d) if !self.demo => d.data_dir().join("smime"),
+        match settings::data_dir() {
+            Ok(d) if !self.demo => d.join("smime"),
             _ => self
                 .paths
                 .database
