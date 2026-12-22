@@ -50,8 +50,8 @@ impl Shell {
 
     /// The one folder for all public keys, whatever account is open.
     fn pgp_dir(&self) -> PathBuf {
-        match settings::project_dirs() {
-            Ok(d) if !self.demo => d.data_dir().join("pgp"),
+        match settings::data_dir() {
+            Ok(d) if !self.demo => d.join("pgp"),
             _ => self.pgp_dir_open(),
         }
     }

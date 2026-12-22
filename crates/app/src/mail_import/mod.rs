@@ -96,8 +96,8 @@ impl Shell {
             cx.notify();
             return;
         };
-        let tmp_base = match settings::project_dirs() {
-            Ok(d) => d.data_dir().join(tmp_wipe::TMP_DIR),
+        let tmp_base = match settings::data_dir() {
+            Ok(d) => d.join(tmp_wipe::TMP_DIR),
             Err(e) => {
                 self.notice = Some(format!("No data folder for the import: {e}"));
                 cx.notify();

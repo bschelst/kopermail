@@ -148,8 +148,10 @@ fn log_to(path: &std::path::Path) -> Result<()> {
 }
 
 fn run(start: Start) -> Result<()> {
+    // the same move as the app, when the terminal version starts first after a update
+    settings::migrate_old_dirs().map_err(anyhow::Error::msg)?;
     let dirs = settings::project_dirs()?;
-    let data = dirs.data_dir();
+    let data = &settings::data_dir()?;
     let settings_file = settings::default_path()?;
     let s = settings::load(&settings_file);
     if start.gateways {
