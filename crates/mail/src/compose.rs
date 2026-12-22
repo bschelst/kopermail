@@ -13,6 +13,7 @@ mod server;
 pub use recipients::{bare_address, display_name, reply_recipients, split_addresses};
 use recipients::{final_recipients, recipient_list};
 use uploads::{check_attachments, clean_file_name, upload, upload_link, with_link_list};
+pub(crate) use uploads::not_uploaded;
 pub use server::{create, discard, load_draft, save, send, send_draft, update};
 use server::{id_of, post};
 pub(crate) use server::patch_json;
@@ -94,6 +95,19 @@ pub struct Attachment {
     pub bytes: Vec<u8>,
     /// a picture in the text: the body has `cid:<this>` where it shows
     pub inline_id: Option<String>,
+}
+
+impl Attachment {
+    /// Who this file is by its content: name and bytes. Two different files with the
+    /// same name and size were seen as one before and the second went never along.
+    /// FNV-1a, the same on every run and platform (the key is kept in the outbox)
+    pub fn content_key(&self) -> u64 {
+        const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+        const PRIME: u64 = 0x0100_0000_01b3;
+        let name = self.name.as_bytes().iter();
+        let all = name.chain(std::iter::once(&0u8)).chain(self.bytes.iter());
+        all.fold(OFFSET, |h, b| (h ^ u64::from(*b)).wrapping_mul(PRIME))
+    }
 }
 
 /// A cloud file (OneDrive, SharePoint, any https link) attached as a link, like
@@ -186,6 +200,20 @@ pub struct Draft {
     /// Send was pressed before the files of the original were in: the outbox gets them
     /// right before it sends, the compose closed at once. Never sent, never saved
     pub originals: Option<OriginalFiles>,
+    /// files of the original that can not go along, with the reason. Kept with the
+    /// draft so a mail opened again still asks before Send. Never sent
+    pub missing_files: Vec<MissingFile>,
+    /// the user said to send without `missing_files`: the outbox may leave those out,
+    /// no others
+    pub missing_ok: bool,
+}
+
+/// A file of the original that can not go along, and why
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct MissingFile {
+    pub name: String,
+    pub why: String,
 }
 
 /// The original mail a reply or forward still needs its files of.
@@ -257,6 +285,10 @@ pub struct UploadedAttachment {
     pub id: String,
     pub name: String,
     pub size: u64,
+    /// `Attachment::content_key` of the file that went up. None for a file the server
+    /// put there itself (a forward) or a old row, those match on name and size
+    #[serde(default)]
+    pub hash: Option<u64>,
 }
 
 /// The server side of a draft that is being written.

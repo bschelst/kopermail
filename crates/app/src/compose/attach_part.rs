@@ -6,6 +6,15 @@
 
 use super::*;
 
+/// `u` on the server is this local file: by its content key, a entry without one (the
+/// server put it there, or a old row) by name and size
+fn is_upload_of(u: &mail::UploadedAttachment, name: &str, size: u64, key: u64) -> bool {
+    match u.hash {
+        Some(h) => h == key,
+        None => u.name == name && u.size == size,
+    }
+}
+
 impl ComposeView {
     pub(super) fn attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let receiver = cx.prompt_for_paths(PathPromptOptions {
@@ -51,15 +60,15 @@ impl ComposeView {
 
     /// Files on the server draft that are not one of our local files.
     pub(super) fn existing_attachments(&self) -> impl Iterator<Item = &mail::UploadedAttachment> {
-        let local: Vec<(String, u64)> = self
+        let local: Vec<(String, u64, u64)> = self
             .attachments
             .iter()
-            .map(|a| (a.name.clone(), a.bytes.len() as u64))
+            .map(|a| (a.name.clone(), a.bytes.len() as u64, a.content_key()))
             .collect();
         self.dref
             .iter()
             .flat_map(|r| r.uploaded.iter())
-            .filter(move |u| !local.iter().any(|(n, s)| n == &u.name && *s == u.size))
+            .filter(move |u| !local.iter().any(|(n, s, k)| is_upload_of(u, n, *s, *k)))
     }
 
     fn remove_local(&mut self, i: usize) {
@@ -67,12 +76,13 @@ impl ComposeView {
             return;
         }
         let a = self.attachments.remove(i);
+        let key = a.content_key();
         // already uploaded by an autosave: remove it on the server too
         if let Some(r) = self.dref.as_mut()
             && let Some(u) = r
                 .uploaded
                 .iter()
-                .find(|u| u.name == a.name && u.size == a.bytes.len() as u64)
+                .find(|u| is_upload_of(u, &a.name, a.bytes.len() as u64, key))
         {
             let id = u.id.clone();
             r.remove.push(id);

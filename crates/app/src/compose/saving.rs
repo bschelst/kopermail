@@ -39,13 +39,14 @@ impl ComposeView {
                 (!self.senders.is_empty() && !self.from_label.is_empty())
                     .then(|| self.from_label.clone())
             }),
-            // a picture deleted from the text is no attachment anymore
+            // a picture deleted from the text is no attachment anymore, a inline part that
+            // is no picture goes as plain file (it was dropped before without a word)
             attachments: {
                 let used = self.editor.read(cx).picture_ids();
                 self.attachments
                     .iter()
-                    .filter(|a| a.inline_id.as_ref().is_none_or(|id| used.contains(id)))
                     .cloned()
+                    .filter_map(|a| pictures::kept_or_file(a, |id| used.iter().any(|u| u == id)))
                     .collect()
             },
             links: self.links.clone(),
@@ -59,6 +60,9 @@ impl ComposeView {
             } else {
                 None
             },
+            // a local draft or the outbox keeps them: opened again, Send still asks
+            missing_files: self.originals_missing.iter().map(orig_plan::Missing::note).collect(),
+            missing_ok: self.missing_ok,
         }
     }
 
@@ -356,6 +360,16 @@ impl ComposeView {
         }
         let to_outbox =
             std::mem::take(&mut self.originals_to_outbox) && self.originals_pending();
+        // files of the original that can not go: never without a yes of the user. Also
+        // a second Send comes here, before that one went without them. Also when the
+        // outbox gets the rest: it leaves out only the ones said yes to here
+        if orig_plan::must_ask(&self.originals_missing, self.missing_ok) {
+            tracing::info!("send: {} file(s) of the original missing, asking first", self.originals_missing.len());
+            self.send_warn = None;
+            self.missing_ask = true;
+            cx.notify();
+            return;
+        }
         self.send_warn = None;
         // a drawing left on the canvas goes along, also without "Insert drawing"
         self.draw_flush(cx);

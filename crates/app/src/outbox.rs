@@ -584,6 +584,7 @@ mod tests {
                 id: "f1".into(),
                 name: "big.pdf".into(),
                 size: 9_000_000,
+                hash: None,
             }],
             ..DraftRef::default()
         };

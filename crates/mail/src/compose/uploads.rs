@@ -17,6 +17,37 @@ pub(super) fn clean_file_name(name: &str) -> String {
     }
 }
 
+/// The files of `new` not on the server yet. A file is known by its content, a entry
+/// without a key (put there by the server, or a old row) by name and size, and every
+/// entry stands for one file only: two same files go both
+pub(crate) fn not_uploaded<'a>(
+    new: &'a [Attachment],
+    uploaded: &[UploadedAttachment],
+) -> Vec<&'a Attachment> {
+    let mut taken = vec![false; uploaded.len()];
+    new.iter()
+        .filter(|a| {
+            let key = a.content_key();
+            let name = clean_file_name(&a.name);
+            let size = a.bytes.len() as u64;
+            let hit = uploaded.iter().enumerate().position(|(i, u)| {
+                !taken[i]
+                    && match u.hash {
+                        Some(h) => h == key,
+                        None => u.name == name && u.size == size,
+                    }
+            });
+            match hit {
+                Some(i) => {
+                    taken[i] = true;
+                    false
+                }
+                None => true,
+            }
+        })
+        .collect()
+}
+
 pub(super) fn check_attachments(new: &[Attachment], uploaded: &[UploadedAttachment]) -> Result<()> {
     // a file over MAX_ATTACHMENT_BYTES goes in pieces (upload session), only the total
     // of the mail has a limit
@@ -66,6 +97,7 @@ pub(super) async fn upload_link(
         id: answer.as_ref().and_then(id_of).unwrap_or_default(),
         name: l.name.clone(),
         size: 0,
+        hash: None,
     })
 }
 
@@ -151,6 +183,7 @@ async fn upload_large(
         id: String::new(),
         name,
         size: total as u64,
+        hash: None,
     })
 }
 
@@ -164,7 +197,8 @@ pub(super) async fn upload(
     crate::upload_progress::report(&a.name, size, 0);
     let out = upload_one(api, draft_id, a, html).await;
     crate::upload_progress::finish(&a.name, size);
-    out
+    // the content key: a next save knows this one, also between two same named files
+    out.map(|u| UploadedAttachment { hash: Some(a.content_key()), ..u })
 }
 
 async fn upload_one(
@@ -184,5 +218,6 @@ async fn upload_one(
         id: answer.as_ref().and_then(id_of).unwrap_or_default(),
         name,
         size: a.bytes.len() as u64,
+        hash: None,
     })
 }

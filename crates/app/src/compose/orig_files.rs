@@ -8,31 +8,31 @@
 //! takes the pictures, outlook leaves the attachments of a reply off too.
 //! First from the offline cache, else from the server. Before a forward on the web
 //! route went without its files and you saw nothing of them.
+//! What goes and what not is decided in `orig_plan`, a file that can not go is named
+//! and Send asks before it goes without it.
 
 use gpui::Context;
-use mail::Attachment;
 use mail::attachments::AttachmentInfo;
-
-/// a file over what a mail takes in total never goes along, no use fetching it
-const MAX_ORIG_BYTES: u64 = mail::MAX_TOTAL_ATTACHMENT_BYTES as u64;
+use mail::{Attachment, LinkAttachment};
 
 use super::ComposeView;
+use super::orig_plan::{
+    Missing, Plan, left_out, log_plan, merge_missing, not_allowed, placed, plan, same_file, wanted,
+};
 
-/// what a reply or forward takes of `a`
-pub(crate) fn wanted(a: &AttachmentInfo, files_too: bool) -> bool {
-    if a.is_item || a.link.is_some() || a.size > MAX_ORIG_BYTES {
-        return false;
-    }
-    let in_text = a.inline && a.content_id.is_some();
-    in_text || (files_too && !a.inline)
-}
-
-/// a too big one or a attached mail can not come along: the user hears it
-pub(crate) fn left_out(list: &[AttachmentInfo]) -> Vec<String> {
-    list.iter()
-        .filter(|a| !a.inline && (a.is_item || a.size > MAX_ORIG_BYTES))
-        .map(|a| a.name.clone())
-        .collect()
+/// What came of the files of the original
+#[derive(Default)]
+pub(crate) struct Fetched {
+    pub(crate) got: Vec<Attachment>,
+    /// cloud files of the original, they go as link
+    pub(crate) links: Vec<LinkAttachment>,
+    /// could not be fetched (or made), with the reason
+    pub(crate) failed: Vec<Missing>,
+    /// left out on purpose, never fetched (too big)
+    pub(crate) left: Vec<Missing>,
+    /// the error of the first download that failed, without the file name, so the
+    /// outbox can tell a timeout from a "no"
+    pub(crate) why: Option<String>,
 }
 
 fn as_attachment(a: &AttachmentInfo, bytes: Vec<u8>) -> Attachment {
@@ -44,69 +44,115 @@ fn as_attachment(a: &AttachmentInfo, bytes: Vec<u8>) -> Attachment {
     }
 }
 
-/// The files of the original that go along with a reply or forward, as (got, failed
-/// names): the kept ones, what the reader had in memory, else the server. Err only
-/// when the list of the server failed, then nothing is known. `who` is for the log.
-/// Then the files left out on purpose (too big, a attached item), never fetched. The
-/// last is the error of the first download that failed, without the file name, so the
-/// outbox can tell a timeout from a "no"
+/// The list of the original: the kept one, what the reader had in memory, else the
+/// server. All three are the full list of the server (also the reader keeps the whole
+/// list, not only its pictures). A empty kept list is no answer: it was kept before the
+/// files were known, the forward came without any file and nothing in the log said why
+async fn original_list(
+    store: &std::sync::Mutex<store::Store>,
+    handle: Option<&session::SessionHandle>,
+    mid: &str,
+    recent: Option<&Vec<AttachmentInfo>>,
+) -> anyhow::Result<(Vec<AttachmentInfo>, &'static str)> {
+    let list = mail::offline::cached_list(store, mid).unwrap_or_default();
+    if !list.is_empty() {
+        return Ok((list, "cache"));
+    }
+    if let Some(l) = recent.filter(|l| !l.is_empty()) {
+        return Ok((l.clone(), "reader"));
+    }
+    match handle {
+        Some(h) => Ok((mail::attachments::list(h, mid).await?, "server")),
+        None => Ok((Vec::new(), "none")),
+    }
+}
+
+/// The bytes of one file: the cache, the picture the reader had, else the server
+async fn file_bytes(
+    store: &std::sync::Mutex<store::Store>,
+    handle: Option<&session::SessionHandle>,
+    mid: &str,
+    a: &AttachmentInfo,
+    seen: &[(String, Vec<u8>)],
+) -> Result<Vec<u8>, String> {
+    let kept = a
+        .content_id
+        .as_deref()
+        .and_then(|cid| seen.iter().find(|(c, _)| c == cid))
+        .map(|(_, b)| b.clone());
+    let bytes = match mail::offline::cached_file(store, mid, &a.id).or(kept) {
+        Some(b) => b,
+        None => match handle {
+            Some(h) => mail::attachments::download(h, mid, a).await.map_err(|e| format!("{e:#}"))?,
+            None => return Err("offline".into()),
+        },
+    };
+    if bytes.is_empty() {
+        return Err("it came empty".into());
+    }
+    Ok(bytes)
+}
+
+/// A attached mail as .eml, a event as .ics when the server gives iCalendar
+async fn item_file(
+    handle: Option<&session::SessionHandle>,
+    mid: &str,
+    a: &AttachmentInfo,
+) -> Result<Attachment, String> {
+    let Some(h) = handle else {
+        return Err("offline".into());
+    };
+    let mime = mail::attachments::item_mime(h, mid, a).await.map_err(|e| format!("{e:#}"))?;
+    let (name, content_type) = mail::attachments::item_file_kind(&a.name, &mime);
+    Ok(Attachment {
+        name,
+        content_type: content_type.into(),
+        bytes: mime.into_bytes(),
+        inline_id: None,
+    })
+}
+
+/// The files of the original that go along with a reply or forward. Err only when the
+/// list of the server failed, then nothing is known. `who` is for the log
 pub(crate) async fn fetch_originals(
     store: &std::sync::Mutex<store::Store>,
     handle: Option<&session::SessionHandle>,
     mid: &str,
     files_too: bool,
     who: &str,
-) -> anyhow::Result<(Vec<Attachment>, Vec<String>, Vec<String>, Option<String>)> {
-    // the kept one, else the server. A empty kept list is no answer: it was kept
-    // before the files were known, the forward came without any file and nothing
-    // in the log said why
-    let mut from = "cache";
-    let mut list = mail::offline::cached_list(store, mid).unwrap_or_default();
+) -> anyhow::Result<Fetched> {
     // what the reader fetched of this mail just before, in memory
     let recent = mail::attachments::recall_pictures(mid);
-    if list.is_empty()
-        && let Some((l, _)) = &recent
-    {
-        from = "reader";
-        list = l.clone();
-    }
-    if list.is_empty()
-        && let Some(h) = handle
-    {
-        from = "server";
-        list = mail::attachments::list(h, mid).await?;
-    }
+    let (list, from) = original_list(store, handle, mid, recent.as_ref().map(|r| &r.0)).await?;
+    let seen = recent.map(|r| r.1).unwrap_or_default();
     let take = list.iter().filter(|a| wanted(a, files_too)).count();
     tracing::info!("{who}: the original has {} file(s) ({from}), {take} go along", list.len());
-    let mut got = Vec::new();
-    let mut failed = Vec::new();
-    let mut why = None;
-    for a in list.iter().filter(|a| wanted(a, files_too)) {
-        let seen = recent.as_ref().and_then(|(_, pics)| {
-            let cid = a.content_id.as_deref()?;
-            pics.iter().find(|(c, _)| c == cid).map(|(_, b)| b.clone())
-        });
-        let bytes = match mail::offline::cached_file(store, mid, &a.id).or(seen) {
-            Some(b) => Ok(b),
-            None => match handle {
-                Some(h) => mail::attachments::download(h, mid, a)
-                    .await
-                    .map_err(|e| format!("{e:#}")),
-                None => Err("offline".to_owned()),
-            },
+    let mut out = Fetched { left: left_out(&list, files_too), ..Fetched::default() };
+    for a in &list {
+        let p = plan(a, files_too);
+        log_plan(who, a, &p);
+        let one = match p {
+            Plan::File => file_bytes(store, handle, mid, a, &seen).await.map(|b| as_attachment(a, b)),
+            Plan::Item => item_file(handle, mid, a).await,
+            Plan::Link(url) => {
+                match LinkAttachment::new(&url, &a.name) {
+                    Ok(l) => out.links.push(l),
+                    Err(e) => out.failed.push(Missing::new(&a.name, &format!("{e:#}"))),
+                }
+                continue;
+            }
+            Plan::Skip(_) => continue,
         };
-        match bytes {
-            Ok(b) if !b.is_empty() => got.push(as_attachment(a, b)),
-            Ok(_) => failed.push(a.name.clone()),
+        match one {
+            Ok(file) => out.got.push(file),
             Err(e) => {
                 tracing::warn!("{who}: {} of the original not fetched: {e}", a.name);
-                failed.push(a.name.clone());
-                why.get_or_insert(e);
+                out.failed.push(Missing::new(&a.name, &e));
+                out.why.get_or_insert(e);
             }
         }
     }
-    let left = if files_too { left_out(&list) } else { Vec::new() };
-    Ok((got, failed, left, why))
+    Ok(out)
 }
 
 /// the start of every outbox error about the files of the original. Such a error comes
@@ -115,7 +161,9 @@ pub(crate) const ORIGINALS_NOT_IN: &str = "the files of the original are not in 
 
 /// The outbox, right before a send that went before the files were in: they are put
 /// in the draft now. A picture taken out of the text stays out, a file that is there
-/// already comes not twice. Err when one is missing: the mail may not go without it
+/// already comes not twice. Err when one is missing, also a too big one: the mail may
+/// not go without it, it comes back to the writer and the compose asks there. Only the
+/// files the user said yes to (the note of the draft) may stay out
 pub(crate) async fn add_originals(
     store: &std::sync::Mutex<store::Store>,
     handle: &session::SessionHandle,
@@ -124,47 +172,52 @@ pub(crate) async fn add_originals(
     let Some(o) = draft.originals.take() else {
         return Ok((draft, Vec::new()));
     };
-    let (got, failed, left, why) =
-        fetch_originals(store, Some(handle), &o.message_id, o.files_too, "outbox")
-            .await
-            .map_err(|e| anyhow::anyhow!("{ORIGINALS_NOT_IN}: {e:#}"))?;
-    // like in compose: those never go along, the mail goes without them
-    if !left.is_empty() {
-        tracing::info!("outbox: left out of the original (too big or a item): {}", left.join(", "));
-    }
-    if !failed.is_empty() {
-        // no file names in the text: classify reads it, a name with "timeout" in it
+    let f = fetch_originals(store, Some(handle), &o.message_id, o.files_too, "outbox")
+        .await
+        .map_err(|e| anyhow::anyhow!("{ORIGINALS_NOT_IN}: {e:#}"))?;
+    let missing: Vec<Missing> = f.failed.into_iter().chain(f.left).collect();
+    let stop = not_allowed(missing.clone(), &draft.missing_files, draft.missing_ok);
+    if !stop.is_empty() {
+        // no file names in the error: classify reads it, a name with "timeout" in it
         // would make a retry of a "no"
-        tracing::warn!("outbox: not taken from the original: {}", failed.join(", "));
-        let why = why.unwrap_or_else(|| "left out or empty, open it to see which".into());
-        anyhow::bail!("{ORIGINALS_NOT_IN}, {} file(s) missing: {why}", failed.len());
+        let names: Vec<String> = stop.iter().map(Missing::label).collect();
+        tracing::warn!("outbox: not taken from the original: {}", names.join(", "));
+        let why = f.why.unwrap_or_else(|| "left out, open it to see which".into());
+        anyhow::bail!("{ORIGINALS_NOT_IN}, {} file(s) missing: {why}", stop.len());
     }
-    merge_originals(&mut draft, got);
-    // the left out ones go back: the user hears the forward went without them
-    Ok((draft, left))
+    merge_originals(&mut draft, f.got, o.files_too);
+    merge_links(&mut draft.links, f.links);
+    // what the user said yes to: the notice after the send names them once more
+    Ok((draft, missing.iter().map(Missing::label).collect()))
 }
 
-/// puts the fetched files in the draft: not a picture the user took out of the text,
-/// not a file that is in there already
-fn merge_originals(draft: &mut mail::Draft, got: Vec<Attachment>) {
+/// puts the fetched files in the draft: a picture only when the text shows it, else a
+/// forward takes it as plain file (a reply not), never a file that is in there already
+fn merge_originals(draft: &mut mail::Draft, got: Vec<Attachment>, files_too: bool) {
+    let body = draft.body.clone();
     for a in got {
-        let gone = a
-            .inline_id
-            .as_ref()
-            .is_some_and(|cid| !draft.body.contains(&format!("cid:{cid}")));
-        let twice = draft.attachments.iter().any(|b| {
-            b.name == a.name && b.bytes.len() == a.bytes.len() && b.inline_id == a.inline_id
-        });
-        if !gone && !twice {
+        let a = placed(a, |cid| body.contains(&format!("cid:{cid}")));
+        if a.inline_id.is_none() && !files_too {
+            tracing::info!("outbox: {} is not in the text of the reply, it stays out", a.name);
+            continue;
+        }
+        if !draft.attachments.iter().any(|b| same_file(b, &a)) {
             draft.attachments.push(a);
+        }
+    }
+}
+
+/// the links of the original, each once
+fn merge_links(links: &mut Vec<LinkAttachment>, got: Vec<LinkAttachment>) {
+    for l in got {
+        if !links.iter().any(|k| k.url == l.url) {
+            links.push(l);
         }
     }
 }
 
 impl ComposeView {
     /// Start fetching: the whole list of the original from the cache, else the server.
-    /// Not the list of the reader, that one leaves the pictures of the text out (outlook
-    /// hides them there) and the quote kept its grey boxes.
     pub(super) fn fetch_original_files(
         &mut self,
         mid: String,
@@ -187,20 +240,23 @@ impl ComposeView {
                 })
         });
         cx.spawn(async move |this, cx| {
-            // a list that failed is no "nothing to take": the user hears it
-            let Ok(Ok((got, mut failed, left, _))) = task.await else {
+            // a list that failed is no "nothing to take": Send asks before it goes
+            let Ok(Ok(f)) = task.await else {
                 let _ = this.update(cx, |v, cx| {
                     v.status = Some(
                         "The files of the original could not be fetched. Add them yourself if they must go along"
                             .into(),
                     );
-                    v.originals_in(true, cx);
+                    if files_too {
+                        let all = Missing::new("the files of the original mail", "the list could not be fetched");
+                        merge_missing(&mut v.originals_missing, vec![all]);
+                    }
+                    v.originals_in(cx);
                 });
                 return;
             };
-            failed.extend(left);
             let _ = this.update(cx, |v, cx| {
-                v.take_original_files(got, failed, cx);
+                v.take_original_files(f, files_too, cx);
                 // one fetch per view: after this a picture with that cid is the users
                 v.originals_body = None;
             });
@@ -208,22 +264,27 @@ impl ComposeView {
         .detach();
     }
 
-    fn take_original_files(
-        &mut self,
-        got: Vec<Attachment>,
-        failed: Vec<String>,
-        cx: &mut Context<Self>,
-    ) {
-        for a in got {
+    /// is `cid` shown in the text: the editor, or the text of a mail back from the outbox
+    fn cid_in_text(&self, cx: &Context<Self>) -> impl Fn(&str) -> bool + use<> {
+        let shown = self.editor.read(cx).picture_ids();
+        let body = self.originals_body.clone();
+        move |cid: &str| match &body {
+            Some(b) => b.contains(&format!("cid:{cid}")),
+            None => shown.iter().any(|s| s == cid),
+        }
+    }
+
+    fn take_original_files(&mut self, f: Fetched, files_too: bool, cx: &mut Context<Self>) {
+        let in_text = self.cid_in_text(cx);
+        for a in f.got {
+            let a = placed(a, &in_text);
+            if a.inline_id.is_none() && !files_too {
+                // a reply takes no files, a picture the text does not show neither
+                tracing::info!("compose: {} is not in the text of the reply, it stays out", a.name);
+                continue;
+            }
             // the same file the user put on himself, or a second answer: once only
-            let twice = self.attachments.iter().any(|b| {
-                b.name == a.name && b.bytes.len() == a.bytes.len() && b.inline_id == a.inline_id
-            });
-            // back from the outbox: a picture the user took out of the text stays out
-            let removed = self.originals_body.as_ref().is_some_and(|body| {
-                a.inline_id.as_ref().is_some_and(|c| !body.contains(&format!("cid:{c}")))
-            });
-            if twice || removed {
+            if self.attachments.iter().any(|b| same_file(b, &a)) {
                 continue;
             }
             if let (Some(cid), Some(pic)) = (a.inline_id.clone(), super::picture_of(&a)) {
@@ -234,51 +295,19 @@ impl ComposeView {
             }
             self.attachments.push(a);
         }
-        if !failed.is_empty() {
+        merge_links(&mut self.links, f.links);
+        let missing: Vec<Missing> = f.failed.into_iter().chain(f.left).collect();
+        if !missing.is_empty() {
+            let names: Vec<String> = missing.iter().map(Missing::label).collect();
+            tracing::warn!("compose: not taken from the original: {}", names.join(", "));
             self.status = Some(format!(
                 "Not taken from the original: {}. Add it yourself if it must go along",
-                failed.join(", ")
+                names.join(", ")
             ));
+            merge_missing(&mut self.originals_missing, missing);
         }
         // after the files are in the list: a waiting Send takes them with it
-        let missing = !failed.is_empty();
-        self.originals_in(missing, cx);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn att(name: &str, inline: bool, cid: Option<&str>, size: u64) -> AttachmentInfo {
-        AttachmentInfo {
-            id: name.into(),
-            name: name.into(),
-            content_type: "image/png".into(),
-            size,
-            inline,
-            is_item: false,
-            content_id: cid.map(str::to_owned),
-            link: None,
-        }
-    }
-
-    #[test]
-    fn a_forward_takes_files_and_pictures_a_reply_only_pictures() {
-        let file = att("plan.docx", false, None, 10);
-        let pic = att("logo.png", true, Some("logo1"), 10);
-        let big = att("huge.zip", false, None, MAX_ORIG_BYTES + 1);
-        assert!(wanted(&file, true) && wanted(&pic, true) && !wanted(&big, true));
-        assert!(!wanted(&file, false) && wanted(&pic, false));
-        assert_eq!(left_out(&[file, pic, big]), vec!["huge.zip".to_owned()]);
-    }
-
-    #[test]
-    fn a_text_picture_keeps_its_cid_a_file_not() {
-        let pic = as_attachment(&att("a.png", true, Some("c1"), 3), vec![1, 2, 3]);
-        assert_eq!(pic.inline_id.as_deref(), Some("c1"));
-        let file = as_attachment(&att("b.png", false, Some("c2"), 3), vec![1, 2, 3]);
-        assert_eq!(file.inline_id, None);
+        self.originals_in(cx);
     }
 }
 
@@ -286,17 +315,19 @@ mod tests {
 mod outbox_tests {
     use super::*;
 
+    const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1];
+
     fn file(name: &str, cid: Option<&str>) -> Attachment {
         Attachment {
             name: name.into(),
-            bytes: vec![1, 2, 3],
+            bytes: PNG.to_vec(),
             inline_id: cid.map(Into::into),
             ..Default::default()
         }
     }
 
     #[test]
-    fn originals_skip_pictures_taken_out_and_files_already_there() {
+    fn originals_keep_pictures_of_the_text_and_files_already_there_once() {
         let mut d = mail::Draft {
             body: r#"<p>hi</p><img src="cid:keep">"#.into(),
             attachments: vec![file("report.pdf", None)],
@@ -306,13 +337,59 @@ mod outbox_tests {
             &mut d,
             vec![
                 file("a.png", Some("keep")),
-                file("b.png", Some("removed")),
+                file("b.png", Some("not-in-text")),
                 file("report.pdf", None),
                 file("other.pdf", None),
             ],
+            true,
         );
+        let got: Vec<_> = d.attachments.iter().map(|a| (a.name.as_str(), a.inline_id.as_deref())).collect();
+        // a picture the text does not show goes now as plain file, before it was lost
+        assert_eq!(
+            got,
+            [("report.pdf", None), ("a.png", Some("keep")), ("b.png", None), ("other.pdf", None)]
+        );
+    }
+
+    #[test]
+    fn a_reply_takes_only_the_pictures_of_the_text() {
+        let mut d = mail::Draft { body: r#"<img src="cid:keep">"#.into(), ..Default::default() };
+        merge_originals(&mut d, vec![file("a.png", Some("keep")), file("b.png", Some("gone"))], false);
         let names: Vec<_> = d.attachments.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(names, ["report.pdf", "a.png", "other.pdf"]);
+        assert_eq!(names, ["a.png"]);
+    }
+
+    #[test]
+    fn two_files_with_same_name_and_size_both_go() {
+        let mut d = mail::Draft::default();
+        let a = Attachment { name: "scan.pdf".into(), bytes: b"aaaa".to_vec(), ..Default::default() };
+        let b = Attachment { bytes: b"bbbb".to_vec(), ..a.clone() };
+        merge_originals(&mut d, vec![a.clone(), b, a], true);
+        assert_eq!(d.attachments.len(), 2);
+    }
+
+    #[test]
+    fn links_come_once() {
+        let l = LinkAttachment::new("https://x.sharepoint.com/a.docx", "a.docx").unwrap();
+        let mut links = vec![l.clone()];
+        merge_links(&mut links, vec![l.clone(), l]);
+        assert_eq!(links.len(), 1);
+    }
+
+    #[test]
+    fn a_text_picture_keeps_its_cid_a_file_not() {
+        let info = |inline: bool, cid: &str| AttachmentInfo {
+            id: "1".into(),
+            name: "a.png".into(),
+            content_type: "image/png".into(),
+            size: 3,
+            inline,
+            is_item: false,
+            content_id: Some(cid.into()),
+            link: None,
+        };
+        assert_eq!(as_attachment(&info(true, "c1"), vec![1]).inline_id.as_deref(), Some("c1"));
+        assert_eq!(as_attachment(&info(false, "c2"), vec![1]).inline_id, None);
     }
 
     #[test]

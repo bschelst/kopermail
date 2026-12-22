@@ -363,6 +363,10 @@ impl ComposeView {
             originals_need: None,
             originals_to_outbox: false,
             originals_body: None,
+            // a mail opened again (local draft, back from the outbox) still asks
+            originals_missing: draft.missing_files.iter().map(orig_plan::Missing::from_note).collect(),
+            missing_ask: false,
+            missing_ok: false,
             account: init.account.clone(),
             rt: init.rt,
             demo: init.demo,
@@ -453,6 +457,12 @@ impl ComposeView {
             view.fetch_original_files(o.message_id, o.files_too, cx);
         } else if fresh {
             match view.kind.clone() {
+                // without own quote the server makes the forward (createforward) and
+                // copies every file itself, ours on top were each file twice
+                ComposeKind::Forward(_) if !view.own_quote => {
+                    tracing::info!("compose: the server forward takes the files of the original itself");
+                    view.status = Some("The files of the original go along, they show after the first save".into());
+                }
                 ComposeKind::Forward(id) => view.fetch_original_files(id, true, cx),
                 ComposeKind::Reply(id) | ComposeKind::ReplyAll(id) => {
                     view.fetch_original_files(id, false, cx)

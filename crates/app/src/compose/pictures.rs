@@ -78,13 +78,29 @@ pub(super) fn with_baked(mut d: Draft, baked: crate::editor::BakedMail) -> Draft
             inline_id: Some(cid),
         });
     }
-    d.attachments.retain(|a| {
-        a.inline_id
-            .as_ref()
-            .is_none_or(|id| baked.used.contains(id))
-    });
+    let old = std::mem::take(&mut d.attachments);
+    d.attachments = old
+        .into_iter()
+        .filter_map(|a| kept_or_file(a, |id| baked.used.iter().any(|u| u == id)))
+        .collect();
     d.attachments.extend(files);
     d
+}
+
+/// A file with a cid the text does not show (any more). A picture the user took out
+/// of the text goes, any other part stays as a plain file: before that was lost too
+pub(super) fn kept_or_file(mut a: Attachment, used: impl Fn(&str) -> bool) -> Option<Attachment> {
+    let Some(id) = a.inline_id.as_deref() else {
+        return Some(a);
+    };
+    if used(id) {
+        return Some(a);
+    }
+    if mail::attachments::image_type(&a.bytes).is_some() {
+        return None;
+    }
+    a.inline_id = None;
+    Some(a)
 }
 
 /// shown when a picture went without its effect

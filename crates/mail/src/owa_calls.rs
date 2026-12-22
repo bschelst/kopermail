@@ -134,14 +134,9 @@ pub(crate) async fn delete_for_good(api: &impl MailApi, id: &str) -> Result<()> 
 
 /// The files of the draft not on the server yet go up, they are kept in `r.uploaded`.
 async fn put_files(api: &impl MailApi, r: &mut DraftRef, d: &Draft) -> Result<()> {
-    let new: Vec<crate::compose::Attachment> = d
-        .attachments
-        .iter()
-        .filter(|a| {
-            !r.uploaded
-                .iter()
-                .any(|u| u.name == a.name && u.size == a.bytes.len() as u64)
-        })
+    // on content: two different files with the same name and size go both
+    let new: Vec<crate::compose::Attachment> = crate::compose::not_uploaded(&d.attachments, &r.uploaded)
+        .into_iter()
         .cloned()
         .collect();
     if !r.remove.is_empty() {
@@ -149,8 +144,9 @@ async fn put_files(api: &impl MailApi, r: &mut DraftRef, d: &Draft) -> Result<()
         tracing::info!("owa: {} removed file(s) stay on the server draft", r.remove.len());
         r.remove.clear();
     }
+    // links are in the text already here, see compose::owa_draft
     if !d.links.is_empty() {
-        tracing::info!("owa: {} link attachment(s) are not added on this route", d.links.len());
+        tracing::warn!("owa: {} link attachment(s) not in the text", d.links.len());
     }
     if new.is_empty() {
         return Ok(());
@@ -160,6 +156,7 @@ async fn put_files(api: &impl MailApi, r: &mut DraftRef, d: &Draft) -> Result<()
         id: String::new(),
         name: a.name.clone(),
         size: a.bytes.len() as u64,
+        hash: Some(a.content_key()),
     }));
     Ok(())
 }

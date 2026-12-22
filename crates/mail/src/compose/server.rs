@@ -20,6 +20,13 @@ pub async fn create(api: &impl MailApi, kind: &ComposeKind) -> Result<DraftRef> 
         .context("outlook made no draft")?;
     let id = id_of(&answer).context("the new draft has no id")?;
     let is_new = matches!(kind, ComposeKind::New);
+    // createforward put the files of the original on the draft itself: they are known
+    // as uploaded, so compose shows them and nothing goes up a second time
+    let uploaded = if matches!(kind, ComposeKind::Forward(_)) {
+        server_copies(api, &id).await
+    } else {
+        Vec::new()
+    };
     Ok(DraftRef {
         id,
         quoted_html: if is_new {
@@ -37,9 +44,37 @@ pub async fn create(api: &impl MailApi, kind: &ComposeKind) -> Result<DraftRef> 
                 .unwrap_or_default()
                 .to_owned()
         },
-        uploaded: Vec::new(),
+        uploaded,
         remove: Vec::new(),
     })
+}
+
+/// The files the server copied from the original onto a new forward draft. Not the
+/// pictures of the quote, those are no chip. A failed list is no failed forward, the
+/// server has them anyway
+async fn server_copies(api: &impl MailApi, draft_id: &str) -> Vec<UploadedAttachment> {
+    match crate::attachments::list(api, draft_id).await {
+        Ok(list) => {
+            tracing::info!("compose: the forward draft got {} file(s) of the original from the server", list.len());
+            copies_of(list)
+        }
+        Err(e) => {
+            tracing::warn!("compose: the files on the forward draft are not listed: {e:#}");
+            Vec::new()
+        }
+    }
+}
+
+pub(super) fn copies_of(list: Vec<crate::attachments::AttachmentInfo>) -> Vec<UploadedAttachment> {
+    list.into_iter()
+        .filter(|a| !a.inline)
+        .map(|a| UploadedAttachment {
+            id: a.id,
+            name: a.name,
+            size: a.size,
+            hash: None,
+        })
+        .collect()
 }
 
 /// Write the draft to the server: fields, removed and new attachments.
@@ -78,15 +113,10 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
         api.request(del).await?;
         r.uploaded.retain(|u| u.id != id);
     }
-    for a in &draft.attachments {
-        let done = r
-            .uploaded
-            .iter()
-            .any(|u| u.name == clean_file_name(&a.name) && u.size == a.bytes.len() as u64);
-        if !done {
-            let up = upload(api, &r.id, a, draft.html).await?;
-            r.uploaded.push(up);
-        }
+    // on content, not name and size: two different files of the same size both go
+    for a in not_uploaded(&draft.attachments, &r.uploaded) {
+        let up = upload(api, &r.id, a, draft.html).await?;
+        r.uploaded.push(up);
     }
     let mut not_taken = Vec::new();
     for l in &draft.links {
@@ -135,6 +165,7 @@ pub async fn save(
     )?;
     if api.personal() {
         let base = existing.clone().unwrap_or_default();
+        let draft = &owa_draft(draft);
         let f = owa_parts(draft, &base)?;
         return crate::owa_calls::save(api, kind, draft, &f.parts(), existing).await;
     }
@@ -246,6 +277,7 @@ pub async fn send(
         if !server_fills {
             can_send(kind, draft, &base)?;
         }
+        let draft = &owa_draft(draft);
         let f = owa_parts(draft, &base)?;
         return crate::owa_calls::send(api, kind, draft, &f.parts(), existing).await;
     }
@@ -445,6 +477,20 @@ fn owa_parts(d: &Draft, r: &DraftRef) -> Result<OwaFields> {
     })
 }
 
+/// The owa route takes no link attachments: the links go in the text in stead, before
+/// they were left off with only a line in the log
+pub(super) fn owa_draft(d: &Draft) -> std::borrow::Cow<'_, Draft> {
+    if d.links.is_empty() {
+        return std::borrow::Cow::Borrowed(d);
+    }
+    tracing::info!("owa: {} link(s) go in the text of the mail", d.links.len());
+    let links: Vec<&LinkAttachment> = d.links.iter().collect();
+    std::borrow::Cow::Owned(Draft {
+        links: Vec::new(),
+        ..with_link_list(d, &links)
+    })
+}
+
 /// The pictures go in the draft as inline files. They stay listed as uploaded, with
 /// their own byte size: a save matches on name and size, so they are not sent twice.
 pub(super) fn with_pictures(
@@ -462,6 +508,7 @@ pub(super) fn with_pictures(
                 size: pic.map_or(a.size, |p| p.bytes.len() as u64),
                 id: a.id,
                 name: a.name,
+                hash: None,
             }
         })
         .collect();
