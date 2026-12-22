@@ -179,6 +179,7 @@ pub(crate) fn parse_event(e: &Value, calendar_id: Option<&str>) -> Option<Event>
         calendar_id,
         preview: clean(&preview, MAX_PREVIEW),
         attendees: attendees(e),
+        new_times_off: field(e, "AllowNewTimeProposals").and_then(Value::as_bool) == Some(false),
     })
 }
 

@@ -303,6 +303,10 @@ pub struct Shell {
     pub eml_default: Option<bool>,
     /// mail id to its meeting and sender check, asked once per mail, see invite.rs
     pub invites: std::collections::HashMap<String, mail::extras::MailExtras>,
+    /// the open "Propose new time" of a invite, see propose.rs
+    pub(crate) propose: Option<crate::propose::ProposeForm>,
+    /// the mail whose "Accept proposal" is on its way, against a double click
+    pub(crate) proposal_moving: Option<String>,
     /// mails whose read receipt was answered (sent or not), see receipt.rs
     pub(crate) receipts_done: std::collections::HashSet<String>,
     /// mails being written as tabs in this window, see compose_tabs.rs

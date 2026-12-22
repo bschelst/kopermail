@@ -120,6 +120,8 @@ pub(crate) fn event_of(o: &Occurrence, key: &str, cal_id: &str) -> Event {
                 response: response_of(&a.partstat),
             })
             .collect(),
+        // caldav has no "allow new time proposals"
+        new_times_off: false,
     }
 }
 

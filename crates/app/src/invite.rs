@@ -10,7 +10,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{Context, Div, FontWeight, ParentElement as _, SharedString, Styled as _, div};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use mail::calendar::{Event, Response};
 
 use crate::state::Shell;
@@ -23,11 +23,16 @@ const MAX_CACHED: usize = 300;
 const TRY_AGAIN: [u64; 2] = [3, 12];
 
 fn when_text(e: &Event) -> String {
+    span_text(e.start, e.end, e.all_day)
+}
+
+/// "Wednesday 23 December 2026 11:30-12:00" in local time, also for a proposed time.
+pub(crate) fn span_text(start: i64, end: i64, all_day: bool) -> String {
     let at = |t: i64| chrono::DateTime::from_timestamp(t, 0).map(|t| t.with_timezone(&Local));
-    let (Some(s), Some(end)) = (at(e.start), at(e.end)) else {
+    let (Some(s), Some(end)) = (at(start), at(end)) else {
         return String::new();
     };
-    if e.all_day {
+    if all_day {
         return format!("{} (all day)", s.format("%A %-d %B %Y"));
     }
     if s.date_naive() == end.date_naive() {
@@ -58,6 +63,7 @@ fn answer_text(r: Response) -> Option<&'static str> {
 impl Shell {
     /// Look up the meeting of the open mail, quietly: an ordinary mail is no error.
     pub(crate) fn load_invite(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.propose_forget(Some(id));
         if self.demo || self.invites.get(id).is_some_and(|x| !x.ask_again) {
             return;
         }
@@ -197,7 +203,14 @@ impl Shell {
             );
         }
         let tone = if gone { p.danger } else { p.accent };
-        let buttons = self.invite_buttons(mail, e, p, cx);
+        let mut buttons = self.invite_buttons(mail, e, p, cx);
+        // organizer: a answer that proposes a other time
+        if let Some(pr) = self.invites.get(mail).and_then(|x| x.proposal).filter(|_| e.is_organizer && !gone) {
+            info = info.child(self.proposal_row(mail, e, pr, p, cx));
+        }
+        if let Some(panel) = self.propose_panel(mail, p, cx) {
+            buttons = h_flex().w_full().child(v_flex().w_full().child(buttons).child(panel));
+        }
         Some(
             h_flex()
                 .items_stretch()
@@ -275,6 +288,25 @@ impl Shell {
                         ),
                 );
             }
+            // like outlook: only when the organizer allows other times, and not for a
+            // meeting that is over, all day or the whole series
+            let m = mail.to_owned();
+            let off = e.new_times_off;
+            let can = e.can_propose(chrono::Utc::now().timestamp());
+            buttons = buttons.when(can, |b| b.child(
+                Button::new("inv-propose")
+                    .outline()
+                    .icon(IconName::Clock)
+                    .label("Propose new time")
+                    .small()
+                    .disabled(off)
+                    .tooltip(if off {
+                        "The organizer does not allow new time proposals"
+                    } else {
+                        "Answer tentative or decline and propose another time"
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| this.propose_open(&m, window, cx))),
+            ));
         }
         if let Some(url) = e.online_meeting_url.clone().filter(|_| !e.is_cancelled) {
             buttons = buttons.child(

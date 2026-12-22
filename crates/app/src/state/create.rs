@@ -235,6 +235,8 @@ impl Shell {
             eml_waits: None,
             eml_default: None,
             invites: Default::default(),
+            propose: None,
+            proposal_moving: None,
             receipts_done: Default::default(),
             compose_tabs: Vec::new(),
             compose_active: None,
