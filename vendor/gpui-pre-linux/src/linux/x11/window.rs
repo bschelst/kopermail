@@ -1091,7 +1091,8 @@ impl X11WindowStatePtr {
         )?;
 
         if reply.value_len != 0 {
-            if let Ok(bytes) = reply.value[0..4].try_into() {
+            // kopermail: less then 4 bytes from the wm was a slice panic
+            if let Some(bytes) = reply.value.get(0..4).and_then(|v| <[u8; 4]>::try_from(v).ok()) {
                 let atom = u32::from_ne_bytes(bytes);
                 let edge_constraints = EdgeConstraints::from_atom(atom);
                 state.edge_constraints.replace(edge_constraints);

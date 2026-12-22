@@ -607,7 +607,8 @@ impl Inner {
                     .value32()
                     .and_then(|mut vals| vals.next())
                     .unwrap_or(0);
-                incr_data.reserve(min_data_len as usize);
+                // kopermail: the size comes from a other app, dont reserve more then 64 MiB on its word
+                incr_data.reserve((min_data_len as usize).min(64 << 20));
             }
             Ok(ReadSelNotifyResult::IncrStarted)
         } else {
