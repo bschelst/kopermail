@@ -112,23 +112,69 @@ pub(super) async fn login_step(page: &PageCtx, hint: Option<&str>) -> &'static s
     }
 }
 
-/// Minimize the browser window, used when it has to stay for the session.
+/// how often the minimize is asked before it gives up
+const MINIMIZE_TRIES: u32 = 3;
+
+/// Minimize the browser window, used when it has to stay for the session. The answer
+/// was thrown away before and the window stayed on the screen without a word in the log,
+/// now it checks the state after and asks again
 pub(super) async fn minimize(page: &PageCtx) {
-    let window = page
+    let id = match page
         .cdp
         .call("Browser.getWindowForTarget", json!({}), Some(&page.session))
-        .await;
-    if let Ok(w) = window
-        && let Some(id) = w["windowId"].as_i64()
+        .await
     {
-        let _ = page
-            .cdp
-            .call(
-                "Browser.setWindowBounds",
-                json!({ "windowId": id, "bounds": { "windowState": "minimized" } }),
-                None,
-            )
-            .await;
+        Ok(w) => match w["windowId"].as_i64() {
+            Some(id) => id,
+            None => {
+                tracing::warn!("minimize: browser gave no window id");
+                return;
+            }
+        },
+        Err(e) => {
+            tracing::warn!("minimize: no window for the page: {e:#}");
+            return;
+        }
+    };
+    let mut state = String::new();
+    for _ in 0..MINIMIZE_TRIES {
+        // a maximized or fullscreen window does not always go to minimized direct
+        if state == "maximized" || state == "fullscreen" {
+            set_window_state(page, id, "normal").await;
+        }
+        set_window_state(page, id, "minimized").await;
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        state = window_state(page, id).await;
+        if state == "minimized" {
+            tracing::info!("minimize: sign-in window is minimized");
+            return;
+        }
+    }
+    tracing::warn!("minimize: sign-in window did not go away, state is {state:?}");
+}
+
+async fn set_window_state(page: &PageCtx, id: i64, state: &str) {
+    if let Err(e) = page
+        .cdp
+        .call(
+            "Browser.setWindowBounds",
+            json!({ "windowId": id, "bounds": { "windowState": state } }),
+            None,
+        )
+        .await
+    {
+        tracing::warn!("minimize: setting the window {state} failed: {e:#}");
+    }
+}
+
+/// what the browser says the window is now, empty when it does not answer
+async fn window_state(page: &PageCtx, id: i64) -> String {
+    match page.cdp.call("Browser.getWindowBounds", json!({ "windowId": id }), None).await {
+        Ok(b) => b["bounds"]["windowState"].as_str().unwrap_or_default().to_owned(),
+        Err(e) => {
+            tracing::warn!("minimize: no window state: {e:#}");
+            String::new()
+        }
     }
 }
 
