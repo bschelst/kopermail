@@ -88,13 +88,23 @@ pub const MAX_PIECE_CHARS: u64 = 4 * 1024 * 1024;
 /// how long the page keeps a attachment after the last slice was asked
 const PIECE_KEEP_MS: u64 = 120_000;
 
+/// Parts the browser or the server could read as a other place: dots, backslash,
+/// `;` and `#`, also as %-escape. A `%` itself stays allowed, ids come %-encoded
+/// (encode_segment) and a id with a `/` in it has `%2F`, the browser keeps that as is
+fn sneaky_path(path: &str) -> bool {
+    let low = path.to_ascii_lowercase();
+    ["..", "\\", ";", "#", "%2e", "%5c"].iter().any(|s| low.contains(s))
+}
+
 /// A piece goes only for a plain GET of one attachment of a mail on the page host
 fn valid_piece(req: &FetchRequest, p: &Piece) -> bool {
     let path = req.path.split('?').next().unwrap_or_default();
-    let attachment = path
-        .rsplit_once("/attachments/")
-        .is_some_and(|(head, id)| head.contains("/messages/") && !id.is_empty() && !id.contains('/'));
+    let one_segment = |s: &str| !s.is_empty() && !s.contains('/');
+    let attachment = path.rsplit_once("/attachments/").is_some_and(|(head, id)| {
+        one_segment(id) && head.rsplit_once("/messages/").is_some_and(|(_, m)| one_segment(m))
+    });
     req.method == Method::Get
+        && !sneaky_path(&req.path)
         && req.body.is_none()
         && !req.binary
         && !req.text_body
@@ -638,6 +648,9 @@ fn script(req: &FetchRequest, bearer: &str, host: &str, loki: Option<&str>) -> S
       // only, and not more then 2 at once, a big one takes a lot of memory
       const box = (window.__koPieces ??= new Map());
       let e = box.get(url);
+      // a later slice of a file the page let go: say so, Rust starts over once in
+      // stead of fetching the whole file again for every slice
+      if (e === undefined && a.piece.offset > 0) return {{ status: 200, body: JSON.stringify({{ PieceGone: true }}) }};
       if (e === undefined || a.piece.offset === 0) {{
         const r = await fetch(target, opts);
         if (!r.ok) return {{ status: r.status, body: (await r.text()).slice(0, a.max) }};
@@ -906,9 +919,29 @@ mod tests {
             "/api/beta/me/messages/m1/attachments/a1/$value",
             "/api/beta/me/events/e1/attachments/a1",
             "/owa/service.svc?action=GetItem&app=Mail",
+            "/api/beta/me/messages/m1/x/attachments/a1",
+            "/api/beta/me/messages//attachments/a1",
+            "/api/beta/me/messages/m1/attachments/..",
+            "/api/beta/me/messages/../attachments/a1",
+            "/api/beta/me/messages/m1/attachments/%2e%2e",
+            "/api/beta/me/messages/m1/attachments/%2E.",
+            "/api/beta/me/messages/m1/attachments/a1%5c..",
+            "/api/beta/me/messages/m1\\..\\x/attachments/a1",
+            "/api/beta/me/messages/m1/attachments/a1;x",
+            "/api/beta/me/messages/m1/attachments/a1#x",
         ] {
             assert!(!valid_piece(&req(bad), &p), "{bad}");
         }
+        // real ids: base64 with = - _ and %-encoded / + =, in a folder too
+        for good in [
+            "/api/beta/me/messages/AAMkAGI2-x_y=/attachments/AAMkAGI2-AQ_z=",
+            "/api/beta/me/messages/AAMk%2Fx%2By%3D/attachments/AAMk%2Fa%2Bb%3D",
+            "/api/beta/me/mailfolders/inbox/messages/m1/attachments/a1",
+        ] {
+            assert!(valid_piece(&req(good), &p), "{good}");
+        }
+        let s = script(&ok, "t", "outlook.office.com", None);
+        assert!(s.contains("PieceGone"));
         let post = FetchRequest { method: Method::Post, ..ok.clone() };
         assert!(!valid_piece(&post, &p));
         for q in [
