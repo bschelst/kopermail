@@ -21,6 +21,7 @@ use serde_json::json;
 const ALLOWED: &[&str] = &[
     "Browser.close",
     "Browser.getVersion",
+    "Browser.getWindowBounds",
     "Browser.getWindowForTarget",
     "Browser.setDownloadBehavior",
     "Browser.setWindowBounds",
