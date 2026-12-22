@@ -140,6 +140,7 @@ async fn upload_large(
             }),
             text_body: false,
             image: None,
+            piece: None,
         };
         api.request(req)
             .await

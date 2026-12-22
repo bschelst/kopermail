@@ -55,6 +55,7 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
         chunk: None,
         text_body: false,
         image: None,
+        piece: None,
     };
     api.request(patch).await?;
     for id in std::mem::take(&mut r.remove) {
@@ -72,6 +73,7 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
             chunk: None,
             text_body: false,
             image: None,
+            piece: None,
         };
         api.request(del).await?;
         r.uploaded.retain(|u| u.id != id);
@@ -112,6 +114,7 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
             chunk: None,
             text_body: false,
             image: None,
+            piece: None,
         };
         api.request(patch).await?;
     }
@@ -334,6 +337,7 @@ pub(super) fn post(path: String, body: Value) -> FetchRequest {
         chunk: None,
         text_body: false,
         image: None,
+        piece: None,
     }
 }
 

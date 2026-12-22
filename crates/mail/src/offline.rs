@@ -14,7 +14,7 @@ use base64::Engine as _;
 use store::Store;
 
 use crate::api::MailApi;
-use crate::attachments::{self, AttachmentInfo, MAX_DOWNLOAD_BYTES};
+use crate::attachments::{self, AttachmentInfo};
 use crate::parse::parse_messages;
 use crate::sync::{list_json, messages_path};
 
@@ -72,13 +72,13 @@ impl OfflineProgress {
 }
 
 /// A file attachment that is kept: a real file (no link, no attached item) not over
-/// the cap. The api hands no more than MAX_DOWNLOAD_BYTES, so that is a cap too.
+/// the cap. A big one comes only when asked (save, open), not in the background fill
 pub fn wants_file(info: &AttachmentInfo, cap: u64) -> bool {
     !info.inline
         && info.content_id.is_none()
         && info.link.is_none()
         && !info.is_item
-        && info.size <= cap.min(MAX_DOWNLOAD_BYTES)
+        && info.size <= cap.min(attachments::ONE_GO_BYTES)
 }
 
 /// A picture of the text: it has a cid and could be a picture.
@@ -87,7 +87,7 @@ pub fn wants_inline(info: &AttachmentInfo) -> bool {
     info.content_id.is_some()
         && info.link.is_none()
         && !info.is_item
-        && info.size <= MAX_DOWNLOAD_BYTES
+        && info.size <= attachments::ONE_GO_BYTES
         && (t.starts_with("image/") || t.is_empty() || t.starts_with("application/octet-stream"))
 }
 
@@ -333,7 +333,7 @@ mod tests {
         assert!(wants_file(&info(2 * mb), 10 * mb));
         assert!(!wants_file(&info(11 * mb), 10 * mb));
         // the api hands no more than this, a bigger cap does not change that
-        assert!(!wants_file(&info(MAX_DOWNLOAD_BYTES + 1), 100 * mb));
+        assert!(!wants_file(&info(attachments::ONE_GO_BYTES + 1), 100 * mb));
         assert!(!wants_file(&info(10), 0));
     }
 

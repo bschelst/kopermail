@@ -343,9 +343,14 @@ fn texture(b: docpreview::Bitmap) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(img)])))
 }
 
+/// a bigger file is only saved or opened, the preview worker would choke on it
+const MAX_PREVIEW_BYTES: u64 = 50 * 1024 * 1024;
+
 /// Can this attachment get a preview here.
 pub(crate) fn can_preview(a: &AttachmentInfo) -> bool {
-    crate::att_actions::has_bytes(a) && docpreview::kind_of(&a.name, &a.content_type).is_some()
+    crate::att_actions::has_bytes(a)
+        && a.size <= MAX_PREVIEW_BYTES
+        && docpreview::kind_of(&a.name, &a.content_type).is_some()
 }
 
 impl DocViewer {

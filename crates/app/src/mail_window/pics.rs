@@ -186,7 +186,7 @@ impl MailWindow {
             on_preview: Rc::new(move |a, window, cx| {
                 let account = account.clone();
                 let (mid, list) = (m2.clone(), l2.clone());
-                if crate::att_actions::has_bytes(&a) && crate::picviewer::is_picture_name(&a.name) {
+                if crate::att_actions::viewer_picture(&a) {
                     let (row, ix) = crate::att_actions::picture_row(&mid, &list, &a.id);
                     let _ = me.update(cx, |w, cx| w.open_viewer(row, ix, window, cx));
                 } else if crate::docviewer::can_preview(&a) {
