@@ -201,7 +201,7 @@ impl Shell {
             .when(!linked, |d| d.child(row("Password", &f.password, false)))
             .child(self.dav_refresh_pick(f, p, cx))
             .child(
-                h_flex().child(
+                h_flex().justify_end().child(
                     Button::new("dav-find")
                         .icon(IconName::Search)
                         .label(if f.busy { "Looking..." } else { "Find calendars and address books" })
