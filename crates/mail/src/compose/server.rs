@@ -142,16 +142,42 @@ pub async fn save(
     } else {
         kind
     };
+    let had_draft = existing.is_some();
     let mut r = match existing {
         Some(r) => r,
-        None => match create(api, make).await {
-            Ok(r) => r,
-            Err(e) if original_gone(make, &e) => as_new_mail(api, make, draft, e).await?,
-            Err(e) => return Err(e),
-        },
+        None => make_draft(api, make, draft).await?,
     };
-    update(api, &mut r, draft).await?;
+    if let Err(e) = update(api, &mut r, draft).await {
+        // the server draft of a earlier save can be gone (deleted, moved, or the outbox
+        // kept a old id), then a new one is made in stead of failing for ever
+        if !had_draft || crate::api::http_status(&e) != Some(404) || !draft_gone(api, &r.id).await {
+            return Err(e);
+        }
+        tracing::warn!("compose: the saved draft is not on the server any more ({e:#}), a new one is made");
+        check_attachments(&draft.attachments, &[])?;
+        r = make_draft(api, make, draft).await?;
+        update(api, &mut r, draft).await?;
+    }
     Ok(r)
+}
+
+/// Make the server draft, a reply to a original that is gone goes as new mail.
+async fn make_draft(api: &impl MailApi, make: &ComposeKind, draft: &Draft) -> Result<DraftRef> {
+    match create(api, make).await {
+        Ok(r) => Ok(r),
+        Err(e) if original_gone(make, &e) => as_new_mail(api, make, draft, e).await,
+        Err(e) => Err(e),
+    }
+}
+
+/// True only when the server says the draft itself is not found, a 404 of one
+/// attachment or a other failure is no reason to make a second draft.
+async fn draft_gone(api: &impl MailApi, id: &str) -> bool {
+    let probe = FetchRequest::get(format!("{}?$select=Id", message_path(id)));
+    match api.request(probe).await {
+        Ok(_) => false,
+        Err(e) => crate::api::http_status(&e) == Some(404),
+    }
 }
 
 /// The original of a reply or forward is not there any more: moved (exchange gives it a

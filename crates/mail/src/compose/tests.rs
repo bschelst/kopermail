@@ -474,3 +474,53 @@ fn a_forward_of_a_mail_that_is_gone_is_not_sent_without_its_files() {
     assert!(format!("{e:#}").contains("moved or deleted"), "{e:#}");
     assert_eq!(api.paths().len(), 1);
 }
+
+#[test]
+fn a_saved_draft_that_is_gone_is_made_again_and_sent() {
+    // the outbox kept the id of a draft that is not on the server any more
+    let api = crate::testkit::Routes::new(vec![
+        ("/api/beta/me/messages/old", Err(404)),
+        ("/api/beta/me/messages/m1/createreplyall", Err(404)),
+        ("/api/beta/me/messages", Ok(json!({"Id": "n1"}))),
+    ]);
+    let d = Draft {
+        subject: "RE: Case".into(),
+        exact_recipients: true,
+        ..draft()
+    };
+    let old = DraftRef {
+        id: "old".into(),
+        ..DraftRef::default()
+    };
+    block_on(send(&api, &ComposeKind::ReplyAll("m1".into()), &d, Some(old))).unwrap();
+    assert_eq!(
+        api.paths(),
+        [
+            "/api/beta/me/messages/old",
+            "/api/beta/me/messages/old?$select=Id",
+            "/api/beta/me/messages/m1/createreplyall",
+            "/api/beta/me/messages",
+            "/api/beta/me/messages/n1",
+            "/api/beta/me/messages/n1/send",
+        ]
+    );
+}
+
+#[test]
+fn a_saved_draft_that_is_still_there_is_not_made_twice() {
+    // the patch broke with a 404 but the draft answers: no second draft
+    let api = crate::testkit::Routes::new(vec![
+        ("/api/beta/me/messages/old?", Ok(json!({"Id": "old"}))),
+        ("/api/beta/me/messages/old", Err(404)),
+    ]);
+    let old = DraftRef {
+        id: "old".into(),
+        ..DraftRef::default()
+    };
+    let d = Draft {
+        exact_recipients: true,
+        ..draft()
+    };
+    assert!(block_on(send(&api, &ComposeKind::Reply("m1".into()), &d, Some(old))).is_err());
+    assert_eq!(api.paths().len(), 2);
+}
