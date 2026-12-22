@@ -75,9 +75,7 @@ pub fn set_enabled(on: bool, langs: Vec<String>, own: Vec<String>) {
 
 /// The folder of the app for dictionaries, where downloads go.
 pub fn own_dir() -> Option<PathBuf> {
-    settings::project_dirs()
-        .ok()
-        .map(|p| p.data_dir().join("dictionaries"))
+    settings::data_dir().ok().map(|p| p.join("dictionaries"))
 }
 
 /// A language has a dictionary somewhere (own folder or the system).
@@ -142,8 +140,8 @@ fn dirs() -> Vec<PathBuf> {
     let mut out = Vec::new();
     // own folder of the app, on every system (windows has no system dictionaries,
     // there the .dic/.aff files go in here)
-    if let Ok(p) = settings::project_dirs() {
-        out.push(p.data_dir().join("dictionaries"));
+    if let Ok(p) = settings::data_dir() {
+        out.push(p.join("dictionaries"));
     }
     if cfg!(target_os = "linux") {
         out.extend([
