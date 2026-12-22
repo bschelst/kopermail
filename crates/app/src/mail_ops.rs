@@ -300,7 +300,9 @@ impl Shell {
         let folder = self.server_scope_folder();
         self.server_or(
             "Search",
-            move |h| async move { mail::folders::search(&h, &text, 100, folder.as_deref()).await },
+            move |h| async move {
+                crate::search_run::server_search(&h, &text, folder.as_deref()).await
+            },
             move |shell, hits: Vec<outlook_core::MessageSummary>, cx| {
                 // the box was cleared (or changed) while the server looked: the answer
                 // is for a search that is over, it put the results back after the x

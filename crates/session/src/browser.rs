@@ -17,6 +17,7 @@ use events::pump_events;
 use start::{attach_extra, enable_network, end_leftovers, plain_user_agent, start_attached};
 pub(crate) use start::deny_downloads;
 use fetching::{spawn_fetch, spawn_here};
+pub use fetching::is_hang;
 
 use std::path::PathBuf;
 use std::sync::Arc;

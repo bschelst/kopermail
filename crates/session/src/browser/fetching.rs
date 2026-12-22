@@ -8,7 +8,7 @@ use super::*;
 
 /// The page did not answer at all: even its own abort in the fetch did not come.
 /// Only the devtools timeout of Runtime.evaluate, not a server text with "timed out".
-pub(super) fn is_hang(e: &anyhow::Error) -> bool {
+pub fn is_hang(e: &anyhow::Error) -> bool {
     e.chain()
         .any(|c| c.to_string() == "Runtime.evaluate timed out")
 }

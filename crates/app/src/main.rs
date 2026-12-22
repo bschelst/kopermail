@@ -124,6 +124,7 @@ mod search_ai;
 mod search_folders;
 mod search_ops;
 mod search_run;
+mod session_lost;
 mod row_owner;
 mod twins;
 mod mailbox_ui;
