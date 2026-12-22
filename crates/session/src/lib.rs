@@ -27,7 +27,7 @@ pub use backoff::Backoff;
 pub use stale::end_browsers_on;
 pub use render_profile::sweep_stale as sweep_render_profiles;
 pub use browser::{
-    CommandReceiver, Responder, SessionConfig, SessionEvent, SessionHandle, handle, run,
+    CommandReceiver, Responder, SessionConfig, SessionEvent, SessionHandle, handle, is_hang, run,
     sign_in_timed_out,
 };
 pub use egress::PictureProxy;

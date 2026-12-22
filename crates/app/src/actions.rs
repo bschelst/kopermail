@@ -285,7 +285,7 @@ impl Shell {
                         let t = std::time::Instant::now();
                         let h = h.click();
                         let mut body = mail::fetch_body(&h, &mid).await;
-                        if body.as_ref().is_err_and(crate::todo::session_reloading) {
+                        if body.as_ref().is_err_and(crate::session_lost::session_reloading) {
                             // the parked tab woke up (or outlook loaded again) right on the
                             // click, the call got lost in the navigate: once more when it is back
                             tracing::info!("mail text lost in a page load, trying again");

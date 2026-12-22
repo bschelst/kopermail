@@ -27,15 +27,6 @@ const MAX_LISTS_LOADED: usize = 40;
 /// how long after a lost call the second try comes: outlook loads again in that time
 const TODO_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(4);
 
-/// The call got lost because the session loaded outlook again (token over), not
-/// because to do refused: worth one more try.
-pub(crate) fn session_reloading(e: &anyhow::Error) -> bool {
-    let text = format!("{e:#}");
-    ["navigated or closed", "did not finish loading", "the token is over"]
-        .iter()
-        .any(|m| text.contains(m))
-}
-
 /// What the page says when to do did not load: plain words for the session troubles
 /// (no graph token, outlook still loading), else the error itself, cut short.
 pub(crate) fn todo_error_text(raw: &str) -> String {
@@ -387,7 +378,7 @@ impl Shell {
                     }
                     // the token was over and outlook loads again in the session: the
                     // call got lost in that reload, so once more when it is back
-                    Ok(Err(e)) if !again && session_reloading(&e) => {
+                    Ok(Err(e)) if !again && crate::session_lost::session_reloading(&e) => {
                         tracing::info!("to do: the session loads again, trying once more: {e:#}");
                         s.todo.loading = true;
                         s.retry_todo(acct, cx);
@@ -686,15 +677,6 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn only_a_lost_call_in_a_reload_gets_a_second_try() {
-        let lost = anyhow::anyhow!("Runtime.evaluate failed: devtools: Inspected target navigated or closed");
-        assert!(super::session_reloading(&lost));
-        let loading = anyhow::anyhow!("outlook did not finish loading in the session, no token for /x");
-        assert!(super::session_reloading(&loading));
-        assert!(!super::session_reloading(&anyhow::anyhow!("http 403 forbidden")));
-    }
-
     #[test]
     fn todo_error_text_says_session_troubles_plain() {
         let raw = "no graph token in this session, outlook did not finish loading the parts that use graph";

@@ -21,6 +21,36 @@ use crate::state::Shell;
 
 /// quiet time after the last key before the cache is searched
 const DEBOUNCE: Duration = Duration::from_millis(180);
+/// how long after a search lost in a page load the second try comes, the same wait as
+/// the to do list (a page load takes some seconds)
+const SEARCH_RETRY_AFTER: Duration = Duration::from_secs(4);
+
+/// The server search. When the session loaded outlook again during the call (token
+/// over, a parked tab that woke up) the call is lost, not refused: once more then.
+pub(crate) async fn server_search(
+    h: &session::SessionHandle,
+    text: &str,
+    folder: Option<&str>,
+) -> anyhow::Result<Vec<MessageSummary>> {
+    retry_once(SEARCH_RETRY_AFTER, || mail::folders::search(h, text, 100, folder)).await
+}
+
+/// Runs `call`, and one time more after `wait` when the first one was lost in a page
+/// load. A real refusal (403, bad query) is not tried again.
+async fn retry_once<T, F, Fut>(wait: Duration, mut call: F) -> anyhow::Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<T>>,
+{
+    match call().await {
+        Err(e) if crate::session_lost::search_lost(&e) => {
+            tracing::info!("search lost in a page load, trying again: {e:#}");
+            tokio::time::sleep(wait).await;
+            call().await
+        }
+        r => r,
+    }
+}
 
 /// Numbers the searches; only the newest one may show its result.
 #[derive(Debug, Default)]
@@ -191,7 +221,7 @@ impl Shell {
             self.server_via_or(
                 handle,
                 "Search in an other mailbox",
-                move |h| async move { mail::folders::search(&h, &text, 100, None).await },
+                move |h| async move { server_search(&h, &text, None).await },
                 move |shell, hits: Vec<MessageSummary>, cx| {
                     // a earlier Enter, the box changed or an other account was opened
                     if shell.server_gen != ticket
@@ -440,8 +470,79 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::{
-        MessageSummary, SearchScope, SearchTicket, effective_scope, merge_hits, real_id, row_of,
+        MessageSummary, SearchScope, SearchTicket, effective_scope, merge_hits, real_id, retry_once,
+        row_of,
     };
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    fn run<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap()
+            .block_on(f)
+    }
+
+    /// counts the calls, the answers come in order
+    fn calls(answers: Vec<Result<u32, &'static str>>) -> (anyhow::Result<u32>, usize) {
+        let n = Cell::new(0);
+        let r = run(retry_once(Duration::ZERO, || {
+            let i = n.get();
+            n.set(i + 1);
+            let a = answers[i.min(answers.len() - 1)];
+            async move { a.map_err(|e| anyhow::anyhow!("{e}")) }
+        }));
+        (r, n.get())
+    }
+
+    #[test]
+    fn a_search_lost_in_a_page_load_goes_once_more() {
+        let lost = "Runtime.evaluate failed: devtools: Inspected target navigated or closed";
+        let (r, n) = calls(vec![Err(lost), Ok(7)]);
+        assert_eq!((r.unwrap(), n), (7, 2));
+        // twice lost: one retry, then the error
+        let (r, n) = calls(vec![Err(lost), Err(lost)]);
+        assert!(r.is_err() && n == 2);
+        // refused is refused, no second try
+        let (r, n) = calls(vec![Err("search gave http 403: {}"), Ok(1)]);
+        assert!(r.is_err() && n == 1);
+        let (r, n) = calls(vec![Ok(3)]);
+        assert_eq!((r.unwrap(), n), (3, 1));
+    }
+
+    /// like `calls`, but the error is the hung page with a context on top, as the
+    /// session gives it back after it reloaded the page
+    fn hung_then(second: Result<u32, &'static str>) -> (anyhow::Result<u32>, usize) {
+        let n = Cell::new(0);
+        let r = run(retry_once(Duration::ZERO, || {
+            let i = n.get();
+            n.set(i + 1);
+            async move {
+                if i == 0 {
+                    Err(anyhow::anyhow!("Runtime.evaluate timed out").context("mail text"))
+                } else {
+                    second.map_err(|e| anyhow::anyhow!("{e}"))
+                }
+            }
+        }));
+        (r, n.get())
+    }
+
+    #[test]
+    fn a_hung_search_goes_once_more() {
+        let (r, n) = hung_then(Ok(5));
+        assert_eq!((r.unwrap(), n), (5, 2));
+        // hung again: still only the one retry
+        let (r, n) = hung_then(Err("Runtime.evaluate timed out"));
+        assert!(r.is_err() && n == 2);
+    }
+
+    #[test]
+    fn a_server_text_with_timed_out_is_not_tried_again() {
+        let (r, n) = calls(vec![Err("search gave http 504: the request timed out"), Ok(1)]);
+        assert!(r.is_err() && n == 1);
+    }
 
     #[test]
     fn all_inboxes_searches_every_account_it_shows() {
