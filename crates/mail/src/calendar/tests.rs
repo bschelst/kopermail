@@ -299,8 +299,26 @@ fn retry_on_400() {
             .is_empty()
     );
     let paths = api.paths();
+    // with the proposals field, without it, then without OnlineMeeting too
+    assert_eq!(paths.len(), 3);
+    assert!(paths[0].contains("AllowNewTimeProposals"));
+    assert!(!paths[1].contains("AllowNewTimeProposals") && paths[1].contains("OnlineMeeting,"));
+    assert!(!paths[2].contains("OnlineMeeting,"));
+    // the refusal is kept, the next load asks the small set right away
+    assert!(block_on(calendar_view(&api, 0, 100, None)).is_ok());
+    assert_eq!(api.paths().len(), 4);
+}
+
+#[test]
+fn only_the_proposals_field_refused_keeps_the_meeting_link() {
+    let api = Routes::new(vec![
+        ("/api/beta/me/calendarview?startDateTime=1970-01-01T00:00:00Z&endDateTime=1970-01-01T00:01:40Z&$top=500&$orderby=Start/DateTime&$select=Subject,Start,End,IsAllDay,Location,Organizer,IsOrganizer,ResponseStatus,ShowAs,IsCancelled,Type,OnlineMeetingUrl,OnlineMeeting,Categories,BodyPreview,Attendees,SeriesMasterId,ResponseRequested,AllowNewTimeProposals", Err(400)),
+        ("/api/beta/me/calendarview?", Ok(json!({"value": []}))),
+    ]);
+    assert!(block_on(calendar_view(&api, 0, 100, None)).is_ok());
+    let paths = api.paths();
     assert_eq!(paths.len(), 2);
-    assert!(!paths[1].contains("OnlineMeeting,"));
+    assert!(paths[1].contains("OnlineMeeting,"));
 }
 
 #[test]
@@ -418,4 +436,133 @@ fn calendars_default_first() {
     assert_eq!(cals[0].id, "a");
     assert!(cals[0].can_edit && cals[0].is_default);
     assert_eq!(cals[1].color, "LightGreen");
+}
+
+#[test]
+fn a_new_time_goes_with_tentative_to_the_organizer() {
+    let api = Routes::new(vec![("/api/beta/me/events/", Ok(Value::Null))]);
+    // 2026-12-23 11:00 - 11:30 utc
+    let (start, end) = (1_798_023_600, 1_798_025_400);
+    block_on(propose_new_time(&api, "e1", Response::TentativelyAccepted, start, end, "later?")).unwrap();
+    let calls = api.calls.lock().unwrap();
+    assert_eq!(calls[0].path, "/api/beta/me/events/e1/tentativelyaccept");
+    let b = calls[0].body.as_ref().unwrap();
+    assert_eq!(b["SendResponse"], true);
+    assert_eq!(b["Comment"], "later?");
+    assert_eq!(b["ProposedNewTime"]["Start"]["DateTime"], "2026-12-23T11:00:00");
+    assert_eq!(b["ProposedNewTime"]["End"]["DateTime"], "2026-12-23T11:30:00");
+    assert_eq!(b["ProposedNewTime"]["End"]["TimeZone"], "UTC");
+}
+
+#[test]
+fn a_new_time_needs_a_real_slot_and_tentative_or_decline() {
+    let api = Routes::new(vec![("/api/beta/me/events/", Ok(Value::Null))]);
+    let t = 1_798_023_600;
+    assert!(block_on(propose_new_time(&api, "e1", Response::Accepted, t, t + 60, "")).is_err());
+    assert!(block_on(propose_new_time(&api, "e1", Response::Declined, t, t, "")).is_err());
+    assert!(block_on(propose_new_time(&api, "e1", Response::Declined, t, t + 30 * 86400, "")).is_err());
+    assert!(api.calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_decline_with_a_new_time_goes_to_decline() {
+    let api = Routes::new(vec![("/api/beta/me/events/", Ok(Value::Null))]);
+    let t = 1_798_023_600;
+    block_on(propose_new_time(&api, "e1", Response::Declined, t, t + 1800, "")).unwrap();
+    assert_eq!(api.paths(), ["/api/beta/me/events/e1/decline"]);
+}
+
+#[test]
+fn a_server_error_is_not_called_a_refusal() {
+    let api = Routes::new(vec![("/api/beta/me/events/", Err(503))]);
+    let t = 1_798_023_600;
+    let e = block_on(propose_new_time(&api, "e1", Response::Declined, t, t + 1800, "")).unwrap_err();
+    assert!(!format!("{e:#}").contains("does not take new times"), "{e:#}");
+}
+
+/// A server that answers every request with this status and body.
+struct Refuses(u16, &'static str);
+
+impl MailApi for Refuses {
+    async fn get_json(&self, path: &str) -> Result<Value> {
+        bail!("{path} gave http {}: {}", self.0, self.1)
+    }
+
+    async fn request(&self, req: session::FetchRequest) -> Result<Option<Value>> {
+        bail!("{} gave http {}: {}", req.path, self.0, self.1)
+    }
+}
+
+#[test]
+fn a_refused_new_time_says_why() {
+    let t = 1_798_023_600;
+    let propose = |api: &Refuses| {
+        let e = block_on(propose_new_time(api, "e1", Response::Declined, t, t + 1800, "")).unwrap_err();
+        format!("{e:#}").contains("does not take new times")
+    };
+    let off = r#"{"error":{"code":"ErrorInvalidRequest","message":"The meeting organizer doesn't allow new time proposals for this meeting."}}"#;
+    assert!(propose(&Refuses(400, off)));
+    let coded = r#"{"error":{"code":"ErrorProposeNewTimeNotAllowed","message":"x"}}"#;
+    assert!(propose(&Refuses(400, coded)));
+    // a other 400 is no refusal of the organizer
+    assert!(!propose(&Refuses(400, "{}")));
+    let bad = r#"{"error":{"code":"ErrorInvalidRequest","message":"The end date occurs before the start date."}}"#;
+    assert!(!propose(&Refuses(400, bad)));
+    // the right words but a server fault
+    assert!(!propose(&Refuses(500, off)));
+}
+
+#[test]
+fn every_set_refused_lowers_nothing() {
+    let api = Routes::new(vec![("/api/beta/me/calendarview?", Err(400))]);
+    assert!(block_on(calendar_view(&api, 0, 100, None)).is_err());
+    assert!(block_on(calendar_view(&api, 0, 100, None)).is_err());
+    let paths = api.paths();
+    // the 400 had a other cause, the next load starts with all fields again
+    assert_eq!(paths.len(), 6);
+    assert!(paths[3].contains("AllowNewTimeProposals"));
+}
+
+#[test]
+fn the_proposal_is_read_out_of_the_answer_mail() {
+    let v = json!({"ProposedNewTime": {
+        "Start": {"DateTime": "2026-12-23T11:00:00.0000000", "TimeZone": "UTC"},
+        "End": {"DateTime": "2026-12-23T11:30:00.0000000", "TimeZone": "UTC"}}});
+    let p = proposal_of_mail(&v).unwrap();
+    assert_eq!((p.start, p.end), (1_798_023_600, 1_798_025_400));
+    // end before start, missing end, or no proposal at all
+    let back = json!({"ProposedNewTime": {
+        "Start": {"DateTime": "2026-12-23T11:00:00"}, "End": {"DateTime": "2026-12-23T10:00:00"}}});
+    assert!(proposal_of_mail(&back).is_none());
+    assert!(proposal_of_mail(&json!({"ProposedNewTime": {"Start": {"DateTime": "2026-12-23T11:00:00"}}})).is_none());
+    assert!(proposal_of_mail(&json!({"Subject": "Accepted: x"})).is_none());
+    // longer then two weeks, or in a other zone (would move the meeting by the offset)
+    let long = json!({"ProposedNewTime": {
+        "Start": {"DateTime": "2026-12-01T11:00:00"}, "End": {"DateTime": "2026-12-23T11:00:00"}}});
+    assert!(proposal_of_mail(&long).is_none());
+    let zoned = json!({"ProposedNewTime": {
+        "Start": {"DateTime": "2026-12-23T11:00:00", "TimeZone": "Romance Standard Time"},
+        "End": {"DateTime": "2026-12-23T11:30:00", "TimeZone": "Romance Standard Time"}}});
+    assert!(proposal_of_mail(&zoned).is_none());
+}
+
+#[test]
+fn a_new_time_only_for_one_coming_meeting_with_a_time() {
+    let base = parse_event(&json!({"Id": "x", "Start": {"DateTime": "2026-11-28T10:00:00"},
+        "End": {"DateTime": "2026-11-28T11:00:00"}}), None).unwrap();
+    let before = base.start - 60;
+    assert!(base.can_propose(before));
+    assert!(!base.can_propose(base.end + 1));
+    assert!(!Event { all_day: true, ..base.clone() }.can_propose(before));
+    assert!(!Event { kind: EventKind::SeriesMaster, ..base.clone() }.can_propose(before));
+    assert!(!Event { id: String::new(), ..base }.can_propose(before));
+}
+
+#[test]
+fn proposals_off_is_read_from_the_event() {
+    let base = json!({"Id": "x", "Start": {"DateTime": "2026-11-28T10:00:00"}});
+    assert!(!parse_event(&base, None).unwrap().new_times_off);
+    let mut off = base.clone();
+    off["AllowNewTimeProposals"] = json!(false);
+    assert!(parse_event(&off, None).unwrap().new_times_off);
 }

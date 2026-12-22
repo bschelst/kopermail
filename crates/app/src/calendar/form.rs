@@ -6,7 +6,7 @@
 //! and a teams meeting or not.
 
 use chrono::{
-    Duration as Days, Local, NaiveDate, NaiveTime, TimeZone as _, Timelike as _, Weekday,
+    Duration as Days, Local, NaiveDate, NaiveTime, TimeZone, Timelike as _, Weekday,
 };
 use gpui::{AppContext as _, Context, Entity, Subscription, Task, Window};
 use gpui_kit::component::calendar::Date;
@@ -101,14 +101,19 @@ pub fn parse_time(s: &str) -> Option<NaiveTime> {
         .ok()
 }
 
-fn local_unix(day: NaiveDate, t: NaiveTime) -> Option<i64> {
-    Local
-        .from_local_datetime(&day.and_time(t))
+pub(crate) fn local_unix(day: NaiveDate, t: NaiveTime) -> Option<i64> {
+    zone_unix(&Local, day, t)
+}
+
+/// Like local_unix in a given zone, so the summer time switch can be tested. A time in
+/// the gap is None, a time that comes twice is the first one.
+pub(crate) fn zone_unix<Z: TimeZone>(zone: &Z, day: NaiveDate, t: NaiveTime) -> Option<i64> {
+    zone.from_local_datetime(&day.and_time(t))
         .earliest()
         .map(|d| d.timestamp())
 }
 
-fn time_select(
+pub(crate) fn time_select(
     window: &mut Window,
     cx: &mut Context<Shell>,
     fmt: TimeFormat,
@@ -124,7 +129,7 @@ fn time_select(
     })
 }
 
-pub(super) fn picked_time(sel: &TimeSelect, cx: &gpui::App) -> Option<NaiveTime> {
+pub(crate) fn picked_time(sel: &TimeSelect, cx: &gpui::App) -> Option<NaiveTime> {
     sel.read(cx).selected_value().and_then(|v| parse_time(v))
 }
 

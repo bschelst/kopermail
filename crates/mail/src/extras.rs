@@ -11,7 +11,7 @@ use session::Method;
 
 use crate::actions::{message_path, req};
 use crate::api::MailApi;
-use crate::calendar::{Event, PREFER_UTC, event_of_mail, parse_event};
+use crate::calendar::{Event, PREFER_UTC, Proposal, event_of_mail, parse_event, proposal_of_mail};
 use crate::parse::field;
 use outlook_core::sender_auth::Verdict;
 
@@ -43,6 +43,8 @@ pub struct MailExtras {
     pub message_id: Option<String>,
     /// outlook reactions on the mail (work accounts only), None when there are none
     pub reactions: Option<crate::reactions::Reactions>,
+    /// a answer mail to a meeting of the user, with a new time the attendee proposed
+    pub proposal: Option<Proposal>,
     /// not everything is known (lookup failed, or an invite not in the calendar yet):
     /// look again when the mail is opened again
     pub ask_again: bool,
@@ -191,7 +193,45 @@ pub async fn mail_extras(
         x.event = meeting_in_mail(api, message_id).await;
         x.ask_again = true;
     }
+    // a answer to a own meeting can carry a new time, that field is only on the whole mail
+    if is_invite(&v) && x.event.as_ref().is_some_and(|e| is_answer_of_attendee(&v, e)) {
+        match whole_mail(api, message_id).await {
+            Some(m) => x.proposal = proposal_of_mail(&m),
+            // not cached as "no proposal", the next open asks again
+            None => x.ask_again = true,
+        }
+    }
     Ok(x)
+}
+
+/// A meeting mail about a own meeting that a attendee sent: a answer. The invite or
+/// cancel that the organizer sent self (in sent items, also from a alias or by a
+/// delegate) costs no extra request, that sender is no attendee.
+fn is_answer_of_attendee(v: &Value, e: &Event) -> bool {
+    let from = field(v, "From")
+        .and_then(|f| field(f, "EmailAddress"))
+        .and_then(|a| field(a, "Address"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    e.is_organizer
+        && !e.is_cancelled
+        && !from.is_empty()
+        && !from.eq_ignore_ascii_case(&e.organizer_address)
+        && e.attendees.iter().any(|a| a.address.eq_ignore_ascii_case(from))
+}
+
+async fn whole_mail(api: &impl MailApi, message_id: &str) -> Option<Value> {
+    let ask = session::FetchRequest {
+        prefer: Some(PREFER_UTC.into()),
+        ..req(Method::Get, message_path(message_id), None)
+    };
+    match api.request(ask).await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!("meeting answer not read whole: {e:#}");
+            None
+        }
+    }
 }
 
 fn is_invite(v: &Value) -> bool {
@@ -251,6 +291,7 @@ fn extras_of(v: &Value) -> MailExtras {
         reactions: (!crate::reactions::disallowed(&headers))
             .then(|| crate::reactions::reactions_of(v))
             .flatten(),
+        proposal: None,
         ask_again: false,
     }
 }
@@ -407,6 +448,34 @@ mod tests {
         // an ordinary mail costs one request
         let (x, calls) = ask(json!({"Id": "m1"}));
         assert!(x.event.is_none() && !x.ask_again && calls == 1);
+    }
+
+    #[test]
+    fn a_answer_to_a_own_meeting_brings_the_proposed_time() {
+        let mail = |from: &str| {
+            json!({"@odata.type": "#Microsoft.OutlookServices.EventMessage", "Id": "m1",
+            "From": {"EmailAddress": {"Address": from}},
+            "Event": {"Id": "e1", "IsOrganizer": true,
+                "Organizer": {"EmailAddress": {"Name": "Me", "Address": "me@x.example"}},
+                "Attendees": [{"EmailAddress": {"Name": "Eva", "Address": "eva@x.example"}}],
+                "Start": {"DateTime": "2026-12-23T10:00:00"}, "End": {"DateTime": "2026-12-23T10:30:00"}},
+            "ProposedNewTime": {"Start": {"DateTime": "2026-12-23T11:00:00", "TimeZone": "UTC"},
+                "End": {"DateTime": "2026-12-23T11:30:00", "TimeZone": "UTC"}}})
+        };
+        let api = Routes::new(vec![("/api/beta/me/messages/m1", Ok(mail("eva@x.example")))]);
+        let x = block_on(mail_extras(&api, "m1", false)).unwrap();
+        assert_eq!(x.proposal.map(|p| p.end - p.start), Some(1800));
+        assert_eq!(api.paths().len(), 2);
+        // the invite the organizer sent self costs no second request
+        let api = Routes::new(vec![("/api/beta/me/messages/m1", Ok(mail("ME@x.example")))]);
+        let x = block_on(mail_extras(&api, "m1", false)).unwrap();
+        assert!(x.proposal.is_none());
+        assert_eq!(api.paths().len(), 1);
+        // sent from a alias of the organizer or by a delegate: no attendee, no proposal
+        let api = Routes::new(vec![("/api/beta/me/messages/m1", Ok(mail("alias@x.example")))]);
+        let x = block_on(mail_extras(&api, "m1", false)).unwrap();
+        assert!(x.proposal.is_none());
+        assert_eq!(api.paths().len(), 1);
     }
 
     #[test]

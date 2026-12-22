@@ -386,11 +386,19 @@ pub(crate) fn run(s: &mut Shell, open: &str, cx: &mut Context<Shell>) -> bool {
     s.invites.insert(
         "stress-invite".into(),
         mail::extras::MailExtras {
-            // stress-invite-cancel shows the card of a canceled meeting
+            // stress-invite-cancel shows the card of a canceled meeting, -proposal the
+            // answer mail of a attendee with a new time (organizer side), -noprop a
+            // meeting where the organizer allows no new times
             event: Some(mail::calendar::Event {
                 is_cancelled: parts.contains(&"cancel"),
+                is_organizer: parts.contains(&"proposal"),
+                new_times_off: parts.contains(&"noprop"),
                 online_meeting_url: Some("https://teams.example.com/meet".into()),
                 ..invite_event(now)
+            }),
+            proposal: parts.contains(&"proposal").then(|| {
+                let e = invite_event(now);
+                mail::calendar::Proposal { start: e.start + 86400, end: e.end + 86400 }
             }),
             ..Default::default()
         },

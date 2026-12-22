@@ -6,6 +6,7 @@
 //! answer an invite, create / change / delete / cancel a meeting.
 //! All times are unix seconds utc, the server is asked to answer in utc too.
 
+mod fields;
 mod read;
 mod write;
 
@@ -41,9 +42,10 @@ const DAY: i64 = 86_400;
 /// with Prefer utc the server sends all times in utc, without zone in the string
 pub(crate) const PREFER_UTC: &str = "outlook.timezone=\"UTC\"";
 
-/// OnlineMeeting is a beta field, when the server does not know it the whole
-/// $select gives 400. Then we ask again without it.
-const EVENT_FIELDS: &str = "Subject,Start,End,IsAllDay,Location,Organizer,IsOrganizer,ResponseStatus,ShowAs,IsCancelled,Type,OnlineMeetingUrl,OnlineMeeting,Categories,BodyPreview,Attendees,SeriesMasterId,ResponseRequested";
+/// OnlineMeeting and AllowNewTimeProposals are beta fields, when the server does not know
+/// one the whole $select gives 400. Then we ask again with less, see `FIELD_SETS`.
+const EVENT_FIELDS: &str = "Subject,Start,End,IsAllDay,Location,Organizer,IsOrganizer,ResponseStatus,ShowAs,IsCancelled,Type,OnlineMeetingUrl,OnlineMeeting,Categories,BodyPreview,Attendees,SeriesMasterId,ResponseRequested,AllowNewTimeProposals";
+const EVENT_FIELDS_NO_PROPOSALS: &str = "Subject,Start,End,IsAllDay,Location,Organizer,IsOrganizer,ResponseStatus,ShowAs,IsCancelled,Type,OnlineMeetingUrl,OnlineMeeting,Categories,BodyPreview,Attendees,SeriesMasterId,ResponseRequested";
 const EVENT_FIELDS_SAFE: &str = "Subject,Start,End,IsAllDay,Location,Organizer,IsOrganizer,ResponseStatus,ShowAs,IsCancelled,Type,OnlineMeetingUrl,Categories,BodyPreview,Attendees,SeriesMasterId,ResponseRequested";
 
 /// The Type of an event: a lone one, one of a series, a changed one of a series or the
@@ -201,9 +203,110 @@ pub struct Event {
     pub calendar_id: String,
     pub preview: String,
     pub attendees: Vec<Attendee>,
+    /// the organizer turned "allow new time proposals" off (default is on)
+    pub new_times_off: bool,
+}
+
+/// A new time a attendee proposed, out of the answer mail the organizer got. Unix utc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Proposal {
+    pub start: i64,
+    pub end: i64,
+}
+
+/// a proposal longer then this is no meeting time, its a broken mail
+const MAX_PROPOSAL_SECS: i64 = 14 * 24 * 3600;
+
+/// The new time in a meeting answer mail (asked whole, with the utc prefer header).
+/// None when it has none or a broken one.
+pub(crate) fn proposal_of_mail(v: &Value) -> Option<Proposal> {
+    let p = field(v, "ProposedNewTime")?;
+    // a time in a other zone would move the meeting by the offset, we have no zone
+    // database to convert it, so then there is no proposal button
+    if !(is_utc(p, "Start") && is_utc(p, "End")) {
+        tracing::info!("proposed time not in utc, not offered to accept");
+        return None;
+    }
+    let (start, end) = (time_of(p, "Start")?, time_of(p, "End")?);
+    (start > 0 && end > start && end - start <= MAX_PROPOSAL_SECS).then_some(Proposal { start, end })
+}
+
+/// The TimeZone of a {"DateTime","TimeZone"} is utc or missing (prefer header honored).
+fn is_utc(v: &Value, key: &str) -> bool {
+    let zone = field(v, key)
+        .and_then(|t| field(t, "TimeZone"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    zone.is_empty() || zone.eq_ignore_ascii_case("utc") || zone.eq_ignore_ascii_case("etc/utc")
+}
+
+fn utc_slot(ts: i64) -> Result<Value> {
+    let d = DateTime::from_timestamp(ts, 0).context("time out of range")?;
+    Ok(json!({"DateTime": d.format("%Y-%m-%dT%H:%M:%S").to_string(), "TimeZone": "UTC"}))
+}
+
+/// Tentative or decline with a other time for the organizer, like "Propose new time" in
+/// outlook. The answer always goes to the organizer, the server wants that.
+pub async fn propose_new_time(
+    api: &impl MailApi,
+    event_id: &str,
+    response: Response,
+    start: i64,
+    end: i64,
+    comment: &str,
+) -> Result<()> {
+    if !matches!(response, Response::TentativelyAccepted | Response::Declined) {
+        bail!("a new time goes with tentative or decline");
+    }
+    if end <= start {
+        bail!("the end is before the start");
+    }
+    if end - start > MAX_PROPOSAL_SECS {
+        bail!("the proposed time is longer than two weeks");
+    }
+    let action = response.action().context("no answer to send")?;
+    let path = format!("{}/{action}", event_path(event_id)?);
+    let body = json!({
+        "Comment": comment_text(comment),
+        "SendResponse": true,
+        "ProposedNewTime": {"Start": utc_slot(start)?, "End": utc_slot(end)?},
+    });
+    match api.request(req(Method::Post, path, Some(body))).await {
+        Err(e) if refuses_new_times(&e) => {
+            Err(e.context("the organizer does not take new times for this meeting"))
+        }
+        r => r.map(|_| ()),
+    }
+}
+
+/// The server said no because the organizer turned new times off. Not every 400: a bad
+/// time or a unknown field is a other fault and gets the plain error.
+fn refuses_new_times(e: &anyhow::Error) -> bool {
+    if !matches!(http_status(e), Some(400 | 403)) {
+        return false;
+    }
+    let text = format!("{e:#}").to_ascii_lowercase();
+    let about = ["allownewtimeproposals", "proposenewtime", "proposednewtime", "new time"]
+        .iter()
+        .any(|k| text.contains(k));
+    let refused = ["not allow", "n't allow", "notallowed", "disallow", "not permitted"]
+        .iter()
+        .any(|k| text.contains(k));
+    about && refused
 }
 
 impl Event {
+    /// A new time can be proposed: one meeting with a time, not over yet. Not on the whole
+    /// series, outlook does not offer that either.
+    pub fn can_propose(&self, now: i64) -> bool {
+        // the form has one day with a start and end time, a longer meeting does not fit
+        !self.all_day
+            && !self.id.is_empty()
+            && self.kind != EventKind::SeriesMaster
+            && self.end > now
+            && self.end - self.start < 86_400
+    }
+
     /// part of a series, so there is a choice between this one and all of them
     pub fn in_series(&self) -> bool {
         self.kind == EventKind::SeriesMaster || !self.series_master_id.is_empty()
@@ -339,22 +442,38 @@ pub async fn calendar_view(
     end: i64,
     calendar_id: Option<&str>,
 ) -> Result<Vec<Event>> {
-    let path = view_path(start, end, calendar_id, EVENT_FIELDS)?;
-    let rows = match pages(api, &path, Some(PREFER_UTC), MAX_EVENTS).await {
-        Ok(r) => r,
-        Err(e) if http_status(&e) == Some(400) => {
-            tracing::debug!("calendar view with OnlineMeeting failed, again without: {e:#}");
-            let safe = view_path(start, end, calendar_id, EVENT_FIELDS_SAFE)?;
-            pages(api, &safe, Some(PREFER_UTC), MAX_EVENTS).await?
-        }
-        Err(e) => return Err(e.context("cannot read the calendar")),
-    };
+    let rows = view_rows(api, start, end, calendar_id).await?;
     let mut events: Vec<Event> = rows
         .iter()
         .filter_map(|e| parse_event(e, calendar_id))
         .collect();
     events.sort_by_key(|e| (e.start, e.end));
     Ok(events)
+}
+
+/// The field sets from much to little. A set the server refused is skipped a while per
+/// host, see fields.rs, else every calendar load costs a extra 400.
+const FIELD_SETS: [&str; 3] = [EVENT_FIELDS, EVENT_FIELDS_NO_PROPOSALS, EVENT_FIELDS_SAFE];
+
+async fn view_rows(api: &impl MailApi, start: i64, end: i64, calendar_id: Option<&str>) -> Result<Vec<Value>> {
+    let personal = api.personal();
+    let first = fields::start_at(personal, FIELD_SETS.len() - 1);
+    let mut at = first;
+    loop {
+        let path = view_path(start, end, calendar_id, FIELD_SETS[at])?;
+        match pages(api, &path, Some(PREFER_UTC), MAX_EVENTS).await {
+            Ok(r) => {
+                // only remembered now, a 400 with a other cause fails with less fields too
+                fields::worked(personal, first, at);
+                return Ok(r);
+            }
+            Err(e) if http_status(&e) == Some(400) && at + 1 < FIELD_SETS.len() => {
+                tracing::debug!("calendar view fields {at} refused, again with less: {e:#}");
+                at += 1;
+            }
+            Err(e) => return Err(e.context("cannot read the calendar")),
+        }
+    }
 }
 
 fn event_path(id: &str) -> Result<String> {

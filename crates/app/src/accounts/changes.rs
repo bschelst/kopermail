@@ -92,6 +92,9 @@ impl Shell {
         self.dots.reset();
         self.photos.forget_disk();
         self.account_gen = self.account_gen.wrapping_add(1);
+        // the propose form holds ids of the old account
+        self.propose_forget(None);
+        self.proposal_moving = None;
         // a translation belongs to a mail of the old account, mail ids repeat
         self.mt_clear();
         // the mail tabs are of the old account, they go

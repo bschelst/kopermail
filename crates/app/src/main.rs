@@ -81,6 +81,7 @@ mod sender_online;
 mod sender_verify;
 mod protected_mail;
 mod invite_popup;
+mod propose;
 mod langs;
 mod list_view;
 mod block_sender;
