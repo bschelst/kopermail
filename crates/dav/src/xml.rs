@@ -338,6 +338,20 @@ pub fn propfind_etags() -> String {
     format!(r#"{HEAD}<d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:resourcetype/></d:prop></d:propfind>"#)
 }
 
+/// The etags of all members by a calendar-query or addressbook-query, for servers that
+/// break on a PROPFIND with depth 1.
+pub fn query_etags(card: bool) -> String {
+    if card {
+        format!(
+            r#"{HEAD}<c:addressbook-query xmlns:d="DAV:" xmlns:c="{CARDDAV}"><d:prop><d:getetag/></d:prop><c:filter/></c:addressbook-query>"#
+        )
+    } else {
+        format!(
+            r#"{HEAD}<c:calendar-query xmlns:d="DAV:" xmlns:c="{CALDAV}"><d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name="VCALENDAR"/></c:filter></c:calendar-query>"#
+        )
+    }
+}
+
 /// RFC 6578: what changed since the token (empty token: everything).
 pub fn sync_collection(token: &str) -> String {
     format!(
@@ -453,6 +467,17 @@ mod tests {
         assert!(parse_multistatus("<html><body>login</body></html>").is_err());
         let deep = format!("<d:multistatus xmlns:d=\"DAV:\">{}", "<x>".repeat(100));
         assert!(parse_multistatus(&deep).is_err());
+    }
+
+    #[test]
+    fn queries_ask_only_the_etags() {
+        let c = query_etags(false);
+        assert!(c.contains("<c:calendar-query") && c.contains("<d:getetag/>") && c.contains(r#"name="VCALENDAR""#));
+        assert!(c.contains(CALDAV));
+        let a = query_etags(true);
+        assert!(a.contains("<c:addressbook-query") && a.contains(CARDDAV) && !a.contains("calendar-data"));
+        // rfc 6352: the filter is required, a empty one matches all cards
+        assert!(a.contains("<c:filter/>"));
     }
 
     #[test]
