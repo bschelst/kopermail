@@ -8,7 +8,7 @@
 
 use gpui::{
     Context, InteractiveElement as _, IntoElement as _, ParentElement, SharedString,
-    StatefulInteractiveElement as _, Styled, div,
+    StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -114,6 +114,9 @@ pub struct ComposeAi {
     pub lang_pick: Option<(gpui::Entity<crate::langs::picker::LangPicker>, gpui::Subscription)>,
     /// the panel scrolls, for its bar
     scroll: gpui::ScrollHandle,
+    /// a click in the panel puts the keys here, so PgUp and PgDn scroll the panel and
+    /// not the mail. Made when the panel opens the first time
+    focus: Option<gpui::FocusHandle>,
 }
 
 pub struct LayoutJob {
@@ -133,7 +136,19 @@ impl ComposeView {
 
     pub(crate) fn toggle_ai_panel(&mut self, cx: &mut Context<Self>) {
         self.ai.open = !self.ai.open;
+        if self.ai.focus.is_none() {
+            self.ai.focus = Some(cx.focus_handle());
+        }
         cx.notify();
+    }
+
+    /// PgUp, PgDn, Home and End in the AI panel scroll the panel. True when the key was used
+    fn ai_key(&mut self, ev: &gpui::KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let m = &ev.keystroke.modifiers;
+        if m.control || m.alt || m.platform || m.shift {
+            return false;
+        }
+        crate::views::find::page_scroll(&self.ai.scroll, ev.keystroke.key.as_str(), cx)
     }
 
     /// the AI switch in Settings > AI assistants, off: no AI in the compose window at all
@@ -585,11 +600,27 @@ impl ComposeView {
             .map(|(p, _)| p.name.clone())
             .unwrap_or_default();
         let busy = self.ai.busy;
+        let focus = self.ai.focus.clone();
         let mut panel = v_flex()
             .id("compose-ai")
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.ai.scroll)
+            .when_some(focus, |d, f| {
+                let f2 = f.clone();
+                d.track_focus(&f)
+                    // a field in the panel that took the click keeps it, else the panel
+                    .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                        if !f2.contains_focused(window, cx) {
+                            window.focus(&f2, cx);
+                        }
+                    })
+            })
+            .on_key_down(cx.listener(|v, ev: &gpui::KeyDownEvent, _, cx| {
+                if v.ai_key(ev, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .p_3()
             .gap_3()
             .child(
