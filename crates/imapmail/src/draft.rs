@@ -10,8 +10,8 @@ use std::collections::HashMap;
 
 use anyhow::{Context, Result, bail};
 use base64::Engine as _;
-use lettre::message::header::ContentType;
-use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
+use lettre::message::header::{ContentTransferEncoding, ContentType};
+use lettre::message::{Attachment, Body, Mailbox, MultiPart, SinglePart};
 use lettre::Message;
 use serde_json::{Value, json};
 
@@ -537,11 +537,63 @@ fn build_from(name: &str, address: &str, d: &Draft, as_draft: bool, keep_bcc: bo
     } else {
         let mut mixed = MultiPart::mixed().multipart(related);
         for f in files {
-            mixed = mixed.singlepart(Attachment::new(f.name.clone()).body(f.bytes.clone(), ct(f)));
+            mixed = mixed.singlepart(file_part(f, ct(f)));
         }
         b.multipart(mixed)
     };
     message.context("the mail could not be made")
+}
+
+/// One file of the mail. A attached mail (message/rfc822) may not be base64, RFC 2046
+/// says so, and some mail programs hide it then. It goes 7bit or 8bit when its lines
+/// allow that, else as a plain .eml file (octet-stream) what every program shows
+fn file_part(f: &File, ct: ContentType) -> SinglePart {
+    if !is_rfc822(&f.content_type) {
+        return Attachment::new(f.name.clone()).body(f.bytes.clone(), ct);
+    }
+    match rfc822_body(f.bytes.clone()) {
+        Ok(body) => Attachment::new(f.name.clone()).body(body, ct),
+        Err(bytes) => {
+            tracing::info!("imap: a attached mail has lines to long for 8bit, it goes as .eml file");
+            let octet = ContentType::parse("application/octet-stream").unwrap_or(ContentType::TEXT_PLAIN);
+            Attachment::new(eml_file_name(&f.name)).body(bytes, octet)
+        }
+    }
+}
+
+fn is_rfc822(content_type: &str) -> bool {
+    let mime = content_type.split(';').next().unwrap_or_default().trim();
+    mime.eq_ignore_ascii_case("message/rfc822")
+}
+
+/// 7bit when it is plain ascii, else 8bit. Err gives the bytes back when neither fits
+/// (a line over 998 bytes, a nul byte)
+fn rfc822_body(bytes: Vec<u8>) -> std::result::Result<Body, Vec<u8>> {
+    // as text the line ends become CRLF, raw bytes stay as they are
+    let seven = match String::from_utf8(bytes) {
+        Ok(s) => Body::new_with_encoding(s, ContentTransferEncoding::SevenBit),
+        Err(e) => Body::new_with_encoding(e.into_bytes(), ContentTransferEncoding::SevenBit),
+    };
+    let back = match seven {
+        Ok(b) => return Ok(b),
+        Err(back) => back,
+    };
+    match String::from_utf8(back) {
+        Ok(s) => Body::new_with_encoding(s, ContentTransferEncoding::EightBit),
+        Err(e) => Body::new_with_encoding(e.into_bytes(), ContentTransferEncoding::EightBit),
+    }
+}
+
+/// "attachment-2" becomes "attachment-2.eml", so it opens in a mail program
+fn eml_file_name(name: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        "attached mail.eml".into()
+    } else if name.to_ascii_lowercase().ends_with(".eml") {
+        name.to_owned()
+    } else {
+        format!("{name}.eml")
+    }
 }
 
 /// The type of a file from its name, for the big files (they come without one).
@@ -626,6 +678,40 @@ mod tests {
         assert!(raw.contains("a.txt"));
         assert!(raw.to_ascii_lowercase().contains("content-id: <p1>"));
         assert!(!raw.contains("Disposition-Notification-To"));
+    }
+
+    fn with_attached_mail(inner: &[u8]) -> String {
+        let mut ds = Drafts::default();
+        let id = ds
+            .create(json!({"Subject": "FW: x", "Body": {"ContentType": "HTML", "Content": "<p>see</p>"},
+                "ToRecipients": [{"EmailAddress": {"Address": "b@example.com"}}]}), None)
+            .unwrap();
+        let b64 = base64::engine::general_purpose::STANDARD.encode(inner);
+        ds.add_file(&id, &json!({"@odata.type": "#Microsoft.OutlookServices.FileAttachment",
+            "Name": "attachment-2", "ContentType": "message/rfc822", "ContentBytes": b64}))
+            .unwrap();
+        String::from_utf8_lossy(&build(&account(), ds.draft(&id).unwrap()).unwrap().formatted()).into_owned()
+    }
+
+    #[test]
+    fn a_attached_mail_is_not_base64() {
+        let raw = with_attached_mail(b"From: a@example.com\r\nSubject: inner\r\n\r\nhello\r\n");
+        let part = &raw[raw.find("message/rfc822").unwrap()..];
+        assert!(part.contains("Content-Transfer-Encoding: 7bit"), "{raw}");
+        assert!(part.contains("Subject: inner"), "{raw}");
+        // non ascii text goes 8bit, still readable
+        let raw = with_attached_mail("Subject: caf\u{e9}\r\n\r\nh\u{e9}\r\n".as_bytes());
+        let part = &raw[raw.find("message/rfc822").unwrap()..];
+        assert!(part.contains("Content-Transfer-Encoding: 8bit"), "{raw}");
+    }
+
+    #[test]
+    fn a_attached_mail_with_a_giant_line_goes_as_eml_file() {
+        let long = format!("Subject: x\r\n\r\n{}\r\n", "a".repeat(2000));
+        let raw = with_attached_mail(long.as_bytes());
+        assert!(!raw.contains("message/rfc822"), "{raw}");
+        assert!(raw.contains("attachment-2.eml"), "{raw}");
+        assert!(raw.contains("application/octet-stream"), "{raw}");
     }
 
     #[test]

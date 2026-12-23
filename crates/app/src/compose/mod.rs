@@ -36,6 +36,7 @@ pub(crate) mod emoji_part;
 mod from_outside;
 mod local_keep;
 pub(crate) mod orig_files;
+pub(crate) mod orig_plan;
 mod remind_part;
 mod send_bar;
 mod smime_part;
@@ -253,6 +254,12 @@ pub struct ComposeView {
     originals_to_outbox: bool,
     /// the text of a mail back from the outbox, its pictures that are out of it stay out
     originals_body: Option<String>,
+    /// files of the original that can not go along, with the reason: Send asks first
+    originals_missing: Vec<orig_plan::Missing>,
+    /// the question about those is shown above Send
+    missing_ask: bool,
+    /// the user said to send without them
+    missing_ok: bool,
     account: String,
     rt: Arc<Runtime>,
     demo: bool,

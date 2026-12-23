@@ -66,15 +66,18 @@ pub(crate) fn parse_list(v: &Value) -> Vec<AttachmentInfo> {
                 return None;
             }
             let kind = s(a, "@odata.type").to_ascii_lowercase();
+            let content_type = s(a, "ContentType");
+            let is_item = kind.contains("itemattachment");
+            let name = if is_item { s(a, "Name") } else { file_name(&s(a, "Name"), &content_type) };
             Some(AttachmentInfo {
                 id,
-                name: s(a, "Name"),
-                content_type: s(a, "ContentType"),
+                name,
+                content_type,
                 size: field(a, "Size").and_then(Value::as_u64).unwrap_or(0),
                 inline: field(a, "IsInline")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
-                is_item: kind.contains("itemattachment"),
+                is_item,
                 content_id: Some(s(a, "ContentId"))
                     .map(|c| c.trim_matches(['<', '>']).to_owned())
                     .filter(|c| !c.is_empty()),
@@ -86,6 +89,25 @@ pub(crate) fn parse_list(v: &Value) -> Vec<AttachmentInfo> {
         })
         .take(MAX_LIST)
         .collect()
+}
+
+/// A mail attached as file (message/rfc822) comes often with a name like "attachment-2"
+/// without extension. Then it was a unknown type, open was grey and the saved file did
+/// not open in a mail program. It gets .eml, other names stay as they are
+fn file_name(name: &str, content_type: &str) -> String {
+    let mime = content_type.split(';').next().unwrap_or_default().trim();
+    // message/global is the same with utf-8 headers (rfc 6532)
+    let a_mail = mime.eq_ignore_ascii_case("message/rfc822") || mime.eq_ignore_ascii_case("message/global");
+    if !a_mail || name.to_ascii_lowercase().ends_with(".eml") {
+        return name.to_owned();
+    }
+    let stem = name.trim();
+    if stem.is_empty() { "attached mail.eml".to_owned() } else { format!("{stem}.eml") }
+}
+
+/// The file name of a attached item (mail, event) that goes along as .eml
+pub fn eml_name(name: &str) -> String {
+    file_name(name, "message/rfc822")
 }
 
 pub async fn list(api: &impl MailApi, message_id: &str) -> Result<Vec<AttachmentInfo>> {
@@ -513,14 +535,37 @@ pub async fn item_mime(api: &impl MailApi, message_id: &str, info: &AttachmentIn
         message_path(message_id),
         encode_segment(&info.id)
     );
+    // the size of the list first: no use to fetch a giant one, the answer comes in
+    // one piece. The cap after stays, the size in the list is only a hint
+    if info.size > ONE_GO_BYTES {
+        bail!("too big to open here (over {} MB)", ONE_GO_BYTES / (1024 * 1024));
+    }
     let mime = api.raw(FetchRequest::get(path)).await?;
     if mime.trim().is_empty() {
         bail!("the attached item came back empty");
     }
     if mime.len() as u64 > ONE_GO_BYTES {
-        bail!("{} is to big to open here", info.name);
+        bail!("too big to open here (over {} MB)", ONE_GO_BYTES / (1024 * 1024));
     }
     Ok(mime)
+}
+
+/// The file a attached item becomes: (name, content type). The server gives a mail as
+/// MIME, but a event can come as iCalendar, that one is a .ics and no mail
+pub fn item_file_kind(name: &str, content: &str) -> (String, &'static str) {
+    let head: String = content.trim_start().chars().take(15).collect();
+    if head.eq_ignore_ascii_case("BEGIN:VCALENDAR") {
+        let stem = name.trim();
+        let name = if stem.is_empty() {
+            "event.ics".to_owned()
+        } else if stem.to_ascii_lowercase().ends_with(".ics") {
+            stem.to_owned()
+        } else {
+            format!("{stem}.ics")
+        };
+        return (name, "text/calendar");
+    }
+    (eml_name(name), "message/rfc822")
 }
 
 /// A file that can run code when it is opened: everything that is not on the list of
@@ -619,6 +664,26 @@ mod tests {
     use super::*;
     use crate::actions::tests::{Recorder, block_on};
     use serde_json::json;
+
+    #[test]
+    fn a_mail_as_file_gets_eml() {
+        let rfc = "message/rfc822";
+        assert_eq!(file_name("attachment-2", rfc), "attachment-2.eml");
+        assert_eq!(file_name("Re: plan v1.2", "Message/RFC822; charset=x"), "Re: plan v1.2.eml");
+        assert_eq!(file_name("old.EML", rfc), "old.EML");
+        assert_eq!(file_name("intl", "message/global"), "intl.eml");
+        assert_eq!(file_name("  ", rfc), "attached mail.eml");
+        assert_eq!(file_name("report", "application/pdf"), "report");
+        let list = parse_list(&json!({"value": [
+            {"Id": "a", "Name": "attachment-2", "ContentType": "message/rfc822", "Size": 193000},
+            {"Id": "b", "Name": "Meeting", "ContentType": "message/rfc822",
+             "@odata.type": "#Microsoft.OutlookServices.ItemAttachment"},
+        ]}));
+        assert_eq!(list[0].name, "attachment-2.eml");
+        assert!(risky_reason(&list[0].name).is_none());
+        // an attached item keeps its own name, it is fetched as .eml anyway
+        assert_eq!(list[1].name, "Meeting");
+    }
 
     #[test]
     fn list_and_download() {
@@ -874,6 +939,24 @@ mod tests {
         let long = format!("{}.pdf", "é".repeat(300));
         let s = safe_file_name(&long);
         assert!(s.len() <= MAX_NAME_BYTES && s.ends_with(".pdf"));
+    }
+
+    #[test]
+    fn a_attached_event_as_icalendar_goes_as_ics() {
+        let ics = "\r\n BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n";
+        assert_eq!(item_file_kind("Team lunch", ics), ("Team lunch.ics".to_owned(), "text/calendar"));
+        assert_eq!(item_file_kind("x.ics", "begin:vcalendar").0, "x.ics");
+        assert_eq!(item_file_kind("", ics).0, "event.ics");
+        let mail = "From: a@example.com\r\nSubject: hi\r\n\r\nBEGIN:VCALENDAR";
+        assert_eq!(item_file_kind("Notes", mail), ("Notes.eml".to_owned(), "message/rfc822"));
+    }
+
+    #[test]
+    fn an_attached_item_goes_as_eml() {
+        assert_eq!(eml_name("Meeting notes"), "Meeting notes.eml");
+        assert_eq!(eml_name("attachment-2"), "attachment-2.eml");
+        assert_eq!(eml_name("old.EML"), "old.EML");
+        assert_eq!(eml_name("  "), "attached mail.eml");
     }
 
     #[test]

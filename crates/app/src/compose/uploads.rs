@@ -203,29 +203,21 @@ impl ComposeView {
         cx.notify();
     }
 
-    /// A fetch of the files of the original is done. A Send that was pressed meanwhile
-    /// goes now (before it went out without them), but not when files are missing:
-    /// then the user sees what is missing and sends again himself
     /// the files of the original are still on the way
     pub(super) fn originals_pending(&self) -> bool {
         self.uploads.originals > 0
     }
 
-    pub(super) fn originals_in(&mut self, missing: bool, cx: &mut Context<Self>) {
+    /// A fetch of the files of the original is done. A Send that was pressed meanwhile
+    /// goes on now. When files are missing it stops at the question above Send (see
+    /// `send_now`), before a second Send went without them and nobody was asked
+    pub(super) fn originals_in(&mut self, cx: &mut Context<Self>) {
         // they are in (or will not come): the outbox has nothing to get any more
         self.originals_to_outbox = false;
         self.uploads.originals = self.uploads.originals.saturating_sub(1);
         if self.uploads.send_after && self.send_waits_on() == 0 {
             self.uploads.send_after = false;
-            if missing {
-                self.uploads.anyway = false;
-                self.error = Some(
-                    "Not sent: not all files of the original came in. Send again to send without them."
-                        .into(),
-                );
-            } else {
-                self.uploads.fire = true;
-            }
+            self.uploads.fire = true;
         }
         cx.notify();
     }

@@ -69,6 +69,57 @@ impl ComposeView {
         )
     }
 
+    /// Files of the original that can not go along: each with its reason, with "Send
+    /// without them" and Cancel. A forward never goes without them unasked
+    pub(super) fn missing_bar(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.missing_ask {
+            return None;
+        }
+        let text = super::orig_plan::ask_text(&self.originals_missing);
+        Some(
+            h_flex()
+                .mx_4()
+                .mb_1()
+                .px_3()
+                .py_2()
+                .gap_3()
+                .items_center()
+                .border_1()
+                .border_color(p.danger)
+                .rounded_md()
+                .bg(p.selected)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .child(div().child(SharedString::from(text)))
+                        .child(div().text_color(p.muted).child("Send the mail without them?")),
+                )
+                .child(
+                    Button::new("send-without-missing")
+                        .label("Send without them")
+                        .small()
+                        .danger()
+                        .on_click(cx.listener(|v, _, window, cx| {
+                            v.missing_ok = true;
+                            v.missing_ask = false;
+                            v.send_now(window, cx);
+                        })),
+                )
+                .child(
+                    Button::new("send-missing-cancel")
+                        .label("Cancel")
+                        .small()
+                        .outline()
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            v.missing_ask = false;
+                            cx.notify();
+                        })),
+                ),
+        )
+    }
+
     /// Options > Dark page: a dark page while writing in dark mode, saved in settings.
     pub(super) fn dark_page_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
         let on = dark_page();

@@ -524,3 +524,55 @@ fn a_saved_draft_that_is_still_there_is_not_made_twice() {
     assert!(block_on(send(&api, &ComposeKind::Reply("m1".into()), &d, Some(old))).is_err());
     assert_eq!(api.paths().len(), 2);
 }
+
+fn with_bytes(name: &str, bytes: &[u8]) -> Attachment {
+    Attachment { name: name.into(), bytes: bytes.to_vec(), ..Attachment::default() }
+}
+
+#[test]
+fn two_files_with_the_same_name_and_size_both_go() {
+    let a = with_bytes("scan.pdf", b"aaaa");
+    let b = with_bytes("scan.pdf", b"bbbb");
+    assert_ne!(a.content_key(), b.content_key());
+    assert_eq!(a.content_key(), with_bytes("scan.pdf", b"aaaa").content_key());
+    let new = [a.clone(), b.clone()];
+    // one of them went up before: only the other one goes now
+    let up = UploadedAttachment { id: "1".into(), name: "scan.pdf".into(), size: 4, hash: Some(a.content_key()) };
+    let todo = not_uploaded(&new, std::slice::from_ref(&up));
+    assert_eq!(todo, [&b]);
+    // a server copy (no key) stands for one file, not for both
+    let copy = UploadedAttachment { hash: None, ..up };
+    assert_eq!(not_uploaded(&new, &[copy]).len(), 1);
+    assert_eq!(not_uploaded(&new, &[]).len(), 2);
+}
+
+#[test]
+fn a_old_uploaded_row_without_key_still_loads() {
+    let u: UploadedAttachment = serde_json::from_str(r#"{"id":"1","name":"a","size":3}"#).unwrap();
+    assert_eq!(u.hash, None);
+}
+
+#[test]
+fn the_files_a_forward_draft_got_from_the_server_count_as_uploaded() {
+    let list = crate::attachments::parse_attachment_list(&json!({"value": [
+        {"Id": "f1", "Name": "plan.pdf", "Size": 9, "ContentType": "application/pdf"},
+        {"Id": "p1", "Name": "logo.png", "Size": 3, "IsInline": true, "ContentId": "c1"},
+    ]}));
+    let got = super::server::copies_of(list);
+    assert_eq!(got.len(), 1);
+    assert_eq!((got[0].id.as_str(), got[0].size, got[0].hash), ("f1", 9, None));
+    // our own copy of that file goes not up again
+    let mine = [with_bytes("plan.pdf", &[0; 9])];
+    assert!(not_uploaded(&mine, &got).is_empty());
+}
+
+#[test]
+fn the_owa_route_puts_links_in_the_text() {
+    let l = LinkAttachment::new("https://contoso-my.sharepoint.com/personal/a/Doc.docx", "Doc.docx").unwrap();
+    let d = Draft { links: vec![l], ..draft() };
+    let o = super::server::owa_draft(&d);
+    assert!(o.links.is_empty());
+    assert!(o.body.contains("https://contoso-my.sharepoint.com/personal/a/Doc.docx"));
+    let plain = draft();
+    assert!(matches!(super::server::owa_draft(&plain), std::borrow::Cow::Borrowed(_)));
+}

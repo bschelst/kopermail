@@ -199,6 +199,10 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
                 start.fields.clone(),
                 Some((start.in_reply_to, start.references, id)),
             )?;
+            // the ones over the limit are named above the quote, the writer sees them
+            if !start.left.is_empty() {
+                tracing::info!("imap forward: {} file(s) of the original named as not forwarded", start.left.len());
+            }
             for (name, ct, bytes) in start.files {
                 drafts.add_raw_file(&did, name, ct, bytes)?;
             }
