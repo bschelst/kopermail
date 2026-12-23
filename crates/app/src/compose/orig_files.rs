@@ -194,7 +194,7 @@ pub(crate) async fn add_originals(
         let why = f.why.unwrap_or_else(|| "left out, open it to see which".into());
         anyhow::bail!("{ORIGINALS_NOT_IN}, {} file(s) missing: {why}", stop.len());
     }
-    draft.item_copies.extend(f.item_keys);
+    add_keys(&mut draft.item_copies, f.item_keys);
     merge_originals(&mut draft, f.got, o.files_too);
     merge_links(&mut draft.links, f.links);
     // what the user said yes to: the notice after the send names them once more
@@ -213,6 +213,15 @@ fn merge_originals(draft: &mut mail::Draft, got: Vec<Attachment>, files_too: boo
         }
         if !draft.attachments.iter().any(|b| same_file(b, &a)) {
             draft.attachments.push(a);
+        }
+    }
+}
+
+/// the keys of the item copies, each once: a second fetch adds no doubles
+fn add_keys(keys: &mut Vec<u64>, got: Vec<u64>) {
+    for k in got {
+        if !keys.contains(&k) {
+            keys.push(k);
         }
     }
 }
@@ -286,7 +295,7 @@ impl ComposeView {
 
     fn take_original_files(&mut self, f: Fetched, files_too: bool, cx: &mut Context<Self>) {
         let in_text = self.cid_in_text(cx);
-        self.item_copies.extend(f.item_keys);
+        add_keys(&mut self.item_copies, f.item_keys);
         for a in f.got {
             let a = placed(a, &in_text);
             if a.inline_id.is_none() && !files_too {
@@ -377,6 +386,13 @@ mod outbox_tests {
         let b = Attachment { bytes: b"bbbb".to_vec(), ..a.clone() };
         merge_originals(&mut d, vec![a.clone(), b, a], true);
         assert_eq!(d.attachments.len(), 2);
+    }
+
+    #[test]
+    fn item_keys_come_once() {
+        let mut keys = vec![1, 2];
+        add_keys(&mut keys, vec![2, 3, 3]);
+        assert_eq!(keys, [1, 2, 3]);
     }
 
     #[test]
