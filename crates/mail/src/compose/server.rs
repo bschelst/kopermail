@@ -81,7 +81,19 @@ async fn clear_left_over(api: &impl MailApi, r: &DraftRef, gone: &UploadedAttach
         return Ok(());
     };
     tracing::warn!("compose: the removed file {:?} was still on the draft with a other id, deleted that one", gone.name);
-    delete_attachment(api, &r.id, &other).await
+    match delete_attachment(api, &r.id, &other).await {
+        Err(e) if crate::api::http_status(&e) == Some(404) => {
+            // that one went too in the mean time: done when no copy is left now
+            let now = crate::attachments::list(api, &r.id)
+                .await
+                .context("could not check if a removed file is still on the draft")?;
+            match left_over(&now, &r.uploaded, gone) {
+                None => Ok(()),
+                Some(_) => Err(e),
+            }
+        }
+        done => done,
+    }
 }
 
 /// The id of a copy of `gone` still on the draft: same name and size, and more of
@@ -165,9 +177,19 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
                 tracing::warn!("compose: a removed file was not on the draft any more: {e:#}");
                 // a 404 says only this id is gone, not the file. Is it there with a other
                 // id it would go out with the mail, the user removed it
-                let gone = r.removed.iter().find(|u| u.id == id).cloned();
-                if let Some(gone) = gone {
-                    clear_left_over(api, r, &gone).await?;
+                // a draft of a older version has no `removed`: a file removed from the list
+                // of local files is still in `uploaded` until this save
+                let gone = r
+                    .removed
+                    .iter()
+                    .chain(r.uploaded.iter())
+                    .find(|u| u.id == id)
+                    .cloned();
+                match gone {
+                    Some(gone) => clear_left_over(api, r, &gone).await?,
+                    // name and size not known, a copy with a other id can not be found.
+                    // Stopping here would block this draft for ever (the old bug)
+                    None => tracing::warn!("compose: removed file {id:?} is gone and its name is not known, not checked for a copy"),
                 }
             }
             Err(e) => return Err(e),

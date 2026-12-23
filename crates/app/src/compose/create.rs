@@ -22,6 +22,18 @@ pub(super) fn input(
     })
 }
 
+/// the content keys of the .eml and .ics files of a old draft, when it is opened
+fn old_item_keys(files: &[mail::Attachment]) -> Vec<u64> {
+    files
+        .iter()
+        .filter(|a| {
+            let n = a.name.to_ascii_lowercase();
+            n.ends_with(".eml") || n.ends_with(".ics")
+        })
+        .map(|a| a.content_key())
+        .collect()
+}
+
 impl ComposeView {
     pub fn new(init: ComposeInit, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let fresh = init.prefill.is_none();
@@ -125,13 +137,14 @@ impl ComposeView {
             sig_exact::adopt_body(&draft.body, &mut draft.attachments, &init.signatures);
         }
         let pictures = pictures_of(&draft.attachments);
-        // opened again from before the copy keys were kept, with forwarded mails in it:
-        // those still match the server copy on name, else they go a second time
-        let items_by_name = !draft.item_keys_kept
-            && draft.attachments.iter().any(|a| {
-                let n = a.name.to_ascii_lowercase();
-                n.ends_with(".eml") || n.ends_with(".ics")
-            });
+        // opened again from before the copy keys were kept: the .eml and .ics it has now
+        // may be the server copy, else they go a second time. Only these, a file added
+        // later is a own file and goes up
+        if draft.is_old_row() {
+            draft.item_copies.extend(old_item_keys(&draft.attachments));
+        }
+        draft.item_keys_old = false;
+        draft.item_keys_kept_test = false;
         let editor = cx.new(|cx| {
             let mut e = crate::editor::RichEditor::new(cx);
             e.paste_pictures = true;
@@ -375,7 +388,6 @@ impl ComposeView {
             missing_ask: false,
             missing_ok: false,
             item_copies: draft.item_copies.clone(),
-            items_by_name,
             account: init.account.clone(),
             rt: init.rt,
             demo: init.demo,
@@ -480,5 +492,18 @@ impl ComposeView {
             }
         }
         view
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_old_draft_takes_only_the_eml_and_ics_it_has_now() {
+        let f = |n: &str| mail::Attachment { name: n.into(), bytes: n.as_bytes().to_vec(), ..Default::default() };
+        let files = [f("Budget.eml"), f("plan.pdf"), f("Meet.ICS")];
+        let keys = super::old_item_keys(&files);
+        assert_eq!(keys, [files[0].content_key(), files[2].content_key()]);
+        // a .eml added after the open is not in it, so it goes up as a own file
+        assert!(!keys.contains(&f("Other.eml").content_key()));
     }
 }

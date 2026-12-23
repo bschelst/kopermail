@@ -11,10 +11,47 @@ fn is_upload_of(u: &mail::UploadedAttachment, name: &str, size: u64, key: u64, i
     u.stands_for(name, size, key, item_copy)
 }
 
+/// A local file as the server entries are matched: name, size, content key and if it
+/// is a copy made of a attached item.
+type Local = (String, u64, u64, bool);
+
+fn stands_for_local(u: &mail::UploadedAttachment, (n, s, k, item): &Local) -> bool {
+    is_upload_of(u, n, *s, *k, *item)
+}
+
+/// The server entries to delete when the local file `gone` goes, `staying` are the
+/// local files after it. Stand more entries for it (two forwarded mails that both
+/// became Budget.eml) it is not always known which one is this file:
+/// - one entry no staying file stands for: that one is it
+/// - every entry has a staying file: all go, those files go up again by there content
+/// - more entries without a file: deleting would lose a forwarded mail we have not
+///   here, so none go. They show as server files, the user can remove the right one
+fn to_remove(
+    uploaded: &[mail::UploadedAttachment],
+    gone: &Local,
+    staying: &[Local],
+) -> Vec<mail::UploadedAttachment> {
+    let hits: Vec<&mail::UploadedAttachment> = uploaded.iter().filter(|u| stands_for_local(u, gone)).collect();
+    let alone: Vec<&mail::UploadedAttachment> = hits
+        .iter()
+        .copied()
+        .filter(|u| !staying.iter().any(|l| stands_for_local(u, l)))
+        .collect();
+    let pick = match alone.len() {
+        0 => hits,
+        1 => alone,
+        n => {
+            tracing::warn!("compose: removed file {:?} has {n} server copies without a local file, none deleted", gone.0);
+            Vec::new()
+        }
+    };
+    pick.into_iter().cloned().collect()
+}
+
 impl ComposeView {
     /// the local file with `key` is the copy made of a attached item of the original
     fn is_item_copy(&self, key: u64) -> bool {
-        self.items_by_name || self.item_copies.contains(&key)
+        self.item_copies.contains(&key)
     }
 
     pub(super) fn attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -61,18 +98,20 @@ impl ComposeView {
 
     /// Files on the server draft that are not one of our local files.
     pub(super) fn existing_attachments(&self) -> impl Iterator<Item = &mail::UploadedAttachment> {
-        let local: Vec<(String, u64, u64, bool)> = self
-            .attachments
-            .iter()
-            .map(|a| {
-                let key = a.content_key();
-                (a.name.clone(), a.bytes.len() as u64, key, self.is_item_copy(key))
-            })
-            .collect();
+        let local = self.local_files();
         self.dref
             .iter()
             .flat_map(|r| r.uploaded.iter())
-            .filter(move |u| !local.iter().any(|(n, s, k, item)| is_upload_of(u, n, *s, *k, *item)))
+            .filter(move |u| !local.iter().any(|l| stands_for_local(u, l)))
+    }
+
+    fn local_file(&self, a: &mail::Attachment) -> Local {
+        let key = a.content_key();
+        (a.name.clone(), a.bytes.len() as u64, key, self.is_item_copy(key))
+    }
+
+    fn local_files(&self) -> Vec<Local> {
+        self.attachments.iter().map(|a| self.local_file(a)).collect()
     }
 
     fn remove_local(&mut self, i: usize) {
@@ -80,18 +119,14 @@ impl ComposeView {
             return;
         }
         let a = self.attachments.remove(i);
-        let key = a.content_key();
-        let item = self.is_item_copy(key);
+        let gone = self.local_file(&a);
+        let staying = self.local_files();
         // already uploaded by an autosave: remove it on the server too
-        if let Some(r) = self.dref.as_mut()
-            && let Some(u) = r
-                .uploaded
-                .iter()
-                .find(|u| is_upload_of(u, &a.name, a.bytes.len() as u64, key, item))
-        {
-            let gone = u.clone();
-            r.remove.push(gone.id.clone());
-            r.removed.push(gone);
+        if let Some(r) = self.dref.as_mut() {
+            for gone in to_remove(&r.uploaded, &gone, &staying) {
+                r.remove.push(gone.id.clone());
+                r.removed.push(gone);
+            }
         }
     }
 
@@ -219,5 +254,48 @@ impl ComposeView {
             );
         }
         files.children(self.upload_chips(p, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::to_remove;
+    use mail::UploadedAttachment;
+
+    fn up(id: &str, name: &str, size: u64, hash: Option<u64>) -> UploadedAttachment {
+        UploadedAttachment { id: id.into(), name: name.into(), size, hash }
+    }
+
+    fn local(name: &str, size: u64, key: u64, item: bool) -> super::Local {
+        (name.into(), size, key, item)
+    }
+
+    fn ids(v: Vec<UploadedAttachment>) -> Vec<String> {
+        v.into_iter().map(|u| u.id).collect()
+    }
+
+    #[test]
+    fn two_forwarded_mails_with_one_name_both_go_when_both_are_here() {
+        let got = [up("a", "Budget", 9000, None), up("b", "Budget", 7000, None)];
+        // which server copy is this Budget.eml can not be told: both go, the
+        // staying one goes up again
+        let staying = [local("Budget.eml", 200, 2, true)];
+        assert_eq!(ids(to_remove(&got, &local("Budget.eml", 300, 1, true), &staying)), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_forwarded_mail_without_a_local_file_is_never_deleted() {
+        let got = [up("a", "Budget", 9000, None), up("b", "Budget", 7000, None)];
+        // the second mail did not come in here: deleting it would lose it for good
+        assert!(to_remove(&got, &local("Budget.eml", 300, 1, true), &[]).is_empty());
+        // only one entry: that one is it
+        assert_eq!(ids(to_remove(&got[..1], &local("Budget.eml", 300, 1, true), &[])), ["a"]);
+    }
+
+    #[test]
+    fn a_file_that_went_up_from_here_removes_only_itself() {
+        let got = [up("a", "plan.pdf", 9, Some(1)), up("b", "plan.pdf", 9, Some(2))];
+        let staying = [local("plan.pdf", 9, 1, false)];
+        assert_eq!(ids(to_remove(&got, &local("plan.pdf", 9, 2, false), &staying)), ["b"]);
     }
 }

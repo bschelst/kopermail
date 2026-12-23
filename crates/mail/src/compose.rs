@@ -211,10 +211,31 @@ pub struct Draft {
     /// own file with the same name is not. Never sent
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub item_copies: Vec<u64>,
-    /// `item_copies` is kept. A row from before that (false) still matches every
-    /// .eml or .ics on name, else its forwarded mails would go a second time
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub item_keys_kept: bool,
+    /// a row from before `item_copies` was kept: it still matches every .eml or .ics on
+    /// name, else its forwarded mails would go a second time. Only a missing field is a
+    /// old row, a draft made in code (`Draft::default()`) is not, so it is written as false
+    #[serde(default = "old_row", skip_serializing_if = "is_old_row")]
+    pub item_keys_old: bool,
+    /// local test builds of this branch wrote `item_keys_kept: true` in stead: such a row has
+    /// the keys, it is not old. Only read, never written
+    #[serde(rename = "item_keys_kept", skip_serializing)]
+    pub item_keys_kept_test: bool,
+}
+
+impl Draft {
+    /// saved before the copy keys were kept, see `item_keys_old`
+    pub fn is_old_row(&self) -> bool {
+        self.item_keys_old && !self.item_keys_kept_test
+    }
+}
+
+/// a saved draft without `item_keys_old` is from before the copy keys
+fn old_row() -> bool {
+    true
+}
+
+fn is_old_row(old: &bool) -> bool {
+    *old
 }
 
 /// Which local files are a copy compose made of a attached item of the original.
@@ -227,7 +248,7 @@ pub struct ItemCopies<'a> {
 
 impl<'a> ItemCopies<'a> {
     pub fn of(d: &'a Draft) -> Self {
-        Self { keys: &d.item_copies, all: !d.item_keys_kept }
+        Self { keys: &d.item_copies, all: d.is_old_row() }
     }
 
     pub fn new(keys: &'a [u64], all: bool) -> Self {

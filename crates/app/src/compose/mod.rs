@@ -263,8 +263,6 @@ pub struct ComposeView {
     /// content keys of the .eml and .ics files made of attached mails and events of the
     /// original, see `mail::Draft::item_copies`
     item_copies: Vec<u64>,
-    /// opened again from before those keys were kept: a .eml or .ics matches on name
-    items_by_name: bool,
     account: String,
     rt: Arc<Runtime>,
     demo: bool,

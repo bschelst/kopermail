@@ -626,13 +626,41 @@ fn a_old_row_without_the_copy_keys_still_matches_on_name() {
          "Id": "i1", "Name": "Budget", "Size": 9000},
     ]}));
     let got = super::server::copies_of(list);
-    let old = Draft { attachments: vec![with_bytes("Budget.eml", &[8; 300])], ..draft() };
+    let old = Draft {
+        attachments: vec![with_bytes("Budget.eml", &[8; 300])],
+        item_keys_old: true,
+        ..draft()
+    };
     // saved before item_copies existed: the forwarded mail goes not a second time
-    assert!(!old.item_keys_kept);
     assert!(not_uploaded(&old.attachments, &got, ItemCopies::of(&old)).is_empty());
-    // a new row with the flag and no key: the name alone is not enough
-    let new = Draft { item_keys_kept: true, ..old.clone() };
+    // a new row and no key: the name alone is not enough
+    let new = Draft { item_keys_old: false, ..old.clone() };
     assert_eq!(not_uploaded(&new.attachments, &got, ItemCopies::of(&new)).len(), 1);
+}
+
+#[test]
+fn only_a_saved_row_without_the_field_is_old() {
+    // made in code (the tui, a new mail): never the old name match
+    let made = Draft::default();
+    assert!(!made.item_keys_old);
+    let back: Draft = serde_json::from_value(serde_json::to_value(&made).unwrap()).unwrap();
+    assert!(!back.item_keys_old);
+    // a row saved before the field existed
+    let mut row = serde_json::to_value(&made).unwrap();
+    row.as_object_mut().unwrap().remove("item_keys_old");
+    let old: Draft = serde_json::from_value(row).unwrap();
+    assert!(old.item_keys_old);
+    // and it stays old when it is saved again without being opened
+    let again: Draft = serde_json::from_value(serde_json::to_value(&old).unwrap()).unwrap();
+    assert!(again.item_keys_old);
+    // a row of a local test build had the keys under a other flag
+    let mut test_row = serde_json::to_value(&made).unwrap();
+    let o = test_row.as_object_mut().unwrap();
+    o.remove("item_keys_old");
+    o.insert("item_keys_kept".into(), json!(true));
+    let test: Draft = serde_json::from_value(test_row).unwrap();
+    assert!(!test.is_old_row());
+    assert!(serde_json::to_value(&made).unwrap().get("item_keys_kept").is_none());
 }
 
 /// Answers like `Recorder`, but a DELETE of a attachment fails with `status`.
@@ -813,4 +841,94 @@ fn a_left_over_is_only_a_file_we_do_not_know() {
     let mut pic = on_draft("x", "a.pdf", 5);
     pic.inline = true;
     assert_eq!(left_over(&[pic], &[], &gone), None);
+}
+
+#[test]
+fn a_old_draft_without_removed_finds_the_file_in_uploaded() {
+    let list = json!({"value": [
+        {"Id": "new", "Name": "fw.pdf", "Size": 9, "ContentType": "application/pdf",
+         "@odata.type": "#Microsoft.OutlookServices.FileAttachment", "IsInline": false}
+    ]});
+    let api = MovedOnServer {
+        rec: Recorder { answer: Some(json!({"Id": "att1"})), ..Default::default() },
+        list: Some(list),
+    };
+    let d = draft();
+    let mut r = block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
+    // a older version kept only the id, the file was still in uploaded
+    r.uploaded.push(UploadedAttachment { id: "old".into(), name: "fw.pdf".into(), size: 9, hash: None });
+    r.remove.push("old".into());
+    let r = block_on(save(&api, &ComposeKind::New, &d, Some(r))).unwrap();
+    assert!(r.remove.is_empty());
+    let calls = api.rec.calls.lock().unwrap();
+    assert!(calls.iter().any(|c| c.method == Method::Delete && c.path.ends_with("/attachments/new")));
+}
+
+/// Both ids of the removed file give 404: the copy went in the mean time. The first
+/// list still shows it, the next one not any more.
+struct GoneTwice {
+    rec: Recorder,
+    lists: std::sync::Mutex<Vec<Value>>,
+}
+
+impl MailApi for GoneTwice {
+    async fn get_json(&self, path: &str) -> Result<Value> {
+        self.rec.get_json(path).await
+    }
+
+    async fn request(&self, req: FetchRequest) -> Result<Option<Value>> {
+        let path = req.path.clone();
+        let delete = req.method == Method::Delete;
+        let get = req.method == Method::Get;
+        let answer = self.rec.request(req).await;
+        if delete && (path.ends_with("/attachments/old") || path.ends_with("/attachments/new")) {
+            anyhow::bail!("{path} gave http 404: {{\"error\":{{\"code\":\"ErrorItemNotFound\"}}}}");
+        }
+        if get && path.ends_with("/attachments") {
+            let mut lists = self.lists.lock().unwrap();
+            let next = if lists.len() > 1 { lists.remove(0) } else { lists[0].clone() };
+            return Ok(Some(next));
+        }
+        answer
+    }
+}
+
+#[test]
+fn a_copy_that_goes_while_it_is_deleted_does_not_fail_the_save() {
+    let copy = json!({"value": [
+        {"Id": "new", "Name": "fw.pdf", "Size": 9, "ContentType": "application/pdf",
+         "@odata.type": "#Microsoft.OutlookServices.FileAttachment", "IsInline": false}
+    ]});
+    let api = GoneTwice {
+        rec: Recorder { answer: Some(json!({"Id": "att1"})), ..Default::default() },
+        lists: std::sync::Mutex::new(vec![copy.clone(), json!({"value": []})]),
+    };
+    let d = draft();
+    let mut r = block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
+    removed_fw(&mut r);
+    let r = block_on(save(&api, &ComposeKind::New, &d, Some(r))).unwrap();
+    assert!(r.remove.is_empty() && r.removed.is_empty());
+    // still there after the second 404: the save stops, tried again next time
+    let api = GoneTwice {
+        rec: Recorder { answer: Some(json!({"Id": "att1"})), ..Default::default() },
+        lists: std::sync::Mutex::new(vec![copy]),
+    };
+    let mut r = block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
+    removed_fw(&mut r);
+    assert!(block_on(super::server::update(&api, &mut r, &d)).is_err());
+    assert_eq!(r.remove, ["old"]);
+}
+
+#[test]
+fn a_removed_id_with_no_name_known_does_not_block_the_draft() {
+    let api = DeleteFails {
+        rec: Recorder { answer: Some(json!({"Id": "att1"})), ..Default::default() },
+        status: 404,
+    };
+    let d = draft();
+    let mut r = block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
+    // a older version: only the id, not in uploaded and not in removed
+    r.remove.push("ghost".into());
+    let r = block_on(save(&api, &ComposeKind::New, &d, Some(r))).unwrap();
+    assert!(r.remove.is_empty());
 }

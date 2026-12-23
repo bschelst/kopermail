@@ -64,7 +64,8 @@ impl ComposeView {
             missing_files: self.originals_missing.iter().map(orig_plan::Missing::note).collect(),
             missing_ok: self.missing_ok,
             item_copies: self.item_copies.clone(),
-            item_keys_kept: !self.items_by_name,
+            item_keys_old: false,
+            item_keys_kept_test: false,
         }
     }
 
