@@ -35,6 +35,7 @@ No, it's not. Linux has been my primary desktop for more than 27 years (yes, I'm
 So I went looking for a mail client that runs natively on Linux, but with a "gateway" on Windows and/or Android. That way, I could read and write email from my Linux workstation through a small gateway app on a "support" Windows or Android device. Same gateway app I also use for my Rusty-Teams connection.
 
 That's how Kopermail started, and which I am sharing with the community.
+
 Is it perfect? Nope.
 
 Will it ever be perfect? Nope.
