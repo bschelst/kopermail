@@ -33,7 +33,16 @@ use crate::theme::Palette;
 impl Shell {
     /// The folder of a mail under a opened conversation, when it is not this folder.
     pub(super) fn other_folder_name(&self, m: &MessageSummary) -> Option<String> {
-        super::conv::other_folder(m, self.selected_folder.as_deref(), &self.folders)
+        if self.selected_folder.as_deref() != Some(crate::accounts::ALL_INBOXES) {
+            return super::conv::other_folder(m, self.selected_folder.as_deref(), &self.folders);
+        }
+        // all inboxes: the folders of the account of the mail, a inbox needs no name
+        let Some(owner) = self.other_owner(&m.id) else {
+            return super::conv::other_folder(m, self.inbox_id.as_deref(), &self.folders);
+        };
+        let o = self.others.iter().find(|o| o.id == owner)?;
+        let inbox = o.ranks.iter().find(|(_, r)| **r == 0).map(|(id, _)| id.as_str());
+        super::conv::other_folder(m, inbox, &o.folders)
     }
 
     pub(super) fn list_title(&self) -> String {
@@ -356,12 +365,10 @@ impl Shell {
             return conv_child_row(i, m, selected, look, folder, face, self.drag_ids(&m.id), p, cx)
                 .into_any_element();
         }
-        let open = self.expanded_convs.contains(&m.conversation_id);
-        let count = self
-            .thread_counts
-            .get(&m.conversation_id)
-            .copied()
-            .unwrap_or(1);
+        let key = self.conv_key(m);
+        let key: &str = &key;
+        let open = self.expanded_convs.contains(key);
+        let count = self.thread_counts.get(key).copied().unwrap_or(1);
         // the row shows max 4 dots
         let dots: Vec<gpui::Hsla> = m
             .categories
@@ -385,7 +392,7 @@ impl Shell {
             twin: self.twin_tip(&m.id),
             tint: self.rule_ink(m, p),
         };
-        message_row(i, m, selected, (count, open), &dots, look, face, p, cx).into_any_element()
+        message_row(i, m, selected, (count, open, key), &dots, look, face, p, cx).into_any_element()
     }
 
     /// The colour of the first colour rule that fits the mail, None without one.

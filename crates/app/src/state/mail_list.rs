@@ -42,9 +42,21 @@ impl Shell {
             self.messages = self.all_inboxes(self.shown_limit());
             self.thread_counts.clear();
             self.conv_children.clear();
+            if self.expanded_in != self.selected_folder {
+                self.expanded_convs.clear();
+                self.expanded_in = self.selected_folder.clone();
+            }
+            // conversations here too, before the count and arrow was only in a normal inbox
+            let grouped = self.settings.mail.conversation_view;
+            if grouped {
+                self.group_all_inboxes();
+            }
             let before = self.messages.len();
             self.apply_list_view();
             self.note_empty_why(before);
+            if grouped && !self.expanded_convs.is_empty() {
+                self.expand_all_inboxes();
+            }
             return;
         }
         let Ok(store) = self.store.lock() else { return };

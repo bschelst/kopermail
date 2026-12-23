@@ -251,9 +251,13 @@ impl Shell {
         let Some(owner) = self.other_owner(id) else {
             return false;
         };
+        // the switch goes to a inbox and back, that closes every opened thread
+        let open_threads = std::mem::take(&mut self.expanded_convs);
         self.switch_account(&owner, cx);
         // stay in the combined view, now with the right account behind it
         self.selected_folder = Some(ALL_INBOXES.to_owned());
+        self.expanded_convs = open_threads;
+        self.expanded_in = self.selected_folder.clone();
         self.reload_from_store();
         self.open_message_here(crate::row_owner::real_id(id).to_owned(), cx);
         true

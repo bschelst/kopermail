@@ -17,6 +17,22 @@ pub(crate) fn expand_conversations(
     expanded: &HashSet<String>,
     mut members: impl FnMut(&str) -> Vec<MessageSummary>,
 ) -> (Vec<MessageSummary>, HashMap<String, String>) {
+    expand_by(
+        list,
+        expanded,
+        |m| m.conversation_id.clone(),
+        |head| members(&head.conversation_id),
+    )
+}
+
+/// The same with a own key per thread: `key` of a row is what `expanded` holds and
+/// what the added mails get as theirs, `members` gives the mails of the thread of a row.
+pub(crate) fn expand_by(
+    list: Vec<MessageSummary>,
+    expanded: &HashSet<String>,
+    key: impl Fn(&MessageSummary) -> String,
+    mut members: impl FnMut(&MessageSummary) -> Vec<MessageSummary>,
+) -> (Vec<MessageSummary>, HashMap<String, String>) {
     let mut children: HashMap<String, String> = HashMap::new();
     if expanded.is_empty() {
         return (list, children);
@@ -24,15 +40,16 @@ pub(crate) fn expand_conversations(
     let shown: HashSet<String> = list.iter().map(|m| m.id.clone()).collect();
     let mut out = Vec::with_capacity(list.len());
     for head in list {
-        let conv = head.conversation_id.clone();
-        out.push(head);
-        if conv.is_empty() || !expanded.contains(&conv) {
+        let conv = key(&head);
+        if head.conversation_id.is_empty() || !expanded.contains(&conv) {
+            out.push(head);
             continue;
         }
-        let mut more: Vec<MessageSummary> = members(&conv)
+        let mut more: Vec<MessageSummary> = members(&head)
             .into_iter()
-            .filter(|m| m.conversation_id == conv && !shown.contains(&m.id))
+            .filter(|m| m.conversation_id == head.conversation_id && !shown.contains(&m.id))
             .collect();
+        out.push(head);
         more.sort_by_key(|m| std::cmp::Reverse(m.received));
         for m in more {
             if children.contains_key(&m.id) {
@@ -58,6 +75,48 @@ pub(crate) fn merge_counts(
     }
     out.retain(|_, n| *n > 1);
     out
+}
+
+/// The key of a thread in the combined inbox, the same id in two accounts are two
+/// threads. The separator is in no account and no id (see row_owner.rs).
+pub(crate) fn thread_key(account: &str, conv: &str) -> String {
+    format!("{account}\u{1f}{conv}")
+}
+
+/// What the combined inbox needs to fold its rows per thread.
+pub(crate) struct Folded {
+    pub list: Vec<MessageSummary>,
+    /// mails per thread in the list, on `thread_key`
+    pub counts: HashMap<String, usize>,
+    /// per account the threads of its rows, to count them over its own folders
+    pub per_account: HashMap<String, Vec<String>>,
+}
+
+/// Conversation view of the combined inbox: one row per thread of a account. The same
+/// thread id in two accounts are two threads, so it is keyed on the account too.
+/// `owner` gives the account of a row.
+pub(crate) fn group_per_account(
+    list: Vec<MessageSummary>,
+    owner: impl Fn(&str) -> String,
+) -> Folded {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut per_account: HashMap<String, Vec<String>> = HashMap::new();
+    let mut out = Vec::with_capacity(list.len());
+    for m in list {
+        if m.conversation_id.is_empty() {
+            out.push(m);
+            continue;
+        }
+        let account = owner(&m.id);
+        let n = counts.entry(thread_key(&account, &m.conversation_id)).or_default();
+        *n += 1;
+        if *n == 1 {
+            per_account.entry(account).or_default().push(m.conversation_id.clone());
+            out.push(m);
+        }
+    }
+    counts.retain(|_, n| *n > 1);
+    Folded { list: out, counts, per_account }
 }
 
 /// The folder name a opened mail shows, only when it is not in the shown folder.
@@ -194,6 +253,60 @@ mod tests {
         );
         assert_eq!(other_folder(&inbox, Some("inbox"), &folders), None);
         assert_eq!(other_folder(&m("z", "a", "gone", 1), Some("inbox"), &folders), None);
+    }
+
+    // the account is the part before the colon, like a row of a other account
+    fn owner(id: &str) -> String {
+        id.split_once(':').map_or("open", |(a, _)| a).to_owned()
+    }
+
+    #[test]
+    fn combined_inbox_folds_per_account() {
+        let list = vec![
+            m("a3", "a", "inbox", 30),
+            m("w:b9", "b", "inbox", 28),
+            m("a1", "a", "inbox", 10),
+            m("w:b2", "b", "inbox", 8),
+            m("x", "", "inbox", 5),
+        ];
+        let f = group_per_account(list, owner);
+        assert_eq!(ids(&f.list), ["a3", "w:b9", "x"]);
+        assert_eq!(f.counts.get(&thread_key("open", "a")), Some(&2));
+        assert_eq!(f.counts.get(&thread_key("w", "b")), Some(&2));
+        assert_eq!(f.per_account.get("open").map(Vec::len), Some(1));
+        assert_eq!(f.per_account.get("w"), Some(&vec!["b".to_owned()]));
+    }
+
+    #[test]
+    fn same_thread_id_in_two_accounts_stays_two_threads() {
+        // the first mail came in both accounts, the answer only in the open one
+        let list = vec![
+            m("a2", "t", "inbox", 40),
+            m("a1", "t", "inbox", 30),
+            m("w:a1", "t", "inbox", 30),
+        ];
+        let f = group_per_account(list, owner);
+        assert_eq!(ids(&f.list), ["a2", "w:a1"]);
+        assert_eq!(f.counts.get(&thread_key("open", "t")), Some(&2));
+        assert!(!f.counts.contains_key(&thread_key("w", "t")));
+    }
+
+    #[test]
+    fn opened_thread_of_one_account_leaves_the_other_closed() {
+        let list = vec![m("a2", "t", "inbox", 40), m("w:a1", "t", "inbox", 30)];
+        let open: HashSet<String> = [thread_key("open", "t")].into();
+        let (out, kids) = expand_by(
+            list,
+            &open,
+            |r| thread_key(&owner(&r.id), &r.conversation_id),
+            |head| match owner(&head.id).as_str() {
+                "open" => vec![m("a2", "t", "inbox", 40), m("a1", "t", "sent", 35)],
+                _ => vec![m("w:a1", "t", "inbox", 30), m("w:a0", "t", "sent", 20)],
+            },
+        );
+        assert_eq!(ids(&out), ["a2", "a1", "w:a1"]);
+        assert_eq!(kids.get("a1"), Some(&thread_key("open", "t")));
+        assert!(!kids.contains_key("w:a0"));
     }
 
     #[test]
