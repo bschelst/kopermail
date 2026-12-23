@@ -93,6 +93,12 @@ mod tests {
         assert_eq!(super::http_status(&e), Some(404));
         assert_eq!(super::http_status(&anyhow::anyhow!("http 403")), Some(403));
         assert_eq!(super::http_status(&anyhow::anyhow!("timeout")), None);
+        // our status comes first, a 404 in the body of a other error does not count
+        let e = anyhow::anyhow!("/api/x gave http 500: {{\"message\":\"upstream http 404\"}}");
+        assert_eq!(super::http_status(&e), Some(500));
+        // raw() under a context: "listing: http 404"
+        let e = anyhow::anyhow!("http 404").context("listing");
+        assert_eq!(super::http_status(&e), Some(404));
         assert_eq!(
             super::http_status(&anyhow::anyhow!("http 1x then http 500")),
             Some(500)

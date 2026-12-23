@@ -80,13 +80,18 @@ impl ComposeView {
                 .iter()
                 .find(|u| is_upload_of(u, &a.name, a.bytes.len() as u64, key))
         {
-            let id = u.id.clone();
-            r.remove.push(id);
+            let gone = u.clone();
+            r.remove.push(gone.id.clone());
+            r.removed.push(gone);
         }
     }
 
     fn remove_existing(&mut self, id: &str) {
         if let Some(r) = self.dref.as_mut() {
+            // name and size kept, to find it back when the server gave it a other id
+            if let Some(gone) = r.uploaded.iter().find(|u| u.id == id).cloned() {
+                r.removed.push(gone);
+            }
             r.uploaded.retain(|u| u.id != id);
             r.remove.push(id.to_owned());
         }

@@ -46,7 +46,69 @@ pub async fn create(api: &impl MailApi, kind: &ComposeKind) -> Result<DraftRef> 
         },
         uploaded,
         remove: Vec::new(),
+        removed: Vec::new(),
     })
+}
+
+async fn delete_attachment(api: &impl MailApi, draft_id: &str, id: &str) -> Result<()> {
+    let path = format!(
+        "{}/attachments/{}",
+        message_path(draft_id),
+        crate::sync::encode_segment(id)
+    );
+    let del = FetchRequest {
+        method: Method::Delete,
+        path,
+        body: None,
+        prefer: None,
+        binary: false,
+        chunk: None,
+        text_body: false,
+        image: None,
+        piece: None,
+    };
+    api.request(del).await.map(|_| ())
+}
+
+/// After a 404 on removing `gone`: look on the draft if the file is still there under
+/// a other id and delete that one. Can it not be checked the save fails, the remove
+/// stays on the list and is tried again, better then sending a removed file
+async fn clear_left_over(api: &impl MailApi, r: &DraftRef, gone: &UploadedAttachment) -> Result<()> {
+    let on_draft = crate::attachments::list(api, &r.id)
+        .await
+        .context("could not check if a removed file is still on the draft")?;
+    let Some(other) = left_over(&on_draft, &r.uploaded, gone) else {
+        return Ok(());
+    };
+    tracing::warn!("compose: the removed file {:?} was still on the draft with a other id, deleted that one", gone.name);
+    delete_attachment(api, &r.id, &other).await
+}
+
+/// The id of a copy of `gone` still on the draft: same name and size, and more of
+/// those on the server then the kept files of that name and size. A kept file is never
+/// taken, only a id we do not know
+pub(super) fn left_over(
+    on_draft: &[crate::attachments::AttachmentInfo],
+    uploaded: &[UploadedAttachment],
+    gone: &UploadedAttachment,
+) -> Option<String> {
+    let same = |name: &str, size: u64| name == gone.name && size == gone.size;
+    let kept: Vec<&str> = uploaded
+        .iter()
+        .filter(|u| u.id != gone.id && same(&u.name, u.size))
+        .map(|u| u.id.as_str())
+        .collect();
+    let there: Vec<&crate::attachments::AttachmentInfo> = on_draft
+        .iter()
+        .filter(|a| !a.inline && a.id != gone.id && same(&a.name, a.size))
+        .collect();
+    if there.len() <= kept.len() {
+        return None;
+    }
+    there
+        .iter()
+        .find(|a| !kept.contains(&a.id.as_str()))
+        .map(|a| a.id.clone())
 }
 
 /// The files the server copied from the original onto a new forward draft. Not the
@@ -95,32 +157,23 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
     api.request(patch).await?;
     // one by one off the list, a failure keeps the rest for the next save
     while let Some(id) = r.remove.first().cloned() {
-        let path = format!(
-            "{}/attachments/{}",
-            message_path(&r.id),
-            crate::sync::encode_segment(&id)
-        );
-        let del = FetchRequest {
-            method: Method::Delete,
-            path,
-            body: None,
-            prefer: None,
-            binary: false,
-            chunk: None,
-            text_body: false,
-            image: None,
-            piece: None,
-        };
         // already gone is removed too. Before this one 404 stopped every save and send
         // of the draft for good, the patch above showed the draft itself is still there
-        match api.request(del).await {
-            Ok(_) => {}
+        match delete_attachment(api, &r.id, &id).await {
+            Ok(()) => {}
             Err(e) if crate::api::http_status(&e) == Some(404) => {
                 tracing::warn!("compose: a removed file was not on the draft any more: {e:#}");
+                // a 404 says only this id is gone, not the file. Is it there with a other
+                // id it would go out with the mail, the user removed it
+                let gone = r.removed.iter().find(|u| u.id == id).cloned();
+                if let Some(gone) = gone {
+                    clear_left_over(api, r, &gone).await?;
+                }
             }
             Err(e) => return Err(e),
         }
         r.remove.remove(0);
+        r.removed.retain(|u| u.id != id);
         r.uploaded.retain(|u| u.id != id);
     }
     // on content, not name and size: two different files of the same size both go

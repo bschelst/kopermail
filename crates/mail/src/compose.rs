@@ -326,6 +326,9 @@ pub struct DraftRef {
     pub uploaded: Vec<UploadedAttachment>,
     /// attachments the user removed, deleted on the next save
     pub remove: Vec<String>,
+    /// what the files in `remove` were. When the server says one is gone (404) but gave
+    /// it a other id, it is found back on name and size and still deleted
+    pub removed: Vec<UploadedAttachment>,
 }
 
 /// File bytes as one base64 string for serde.

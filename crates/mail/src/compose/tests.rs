@@ -671,3 +671,105 @@ fn the_owa_route_puts_links_in_the_text() {
     let plain = draft();
     assert!(matches!(super::server::owa_draft(&plain), std::borrow::Cow::Borrowed(_)));
 }
+
+/// The server lost the old id of a removed file but has it still under a other id
+/// (`list` answers the attachment list, None is a failing list).
+struct MovedOnServer {
+    rec: Recorder,
+    list: Option<Value>,
+}
+
+impl MailApi for MovedOnServer {
+    async fn get_json(&self, path: &str) -> Result<Value> {
+        self.rec.get_json(path).await
+    }
+
+    async fn request(&self, req: FetchRequest) -> Result<Option<Value>> {
+        let path = req.path.clone();
+        let delete = req.method == Method::Delete;
+        let get = req.method == Method::Get;
+        let answer = self.rec.request(req).await;
+        if delete && path.ends_with("/attachments/old") {
+            anyhow::bail!("{path} gave http 404: {{\"error\":{{\"code\":\"ErrorItemNotFound\"}}}}");
+        }
+        if get && path.ends_with("/attachments") {
+            return match &self.list {
+                Some(v) => Ok(Some(v.clone())),
+                None => anyhow::bail!("{path} gave http 503: busy"),
+            };
+        }
+        answer
+    }
+}
+
+fn removed_fw(r: &mut DraftRef) {
+    let gone = UploadedAttachment { id: "old".into(), name: "fw.pdf".into(), size: 9, hash: None };
+    r.remove.push(gone.id.clone());
+    r.removed.push(gone);
+}
+
+fn on_draft(id: &str, name: &str, size: u64) -> crate::attachments::AttachmentInfo {
+    crate::attachments::AttachmentInfo {
+        id: id.into(),
+        name: name.into(),
+        content_type: "application/pdf".into(),
+        size,
+        inline: false,
+        is_item: false,
+        content_id: None,
+        link: None,
+    }
+}
+
+#[test]
+fn a_removed_file_with_a_new_id_on_the_server_is_still_deleted() {
+    let list = json!({"value": [
+        {"Id": "new", "Name": "fw.pdf", "Size": 9, "ContentType": "application/pdf",
+         "@odata.type": "#Microsoft.OutlookServices.FileAttachment", "IsInline": false}
+    ]});
+    let api = MovedOnServer {
+        rec: Recorder { answer: Some(json!({"Id": "att1"})), ..Default::default() },
+        list: Some(list),
+    };
+    let d = draft();
+    let mut r = block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
+    removed_fw(&mut r);
+    let r = block_on(save(&api, &ComposeKind::New, &d, Some(r))).unwrap();
+    assert!(r.remove.is_empty() && r.removed.is_empty());
+    let calls = api.rec.calls.lock().unwrap();
+    assert!(calls.iter().any(|c| c.method == Method::Delete && c.path.ends_with("/attachments/new")));
+}
+
+#[test]
+fn a_removed_file_that_can_not_be_checked_stops_the_save() {
+    let api = MovedOnServer {
+        rec: Recorder { answer: Some(json!({"Id": "att1"})), ..Default::default() },
+        list: None,
+    };
+    let d = draft();
+    let mut r = block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
+    removed_fw(&mut r);
+    assert!(block_on(super::server::update(&api, &mut r, &d)).is_err());
+    // kept for the next try, never sent with a file the user took off
+    assert_eq!(r.remove, ["old"]);
+    assert_eq!(r.removed.len(), 1);
+}
+
+#[test]
+fn a_left_over_is_only_a_file_we_do_not_know() {
+    use super::server::left_over;
+    let gone = UploadedAttachment { id: "old".into(), name: "a.pdf".into(), size: 5, hash: None };
+    let kept = UploadedAttachment { id: "k1".into(), name: "a.pdf".into(), size: 5, hash: None };
+    // the kept file of the same name and size is never taken
+    assert_eq!(left_over(&[on_draft("k1", "a.pdf", 5)], &[kept.clone()], &gone), None);
+    // one more then kept: the unknown one is the left over
+    let both = [on_draft("k1", "a.pdf", 5), on_draft("x", "a.pdf", 5)];
+    assert_eq!(left_over(&both, &[kept.clone()], &gone).as_deref(), Some("x"));
+    // other name or other size is a other file
+    let other = [on_draft("x", "a.pdf", 6), on_draft("y", "b.pdf", 5)];
+    assert_eq!(left_over(&other, &[], &gone), None);
+    // inline pictures are no attachment chip
+    let mut pic = on_draft("x", "a.pdf", 5);
+    pic.inline = true;
+    assert_eq!(left_over(&[pic], &[], &gone), None);
+}
