@@ -186,6 +186,17 @@ or from [kopermail.com](https://www.kopermail.com/):
 | Gateway | Linux packages, a Windows setup, a macOS `.tar.gz` and an Android `.apk` |
 | Terminal | `kopermail-tui` for Linux, macOS and Windows |
 
+On a Mac you can also install it with [Homebrew](https://github.com/bschelst/homebrew-tap):
+
+```bash
+brew tap bschelst/tap
+brew trust bschelst/tap
+brew install --cask kopermail                  # the app
+brew install kopermail-tui kopermail-gateway   # terminal version and gateway, if you want them
+```
+
+`brew upgrade` brings the new versions.
+
 For a Microsoft account you also need Microsoft Edge, Google Chrome or Chromium. The
 [install guide](https://www.kopermail.com/guide/install) has the steps for every platform,
 including how to open the unsigned macOS app the first time.
