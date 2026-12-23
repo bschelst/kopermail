@@ -42,6 +42,9 @@ Will it ever be perfect? Nope.
 But at least it's helping me a lot for being productive, and maybe it will also help you.
 
 
+## Kopermail gateway
+
+<img width="2400" height="1080" alt="kopermail-gateway" src="https://github.com/user-attachments/assets/b816e462-ffb6-4962-9bfe-810d322b5262" />
 
 
 ## At a glance
