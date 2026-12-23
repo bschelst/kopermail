@@ -25,6 +25,7 @@ pub(crate) mod preview_text;
 pub(crate) mod drag_scroll;
 pub(crate) mod global_search;
 pub(crate) mod jump;
+pub(crate) mod key_pane;
 pub(crate) mod jump_view;
 pub(crate) mod list;
 mod start_anim;

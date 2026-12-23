@@ -429,6 +429,18 @@ impl Shell {
         Some(
             v_flex()
                 .id("ai-panel")
+                // a click in the panel takes the keys from list and mail, a field in it
+                // that took the click keeps them
+                .track_focus(&self.ai_focus)
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _: &gpui::MouseDownEvent, window, cx| {
+                        if !this.ai_focus.contains_focused(window, cx) {
+                            window.focus(&this.ai_focus, cx);
+                        }
+                    }),
+                )
+                .relative()
                 .when(floating, |d| {
                     d.w(px(float_w))
                         .max_h(px(float_max_h))
@@ -744,6 +756,17 @@ impl Shell {
                 )
                 .vertical_scrollbar(&self.ai.scroll),
                 )
+                // the same edge as list and mail get when they have the keys
+                .when(self.key_pane == crate::views::key_pane::KeyPane::Ai, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .border_1()
+                            .border_color(p.accent)
+                            .when(floating, |d| d.rounded_lg()),
+                    )
+                })
                 .into_any_element(),
         )
     }

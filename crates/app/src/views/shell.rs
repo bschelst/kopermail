@@ -26,6 +26,7 @@ use outlook_core::SessionState;
 use settings::{Pane, ReadingPane};
 
 use crate::state::{Shell, View};
+use crate::views::key_pane::KeyPane;
 use crate::sync::SyncStatus;
 use crate::theme::{self, Palette};
 
@@ -188,6 +189,7 @@ impl Shell {
             Some(view) => div().size_full().child(view).into_any_element(),
             None => {
                 let list = self.message_pane(p, cx);
+                let list = self.with_focus_edge(list, KeyPane::List, p, cx);
                 match self.settings.mail.reading_pane {
                     ReadingPane::Right => h_resizable("list-reader-h")
                         .on_resize(self.on_split(Pane::ListRight, cx))
@@ -197,7 +199,10 @@ impl Shell {
                                 .size_range(pane_range(Pane::ListRight))
                                 .child(list),
                         )
-                        .child(resizable_panel().child(self.reader_pane(p, cx)))
+                        .child(resizable_panel().child({
+                            let reader = self.reader_pane(p, cx);
+                            self.with_focus_edge(reader, KeyPane::Reader, p, cx)
+                        }))
                         .into_any_element(),
                     ReadingPane::Bottom => v_resizable("list-reader")
                         .on_resize(self.on_split(Pane::ListBottom, cx))
@@ -207,7 +212,10 @@ impl Shell {
                                 .size_range(pane_range(Pane::ListBottom))
                                 .child(list),
                         )
-                        .child(resizable_panel().child(self.reader_pane(p, cx)))
+                        .child(resizable_panel().child({
+                            let reader = self.reader_pane(p, cx);
+                            self.with_focus_edge(reader, KeyPane::Reader, p, cx)
+                        }))
                         .into_any_element(),
                     ReadingPane::Off => div().size_full().child(list).into_any_element(),
                 }

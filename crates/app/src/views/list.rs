@@ -70,7 +70,8 @@ impl Shell {
     }
 
     pub(super) fn message_pane(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let p = &p.area(::settings::ThemeArea::List);
+        let list_keys = self.key_pane == super::key_pane::KeyPane::List;
+        let p = &super::key_pane::list_palette(list_keys, &p.area(::settings::ThemeArea::List));
         let list = self.visible_messages();
         let busy = self.fetching_older
             || (self.in_archive() && self.archive.list_loading)

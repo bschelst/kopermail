@@ -245,6 +245,10 @@ pub struct Shell {
     pub(crate) mailto_waits: Option<String>,
     /// the last click was in the mail list (not in the mail): ctrl+a picks all mails
     pub(crate) keys_on_list: bool,
+    /// the pane that has the keys this frame, it gets the focus edge
+    pub(crate) key_pane: crate::views::key_pane::KeyPane,
+    /// the AI panel next to the mail, a click in it takes the keys from list and mail
+    pub(crate) ai_focus: gpui::FocusHandle,
     /// mails sent while the account was offline, they go out when it is online again
     pub(crate) outbox: Vec<crate::outbox::Queued>,
     /// outbox rows (account, row) of mails on the way now: a load of the outbox may
