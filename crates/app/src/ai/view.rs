@@ -18,16 +18,10 @@ use super::AiTask;
 use crate::state::Shell;
 use crate::theme::Palette;
 
-/// the floating AI panel: a card at the bottom right, over the page
-const FLOAT_W: f32 = 380.;
-const FLOAT_MAX_H: f32 = 520.;
+mod float;
+
 /// distance of the floating card to the edges of the page
 const FLOAT_MARGIN: f32 = 16.;
-/// the card is never made smaller than this, also on a small page
-const FLOAT_MIN_W: f32 = 240.;
-const FLOAT_MIN_H: f32 = 120.;
-/// the card starts above the status bar, it lies over the whole window now
-const FLOAT_START_UP: f32 = 28.;
 /// the low row at the bottom of the page with the floating panel made small (a pill)
 const PILL_ROW_H: f32 = 44.;
 /// the page next to the AI panel at the side keeps this much, the panel gives way first
@@ -79,129 +73,6 @@ fn dot_color(d: AiDot, p: &Palette) -> gpui::Hsla {
 }
 
 impl Shell {
-    /// The floating card follows the mouse while its header is held. It stays inside the
-    /// page: before it could be dragged over the ribbon.
-    fn ai_float_move(&mut self, ev: &gpui::MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some((start, (right0, bottom0))) = self.ai.float_drag else {
-            return;
-        };
-        // button not held anymore: a quick click let the mouse up slip by before the
-        // drag layer was there, and the card kept following the mouse after it
-        if ev.pressed_button != Some(gpui::MouseButton::Left) {
-            self.ai.float_drag = None;
-            cx.notify();
-            return;
-        }
-        let at = ev.position;
-        // to the right means less room at the right, so the deltas are turned around
-        let want = (
-            right0 - f32::from(at.x - start.x),
-            bottom0 - f32::from(at.y - start.y),
-        );
-        self.ai.float_at = Some(self.float_clamped(want));
-        cx.notify();
-    }
-
-    /// A place of the card (distance to the right and bottom edge) kept inside the page.
-    fn float_clamped(&self, (right, bottom): (f32, f32)) -> (f32, f32) {
-        let (page_w, page_h) = self.ai.float_page.get();
-        if page_w <= 0. || page_h <= 0. {
-            // not measured yet, the first frame
-            return (right.max(0.), bottom.max(0.));
-        }
-        let (card_w, card_h) = self.ai.float_card.get();
-        let max_right = (page_w - card_w.max(FLOAT_MIN_W)).max(0.);
-        // a margin at the top too: the card height is capped at the room above it, without
-        // the margin that cap and this clamp shrunk the card a bit every frame
-        let max_bottom = (page_h - card_h.max(FLOAT_MIN_H) - FLOAT_MARGIN).max(0.);
-        (right.clamp(0., max_right), bottom.clamp(0., max_bottom))
-    }
-
-    /// Width and highest height of the floating card at its place: never wider than the
-    /// page, never higher than the room above its bottom edge (it grows upwards).
-    fn float_card_size(&self, bottom: f32) -> (f32, f32) {
-        let (page_w, page_h) = self.ai.float_page.get();
-        if page_w <= 0. || page_h <= 0. {
-            return (FLOAT_W, FLOAT_MAX_H);
-        }
-        let w = FLOAT_W.min(page_w - 2. * FLOAT_MARGIN).max(FLOAT_MIN_W);
-        let h = FLOAT_MAX_H
-            .min(page_h - bottom - FLOAT_MARGIN)
-            .max(FLOAT_MIN_H);
-        (w, h)
-    }
-
-    /// The floating AI card, over the whole window so it can go everywhere (ribbon and
-    /// folder list too). Only when the open page has the AI with it, see with_ai.
-    pub(crate) fn ai_float_layer(
-        &self,
-        p: &Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
-        if !self.ai.float_here.get() {
-            return None;
-        }
-        let panel = self.ai_panel(p, cx)?;
-        let at = self.ai.float_at.unwrap_or((FLOAT_MARGIN, FLOAT_MARGIN + FLOAT_START_UP));
-        let (right, bottom) = self.float_clamped(at);
-        let owner = cx.entity().downgrade();
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                // the window size, the card stays in it
-                .child(crate::ui::size_probe(self.ai.float_page.clone(), owner.clone()))
-                .child(self.float_drag_layer(cx))
-                .child(
-                    div()
-                        .absolute()
-                        .bottom(px(bottom))
-                        .right(px(right))
-                        // the card lies over the mail: without this a click in it also
-                        // reached the mail text under it, and that took the keyboard,
-                        // so the question field could not be typed in
-                        .occlude()
-                        .child(panel)
-                        .child(crate::ui::size_probe(self.ai.float_card.clone(), owner)),
-                )
-                .into_any_element(),
-        )
-    }
-
-    /// While the card is dragged: the moves and the release over the whole window, so
-    /// the card keeps following when the mouse is (for a moment) outside the page.
-    fn float_drag_layer(&self, cx: &mut Context<Self>) -> gpui::Canvas<()> {
-        let this = cx.entity().downgrade();
-        let dragging = self.ai.float_drag.is_some();
-        gpui::canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                if !dragging {
-                    return;
-                }
-                let t = this.clone();
-                window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, cx| {
-                    if phase == gpui::DispatchPhase::Bubble {
-                        let _ = t.update(cx, |s, cx| s.ai_float_move(ev, cx));
-                    }
-                });
-                window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
-                    if phase == gpui::DispatchPhase::Bubble && ev.button == gpui::MouseButton::Left
-                    {
-                        let _ = this.update(cx, |s, cx| {
-                            s.ai.float_drag = None;
-                            cx.notify();
-                        });
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_0()
-    }
-
     /// the state dot of the AI, the same on the strip and in the status bar
     fn ai_state_dot(&self, p: &Palette) -> Option<gpui::Div> {
         let d = ai_dot(self.ai.busy, self.ai.answer.is_some(), self.ai.error.is_some())?;
