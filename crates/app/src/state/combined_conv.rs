@@ -7,6 +7,7 @@
 //! its other mails come from the cache of that account. Here a thread is keyed on
 //! account and conversation, the same conversation id can be in two accounts.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use outlook_core::MessageSummary;
@@ -16,14 +17,16 @@ use crate::views::conv;
 
 impl Shell {
     /// The key of the thread of a row for `thread_counts` and `expanded_convs`. In the
-    /// combined inbox with the account in it, else the conversation id.
-    pub(crate) fn conv_key(&self, m: &MessageSummary) -> String {
+    /// combined inbox with the account in it, else the conversation id. Runs for every
+    /// row on every frame: outside the combined inbox it only borrows
+    pub(crate) fn conv_key<'a>(&self, m: &'a MessageSummary) -> Cow<'a, str> {
         if m.conversation_id.is_empty()
             || self.selected_folder.as_deref() != Some(crate::accounts::ALL_INBOXES)
         {
-            return m.conversation_id.clone();
+            return Cow::Borrowed(&m.conversation_id);
         }
-        conv::thread_key(&self.account_of_mail(&m.id), &m.conversation_id)
+        let account = crate::row_owner::owner(&m.id).unwrap_or(&self.active_id);
+        Cow::Owned(conv::thread_key(account, &m.conversation_id))
     }
 
     /// Fold the rows of All inboxes per thread. The count also takes the mails in Sent
@@ -41,6 +44,10 @@ impl Shell {
         }
         self.messages = folded.list;
         self.thread_counts = conv::merge_counts(&folded.counts, &everywhere);
+        // a thread of a account that is not in the list anymore (removed, other group)
+        // does not stay open, it would open again when that account comes back
+        let counts = &self.thread_counts;
+        self.expanded_convs.retain(|k| counts.contains_key(k));
     }
 
     /// Put the mails of the opened threads under their row, each from its own account.
@@ -50,7 +57,7 @@ impl Shell {
         let (list, children) = conv::expand_by(
             rows,
             &self.expanded_convs,
-            |m| self.conv_key(m),
+            |m| self.conv_key(m).into_owned(),
             |head| self.thread_of(&self.account_of_mail(&head.id), &head.conversation_id, &open),
         );
         self.messages = list;

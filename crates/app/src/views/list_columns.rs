@@ -287,7 +287,8 @@ impl Shell {
             ListColumn::From => {
                 let who = crate::list_view::row_name(m, self.list_shows_to());
                 let key = self.conv_key(m);
-                let count = self.thread_counts.get(&key).copied();
+                let key: &str = &key;
+                let count = self.thread_counts.get(key).copied();
                 let child = self.conv_children.contains_key(&m.id);
                 let slot = if self.thread_counts.values().any(|&n| n > 1) { super::list::ARROW_SLOT } else { 0. };
                 cell()
@@ -296,8 +297,8 @@ impl Shell {
                     .when(child, |d| d.pl(px(super::list::CHILD_INDENT + slot)))
                     .map(|d| {
                         if !child && count.is_some_and(|n| n > 1) {
-                            let open = self.expanded_convs.contains(&key);
-                            d.child(super::list::conv_chevron(i, &key, open, p, cx))
+                            let open = self.expanded_convs.contains(key);
+                            d.child(super::list::conv_chevron(i, key, open, p, cx))
                         } else if !child && slot > 0. {
                             // a empty arrow room, so this name stands under the others
                             d.child(div().flex_none().w(px(16.)))
@@ -339,7 +340,8 @@ impl Shell {
     ) -> Div {
         let unread = !m.is_read;
         let key = self.conv_key(m);
-        let count = self.thread_counts.get(&key).copied().unwrap_or(1);
+        let key: &str = &key;
+        let count = self.thread_counts.get(key).copied().unwrap_or(1);
         let subject = if m.subject.is_empty() {
             "(no subject)".to_owned()
         } else {
@@ -363,7 +365,7 @@ impl Shell {
                     .child(SharedString::from(subject)),
             )
             .when(count > 1, |d| {
-                d.child(super::list::conv_count(i, &key, count, p, cx))
+                d.child(super::list::conv_count(i, key, count, p, cx))
             })
             .when(m.mentioned, |d| {
                 d.child(div().flex_none().text_color(p.accent).child("@"))

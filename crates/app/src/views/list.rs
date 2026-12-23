@@ -366,8 +366,9 @@ impl Shell {
                 .into_any_element();
         }
         let key = self.conv_key(m);
-        let open = self.expanded_convs.contains(&key);
-        let count = self.thread_counts.get(&key).copied().unwrap_or(1);
+        let key: &str = &key;
+        let open = self.expanded_convs.contains(key);
+        let count = self.thread_counts.get(key).copied().unwrap_or(1);
         // the row shows max 4 dots
         let dots: Vec<gpui::Hsla> = m
             .categories
@@ -391,7 +392,7 @@ impl Shell {
             twin: self.twin_tip(&m.id),
             tint: self.rule_ink(m, p),
         };
-        message_row(i, m, selected, (count, open, &key), &dots, look, face, p, cx).into_any_element()
+        message_row(i, m, selected, (count, open, key), &dots, look, face, p, cx).into_any_element()
     }
 
     /// The colour of the first colour rule that fits the mail, None without one.

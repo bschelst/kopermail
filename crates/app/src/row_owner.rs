@@ -14,7 +14,9 @@ use store::PendingOp;
 use crate::pending::Change;
 use crate::state::Shell;
 
-const OTHER: &str = "other:";
+/// starts with the control char: no mail server gives a id like that, so a id of the
+/// server can never look like a row of a other account
+const OTHER: &str = "\u{1f}other:";
 /// between the account and the real id, it is in neither of them
 const SEP: char = '\u{1f}';
 
@@ -25,6 +27,11 @@ fn split(row: &str) -> (Option<&str>, &str) {
         .map_or((None, row), |(account, id)| (Some(account), id))
 }
 
+/// The account in the id of a row, None for a mail of the open account.
+pub(crate) fn owner(row: &str) -> Option<&str> {
+    split(row).0
+}
+
 /// The id of a row as its own account knows it.
 pub(crate) fn real_id(row: &str) -> &str {
     split(row).1
@@ -32,7 +39,9 @@ pub(crate) fn real_id(row: &str) -> &str {
 
 /// A mail of `account` as a row in a list, while `open` is the open account.
 pub(crate) fn row_of(account: &str, open: &str, m: MessageSummary) -> MessageSummary {
-    if account == open {
+    // a id that starts like ours anyway gets the open account in it too, then it can
+    // never be read as a mail of a other account
+    if account == open && !m.id.starts_with(SEP) {
         return m;
     }
     MessageSummary { id: format!("{OTHER}{account}{SEP}{}", m.id), ..m }
@@ -190,8 +199,17 @@ mod tests {
     }
 
     #[test]
+    fn a_server_id_that_looks_like_a_row_stays_of_the_open_account() {
+        let sneaky = format!("{OTHER}acc2{SEP}5");
+        let row = row_of("acc1", "acc1", mail(&sneaky));
+        assert_eq!(split(&row.id), (Some("acc1"), sneaky.as_str()));
+        // and the action goes to the real id of the open account
+        assert_eq!(real_id(&row.id), sneaky);
+    }
+
+    #[test]
     fn a_normal_id_is_its_own_real_id() {
-        for id in ["", "AAMk=", "m.cG9w.1.5", "other:", "other:no-separator"] {
+        for id in ["", "AAMk=", "m.cG9w.1.5", "other:", "other:no-separator", "other:acc2\u{1f}5"] {
             assert_eq!(split(id), (None, id));
         }
     }
