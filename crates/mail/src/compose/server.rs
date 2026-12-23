@@ -105,9 +105,11 @@ pub(super) fn left_over(
     gone: &UploadedAttachment,
 ) -> Option<String> {
     let same = |name: &str, size: u64| name == gone.name && size == gone.size;
+    // only kept files the server still has, a stale one would hide the left over
     let kept: Vec<&str> = uploaded
         .iter()
         .filter(|u| u.id != gone.id && same(&u.name, u.size))
+        .filter(|u| on_draft.iter().any(|a| a.id == u.id))
         .map(|u| u.id.as_str())
         .collect();
     let there: Vec<&crate::attachments::AttachmentInfo> = on_draft

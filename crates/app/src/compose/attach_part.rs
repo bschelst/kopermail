@@ -23,9 +23,9 @@ fn stands_for_local(u: &mail::UploadedAttachment, (n, s, k, item): &Local) -> bo
 /// local files after it. Stand more entries for it (two forwarded mails that both
 /// became Budget.eml) it is not always known which one is this file:
 /// - one entry no staying file stands for: that one is it
-/// - every entry has a staying file: all go, those files go up again by there content
-/// - more entries without a file: deleting would lose a forwarded mail we have not
-///   here, so none go. They show as server files, the user can remove the right one
+/// - a local file for every entry: all go, the staying files go up again by there content
+/// - else deleting would lose a forwarded mail we have not here, so none go. With no
+///   staying file they show as server files, the user can remove the right one
 fn to_remove(
     uploaded: &[mail::UploadedAttachment],
     gone: &Local,
@@ -37,11 +37,18 @@ fn to_remove(
         .copied()
         .filter(|u| !staying.iter().any(|l| stands_for_local(u, l)))
         .collect();
+    // the staying files that stand for one of the entries: each goes up again for one
+    let cover = staying.iter().filter(|l| hits.iter().any(|u| stands_for_local(u, l))).count();
     let pick = match alone.len() {
-        0 => hits,
+        0 if hits.len() <= cover + 1 => hits,
         1 => alone,
-        n => {
-            tracing::warn!("compose: removed file {:?} has {n} server copies without a local file, none deleted", gone.0);
+        _ => {
+            tracing::warn!(
+                "compose: removed file {:?} has {} server copies and {} local files, none deleted",
+                gone.0,
+                hits.len(),
+                cover + 1
+            );
             Vec::new()
         }
     };
@@ -290,6 +297,18 @@ mod tests {
         assert!(to_remove(&got, &local("Budget.eml", 300, 1, true), &[]).is_empty());
         // only one entry: that one is it
         assert_eq!(ids(to_remove(&got[..1], &local("Budget.eml", 300, 1, true), &[])), ["a"]);
+    }
+
+    #[test]
+    fn three_copies_and_two_local_files_delete_nothing() {
+        let got = [
+            up("a", "Budget", 9000, None),
+            up("b", "Budget", 7000, None),
+            up("c", "Budget", 5000, None),
+        ];
+        // one staying file stands for all three by name, but goes up only once
+        let staying = [local("Budget.eml", 200, 2, true)];
+        assert!(to_remove(&got, &local("Budget.eml", 300, 1, true), &staying).is_empty());
     }
 
     #[test]

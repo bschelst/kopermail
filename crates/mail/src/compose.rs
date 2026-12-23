@@ -217,8 +217,9 @@ pub struct Draft {
     #[serde(default = "old_row", skip_serializing_if = "is_old_row")]
     pub item_keys_old: bool,
     /// local test builds of this branch wrote `item_keys_kept: true` in stead: such a row has
-    /// the keys, it is not old. Only read, never written
-    #[serde(rename = "item_keys_kept", skip_serializing)]
+    /// the keys, it is not old. Written back as long as it is set, else a outbox row
+    /// saved again would be old after a restart
+    #[serde(rename = "item_keys_kept", skip_serializing_if = "std::ops::Not::not")]
     pub item_keys_kept_test: bool,
 }
 

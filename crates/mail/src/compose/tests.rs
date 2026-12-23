@@ -660,6 +660,9 @@ fn only_a_saved_row_without_the_field_is_old() {
     o.insert("item_keys_kept".into(), json!(true));
     let test: Draft = serde_json::from_value(test_row).unwrap();
     assert!(!test.is_old_row());
+    // saved again (the outbox parks it) it stays a row with keys
+    let again: Draft = serde_json::from_value(serde_json::to_value(&test).unwrap()).unwrap();
+    assert!(!again.is_old_row());
     assert!(serde_json::to_value(&made).unwrap().get("item_keys_kept").is_none());
 }
 
@@ -834,6 +837,8 @@ fn a_left_over_is_only_a_file_we_do_not_know() {
     // one more then kept: the unknown one is the left over
     let both = [on_draft("k1", "a.pdf", 5), on_draft("x", "a.pdf", 5)];
     assert_eq!(left_over(&both, std::slice::from_ref(&kept), &gone).as_deref(), Some("x"));
+    // a kept file the server lost does not count, the copy is still the left over
+    assert_eq!(left_over(&[on_draft("x", "a.pdf", 5)], std::slice::from_ref(&kept), &gone).as_deref(), Some("x"));
     // other name or other size is a other file
     let other = [on_draft("x", "a.pdf", 6), on_draft("y", "b.pdf", 5)];
     assert_eq!(left_over(&other, &[], &gone), None);
