@@ -45,6 +45,11 @@ But at least it's helping me a lot for being productive, and maybe it will also 
 
 ## Kopermail gateway
 
+If you want to use Kopermail with your work accounts, but your work account is also blocking your device, you can try to use the gateway.
+
+This won't work in every situation, but maybe it does, as it depends on how they lock down things.
+
+
 <img width="2400" height="1080" alt="kopermail-gateway" src="https://github.com/user-attachments/assets/b816e462-ffb6-4962-9bfe-810d322b5262" />
 
 
