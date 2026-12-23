@@ -507,6 +507,45 @@ fn a_saved_draft_that_is_gone_is_made_again_and_sent() {
 }
 
 #[test]
+fn a_lost_draft_is_not_made_again_without_a_file_that_was_only_there() {
+    let routes = || {
+        crate::testkit::Routes::new(vec![
+            ("/api/beta/me/messages/old", Err(404)),
+            ("/api/beta/me/messages", Ok(json!({"Id": "n1"}))),
+        ])
+    };
+    let up = UploadedAttachment { id: "a".into(), name: "Budget".into(), size: 9000, hash: None };
+    let old = DraftRef { id: "old".into(), uploaded: vec![up], ..DraftRef::default() };
+    let api = routes();
+    let e = block_on(send(&api, &ComposeKind::New, &draft(), Some(old.clone()))).unwrap_err();
+    assert!(e.to_string().contains("Budget"), "{e:#}");
+    assert!(!api.paths().iter().any(|p| p.ends_with("/send")));
+    // the user took the file off: it goes again
+    let old = DraftRef { uploaded: Vec::new(), ..old };
+    block_on(send(&routes(), &ComposeKind::New, &draft(), Some(old))).unwrap();
+}
+
+#[test]
+fn a_file_only_on_the_server_is_known_by_name() {
+    let up = |id: &str| UploadedAttachment { id: id.into(), name: "Budget".into(), size: 9000, hash: None };
+    let copy = file("Budget.eml", 20);
+    let d = Draft { item_copies: vec![copy.content_key()], attachments: vec![copy], ..draft() };
+    let mut r = DraftRef { uploaded: vec![up("a")], ..DraftRef::default() };
+    assert!(only_on_server(&d, &r).is_empty());
+    // one local file is one mail, not all with that name
+    r.uploaded.push(up("b"));
+    assert_eq!(only_on_server(&d, &r), ["Budget"]);
+    // on the remove list it does not go out, so it is not missed
+    r.remove.push("b".into());
+    assert!(only_on_server(&d, &r).is_empty());
+    // a cloud link is no file
+    let l = LinkAttachment::new("https://contoso-my.sharepoint.com/personal/a/Doc.docx", "Doc.docx").unwrap();
+    let link = UploadedAttachment { id: "l".into(), name: "Doc.docx".into(), size: 0, hash: None };
+    let r = DraftRef { uploaded: vec![link], ..DraftRef::default() };
+    assert!(only_on_server(&Draft { links: vec![l], ..draft() }, &r).is_empty());
+}
+
+#[test]
 fn a_saved_draft_that_is_still_there_is_not_made_twice() {
     // the patch broke with a 404 but the draft answers: no second draft
     let api = crate::testkit::Routes::new(vec![

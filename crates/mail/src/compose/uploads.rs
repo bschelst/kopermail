@@ -17,6 +17,28 @@ pub(crate) fn clean_file_name(name: &str) -> String {
     }
 }
 
+/// The names of the files that are only on the server draft: no local file or link of
+/// `draft` is behind them. A mail made from the local files alone goes without these.
+/// One local file counts for one entry, the entries on the remove list do not count
+pub fn only_on_server(draft: &Draft, r: &DraftRef) -> Vec<String> {
+    let items = ItemCopies::of(draft);
+    let mut left: Vec<&UploadedAttachment> = r
+        .uploaded
+        .iter()
+        .filter(|u| !r.remove.contains(&u.id))
+        .filter(|u| !draft.links.iter().any(|l| u.size == 0 && u.name == l.name))
+        .collect();
+    for a in &draft.attachments {
+        let key = a.content_key();
+        let name = clean_file_name(&a.name);
+        let size = a.bytes.len() as u64;
+        if let Some(i) = left.iter().position(|u| u.stands_for(&name, size, key, items.has(key))) {
+            left.remove(i);
+        }
+    }
+    left.into_iter().map(|u| u.name.clone()).collect()
+}
+
 /// The files of `new` not on the server yet. A file is known by its content, a entry
 /// without a key (put there by the server, or a old row) by name and size, and every
 /// entry stands for one file only: two same files go both

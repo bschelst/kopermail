@@ -281,6 +281,17 @@ pub async fn save(
         if !had_draft || crate::api::http_status(&e) != Some(404) || !draft_gone(api, &r.id).await {
             return Err(e);
         }
+        // createforward puts the files of the original on the new one again, else a file
+        // that was only on the lost draft is gone: say it, never send without
+        if !matches!(make, ComposeKind::Forward(_)) {
+            let lost = only_on_server(draft, &r);
+            if !lost.is_empty() {
+                bail!(
+                    "the draft is not on the server any more and these files were only there: {}. Remove them and add them again",
+                    lost.join(", ")
+                );
+            }
+        }
         tracing::warn!("compose: the saved draft is not on the server any more ({e:#}), a new one is made");
         check_attachments(&draft.attachments, &[], ItemCopies::of(draft))?;
         r = make_draft(api, make, draft).await?;

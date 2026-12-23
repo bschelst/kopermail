@@ -12,6 +12,7 @@ mod server;
 
 pub use recipients::{bare_address, display_name, reply_recipients, split_addresses};
 use recipients::{final_recipients, recipient_list};
+pub use uploads::only_on_server;
 use uploads::{check_attachments, clean_file_name, upload, upload_link, with_link_list};
 pub(crate) use uploads::not_uploaded;
 pub use server::{create, discard, load_draft, save, send, send_draft, update};
