@@ -833,19 +833,52 @@ fn a_left_over_is_only_a_file_we_do_not_know() {
     let gone = UploadedAttachment { id: "old".into(), name: "a.pdf".into(), size: 5, hash: None };
     let kept = UploadedAttachment { id: "k1".into(), name: "a.pdf".into(), size: 5, hash: None };
     // the kept file of the same name and size is never taken
-    assert_eq!(left_over(&[on_draft("k1", "a.pdf", 5)], std::slice::from_ref(&kept), &gone), None);
+    assert_eq!(left_over(&[on_draft("k1", "a.pdf", 5)], std::slice::from_ref(&kept), &gone).unwrap(), None);
     // one more then kept: the unknown one is the left over
     let both = [on_draft("k1", "a.pdf", 5), on_draft("x", "a.pdf", 5)];
-    assert_eq!(left_over(&both, std::slice::from_ref(&kept), &gone).as_deref(), Some("x"));
-    // a kept file the server lost does not count, the copy is still the left over
-    assert_eq!(left_over(&[on_draft("x", "a.pdf", 5)], std::slice::from_ref(&kept), &gone).as_deref(), Some("x"));
+    assert_eq!(left_over(&both, std::slice::from_ref(&kept), &gone).unwrap().as_deref(), Some("x"));
+    // the kept file lost its id too: x can be the kept or the removed one, no guess
+    assert!(left_over(&[on_draft("x", "a.pdf", 5)], std::slice::from_ref(&kept), &gone).is_err());
+    // both lost and nothing there: nothing to delete
+    assert_eq!(left_over(&[], std::slice::from_ref(&kept), &gone).unwrap(), None);
     // other name or other size is a other file
     let other = [on_draft("x", "a.pdf", 6), on_draft("y", "b.pdf", 5)];
-    assert_eq!(left_over(&other, &[], &gone), None);
+    assert_eq!(left_over(&other, &[], &gone).unwrap(), None);
     // inline pictures are no attachment chip
     let mut pic = on_draft("x", "a.pdf", 5);
     pic.inline = true;
-    assert_eq!(left_over(&[pic], &[], &gone), None);
+    assert_eq!(left_over(&[pic], &[], &gone).unwrap(), None);
+}
+
+#[test]
+fn a_kept_file_with_a_new_id_is_never_deleted_for_the_removed_one() {
+    let list = json!({"value": [
+        {"Id": "new", "Name": "fw.pdf", "Size": 9, "ContentType": "application/pdf",
+         "@odata.type": "#Microsoft.OutlookServices.FileAttachment", "IsInline": false}
+    ]});
+    let api = MovedOnServer {
+        rec: Recorder { answer: Some(json!({"Id": "att1"})), ..Default::default() },
+        list: Some(list),
+    };
+    let deleted_new = || {
+        let calls = api.rec.calls.lock().unwrap();
+        calls.iter().any(|c| c.method == Method::Delete && c.path.ends_with("/attachments/new"))
+    };
+    let d = draft();
+    let mut r = block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
+    removed_fw(&mut r);
+    let kept = UploadedAttachment { id: "kept".into(), name: "fw.pdf".into(), size: 9, hash: None };
+    r.uploaded.push(kept.clone());
+    let e = block_on(super::server::update(&api, &mut r, &d)).unwrap_err();
+    assert!(e.to_string().contains("fw.pdf"), "{e:#}");
+    assert!(!deleted_new());
+    assert_eq!(r.remove, ["old"]);
+    // the user removes the other one too: not blocked any more, the copy goes
+    r.remove.push(kept.id.clone());
+    r.removed.push(kept);
+    block_on(super::server::update(&api, &mut r, &d)).unwrap();
+    assert!(deleted_new());
+    assert!(r.remove.is_empty());
 }
 
 #[test]

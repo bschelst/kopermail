@@ -77,7 +77,10 @@ async fn clear_left_over(api: &impl MailApi, r: &DraftRef, gone: &UploadedAttach
     let on_draft = crate::attachments::list(api, &r.id)
         .await
         .context("could not check if a removed file is still on the draft")?;
-    let Some(other) = left_over(&on_draft, &r.uploaded, gone) else {
+    // a kept file that is on the remove list too is not kept, its own turn comes
+    let kept: Vec<UploadedAttachment> =
+        r.uploaded.iter().filter(|u| !r.remove.contains(&u.id)).cloned().collect();
+    let Some(other) = left_over(&on_draft, &kept, gone)? else {
         return Ok(());
     };
     tracing::warn!("compose: the removed file {:?} was still on the draft with a other id, deleted that one", gone.name);
@@ -87,7 +90,7 @@ async fn clear_left_over(api: &impl MailApi, r: &DraftRef, gone: &UploadedAttach
             let now = crate::attachments::list(api, &r.id)
                 .await
                 .context("could not check if a removed file is still on the draft")?;
-            match left_over(&now, &r.uploaded, gone) {
+            match left_over(&now, &kept, gone)? {
                 None => Ok(()),
                 Some(_) => Err(e),
             }
@@ -98,31 +101,34 @@ async fn clear_left_over(api: &impl MailApi, r: &DraftRef, gone: &UploadedAttach
 
 /// The id of a copy of `gone` still on the draft: same name and size, and more of
 /// those on the server then the kept files of that name and size. A kept file is never
-/// taken, only a id we do not know
+/// taken, only a id we do not know. Has a kept file lost its id too, the unknown one can
+/// be that file or the removed one: a error then, deleting could lose a file and leaving
+/// it could send a removed one. The user gets out by removing both
 pub(super) fn left_over(
     on_draft: &[crate::attachments::AttachmentInfo],
     uploaded: &[UploadedAttachment],
     gone: &UploadedAttachment,
-) -> Option<String> {
+) -> Result<Option<String>> {
     let same = |name: &str, size: u64| name == gone.name && size == gone.size;
-    // only kept files the server still has, a stale one would hide the left over
     let kept: Vec<&str> = uploaded
         .iter()
         .filter(|u| u.id != gone.id && same(&u.name, u.size))
-        .filter(|u| on_draft.iter().any(|a| a.id == u.id))
         .map(|u| u.id.as_str())
         .collect();
-    let there: Vec<&crate::attachments::AttachmentInfo> = on_draft
+    let unknown = on_draft
         .iter()
         .filter(|a| !a.inline && a.id != gone.id && same(&a.name, a.size))
-        .collect();
-    if there.len() <= kept.len() {
-        return None;
+        .find(|a| !kept.contains(&a.id.as_str()));
+    let Some(unknown) = unknown else {
+        return Ok(None);
+    };
+    if kept.iter().any(|id| !on_draft.iter().any(|a| a.id == *id)) {
+        bail!(
+            "it is not clear which file {:?} on the draft was removed, remove all files with that name and add the right one again",
+            gone.name
+        );
     }
-    there
-        .iter()
-        .find(|a| !kept.contains(&a.id.as_str()))
-        .map(|a| a.id.clone())
+    Ok(Some(unknown.id.clone()))
 }
 
 /// The files the server copied from the original onto a new forward draft. Not the

@@ -24,8 +24,8 @@ fn stands_for_local(u: &mail::UploadedAttachment, (n, s, k, item): &Local) -> bo
 /// became Budget.eml) it is not always known which one is this file:
 /// - one entry no staying file stands for: that one is it
 /// - a local file for every entry: all go, the staying files go up again by there content
-/// - else deleting would lose a forwarded mail we have not here, so none go. With no
-///   staying file they show as server files, the user can remove the right one
+/// - else deleting would lose a forwarded mail we have not here, so none go. They show
+///   as server files (see `hides_a_copy`), the user can remove the right one
 fn to_remove(
     uploaded: &[mail::UploadedAttachment],
     gone: &Local,
@@ -53,6 +53,12 @@ fn to_remove(
         }
     };
     pick.into_iter().cloned().collect()
+}
+
+/// No entry of `gone` could be deleted, and this staying file stands for one of them:
+/// in the list it would hide that one, the mail then goes out with a file you do not see
+fn hides_a_copy(uploaded: &[mail::UploadedAttachment], gone: &Local, stays: &Local) -> bool {
+    uploaded.iter().any(|u| stands_for_local(u, gone) && stands_for_local(u, stays))
 }
 
 impl ComposeView {
@@ -129,11 +135,21 @@ impl ComposeView {
         let gone = self.local_file(&a);
         let staying = self.local_files();
         // already uploaded by an autosave: remove it on the server too
-        if let Some(r) = self.dref.as_mut() {
-            for gone in to_remove(&r.uploaded, &gone, &staying) {
-                r.remove.push(gone.id.clone());
-                r.removed.push(gone);
-            }
+        let Some(r) = self.dref.as_mut() else {
+            return;
+        };
+        let picked = to_remove(&r.uploaded, &gone, &staying);
+        if picked.is_empty() {
+            // the server has these already, so they are sent the same. Now the list shows
+            // every copy that goes out
+            let hides: Vec<bool> = staying.iter().map(|l| hides_a_copy(&r.uploaded, &gone, l)).collect();
+            let mut hides = hides.into_iter();
+            self.attachments.retain(|_| !hides.next().unwrap_or(false));
+            return;
+        }
+        for gone in picked {
+            r.remove.push(gone.id.clone());
+            r.removed.push(gone);
         }
     }
 
@@ -266,7 +282,7 @@ impl ComposeView {
 
 #[cfg(test)]
 mod tests {
-    use super::to_remove;
+    use super::{hides_a_copy, to_remove};
     use mail::UploadedAttachment;
 
     fn up(id: &str, name: &str, size: u64, hash: Option<u64>) -> UploadedAttachment {
@@ -308,7 +324,12 @@ mod tests {
         ];
         // one staying file stands for all three by name, but goes up only once
         let staying = [local("Budget.eml", 200, 2, true)];
-        assert!(to_remove(&got, &local("Budget.eml", 300, 1, true), &staying).is_empty());
+        let gone = local("Budget.eml", 300, 1, true);
+        assert!(to_remove(&got, &gone, &staying).is_empty());
+        // the staying one would hide all three, other files stay in the list
+        assert!(hides_a_copy(&got, &gone, &staying[0]));
+        assert!(!hides_a_copy(&got, &gone, &local("plan.pdf", 9, 3, false)));
+        assert!(!hides_a_copy(&[], &gone, &staying[0]));
     }
 
     #[test]
