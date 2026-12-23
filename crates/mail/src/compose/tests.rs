@@ -226,12 +226,12 @@ fn bad_input_is_refused() {
     };
     assert!(patch_json(&bad, &DraftRef::default()).is_err());
     // a big file is fine (it goes in pieces), too much together is not
-    assert!(check_attachments(&[file("big", MAX_ATTACHMENT_BYTES + 1)], &[]).is_ok());
+    assert!(check_attachments(&[file("big", MAX_ATTACHMENT_BYTES + 1)], &[], ItemCopies::none()).is_ok());
     let many: Vec<_> = (0..9)
         .map(|i| file(&format!("f{i}"), MAX_ATTACHMENT_BYTES))
         .collect();
-    assert!(check_attachments(&many, &[]).is_err());
-    assert!(check_attachments(&[file("ok", 10)], &[]).is_ok());
+    assert!(check_attachments(&many, &[], ItemCopies::none()).is_err());
+    assert!(check_attachments(&[file("ok", 10)], &[], ItemCopies::none()).is_ok());
     let empty = Draft {
         to: vec![],
         cc: vec![],
@@ -538,12 +538,12 @@ fn two_files_with_the_same_name_and_size_both_go() {
     let new = [a.clone(), b.clone()];
     // one of them went up before: only the other one goes now
     let up = UploadedAttachment { id: "1".into(), name: "scan.pdf".into(), size: 4, hash: Some(a.content_key()) };
-    let todo = not_uploaded(&new, std::slice::from_ref(&up));
+    let todo = not_uploaded(&new, std::slice::from_ref(&up), ItemCopies::none());
     assert_eq!(todo, [&b]);
     // a server copy (no key) stands for one file, not for both
     let copy = UploadedAttachment { hash: None, ..up };
-    assert_eq!(not_uploaded(&new, &[copy]).len(), 1);
-    assert_eq!(not_uploaded(&new, &[]).len(), 2);
+    assert_eq!(not_uploaded(&new, &[copy], ItemCopies::none()).len(), 1);
+    assert_eq!(not_uploaded(&new, &[], ItemCopies::none()).len(), 2);
 }
 
 #[test]
@@ -563,7 +563,7 @@ fn the_files_a_forward_draft_got_from_the_server_count_as_uploaded() {
     assert_eq!((got[0].id.as_str(), got[0].size, got[0].hash), ("f1", 9, None));
     // our own copy of that file goes not up again
     let mine = [with_bytes("plan.pdf", &[0; 9])];
-    assert!(not_uploaded(&mine, &got).is_empty());
+    assert!(not_uploaded(&mine, &got, ItemCopies::none()).is_empty());
 }
 
 #[test]
@@ -581,17 +581,58 @@ fn a_attached_mail_the_server_copied_is_the_eml_of_compose() {
         with_bytes("RE: Pending Vendor\tFrom\tSubject.eml", &[1; 300]),
         with_bytes("Team meeting.ics", &[2; 40]),
     ];
-    assert!(not_uploaded(&mine, &got).is_empty());
-    assert!(got[0].stands_for(&mine[0].name, 300, mine[0].content_key()));
+    let keys: Vec<u64> = mine.iter().map(Attachment::content_key).collect();
+    let made = ItemCopies::new(&keys, false);
+    assert!(not_uploaded(&mine, &got, made).is_empty());
+    assert!(got[0].stands_for(&mine[0].name, 300, keys[0], true));
     // a item named with .EML already gets no second .eml, on both sides
     let caps = UploadedAttachment { id: "i3".into(), name: "Old.EML".into(), size: 5000, hash: None };
-    assert!(caps.stands_for("Old.EML", 4100, 0));
+    assert!(caps.stands_for("Old.EML", 4100, 0, true));
     // a other file of the same name is no item copy, that one goes up
     let pdf = [with_bytes("RE: Pending Vendor\tFrom\tSubject.pdf", &[1; 300])];
-    assert_eq!(not_uploaded(&pdf, &got).len(), 1);
+    assert_eq!(not_uploaded(&pdf, &got, made).len(), 1);
     // and one item copy stands for one file only
     let twice = [mine[0].clone(), mine[0].clone()];
-    assert_eq!(not_uploaded(&twice, &got).len(), 1);
+    assert_eq!(not_uploaded(&twice, &got, made).len(), 1);
+}
+
+#[test]
+fn a_own_eml_with_the_name_of_a_forwarded_mail_still_goes() {
+    let list = crate::attachments::parse_attachment_list(&json!({"value": [
+        {"@odata.type": "#Microsoft.OutlookServices.ItemAttachment",
+         "Id": "i1", "Name": "Budget", "Size": 9000},
+    ]}));
+    let got = super::server::copies_of(list);
+    // the user put a own Budget.eml on, compose made no copy of it
+    let own = [with_bytes("Budget.eml", &[7; 120])];
+    assert_eq!(not_uploaded(&own, &got, ItemCopies::none()).len(), 1);
+    // it counts for the size limit too, it is not on the server yet
+    assert!(!got[0].stands_for("Budget.eml", 120, own[0].content_key(), false));
+    // the copy compose made of the forwarded one is still the server copy
+    let copy = [with_bytes("Budget.eml", &[8; 300])];
+    let keys = [copy[0].content_key()];
+    assert!(not_uploaded(&copy, &got, ItemCopies::new(&keys, false)).is_empty());
+    // a own one next to it: the copy is matched, the own file goes up
+    let both = [copy[0].clone(), own[0].clone()];
+    let todo = not_uploaded(&both, &got, ItemCopies::new(&keys, false));
+    assert_eq!(todo.len(), 1);
+    assert_eq!(todo[0].bytes, own[0].bytes);
+}
+
+#[test]
+fn a_old_row_without_the_copy_keys_still_matches_on_name() {
+    let list = crate::attachments::parse_attachment_list(&json!({"value": [
+        {"@odata.type": "#Microsoft.OutlookServices.ItemAttachment",
+         "Id": "i1", "Name": "Budget", "Size": 9000},
+    ]}));
+    let got = super::server::copies_of(list);
+    let old = Draft { attachments: vec![with_bytes("Budget.eml", &[8; 300])], ..draft() };
+    // saved before item_copies existed: the forwarded mail goes not a second time
+    assert!(!old.item_keys_kept);
+    assert!(not_uploaded(&old.attachments, &got, ItemCopies::of(&old)).is_empty());
+    // a new row with the flag and no key: the name alone is not enough
+    let new = Draft { item_keys_kept: true, ..old.clone() };
+    assert_eq!(not_uploaded(&new.attachments, &got, ItemCopies::of(&new)).len(), 1);
 }
 
 /// Answers like `Recorder`, but a DELETE of a attachment fails with `status`.
@@ -658,7 +699,7 @@ fn a_other_failure_of_the_remove_still_stops_the_save() {
 fn a_forwarded_file_counts_once_for_the_size_limit() {
     let big = with_bytes("plan.pdf", &vec![0; MAX_TOTAL_ATTACHMENT_BYTES / 2 + 1]);
     let copy = UploadedAttachment { id: "f1".into(), name: "plan.pdf".into(), size: big.bytes.len() as u64, hash: None };
-    assert!(super::uploads::check_attachments(std::slice::from_ref(&big), std::slice::from_ref(&copy)).is_ok());
+    assert!(super::uploads::check_attachments(std::slice::from_ref(&big), std::slice::from_ref(&copy), ItemCopies::none()).is_ok());
 }
 
 #[test]
@@ -761,10 +802,10 @@ fn a_left_over_is_only_a_file_we_do_not_know() {
     let gone = UploadedAttachment { id: "old".into(), name: "a.pdf".into(), size: 5, hash: None };
     let kept = UploadedAttachment { id: "k1".into(), name: "a.pdf".into(), size: 5, hash: None };
     // the kept file of the same name and size is never taken
-    assert_eq!(left_over(&[on_draft("k1", "a.pdf", 5)], &[kept.clone()], &gone), None);
+    assert_eq!(left_over(&[on_draft("k1", "a.pdf", 5)], std::slice::from_ref(&kept), &gone), None);
     // one more then kept: the unknown one is the left over
     let both = [on_draft("k1", "a.pdf", 5), on_draft("x", "a.pdf", 5)];
-    assert_eq!(left_over(&both, &[kept.clone()], &gone).as_deref(), Some("x"));
+    assert_eq!(left_over(&both, std::slice::from_ref(&kept), &gone).as_deref(), Some("x"));
     // other name or other size is a other file
     let other = [on_draft("x", "a.pdf", 6), on_draft("y", "b.pdf", 5)];
     assert_eq!(left_over(&other, &[], &gone), None);

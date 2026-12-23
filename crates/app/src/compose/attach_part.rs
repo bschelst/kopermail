@@ -7,11 +7,16 @@
 use super::*;
 
 /// `u` on the server is this local file, see `UploadedAttachment::stands_for`
-fn is_upload_of(u: &mail::UploadedAttachment, name: &str, size: u64, key: u64) -> bool {
-    u.stands_for(name, size, key)
+fn is_upload_of(u: &mail::UploadedAttachment, name: &str, size: u64, key: u64, item_copy: bool) -> bool {
+    u.stands_for(name, size, key, item_copy)
 }
 
 impl ComposeView {
+    /// the local file with `key` is the copy made of a attached item of the original
+    fn is_item_copy(&self, key: u64) -> bool {
+        self.items_by_name || self.item_copies.contains(&key)
+    }
+
     pub(super) fn attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -56,15 +61,18 @@ impl ComposeView {
 
     /// Files on the server draft that are not one of our local files.
     pub(super) fn existing_attachments(&self) -> impl Iterator<Item = &mail::UploadedAttachment> {
-        let local: Vec<(String, u64, u64)> = self
+        let local: Vec<(String, u64, u64, bool)> = self
             .attachments
             .iter()
-            .map(|a| (a.name.clone(), a.bytes.len() as u64, a.content_key()))
+            .map(|a| {
+                let key = a.content_key();
+                (a.name.clone(), a.bytes.len() as u64, key, self.is_item_copy(key))
+            })
             .collect();
         self.dref
             .iter()
             .flat_map(|r| r.uploaded.iter())
-            .filter(move |u| !local.iter().any(|(n, s, k)| is_upload_of(u, n, *s, *k)))
+            .filter(move |u| !local.iter().any(|(n, s, k, item)| is_upload_of(u, n, *s, *k, *item)))
     }
 
     fn remove_local(&mut self, i: usize) {
@@ -73,12 +81,13 @@ impl ComposeView {
         }
         let a = self.attachments.remove(i);
         let key = a.content_key();
+        let item = self.is_item_copy(key);
         // already uploaded by an autosave: remove it on the server too
         if let Some(r) = self.dref.as_mut()
             && let Some(u) = r
                 .uploaded
                 .iter()
-                .find(|u| is_upload_of(u, &a.name, a.bytes.len() as u64, key))
+                .find(|u| is_upload_of(u, &a.name, a.bytes.len() as u64, key, item))
         {
             let gone = u.clone();
             r.remove.push(gone.id.clone());

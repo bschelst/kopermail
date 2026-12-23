@@ -23,6 +23,7 @@ pub(crate) fn clean_file_name(name: &str) -> String {
 pub(crate) fn not_uploaded<'a>(
     new: &'a [Attachment],
     uploaded: &[UploadedAttachment],
+    items: ItemCopies<'_>,
 ) -> Vec<&'a Attachment> {
     let mut taken = vec![false; uploaded.len()];
     new.iter()
@@ -33,7 +34,7 @@ pub(crate) fn not_uploaded<'a>(
             let hit = uploaded
                 .iter()
                 .enumerate()
-                .position(|(i, u)| !taken[i] && u.stands_for(&name, size, key));
+                .position(|(i, u)| !taken[i] && u.stands_for(&name, size, key, items.has(key)));
             match hit {
                 Some(i) => {
                     taken[i] = true;
@@ -45,11 +46,15 @@ pub(crate) fn not_uploaded<'a>(
         .collect()
 }
 
-pub(super) fn check_attachments(new: &[Attachment], uploaded: &[UploadedAttachment]) -> Result<()> {
+pub(super) fn check_attachments(
+    new: &[Attachment],
+    uploaded: &[UploadedAttachment],
+    items: ItemCopies<'_>,
+) -> Result<()> {
     // a file over MAX_ATTACHMENT_BYTES goes in pieces (upload session), only the total
     // of the mail has a limit
     // a file that is on the server already counts once, not also as its local copy
-    let total = not_uploaded(new, uploaded)
+    let total = not_uploaded(new, uploaded, items)
         .iter()
         .map(|a| a.bytes.len() as u64)
         .sum::<u64>()

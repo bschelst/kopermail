@@ -206,6 +206,42 @@ pub struct Draft {
     /// the user said to send without `missing_files`: the outbox may leave those out,
     /// no others
     pub missing_ok: bool,
+    /// content keys of the .eml and .ics files compose made of the attached mails and
+    /// events of the original. Only these are the copy the server put on a forward, a
+    /// own file with the same name is not. Never sent
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub item_copies: Vec<u64>,
+    /// `item_copies` is kept. A row from before that (false) still matches every
+    /// .eml or .ics on name, else its forwarded mails would go a second time
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub item_keys_kept: bool,
+}
+
+/// Which local files are a copy compose made of a attached item of the original.
+#[derive(Debug, Clone, Copy)]
+pub struct ItemCopies<'a> {
+    keys: &'a [u64],
+    /// a old row: every file may be one
+    all: bool,
+}
+
+impl<'a> ItemCopies<'a> {
+    pub fn of(d: &'a Draft) -> Self {
+        Self { keys: &d.item_copies, all: !d.item_keys_kept }
+    }
+
+    pub fn new(keys: &'a [u64], all: bool) -> Self {
+        Self { keys, all }
+    }
+
+    /// no copies at all (a new mail, a reply)
+    pub fn none() -> Self {
+        Self { keys: &[], all: false }
+    }
+
+    pub fn has(&self, key: u64) -> bool {
+        self.all || self.keys.contains(&key)
+    }
 }
 
 /// A file of the original that can not go along, and why
@@ -296,11 +332,13 @@ impl UploadedAttachment {
     /// content key). One that went up from here by its content, one the server put
     /// there by name and size. A attached mail or event the server copied on a forward
     /// is a .eml or .ics in compose, other name and other size: that one by the name
-    /// compose gives it. Also for rows saved before this, those heal on the next save
-    pub fn stands_for(&self, name: &str, size: u64, key: u64) -> bool {
+    /// compose gives it, but only when the local file is that copy (`item_copy`). A
+    /// own file that has the same name is a other file and goes up
+    pub fn stands_for(&self, name: &str, size: u64, key: u64, item_copy: bool) -> bool {
         match self.hash {
             Some(h) => h == key,
             None if self.name == name && self.size == size => true,
+            None if !item_copy => false,
             None => {
                 let local = uploads::clean_file_name(name);
                 let as_mail = uploads::clean_file_name(&crate::attachments::eml_name(&self.name));
@@ -328,6 +366,7 @@ pub struct DraftRef {
     pub remove: Vec<String>,
     /// what the files in `remove` were. When the server says one is gone (404) but gave
     /// it a other id, it is found back on name and size and still deleted
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<UploadedAttachment>,
 }
 

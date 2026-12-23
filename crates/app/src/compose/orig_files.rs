@@ -33,6 +33,9 @@ pub(crate) struct Fetched {
     /// the error of the first download that failed, without the file name, so the
     /// outbox can tell a timeout from a "no"
     pub(crate) why: Option<String>,
+    /// content keys of the .eml and .ics made of attached items, the server puts its
+    /// own copy of those on a forward
+    pub(crate) item_keys: Vec<u64>,
 }
 
 fn as_attachment(a: &AttachmentInfo, bytes: Vec<u8>) -> Attachment {
@@ -133,7 +136,13 @@ pub(crate) async fn fetch_originals(
         log_plan(who, a, &p);
         let one = match p {
             Plan::File => file_bytes(store, handle, mid, a, &seen).await.map(|b| as_attachment(a, b)),
-            Plan::Item => item_file(handle, mid, a).await,
+            Plan::Item => {
+                let made = item_file(handle, mid, a).await;
+                if let Ok(f) = &made {
+                    out.item_keys.push(f.content_key());
+                }
+                made
+            }
             Plan::Link(url) => {
                 match LinkAttachment::new(&url, &a.name) {
                     Ok(l) => out.links.push(l),
@@ -185,6 +194,7 @@ pub(crate) async fn add_originals(
         let why = f.why.unwrap_or_else(|| "left out, open it to see which".into());
         anyhow::bail!("{ORIGINALS_NOT_IN}, {} file(s) missing: {why}", stop.len());
     }
+    draft.item_copies.extend(f.item_keys);
     merge_originals(&mut draft, f.got, o.files_too);
     merge_links(&mut draft.links, f.links);
     // what the user said yes to: the notice after the send names them once more
@@ -276,6 +286,7 @@ impl ComposeView {
 
     fn take_original_files(&mut self, f: Fetched, files_too: bool, cx: &mut Context<Self>) {
         let in_text = self.cid_in_text(cx);
+        self.item_copies.extend(f.item_keys);
         for a in f.got {
             let a = placed(a, &in_text);
             if a.inline_id.is_none() && !files_too {

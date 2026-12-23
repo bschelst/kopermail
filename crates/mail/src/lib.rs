@@ -59,7 +59,7 @@ pub use actions::{
 };
 pub use api::MailApi;
 pub use compose::{
-    Attachment, ComposeKind, Draft, DraftRef, Importance, LinkAttachment, MAX_ATTACHMENT_BYTES, MissingFile, OriginalFiles,
+    Attachment, ComposeKind, Draft, DraftRef, Importance, ItemCopies, LinkAttachment, MAX_ATTACHMENT_BYTES, MissingFile, OriginalFiles,
     MAX_TOTAL_ATTACHMENT_BYTES, PgpMode, Sensitivity, SmimeMode, UploadedAttachment, bare_address, create,
     discard, draft_fields, load_draft, reply_recipients, save, send, send_draft, send_mime,
     split_addresses, update,

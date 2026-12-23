@@ -125,6 +125,13 @@ impl ComposeView {
             sig_exact::adopt_body(&draft.body, &mut draft.attachments, &init.signatures);
         }
         let pictures = pictures_of(&draft.attachments);
+        // opened again from before the copy keys were kept, with forwarded mails in it:
+        // those still match the server copy on name, else they go a second time
+        let items_by_name = !draft.item_keys_kept
+            && draft.attachments.iter().any(|a| {
+                let n = a.name.to_ascii_lowercase();
+                n.ends_with(".eml") || n.ends_with(".ics")
+            });
         let editor = cx.new(|cx| {
             let mut e = crate::editor::RichEditor::new(cx);
             e.paste_pictures = true;
@@ -367,6 +374,8 @@ impl ComposeView {
             originals_missing: draft.missing_files.iter().map(orig_plan::Missing::from_note).collect(),
             missing_ask: false,
             missing_ok: false,
+            item_copies: draft.item_copies.clone(),
+            items_by_name,
             account: init.account.clone(),
             rt: init.rt,
             demo: init.demo,

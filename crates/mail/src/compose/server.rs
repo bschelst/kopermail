@@ -142,7 +142,7 @@ pub(super) fn copies_of(list: Vec<crate::attachments::AttachmentInfo>) -> Vec<Up
 /// Write the draft to the server: fields, removed and new attachments.
 /// The new files of `draft` are on the server afterwards and listed in `r.uploaded`.
 pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Result<()> {
-    check_attachments(&draft.attachments, &r.uploaded)?;
+    check_attachments(&draft.attachments, &r.uploaded, ItemCopies::of(draft))?;
     let patch = FetchRequest {
         method: Method::Patch,
         path: message_path(&r.id),
@@ -177,7 +177,7 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
         r.uploaded.retain(|u| u.id != id);
     }
     // on content, not name and size: two different files of the same size both go
-    for a in not_uploaded(&draft.attachments, &r.uploaded) {
+    for a in not_uploaded(&draft.attachments, &r.uploaded, ItemCopies::of(draft)) {
         let up = upload(api, &r.id, a, draft.html).await?;
         r.uploaded.push(up);
     }
@@ -225,6 +225,7 @@ pub async fn save(
     check_attachments(
         &draft.attachments,
         existing.as_ref().map_or(&[], |r| &r.uploaded),
+        ItemCopies::of(draft),
     )?;
     if api.personal() {
         let base = existing.clone().unwrap_or_default();
@@ -251,7 +252,7 @@ pub async fn save(
             return Err(e);
         }
         tracing::warn!("compose: the saved draft is not on the server any more ({e:#}), a new one is made");
-        check_attachments(&draft.attachments, &[])?;
+        check_attachments(&draft.attachments, &[], ItemCopies::of(draft))?;
         r = make_draft(api, make, draft).await?;
         update(api, &mut r, draft).await?;
     }
