@@ -538,11 +538,14 @@ fn a_file_only_on_the_server_is_known_by_name() {
     // on the remove list it does not go out, so it is not missed
     r.remove.push("b".into());
     assert!(only_on_server(&d, &r).is_empty());
-    // a cloud link is no file
-    let l = LinkAttachment::new("https://contoso-my.sharepoint.com/personal/a/Doc.docx", "Doc.docx").unwrap();
+    // a picture that went up from here and is deleted in the text is not missed
+    let pic = UploadedAttachment { id: "p".into(), name: "image001.png".into(), size: 70, hash: Some(7) };
+    let r = DraftRef { uploaded: vec![pic], ..DraftRef::default() };
+    assert!(only_on_server(&draft(), &r).is_empty());
+    // a cloud link is no file, also when the user took the link off
     let link = UploadedAttachment { id: "l".into(), name: "Doc.docx".into(), size: 0, hash: None };
     let r = DraftRef { uploaded: vec![link], ..DraftRef::default() };
-    assert!(only_on_server(&Draft { links: vec![l], ..draft() }, &r).is_empty());
+    assert!(only_on_server(&draft(), &r).is_empty());
 }
 
 #[test]

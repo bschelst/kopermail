@@ -19,14 +19,16 @@ pub(crate) fn clean_file_name(name: &str) -> String {
 
 /// The names of the files that are only on the server draft: no local file or link of
 /// `draft` is behind them. A mail made from the local files alone goes without these.
-/// One local file counts for one entry, the entries on the remove list do not count
+/// One local file counts for one entry, the entries on the remove list do not count.
+/// Only files the server put there count (no `hash`): one that went up from here was a
+/// local file, is it not in `draft` any more the user took it off (a picture deleted in
+/// the text has no chip and stays in `uploaded`). A entry of size 0 is a cloud link
 pub fn only_on_server(draft: &Draft, r: &DraftRef) -> Vec<String> {
     let items = ItemCopies::of(draft);
     let mut left: Vec<&UploadedAttachment> = r
         .uploaded
         .iter()
-        .filter(|u| !r.remove.contains(&u.id))
-        .filter(|u| !draft.links.iter().any(|l| u.size == 0 && u.name == l.name))
+        .filter(|u| u.hash.is_none() && u.size > 0 && !r.remove.contains(&u.id))
         .collect();
     for a in &draft.attachments {
         let key = a.content_key();

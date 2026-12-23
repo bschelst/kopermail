@@ -287,7 +287,7 @@ pub async fn save(
             let lost = only_on_server(draft, &r);
             if !lost.is_empty() {
                 bail!(
-                    "the draft is not on the server any more and these files were only there: {}. Remove them and add them again",
+                    "the draft is not on the server any more and these files were only there: {}. Remove all files with that name and add the right ones again",
                     lost.join(", ")
                 );
             }
@@ -603,6 +603,16 @@ pub(super) fn with_pictures(
     list: Vec<crate::attachments::AttachmentInfo>,
     pictures: Vec<crate::attachments::InlineFile>,
 ) -> (Draft, Vec<UploadedAttachment>) {
+    // with the content key: a picture deleted in the text later is then known as ours
+    let key = |p: &crate::attachments::InlineFile| {
+        Attachment {
+            name: p.name.clone(),
+            content_type: p.content_type.clone(),
+            bytes: p.bytes.clone(),
+            inline_id: Some(p.cid.clone()),
+        }
+        .content_key()
+    };
     let uploaded = list
         .into_iter()
         .map(|a| {
@@ -613,7 +623,7 @@ pub(super) fn with_pictures(
                 size: pic.map_or(a.size, |p| p.bytes.len() as u64),
                 id: a.id,
                 name: a.name,
-                hash: None,
+                hash: pic.map(key),
             }
         })
         .collect();

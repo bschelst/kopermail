@@ -67,7 +67,7 @@ impl Shell {
         let on_server = dref.map(|r| mail::only_on_server(draft, r)).unwrap_or_default();
         if !on_server.is_empty() {
             return Err(format!(
-                "These files are only in the draft on the server and can not go in a {what} mail: {}. Remove them and add them again",
+                "These files are only in the draft on the server and can not go in a {what} mail: {}. Remove all files with that name and add the right ones again",
                 on_server.join(", ")
             ));
         }
