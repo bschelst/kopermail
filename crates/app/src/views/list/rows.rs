@@ -54,8 +54,8 @@ pub(super) fn message_row(
     i: usize,
     m: &MessageSummary,
     selected: bool,
-    // mails in the conversation, and if it is opened in the list
-    (count, open): (usize, bool),
+    // mails in the conversation, if it is opened in the list, and its key
+    (count, open, conv): (usize, bool, &str),
     dots: &[gpui::Hsla],
     look: RowLook,
     face: Face,
@@ -81,7 +81,7 @@ pub(super) fn message_row(
         subject_line = subject_line.child(div().size_2().bg(*color));
     }
     if count > 1 {
-        subject_line = subject_line.child(conv_count(i, &m.conversation_id, count, p, cx));
+        subject_line = subject_line.child(conv_count(i, conv, count, p, cx));
     }
     // like outlook: an @ when I am mentioned in it
     if m.mentioned {
@@ -120,7 +120,7 @@ pub(super) fn message_row(
     }
     // the arrow that opens the conversation, in front of the sender
     let mut chevron = if count > 1 {
-        Some(conv_chevron(i, &m.conversation_id, open, p, cx).into_any_element())
+        Some(conv_chevron(i, conv, open, p, cx).into_any_element())
     } else {
         // only the wide rows keep a empty slot, there the sender is a column that has to line up.
         // in the narrow row it was just a gap in front of the name

@@ -6,6 +6,7 @@
 
 mod create;
 mod mail_list;
+mod combined_conv;
 pub(crate) mod oldest_first;
 
 mod sessions;
