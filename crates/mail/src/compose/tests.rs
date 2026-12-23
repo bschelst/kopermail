@@ -567,6 +567,101 @@ fn the_files_a_forward_draft_got_from_the_server_count_as_uploaded() {
 }
 
 #[test]
+fn a_attached_mail_the_server_copied_is_the_eml_of_compose() {
+    let list = crate::attachments::parse_attachment_list(&json!({"value": [
+        {"@odata.type": "#Microsoft.OutlookServices.ItemAttachment",
+         "Id": "i1", "Name": "RE: Pending Vendor\tFrom\tSubject", "Size": 255279},
+        {"@odata.type": "#Microsoft.OutlookServices.ItemAttachment",
+         "Id": "i2", "Name": "Team meeting", "Size": 9000},
+    ]}));
+    let got = super::server::copies_of(list);
+    assert!(got.iter().all(|u| u.hash.is_none()));
+    // compose made a .eml and a .ics of them, other names and other sizes: still the same
+    let mine = [
+        with_bytes("RE: Pending Vendor\tFrom\tSubject.eml", &[1; 300]),
+        with_bytes("Team meeting.ics", &[2; 40]),
+    ];
+    assert!(not_uploaded(&mine, &got).is_empty());
+    assert!(got[0].stands_for(&mine[0].name, 300, mine[0].content_key()));
+    // a item named with .EML already gets no second .eml, on both sides
+    let caps = UploadedAttachment { id: "i3".into(), name: "Old.EML".into(), size: 5000, hash: None };
+    assert!(caps.stands_for("Old.EML", 4100, 0));
+    // a other file of the same name is no item copy, that one goes up
+    let pdf = [with_bytes("RE: Pending Vendor\tFrom\tSubject.pdf", &[1; 300])];
+    assert_eq!(not_uploaded(&pdf, &got).len(), 1);
+    // and one item copy stands for one file only
+    let twice = [mine[0].clone(), mine[0].clone()];
+    assert_eq!(not_uploaded(&twice, &got).len(), 1);
+}
+
+/// Answers like `Recorder`, but a DELETE of a attachment fails with `status`.
+struct DeleteFails {
+    rec: Recorder,
+    status: u16,
+}
+
+impl MailApi for DeleteFails {
+    async fn get_json(&self, path: &str) -> Result<Value> {
+        self.rec.get_json(path).await
+    }
+
+    async fn request(&self, req: FetchRequest) -> Result<Option<Value>> {
+        let gone = req.method == Method::Delete && req.path.contains("/attachments/");
+        let path = req.path.clone();
+        let answer = self.rec.request(req).await;
+        if gone {
+            anyhow::bail!("{path} gave http {}: {{\"error\":{{\"code\":\"ErrorItemNotFound\"}}}}", self.status);
+        }
+        answer
+    }
+}
+
+#[test]
+fn a_removed_file_that_is_already_gone_does_not_block_the_draft() {
+    let api = DeleteFails {
+        rec: Recorder { answer: Some(json!({"Id": "att1"})), ..Default::default() },
+        status: 404,
+    };
+    let d = Draft { attachments: vec![file("a.txt", 2)], ..draft() };
+    let mut r = block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
+    r.uploaded.push(UploadedAttachment {
+        id: "old".into(),
+        name: "fw".into(),
+        size: 9,
+        hash: None,
+    });
+    r.remove.push("old".into());
+    let r = block_on(save(&api, &ComposeKind::New, &d, Some(r))).unwrap();
+    assert!(r.remove.is_empty());
+    assert!(r.uploaded.iter().all(|u| u.id != "old"));
+    // and it goes: the send after the save is made
+    block_on(send(&api, &ComposeKind::New, &Draft { to: vec!["a@b.c".into()], ..d.clone() }, Some(r))).unwrap();
+    assert!(api.rec.calls.lock().unwrap().iter().any(|c| c.path.ends_with("/send")));
+}
+
+#[test]
+fn a_other_failure_of_the_remove_still_stops_the_save() {
+    let api = DeleteFails {
+        rec: Recorder { answer: Some(json!({"Id": "att1"})), ..Default::default() },
+        status: 500,
+    };
+    let d = draft();
+    let mut r = block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
+    r.remove = vec!["old".into(), "older".into()];
+    assert!(block_on(super::server::update(&api, &mut r, &d)).is_err());
+    // nothing forgotten: both are tried again on the next save
+    assert_eq!(r.remove, ["old", "older"]);
+    assert!(block_on(save(&api, &ComposeKind::New, &d, Some(r))).is_err());
+}
+
+#[test]
+fn a_forwarded_file_counts_once_for_the_size_limit() {
+    let big = with_bytes("plan.pdf", &vec![0; MAX_TOTAL_ATTACHMENT_BYTES / 2 + 1]);
+    let copy = UploadedAttachment { id: "f1".into(), name: "plan.pdf".into(), size: big.bytes.len() as u64, hash: None };
+    assert!(super::uploads::check_attachments(std::slice::from_ref(&big), std::slice::from_ref(&copy)).is_ok());
+}
+
+#[test]
 fn the_owa_route_puts_links_in_the_text() {
     let l = LinkAttachment::new("https://contoso-my.sharepoint.com/personal/a/Doc.docx", "Doc.docx").unwrap();
     let d = Draft { links: vec![l], ..draft() };

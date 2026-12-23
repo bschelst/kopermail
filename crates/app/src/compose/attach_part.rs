@@ -6,13 +6,9 @@
 
 use super::*;
 
-/// `u` on the server is this local file: by its content key, a entry without one (the
-/// server put it there, or a old row) by name and size
+/// `u` on the server is this local file, see `UploadedAttachment::stands_for`
 fn is_upload_of(u: &mail::UploadedAttachment, name: &str, size: u64, key: u64) -> bool {
-    match u.hash {
-        Some(h) => h == key,
-        None => u.name == name && u.size == size,
-    }
+    u.stands_for(name, size, key)
 }
 
 impl ComposeView {

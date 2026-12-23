@@ -93,7 +93,8 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
         piece: None,
     };
     api.request(patch).await?;
-    for id in std::mem::take(&mut r.remove) {
+    // one by one off the list, a failure keeps the rest for the next save
+    while let Some(id) = r.remove.first().cloned() {
         let path = format!(
             "{}/attachments/{}",
             message_path(&r.id),
@@ -110,7 +111,16 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
             image: None,
             piece: None,
         };
-        api.request(del).await?;
+        // already gone is removed too. Before this one 404 stopped every save and send
+        // of the draft for good, the patch above showed the draft itself is still there
+        match api.request(del).await {
+            Ok(_) => {}
+            Err(e) if crate::api::http_status(&e) == Some(404) => {
+                tracing::warn!("compose: a removed file was not on the draft any more: {e:#}");
+            }
+            Err(e) => return Err(e),
+        }
+        r.remove.remove(0);
         r.uploaded.retain(|u| u.id != id);
     }
     // on content, not name and size: two different files of the same size both go

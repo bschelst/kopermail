@@ -7,7 +7,7 @@
 use super::*;
 
 /// Only the file name, no path, no control characters.
-pub(super) fn clean_file_name(name: &str) -> String {
+pub(crate) fn clean_file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let cleaned: String = base.chars().filter(|c| !c.is_control()).take(255).collect();
     if cleaned.trim().is_empty() {
@@ -30,13 +30,10 @@ pub(crate) fn not_uploaded<'a>(
             let key = a.content_key();
             let name = clean_file_name(&a.name);
             let size = a.bytes.len() as u64;
-            let hit = uploaded.iter().enumerate().position(|(i, u)| {
-                !taken[i]
-                    && match u.hash {
-                        Some(h) => h == key,
-                        None => u.name == name && u.size == size,
-                    }
-            });
+            let hit = uploaded
+                .iter()
+                .enumerate()
+                .position(|(i, u)| !taken[i] && u.stands_for(&name, size, key));
             match hit {
                 Some(i) => {
                     taken[i] = true;
@@ -51,7 +48,11 @@ pub(crate) fn not_uploaded<'a>(
 pub(super) fn check_attachments(new: &[Attachment], uploaded: &[UploadedAttachment]) -> Result<()> {
     // a file over MAX_ATTACHMENT_BYTES goes in pieces (upload session), only the total
     // of the mail has a limit
-    let total = new.iter().map(|a| a.bytes.len() as u64).sum::<u64>()
+    // a file that is on the server already counts once, not also as its local copy
+    let total = not_uploaded(new, uploaded)
+        .iter()
+        .map(|a| a.bytes.len() as u64)
+        .sum::<u64>()
         + uploaded.iter().map(|a| a.size).sum::<u64>();
     if total > MAX_TOTAL_ATTACHMENT_BYTES as u64 {
         bail!(

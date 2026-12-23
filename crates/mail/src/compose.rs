@@ -291,6 +291,26 @@ pub struct UploadedAttachment {
     pub hash: Option<u64>,
 }
 
+impl UploadedAttachment {
+    /// This entry on the server is the local file `name` (`size` bytes, `key` its
+    /// content key). One that went up from here by its content, one the server put
+    /// there by name and size. A attached mail or event the server copied on a forward
+    /// is a .eml or .ics in compose, other name and other size: that one by the name
+    /// compose gives it. Also for rows saved before this, those heal on the next save
+    pub fn stands_for(&self, name: &str, size: u64, key: u64) -> bool {
+        match self.hash {
+            Some(h) => h == key,
+            None if self.name == name && self.size == size => true,
+            None => {
+                let local = uploads::clean_file_name(name);
+                let as_mail = uploads::clean_file_name(&crate::attachments::eml_name(&self.name));
+                let (ics, _) = crate::attachments::item_file_kind(&self.name, "BEGIN:VCALENDAR");
+                local == as_mail || local == uploads::clean_file_name(&ics)
+            }
+        }
+    }
+}
+
 /// The server side of a draft that is being written.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
