@@ -13,10 +13,12 @@ use outlook_core::search_query::Query;
 use crate::auth::Auth;
 use crate::conn::{Account, Session, connect};
 use crate::convert::{self, Flags};
+use crate::filter::ListFilter;
 use crate::ids::{self, MsgRef};
 use crate::keywords;
 
 mod drafts;
+mod filtered;
 
 /// the header a saved draft carries, so the next save finds and replaces it
 pub const DRAFT_HEADER: &str = "X-Kopermail-Draft";
@@ -326,7 +328,16 @@ impl Imap {
     }
 
     /// The newest mails of a folder, newest first, `skip` of the newest left out.
-    pub async fn messages(&mut self, folder: &str, top: u32, skip: u32) -> Result<Value> {
+    pub async fn messages(
+        &mut self,
+        folder: &str,
+        filter: Option<&ListFilter>,
+        top: u32,
+        skip: u32,
+    ) -> Result<Value> {
+        if let Some(f) = filter {
+            return self.messages_where(folder, f, top, skip).await;
+        }
         let name = self.mailbox(folder).await?;
         let folder_id = ids::folder_id(&name);
         let s = self.session().await?;

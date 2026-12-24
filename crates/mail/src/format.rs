@@ -5,6 +5,8 @@
 //! Html in and out. Received html is turned into styled text lines, nothing of it runs
 //! and no remote image is loaded. Written mail is markdown that becomes html on send.
 
+use std::collections::HashMap;
+
 use html2text::render::RichAnnotation;
 use outlook_core::text::html_escape as escape;
 use pulldown_cmark::{Event, Options, Parser, html};
@@ -257,22 +259,49 @@ fn replace_ci(haystack: &str, needle: &str, with: &str) -> String {
     out
 }
 
-/// `cid:<id>` to the data url, only where the id ends there: `cid:a@x` must not hit
-/// `cid:a@x2`.
-fn replace_cid(html: &str, cid: &str, data: &str) -> String {
-    let needle = format!("cid:{}", cid.to_ascii_lowercase());
+/// A mail with its pictures in it never gets bigger than this. One picture that is in the
+/// text a thousand times is a thousand copies of it, the ones over it stay empty.
+pub const MAX_WITH_PICTURES: usize = 64 * 1024 * 1024;
+
+/// No real content id is longer, a longer one is not looked up.
+const MAX_CID: usize = 1024;
+
+/// Every `cid:<id>` (any case) of which `data` knows the id (it gets it in lower case)
+/// becomes what that gives, only where the id ends there: `cid:a@x` must not hit
+/// `cid:a@x2`. One pass over the html for all pictures, at most `max` bytes come out.
+pub fn replace_cids<'a>(html: &str, data: impl Fn(&str) -> Option<&'a str>, max: usize) -> String {
     let lower = html.to_ascii_lowercase();
     let mut out = String::with_capacity(html.len());
     let mut last = 0;
-    for (i, _) in lower.match_indices(&needle) {
-        let end = i + needle.len();
-        let next = lower[end..].chars().next();
-        if next.is_some_and(|c| c.is_ascii_alphanumeric() || "@._-".contains(c)) {
-            continue;
+    let mut at = 0;
+    let mut stop = 0;
+    while let Some(i) = lower[at..].find("cid:") {
+        let from = at + i;
+        // the end is searched once and good for every cid: before it, else a text of only
+        // `cid:` is read to its end again for each of them
+        if stop < from + 4 {
+            stop = lower[from + 4..]
+                .find(|c: char| "\"'()<> \t\r\n".contains(c))
+                .map_or(lower.len(), |n| from + 4 + n);
         }
-        out.push_str(&html[last..i]);
-        out.push_str(data);
-        last = end;
+        let id = &lower[from + 4..stop];
+        let whole = (id.len() <= MAX_CID).then_some(id.len());
+        // an id can be before a &quot; or a ; too
+        let ends = id
+            .char_indices()
+            .filter(|(_, c)| !c.is_ascii_alphanumeric() && !"@._-".contains(*c))
+            .map(|(n, _)| n)
+            .take(16);
+        let hit = whole.into_iter().chain(ends).find_map(|n| data(&id[..n]).map(|url| (n, url)));
+        at = from + 4;
+        if let Some((n, url)) = hit
+            && out.len() + url.len() + (html.len() - last) <= max
+        {
+            out.push_str(&html[last..from]);
+            out.push_str(url);
+            at += n;
+            last = at;
+        }
     }
     out.push_str(&html[last..]);
     out
@@ -296,8 +325,12 @@ pub fn for_render(html: Option<&str>, text: &str, inline: &[(String, String)]) -
             )
         }
     };
-    for (cid, data) in inline {
-        body = replace_cid(&body, cid, data);
+    if !inline.is_empty() {
+        let mut pictures: HashMap<String, &str> = HashMap::new();
+        for (cid, data) in inline.iter().filter(|(cid, _)| !cid.is_empty()) {
+            pictures.entry(cid.to_ascii_lowercase()).or_insert(data);
+        }
+        body = replace_cids(&body, |id| pictures.get(id).copied(), MAX_WITH_PICTURES);
     }
     // a refresh could load another page into the renderer
     body = replace_ci(&body, "http-equiv", "data-blocked-equiv");
@@ -484,9 +517,35 @@ mod tests {
 
     #[test]
     fn cid_needs_the_whole_id() {
-        let h = replace_cid("<img src=\"cid:a@x2\"><img src=\"CID:a@x\">", "a@x", "DATA");
+        let one = |html: &str| replace_cids(html, |id| (id == "a@x").then_some("DATA"), 1000);
+        let h = one("<img src=\"cid:a@x2\"><img src=\"CID:a@x\">");
         assert_eq!(h, "<img src=\"cid:a@x2\"><img src=\"DATA\">");
+        // in a style, and at the end of the text
+        assert_eq!(one("url(cid:a@x) &quot;cid:a@x&quot; é cid:a@x"), "url(DATA) &quot;DATA&quot; é DATA");
+        assert_eq!(one("<img src=CID:A@X><img src='cid:b'>"), "<img src=DATA><img src='cid:b'>");
+        assert_eq!(one("cid:cid:a@x cid:"), "cid:DATA cid:");
         assert!(safe_link("https://x/\"onmouseover=1").is_none());
+    }
+
+    #[test]
+    fn a_text_of_only_cids_is_quick() {
+        let many = "cid:".repeat(500_000);
+        let at = std::time::Instant::now();
+        assert_eq!(replace_cids(&many, |_| None, MAX_WITH_PICTURES), many);
+        assert!(at.elapsed().as_secs() < 20);
+        // too long for an id, the part before the limit is not taken for one
+        let long = format!("cid:a{}", "b".repeat(MAX_CID * 2));
+        assert_eq!(replace_cids(&long, |_| Some("X"), 1 << 20), long);
+    }
+
+    #[test]
+    fn one_picture_many_times_stops_somewhere() {
+        let html = "<img src=\"cid:a\">".repeat(100);
+        let data = "D".repeat(500);
+        let h = replace_cids(&html, |id| (id == "a").then_some(data.as_str()), 10_000);
+        assert!(h.len() <= 10_000 && h.len() > 9_000, "{}", h.len());
+        assert_eq!(h.matches("<img").count(), 100);
+        assert!(h.ends_with("<img src=\"cid:a\">"));
     }
 
     #[test]

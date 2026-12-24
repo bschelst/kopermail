@@ -74,9 +74,11 @@ pub(crate) fn decode_entities(s: &str) -> String {
     while let Some(start) = rest.find('&') {
         out.push_str(&rest[..start]);
         let tail = &rest[start..];
+        // only that far, else every & looks through all of the text after it
         let decoded = tail
-            .find(';')
-            .filter(|&end| end <= 10)
+            .bytes()
+            .take(11)
+            .position(|b| b == b';')
             .and_then(|end| entity(&tail[1..end]).map(|c| (c, end)));
         match decoded {
             Some((c, end)) => {
@@ -368,6 +370,16 @@ pub fn parse_messages(body: &Value, folder_id: &str) -> Result<Vec<MessageSummar
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn entities_are_only_looked_for_close_by() {
+        assert_eq!(decode_entities("a &lt;b&gt; &#x20ac; & é;&é&;"), "a <b> € & é;&é&;");
+        assert_eq!(decode_entities("&#00000065;&#000000065;"), "A&#000000065;");
+        let many = "&".repeat(400_000);
+        let at = std::time::Instant::now();
+        assert_eq!(decode_entities(&many), many);
+        assert!(at.elapsed().as_secs() < 5);
+    }
 
     #[test]
     fn folders_pascal_and_camel_case() {

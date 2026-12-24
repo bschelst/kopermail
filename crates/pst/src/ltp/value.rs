@@ -122,8 +122,20 @@ impl PropertyValue {
         })
     }
 
+    /// Raw bytes under a type with a fixed size must have that size, a row or a property
+    /// is cut to it later.
+    fn check_size(&self) -> Result<()> {
+        match self {
+            Self::Other(p, b) if t::fixed_size(*p).is_some_and(|n| n != b.len()) => {
+                Err(Error::Invalid("size of a raw value"))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Same as `encode`, without a copy for the byte values.
     pub(crate) fn encoded(&self) -> Result<std::borrow::Cow<'_, [u8]>> {
+        self.check_size()?;
         match self {
             Self::Binary(b) | Self::String8(b) | Self::Other(_, b) => Ok(std::borrow::Cow::Borrowed(b)),
             _ => self.encode().map(std::borrow::Cow::Owned),
@@ -132,6 +144,7 @@ impl PropertyValue {
 
     /// The bytes of the value as a PC or TC stores them (for an object: nid and size).
     pub fn encode(&self) -> Result<Vec<u8>> {
+        self.check_size()?;
         Ok(match self {
             Self::Integer16(n) => n.to_le_bytes().to_vec(),
             Self::Integer32(n) => n.to_le_bytes().to_vec(),
@@ -215,6 +228,10 @@ fn decode_multiple(base: u16, b: &[u8]) -> Result<PropertyValue> {
 }
 
 fn encode_multiple(base: u16, items: &[PropertyValue]) -> Result<Vec<u8>> {
+    // a list in a list does not exist, and a lot of them in each other fill the stack
+    if base & t::MULTIPLE != 0 {
+        return Err(Error::Invalid("multi value in a multi value"));
+    }
     if items.iter().any(|v| v.prop_type() != base) {
         return Err(Error::Invalid("multi value of mixed types"));
     }
@@ -259,6 +276,17 @@ mod tests {
         round(PropertyValue::Multiple(t::INTEGER32, vec![PropertyValue::Integer32(1), PropertyValue::Integer32(2)]));
         round(PropertyValue::Multiple(t::STRING, vec![PropertyValue::String("a".into()), PropertyValue::String("bcd".into())]));
         round(PropertyValue::Multiple(t::BINARY, vec![]));
+    }
+
+    #[test]
+    fn values_that_can_not_be_written_error() {
+        for v in [PropertyValue::Other(t::INTEGER32, vec![1]), PropertyValue::Other(t::TIME, vec![0; 9])] {
+            assert!(v.encode().is_err());
+            assert!(v.encoded().is_err());
+        }
+        round(PropertyValue::Other(t::SERVER_ID, vec![1, 2, 3]));
+        let one = PropertyValue::Multiple(t::INTEGER32, vec![]);
+        assert!(PropertyValue::Multiple(t::MULTIPLE | t::INTEGER32, vec![one]).encode().is_err());
     }
 
     #[test]

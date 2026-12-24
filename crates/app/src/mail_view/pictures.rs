@@ -138,7 +138,7 @@ pub(crate) async fn fetch_quote_pictures(
     max_one: usize,
     max_all: usize,
 ) -> Vec<Option<(String, Vec<u8>)>> {
-    let https = |u: &str| u.len() > 8 && u[..8].eq_ignore_ascii_case("https://");
+    let https = |u: &str| u.len() > 8 && u.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://"));
     let none = |n: usize| vec![None; n];
     let proxy = match PICTURE_PROXY.get_or_try_init(session::PictureProxy::start).await {
         Ok(p) => p,

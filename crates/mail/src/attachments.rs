@@ -594,12 +594,19 @@ pub fn is_risky_file(name: &str) -> bool {
 /// The safe list decides, the kinds below only give a better reason then
 /// "unknown" for the ones we know
 pub fn risky_reason(name: &str) -> Option<&'static str> {
-    let ext = name
-        .rsplit_once('.')
-        .map(|(_, e)| e.trim().to_ascii_lowercase())
-        .unwrap_or_default();
+    let ext_of = |n: &str| {
+        n.rsplit_once('.')
+            .map(|(_, e)| e.trim().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    let mut ext = ext_of(name);
     if SAFE.contains(&ext.as_str()) {
-        return None;
+        // the name on disk counts too: a long name is cut, and "x.exe.<spaces>pdf" can
+        // end on .exe then
+        ext = ext_of(&safe_file_name(name));
+        if SAFE.contains(&ext.as_str()) {
+            return None;
+        }
     }
     const PROGRAMS: &[&str] = &[
         "exe", "com", "scr", "pif", "msi", "msp", "msix", "appx", "appxbundle", "bat", "cmd",
@@ -904,6 +911,14 @@ mod tests {
         }
         assert!(recall_pictures("me", "keep-a").is_none());
         assert!(recall_pictures("me", "never-seen").is_none());
+    }
+
+    #[test]
+    fn a_name_that_is_cut_to_a_program_is_risky() {
+        let name = format!("{}.exe.{}pdf", "a".repeat(MAX_NAME_BYTES - 4), " ".repeat(20));
+        assert!(safe_file_name(&name).ends_with(".exe"));
+        assert!(is_risky_file(&name));
+        assert!(!is_risky_file(&format!("{}.pdf", "a".repeat(300))));
     }
 
     #[test]

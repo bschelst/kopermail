@@ -85,7 +85,7 @@ pub fn folders(path: &Path) -> Result<Vec<PstFolderInfo>> {
             }
         };
         let p = &p;
-        let mut name = text_in(p.get(DISPLAY_NAME), cp);
+        let mut name = short(text_in(p.get(DISPLAY_NAME), cp), MAX_FIELD);
         if name.is_empty() {
             name = "(no name)".into();
         }
@@ -95,7 +95,7 @@ pub fn folders(path: &Path) -> Result<Vec<PstFolderInfo>> {
             name,
             total: count(int_of(p.get(CONTENT_COUNT))),
             unread: count(int_of(p.get(CONTENT_UNREAD))),
-            class: text_in(p.get(CONTAINER_CLASS), cp),
+            class: short(text_in(p.get(CONTAINER_CLASS), cp), MAX_FIELD),
             depth,
         });
         // never more waiting then can still be listed: a folder with a million
@@ -168,8 +168,13 @@ pub(crate) fn keywords_id(store: &Pst) -> Option<u16> {
     names.find(&pst::PS_PUBLIC_STRINGS, &pst::PropertyName::Name("Keywords".into()))
 }
 
+/// the categories of a mail in the list, a real one has a few
+fn words(all: Vec<String>) -> Vec<String> {
+    all.into_iter().take(50).map(|w| short(w, 255)).collect()
+}
+
 fn summary(slot: usize, folder_id: &str, nid: u32, cp: Option<u32>, keywords: u16, get: &dyn Fn(u16) -> Option<pst::PropertyValue>) -> MessageSummary {
-    let t = |id| text_in(get(id).as_ref(), cp);
+    let t = |id| short(text_in(get(id).as_ref(), cp), MAX_FIELD);
     let flags = int_of(get(MESSAGE_FLAGS).as_ref()).unwrap_or(MSGFLAG_READ);
     let received = time_of(get(DELIVERY_TIME).as_ref()).or_else(|| time_of(get(CLIENT_SUBMIT_TIME).as_ref())).unwrap_or(0);
     let mut from = t(SENT_REPR_NAME);
@@ -189,11 +194,12 @@ fn summary(slot: usize, folder_id: &str, nid: u32, cp: Option<u32>, keywords: u1
         is_draft: flags & MSGFLAG_UNSENT != 0,
         flagged: int_of(get(FLAG_STATUS).as_ref()) == Some(FLAGGED),
         has_attachments: bool_of(get(HAS_ATTACHMENTS).as_ref()).unwrap_or(flags & 0x10 != 0),
-        to: t(DISPLAY_TO),
+        // longer, the filter on my own mail looks for my name in it
+        to: short(text_in(get(DISPLAY_TO).as_ref(), cp), 8 * MAX_FIELD),
         size: int_of(get(MESSAGE_SIZE).as_ref()).and_then(|n| u64::try_from(n).ok()).unwrap_or(0),
         high_importance: int_of(get(IMPORTANCE).as_ref()) == Some(2),
         // a id of 0 is never a named property, the get finds nothing then
-        categories: texts_in(get(keywords).as_ref(), cp),
+        categories: words(texts_in(get(keywords).as_ref(), cp)),
         ..MessageSummary::default()
     }
 }
@@ -225,6 +231,7 @@ pub fn list_messages(path: &Path, slot: usize, folder: u32, cancel: &Cancel) -> 
         summary_props.push(keywords);
     }
     let mut out = Vec::new();
+    let mut more = false;
     for row in table.rows() {
         cancel.check()?;
         let nid = row.id();
@@ -235,7 +242,7 @@ pub fn list_messages(path: &Path, slot: usize, folder: u32, cancel: &Cancel) -> 
                     s.flagged = int_of(p.get(FLAG_STATUS)) == Some(FLAGGED);
                 }
                 if words_apart {
-                    s.categories = texts_in(p.get(keywords), codepage_of(&p).or(cp));
+                    s.categories = words(texts_in(p.get(keywords), codepage_of(&p).or(cp)));
                 }
             }
             s
@@ -249,9 +256,15 @@ pub fn list_messages(path: &Path, slot: usize, folder: u32, cancel: &Cancel) -> 
             }
         };
         out.push(s);
+        // only the newest ones stay on the way too, a folder can have millions of rows
+        if out.len() >= MAX_LIST * 2 {
+            more = true;
+            out.sort_by_key(|m| std::cmp::Reverse(m.received));
+            out.truncate(MAX_LIST);
+        }
     }
     out.sort_by_key(|m| std::cmp::Reverse(m.received));
-    let more = out.len() > MAX_LIST;
+    more |= out.len() > MAX_LIST;
     out.truncate(MAX_LIST);
     Ok((out, more))
 }

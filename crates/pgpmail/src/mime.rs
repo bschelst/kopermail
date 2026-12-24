@@ -164,7 +164,8 @@ pub fn parts_of(body: &[u8], boundary: &str) -> Result<Vec<Vec<u8>>> {
         let (s, e) = (w[0], w[1]);
         // after the boundary line itself
         let line_end = find(&body_crlf, b"\r\n", s + delim.len()).context("broken multipart")?;
-        out.push(body_crlf[line_end + 2..e].to_vec());
+        // two boundary lines right after each other: the second one starts in the first
+        out.push(body_crlf.get(line_end + 2..e).context("broken multipart")?.to_vec());
     }
     if out.is_empty() {
         bail!("no parts found");
@@ -175,6 +176,15 @@ pub fn parts_of(body: &[u8], boundary: &str) -> Result<Vec<Vec<u8>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn broken_boundaries_are_an_error() {
+        assert!(parts_of(b"--b\r\n--b\r\nx\r\n--b--\r\n", "b").is_err());
+        assert!(parts_of(b"--b\r\n--bcd\r\n--b--", "b").is_err());
+        assert!(parts_of(b"--b--b--b", "b").is_err());
+        // a empty part is fine
+        assert_eq!(parts_of(b"--b\r\n\r\n--b--\r\n", "b").unwrap(), [b""]);
+    }
 
     #[test]
     fn a_mail_splits_and_goes_back() {
