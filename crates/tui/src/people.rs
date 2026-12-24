@@ -178,7 +178,7 @@ impl App {
         let to = if c.display_name.trim().is_empty() {
             addr.clone()
         } else {
-            format!("{} <{addr}>", text::one_line(&c.display_name))
+            outlook_core::address_line(&c.display_name, addr)
         };
         self.mail_to(to);
     }

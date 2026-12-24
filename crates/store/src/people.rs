@@ -106,7 +106,7 @@ impl Store {
             Ok(if name.is_empty() || name.eq_ignore_ascii_case(&addr) {
                 addr
             } else {
-                format!("{name} <{addr}>")
+                outlook_core::address_line(&name, &addr)
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
