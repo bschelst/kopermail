@@ -146,6 +146,20 @@ fn failures_are_counted_only_when_refused() {
 }
 
 #[test]
+fn a_newer_change_stays_when_the_older_one_was_sent() {
+    let mut s = Store::open_in_memory().unwrap();
+    let list = |n: &str| PendingOp::Categories(vec![n.to_owned()]);
+    s.pending_add(ACC, "a", &list("Bills")).unwrap();
+    let sent = s.pending_first(ACC).unwrap().unwrap();
+    s.pending_add(ACC, "a", &list("Shops")).unwrap();
+    assert!(!s.pending_sent(&sent).unwrap());
+    let next = s.pending_first(ACC).unwrap().unwrap();
+    assert_eq!(next.op().unwrap(), list("Shops"));
+    assert!(s.pending_sent(&next).unwrap());
+    assert!(s.pending_first(ACC).unwrap().is_none());
+}
+
+#[test]
 fn a_sync_does_not_undo_the_offline_changes() {
     let mut s = Store::open_in_memory().unwrap();
     s.upsert_folders(&[Folder {

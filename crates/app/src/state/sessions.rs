@@ -39,7 +39,7 @@ impl Shell {
         if self.kind_of(&self.active_id).is_mail_server() {
             let id = self.active_id.clone();
             self.notice = Some("Connecting to the mail server again".into());
-            self.reconnect_account(&id, cx);
+            self.reconnect_account(&id, None, cx);
             cx.notify();
             return;
         }

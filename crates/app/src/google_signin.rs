@@ -209,7 +209,7 @@ impl Shell {
                 }
                 // the password is not used anymore
                 vault::secret_delete(&crate::accounts::imap_secret_name(&id));
-                self.reconnect_account(&id, cx);
+                self.reconnect_account(&id, None, cx);
                 self.notice = Some("Signed in with Google, the account connects again".into());
             }
         }

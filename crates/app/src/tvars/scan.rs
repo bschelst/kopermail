@@ -82,6 +82,11 @@ pub(super) fn is_ours(s: &str) -> bool {
         .is_some_and(|r| r.eq_ignore_ascii_case("KM_"))
 }
 
+/// Has the variable at the start of `s` a argument? Only that is read further than its name.
+pub(super) fn has_argument(s: &str) -> bool {
+    is_ours(s) && s[5..].trim_start_matches(|c: char| c.is_ascii_alphanumeric()).starts_with([':', '='])
+}
+
 /// A variable at the start of `s` ("{{KM_..."), None when it is not one (then the
 /// text stays as it is).
 pub(super) fn parse(s: &str) -> Option<Var> {

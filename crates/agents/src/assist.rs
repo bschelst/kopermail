@@ -133,8 +133,11 @@ fn quote_token(t: &str) -> String {
         t.to_owned()
     } else if !t.contains('"') {
         format!("\"{t}\"")
-    } else {
+    } else if !t.contains('\'') {
         format!("'{t}'")
+    } else {
+        // both sorts in it: pieces against each other are one word
+        t.split('"').map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join("'\"'")
     }
 }
 
@@ -638,6 +641,13 @@ mod tests {
         odd.command = "some-agent {prompt}".into();
         odd.model = "x".into();
         assert_eq!(model_args(&odd), Ok(String::new()));
+    }
+
+    #[test]
+    fn a_token_with_both_quotes_stays_one() {
+        for t in ["x=\"Don't use tools\"", "\"'", "a b", "it's", "say \"hi\"", ""] {
+            assert_eq!(crate::template::split_command(&quote_token(t)), [t], "{t}");
+        }
     }
 
     #[test]

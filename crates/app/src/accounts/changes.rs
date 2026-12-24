@@ -270,12 +270,12 @@ impl Shell {
             cx.background_executor()
                 .timer(std::time::Duration::from_secs(2))
                 .await;
-            let res = std::fs::remove_dir_all(&dir);
+            let text = match std::fs::remove_dir_all(&dir) {
+                Ok(()) => "Account removed".to_owned(),
+                Err(e) => format!("Account removed, its folder stayed: {e}"),
+            };
             let _ = this.update(cx, |s, cx| {
-                s.notice = Some(match res {
-                    Ok(()) => "Account removed".into(),
-                    Err(e) => format!("Account removed, its folder stayed: {e}"),
-                });
+                s.notice = Some(text.clone());
                 cx.notify();
             });
             // after that notice, else it was gone before somebody could read it
@@ -283,9 +283,7 @@ impl Shell {
                 && let Some(e) = forget_failure(job).await
             {
                 let _ = this.update(cx, |s, cx| {
-                    s.notice = Some(format!(
-                        "Account removed here, but its sign-in is still on the gateway: {e}"
-                    ));
+                    s.notice = Some(format!("{text}. Its sign-in is still on the gateway: {e}"));
                     cx.notify();
                 });
             }

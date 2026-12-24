@@ -337,8 +337,9 @@ impl Shell {
     }
 
     fn fill_auto_form(&mut self, account: &str, a: AutoReplies, cx: &mut Context<Self>) {
-        // a late answer of the account that was open before is not for this form
-        let Some(f) = self.forms.auto.as_mut().filter(|f| f.account == account) else {
+        // a late answer of the account that was open before is not for this form, and a
+        // second answer may not write over what is typed by now
+        let Some(f) = self.forms.auto.as_mut().filter(|f| f.account == account && !f.loaded) else {
             return;
         };
         f.status = a.status;

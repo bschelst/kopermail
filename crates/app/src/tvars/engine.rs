@@ -127,7 +127,7 @@ impl<'a> Engine<'a> {
             // one that does not close is searched to the end of the text
             let read = match &var {
                 Some(v) => v.len,
-                None if scan::is_ours(here) => here.len(),
+                None if scan::has_argument(here) => here.len(),
                 None => 0,
             };
             self.work = self.work.saturating_add(read);
