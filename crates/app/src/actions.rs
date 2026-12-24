@@ -249,7 +249,7 @@ impl Shell {
             .and_then(|s| s.body(&id).ok().flatten());
         self.body_loading = cached.is_none();
         self.body = cached;
-        self.rich.clear();
+        self.drop_rich();
         self.thread.clear();
         self.attachments.clear();
         // the drawing of the mail before must not show while this one loads
@@ -488,7 +488,7 @@ impl Shell {
         self.local_each(&on, |s, id| s.remove_message(id));
         self.refresh_lists(cx);
         self.body = None;
-        self.rich.clear();
+        self.drop_rich();
         self.selected_message = None;
         self.notice = None;
         let folder = self.selected_folder.clone();

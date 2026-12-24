@@ -221,7 +221,7 @@ impl Shell {
         self.selected_message = None;
         self.selection.clear();
         self.body = None;
-        self.rich.clear();
+        self.drop_rich();
         self.attachments.clear();
         self.thread.clear();
         self.list_limit = PAGE;

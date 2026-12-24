@@ -36,14 +36,19 @@ const RICH_IN_BACKGROUND: usize = 100_000;
 const MAX_NOTE_TEXT: usize = 200;
 
 impl Shell {
+    /// The styled lines of the mail before go, the memory of a big one back to the system.
+    pub(crate) fn drop_rich(&mut self) {
+        if std::mem::take(&mut self.rich).len() > crate::mem_trim::BIG_LINES {
+            crate::mem_trim::soon();
+        }
+    }
+
     /// After a body is there: styled lines, the thread and the attachment list.
     pub(crate) fn after_open(&mut self, id: &str, cx: &mut Context<Self>) {
         // the styled lines (find, plain view) of a big mail took a second on the ui
         // thread, those come in the background now
         let html = self.body.as_ref().and_then(|b| b.html.clone());
-        if std::mem::take(&mut self.rich).len() > crate::mem_trim::BIG_LINES {
-            crate::mem_trim::soon();
-        }
+        self.drop_rich();
         match html {
             Some(h) if h.len() > RICH_IN_BACKGROUND => {
                 let big = h.len() > crate::mem_trim::BIG_HTML;
