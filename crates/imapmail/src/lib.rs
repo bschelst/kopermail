@@ -13,6 +13,7 @@ mod conn;
 mod convert;
 mod criteria;
 mod draft;
+mod filter;
 pub mod idle;
 mod ids;
 mod keywords;
@@ -287,7 +288,9 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
         Op::TopFolders => Some(imap.folders(None).await?),
         Op::Children(id) => Some(imap.folders(Some(&id)).await?),
         Op::Folder(id) => Some(imap.folder(&id).await?),
-        Op::Messages { folder, top, skip } => Some(imap.messages(&folder, top, skip).await?),
+        Op::Messages { folder, top, skip, filter } => {
+            Some(imap.messages(&folder, filter.as_ref(), top, skip).await?)
+        }
         Op::Search {
             text,
             top,

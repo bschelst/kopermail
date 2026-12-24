@@ -486,6 +486,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         use gpui::{InteractiveElement as _, IntoElement as _, StatefulInteractiveElement as _};
+        use gpui_kit::base::FocusTrapElement as _;
         use gpui_kit::component::button::ButtonVariants as _;
         let View::Settings(section) = self.view else {
             return None;
@@ -605,7 +606,15 @@ impl Shell {
                                         cx.listener(|this, _, _, cx| this.close_settings(cx)),
                                     ),
                             ),
-                        ),
+                        )
+                        // a card on top (a template preview) has its own buttons, Tab must
+                        // get out to those
+                        .map(|card| match self.layer_over_settings() {
+                            true => card.track_focus(&self.modal.settings).into_any_element(),
+                            false => {
+                                card.focus_trap("settings-trap", &self.modal.settings).into_any_element()
+                            }
+                        }),
                 )
                 .into_any_element(),
         )

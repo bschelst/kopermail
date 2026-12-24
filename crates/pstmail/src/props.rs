@@ -119,6 +119,19 @@ pub(crate) fn text_in(v: Option<&PropertyValue>, cp: Option<u32>) -> String {
     s.trim_end_matches('\0').to_owned()
 }
 
+/// most bytes of a name, address or subject that is kept for a list. A file can point a
+/// lot of rows to one very long text, each row would get its own copy of it.
+pub(crate) const MAX_FIELD: usize = 1024;
+
+/// At most `max` bytes of `s`, never half a letter.
+pub(crate) fn short(mut s: String, max: usize) -> String {
+    if s.len() > max {
+        s.truncate(s.floor_char_boundary(max));
+        s.shrink_to_fit();
+    }
+    s
+}
+
 /// The texts of a multi valued string (categories), a single string counts as one.
 /// Empty ones and doubles go, a odd file can have both.
 pub(crate) fn texts_in(v: Option<&PropertyValue>, cp: Option<u32>) -> Vec<String> {
@@ -214,6 +227,13 @@ impl<'t> Cols<'t> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_names_are_cut_on_a_letter() {
+        assert_eq!(short("abc".into(), 3), "abc");
+        assert_eq!(short("abé".into(), 3), "ab");
+        assert_eq!(short("日本".into(), 1), "");
+    }
 
     #[test]
     fn times_go_round() {

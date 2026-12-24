@@ -150,9 +150,14 @@ impl Shell {
     /// The list can take Shift with a arrow or page key: it is on screen, and no text
     /// field, conversation or side panel has the keys
     fn can_pick_by_key(&self, window: &Window, cx: &gpui::App) -> bool {
+        !self.thread_has_keys() && self.can_unpick_by_key(window, cx)
+    }
+
+    /// The same for Escape, that one also when the arrows are of the conversation: the
+    /// check box of a row works then too
+    fn can_unpick_by_key(&self, window: &Window, cx: &gpui::App) -> bool {
         self.view == crate::state::View::Mail
             && self.compose_active.is_none()
-            && !self.thread_has_keys()
             && !(self.bell_panel || self.outbox_panel || self.local.panel)
             && self.meeting_panel.is_none()
             && self.invite_popup.cards.is_empty()

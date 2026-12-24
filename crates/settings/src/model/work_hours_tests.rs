@@ -24,6 +24,21 @@ fn broken_hours_and_days_are_cleaned() {
 }
 
 #[test]
+fn dark_mails_are_on_until_turned_off() {
+    let mut s = Settings::default();
+    assert!(s.mail.dark_mail);
+    // the old name had the old default in it, nobody picked that
+    let mut old = serde_json::to_value(&s).unwrap();
+    let mail = old["mail"].as_object_mut().unwrap();
+    mail.remove("dark_mails");
+    mail.insert("dark_mail".into(), false.into());
+    assert!(serde_json::from_value::<Settings>(old).unwrap().mail.dark_mail);
+    s.mail.dark_mail = false;
+    let raw = serde_json::to_string(&s).unwrap();
+    assert!(!serde_json::from_str::<Settings>(&raw).unwrap().mail.dark_mail);
+}
+
+#[test]
 fn invite_popups_are_on_in_an_old_file() {
     let raw = r#"{"notifications": {"enabled": false, "in_app": true}}"#;
     let s = serde_json::from_str::<Settings>(raw).unwrap();

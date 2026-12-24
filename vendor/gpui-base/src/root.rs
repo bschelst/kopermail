@@ -95,6 +95,10 @@ pub struct Root {
     plugins: Vec<Plugin>,
 }
 
+/// Prevent an infinite loop. A window behind a popup can have a lot of tab stops (every
+/// row of a list), with a low number the focus stopped somewhere in there.
+const MAX_ATTEMPTS: usize = 5000;
+
 impl Root {
     /// Register a presentation plugin once per application. Re-registering its
     /// type replaces the factory for future windows rather than mounting it twice.
@@ -205,7 +209,6 @@ impl Root {
                 // We jumped out of the trap - need to cycle back to the beginning
                 // Find the first focusable element in the trap by continuing to focus_next
                 let mut attempts = 0;
-                const MAX_ATTEMPTS: usize = 100; // Prevent infinite loop
 
                 while !container_focus_handle.contains_focused(window, cx)
                     && attempts < MAX_ATTEMPTS
@@ -240,7 +243,6 @@ impl Root {
                 // We jumped out of the trap - need to cycle back to the end
                 // Find the last focusable element in the trap by continuing to focus_prev
                 let mut attempts = 0;
-                const MAX_ATTEMPTS: usize = 100; // Prevent infinite loop
 
                 while !container_focus_handle.contains_focused(window, cx)
                     && attempts < MAX_ATTEMPTS

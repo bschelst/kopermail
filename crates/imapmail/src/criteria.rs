@@ -16,7 +16,7 @@ pub struct Criteria {
 }
 
 /// a quoted imap string, safe for any typed text
-fn quoted(v: &str) -> String {
+pub(crate) fn quoted(v: &str) -> String {
     let mut out = String::with_capacity(v.len() + 2);
     out.push('"');
     for c in v.chars().filter(|c| !c.is_control()) {
