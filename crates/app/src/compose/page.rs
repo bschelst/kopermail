@@ -106,6 +106,8 @@ impl ComposeView {
                 // a click below the text puts the cursor at its end
                 d.on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
                     editor.update(cx, |e, cx| e.focus_end(window, cx));
+                    // else the main window behind it takes the focus right back
+                    window.prevent_default();
                 })
                 .child(self.editor.clone())
             });
