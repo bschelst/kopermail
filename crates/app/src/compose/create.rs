@@ -287,6 +287,16 @@ impl ComposeView {
                 body.filter(|_| !matches!(init.kind, ComposeKind::New))
                     .and_then(|b| from_part::sender_for_reply(&init.senders, &b.to, &b.cc))
             });
+        // a reply opened again before the server answered: who is taken off now stays off too
+        let reply_put: Vec<String> = if draft.exact_recipients || matches!(init.kind, ComposeKind::New) {
+            Vec::new()
+        } else {
+            draft.to.iter().chain(&draft.cc).map(|r| recips::key_of(r)).collect()
+        };
+        let reply_sender = cached_recipients(init.original.as_ref(), &init.kind, &init.me)
+            .0
+            .first()
+            .map(|r| recips::key_of(r));
         let mut view = Self {
             embedded: init.embedded,
             // what was chosen for a mail that opens again (undo send, a local draft, a error
@@ -309,7 +319,9 @@ impl ComposeView {
             kind: init.kind,
             own_quote: draft.own_quote || (fresh && matches!(init.original, Some((_, Some(_))))),
             exact_recipients: draft.exact_recipients,
-            reply_put: Vec::new(),
+            reply_put,
+            reply_sender,
+            recipients_off: draft.recipients_off.clone(),
             to,
             cc,
             bcc,

@@ -23,6 +23,11 @@ pub(super) fn taken_off(put: &[String], now: &Recipients) -> Vec<String> {
     put.iter().filter(|k| !here.contains(k)).cloned().collect()
 }
 
+/// Was `sender`, who the reply answers to, in the fields and did the user take him off?
+pub(super) fn sender_off(sender: Option<&String>, put: &[String], now: &Recipients) -> bool {
+    sender.is_some_and(|k| taken_off(put, now).contains(k))
+}
+
 /// What a mention did to the recipients.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mentioned {
@@ -278,6 +283,14 @@ mod tests {
         assert!(taken_off(&put, &r(&["anna@x.com"], &[], &["bob@x.com"])).is_empty());
         assert_eq!(taken_off(&put, &r(&["anna@x.com", "c@x.com"], &[], &[])), ["bob@x.com"]);
         assert!(taken_off(&[], &r(&[], &[], &[])).is_empty());
+        let anna = Some(&put[0]);
+        assert!(sender_off(anna, &put, &r(&["bob@x.com"], &[], &[])));
+        // an other one is gone, or the sender went to bcc
+        assert!(!sender_off(anna, &put, &r(&["anna@x.com"], &[], &[])));
+        assert!(!sender_off(anna, &put, &r(&[], &[], &["anna@x.com"])));
+        // he was never in it, or not known
+        assert!(!sender_off(anna, &put[1..], &r(&[], &[], &[])));
+        assert!(!sender_off(None, &put, &r(&[], &[], &[])));
     }
 
     #[test]

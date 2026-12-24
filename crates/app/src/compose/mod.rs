@@ -144,6 +144,10 @@ pub struct ComposeView {
     exact_recipients: bool,
     /// the keys of the people of the cached mail in to and cc, till the server answers
     reply_put: Vec<String>,
+    /// the key of the sender of the original, out of the cached mail
+    reply_sender: Option<String>,
+    /// who was taken off before that answer, out of a draft that is opened again
+    recipients_off: Vec<String>,
     to: Entity<InputState>,
     cc: Entity<InputState>,
     bcc: Entity<InputState>,

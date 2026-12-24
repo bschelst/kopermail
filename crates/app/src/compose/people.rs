@@ -374,7 +374,9 @@ impl ComposeView {
             .collect();
         let mine = |r: &String| all && own.contains(&settings::sender_address(r));
         // the user took this one off while the server was busy: it stays off
-        let off = recips::taken_off(replaces, &self.recips);
+        let mut off = recips::taken_off(replaces, &self.recips);
+        // and who was taken off before the draft was closed
+        off.extend(self.recipients_off.iter().cloned());
         let stays = |r: &String| !off.contains(&recips::key_of(r));
         let to: Vec<String> = to
             .into_iter()
