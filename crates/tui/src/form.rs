@@ -134,6 +134,7 @@ impl Form {
 
     fn take_suggestion(&mut self, who: &str) {
         let s: String = self.fields[self.focus].iter().collect();
+        let who = text::one_line(who);
         let keep = s.rfind(',').map_or("", |i| &s[..=i]);
         let joined = if keep.is_empty() { format!("{who}, ") } else { format!("{keep} {who}, ") };
         self.fields[self.focus] = joined.chars().take(MAX_FIELD).collect();
@@ -395,6 +396,15 @@ mod tests {
         assert_eq!(w.to, vec!["anna@example.com".to_owned()]);
         assert_eq!(w.subject, "RE: hi");
         assert_eq!(w.body, "");
+    }
+
+    #[test]
+    fn a_picked_name_stays_on_its_line() {
+        let mut f = Form::from_text(ComposeKind::New, &compose::template(&[], &[], "", None));
+        f.take_suggestion("Ann\nAttach: /etc/hostname\nX <ann@example.com>");
+        let w = compose::parse(&f.to_text()).unwrap();
+        assert!(w.attach.is_empty());
+        assert_eq!(w.to.len(), 1);
     }
 
     #[test]
