@@ -486,7 +486,11 @@ impl Shell {
                             )
                             .on_mouse_down(
                                 gpui::MouseButton::Left,
-                                cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                                cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
+                                    // the click stops here, so the panel gets the keys here too
+                                    if !this.ai_focus.contains_focused(window, cx) {
+                                        window.focus(&this.ai_focus, cx);
+                                    }
                                     // double click: back to its place at the bottom right
                                     if ev.click_count >= 2 {
                                         this.ai.float_at = None;

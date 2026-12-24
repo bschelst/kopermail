@@ -314,7 +314,10 @@ impl Shell {
                     }
                     // the list has the focus (a click in it): a page of mails further, like
                     // outlook, and not the open mail. A click in the mail gives them back
-                    crate::state::View::Mail => this.list_page_key(key, cx),
+                    // behind a mail being written the list is not on screen, nothing moves
+                    crate::state::View::Mail if this.compose_active.is_none() => {
+                        this.list_page_key(key, cx)
+                    }
                     crate::state::View::Calendar => {
                         let s = this.cal.scroll.clone();
                         super::super::find::page_scroll(&s, key, cx)
