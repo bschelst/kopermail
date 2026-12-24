@@ -48,6 +48,8 @@ impl Shell {
             || self.in_pst()
             || self.in_archive()
             || self.in_local_box();
+        let load_remote = (self.settings.mail.load_remote_images && !self.junk_folder(&msg.folder_id))
+            || self.sender_trusted(&msg.id);
         let w = MailWindow {
             msg,
             body: None,
@@ -65,7 +67,8 @@ impl Shell {
             rt: self.rt.clone(),
             renderer: self.renderer.clone(),
             browser: self.settings.general.browser.clone(),
-            load_remote: self.settings.mail.load_remote_images,
+            // the same rule as the reading pane: never by itself in Junk
+            load_remote,
             no_trackers: self.settings.privacy.block_trackers,
             dark: self.mail_view.dark,
             link_warned: None,
@@ -85,6 +88,8 @@ impl Shell {
             read_only,
             draw_round: 0,
             sel_mt: None,
+            title: title.clone(),
+            title_hidden: false,
         };
         let bounds = Bounds::centered(None, size(px(980.), px(820.)), cx);
         // our own title bar like the main window and the compose window
@@ -109,6 +114,11 @@ impl Shell {
                 let e: Entity<MailWindow> = cx.new(|cx| {
                     let mut w = w;
                     w.focus = Some(handle);
+                    // a minimized window is not drawn, its title must change too
+                    if let Some(shell) = w.shell.upgrade() {
+                        cx.observe_in(&shell, window, |w: &mut MailWindow, _, window, cx| w.sync_title(window, cx))
+                            .detach();
+                    }
                     match preset {
                         Some(pre) => {
                             w.attachments = pre.files.into_iter().filter(|a| !a.inline).collect();

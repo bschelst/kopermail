@@ -26,7 +26,7 @@ pub(crate) struct Layout {
 pub(crate) fn layout(lines: &[RichLine], p: &Palette) -> Layout {
     let mut text = String::new();
     let mut highlights = Vec::new();
-    let mut links = Vec::new();
+    let mut links: Vec<(Range<usize>, String)> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         if i > 0 {
             text.push('\n');
@@ -74,7 +74,14 @@ pub(crate) fn layout(lines: &[RichLine], p: &Palette) -> Layout {
                     wavy: false,
                 });
                 styled = true;
-                links.push((range.clone(), url.clone()));
+                // one link with a bold letter in it is still one link, else the
+                // text of only a piece is compared with the address
+                match links.last_mut() {
+                    Some((last, same)) if *same == *url && last.end == range.start => {
+                        last.end = range.end;
+                    }
+                    _ => links.push((range.clone(), url.clone())),
+                }
             }
             if styled {
                 highlights.push((range, style));
@@ -109,6 +116,8 @@ pub(crate) fn rich_text(
         highlights = super::find::with_marks(highlights, &hits, mark);
     }
     let ranges: Vec<Range<usize>> = links.iter().map(|(r, _)| r.clone()).collect();
+    // what each link says, for the warning when it goes to an other site
+    let says: Vec<String> = ranges.iter().map(|r| text.get(r.clone()).unwrap_or_default().to_owned()).collect();
     // click and hover share the one list, no copy of every url
     let urls = std::rc::Rc::new(links);
     let hover_links = urls.clone();
@@ -119,7 +128,7 @@ pub(crate) fn rich_text(
     )
     .on_click(ranges, move |i, _, cx| {
         if let Some((_, url)) = urls.get(i) {
-            let _ = click_shell.update(cx, |s, cx| s.open_link(url, cx));
+            let _ = click_shell.update(cx, |s, cx| s.open_shown_link(says.get(i).map_or("", String::as_str), url, cx));
         }
     })
     .on_hover(move |at, _, _, cx| {
@@ -142,6 +151,25 @@ pub(crate) fn rich_text(
 mod tests {
     use super::*;
     use mail::format::Span;
+
+    #[test]
+    fn a_link_with_a_bold_letter_stays_one_link() {
+        let part = |text: &str, bold: bool, url: &str| Span {
+            text: text.into(),
+            bold,
+            link: Some(url.into()),
+            ..Span::default()
+        };
+        let lines = vec![vec![
+            part("paypal.co", false, "https://paypal.com"),
+            part("m", true, "https://paypal.com"),
+            part("other", false, "https://x.com"),
+        ]];
+        let l = layout(&lines, &Palette::for_tests());
+        assert_eq!(l.links.len(), 2);
+        assert_eq!(l.links[0].0, 0..10);
+        assert_eq!(l.links[1].0, 10..15);
+    }
 
     #[test]
     fn ranges_line_up_with_the_text() {

@@ -460,7 +460,7 @@ impl Shell {
             .map(|m| m.folder_id.as_str())
     }
 
-    fn junk_folder(&self, folder: &str) -> bool {
+    pub(crate) fn junk_folder(&self, folder: &str) -> bool {
         is_junk(folder, std::iter::once(&self.folder_ranks).chain(self.others.iter().map(|o| &o.ranks)))
     }
 

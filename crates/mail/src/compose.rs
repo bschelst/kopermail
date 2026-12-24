@@ -190,6 +190,10 @@ pub struct Draft {
     /// the compose window shows the reply recipients itself, then its lists are the
     /// whole truth and the ones outlook filled in are not added again
     pub exact_recipients: bool,
+    /// bare addresses the user took off a reply before the server said who it goes to.
+    /// The server lists count still, without these
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recipients_off: Vec<String>,
     /// signed or encrypted with PGP: then the app builds the mime itself
     pub pgp: Option<PgpMode>,
     /// signed and/or encrypted with S/MIME, also built here. Never together with pgp

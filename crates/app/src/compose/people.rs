@@ -318,7 +318,7 @@ impl ComposeView {
             _ => return,
         };
         // the cached people now, remembered so the server answer can take their place
-        let early = self.put_reply_people(cached, &[], cx);
+        self.reply_put = self.put_reply_people(cached, &[], cx);
         let h = self.handle.clone();
         let me = me.to_owned();
         let task = self.rt.spawn(async move {
@@ -343,6 +343,7 @@ impl ComposeView {
                 return;
             }
             let _ = this.update(cx, |view, cx| {
+                let early = std::mem::take(&mut view.reply_put);
                 view.put_reply_people(found, &early, cx);
                 view.exact_recipients = true;
                 cx.notify();
@@ -372,13 +373,19 @@ impl ComposeView {
             .map(|s| settings::sender_address(s))
             .collect();
         let mine = |r: &String| all && own.contains(&settings::sender_address(r));
+        // the user took this one off while the server was busy: it stays off
+        let mut off = recips::taken_off(replaces, &self.recips);
+        // and who was taken off before the draft was closed
+        off.extend(self.recipients_off.iter().cloned());
+        let stays = |r: &String| !off.contains(&recips::key_of(r));
         let to: Vec<String> = to
             .into_iter()
             .enumerate()
             .filter(|(i, r)| *i == 0 || !mine(r))
             .map(|(_, r)| r)
+            .filter(&stays)
             .collect();
-        let cc: Vec<String> = cc.into_iter().filter(|r| !mine(r)).collect();
+        let cc: Vec<String> = cc.into_iter().filter(|r| !mine(r) && stays(r)).collect();
         let (to, cc) = (
             recips::with_names(&to, &self.name_stores),
             recips::with_names(&cc, &self.name_stores),

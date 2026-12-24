@@ -72,12 +72,26 @@ pub fn split_addresses(input: &str) -> Vec<String> {
     out
 }
 
+fn same_person(a: &str, b: &str) -> bool {
+    let bare = |r: &str| bare_address(r).unwrap_or(r).trim().to_ascii_lowercase();
+    bare(a) == bare(b)
+}
+
+fn is_off(r: &str, off: &[String]) -> bool {
+    off.iter().any(|o| same_person(r, o))
+}
+
 /// To and Cc as they go out.
 pub(super) fn final_recipients(d: &Draft, r: &DraftRef) -> (Vec<String>, Vec<String>) {
     if d.exact_recipients {
         (merged(&[], &d.to), merged(&[], &d.cc))
     } else {
-        (merged(&r.server_to, &d.to), merged(&r.server_cc, &d.cc))
+        let kept = |list: &[String]| -> Vec<String> {
+            // who was moved to bcc may not come back where all can see it
+            let bcc = |r: &String| d.bcc.iter().any(|b| same_person(r, b));
+            list.iter().filter(|r| !is_off(r, &d.recipients_off) && !bcc(r)).cloned().collect()
+        };
+        (merged(&kept(&r.server_to), &d.to), merged(&kept(&r.server_cc), &d.cc))
     }
 }
 

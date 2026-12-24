@@ -116,7 +116,9 @@ impl ComposeView {
             Some((_, Some(b))) if fresh && draft.html && init.web_pictures => b
                 .html
                 .as_deref()
-                .map(|h| quote_web::plan(h, chrono::Utc::now().timestamp_millis()))
+                // the trackers the reader left out are not asked by the quote either
+                .map(|h| if init.no_trackers { mail::trackers::strip(h).0 } else { h.to_owned() })
+                .map(|h| quote_web::plan(&h, chrono::Utc::now().timestamp_millis()))
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
@@ -285,13 +287,25 @@ impl ComposeView {
                 body.filter(|_| !matches!(init.kind, ComposeKind::New))
                     .and_then(|b| from_part::sender_for_reply(&init.senders, &b.to, &b.cc))
             });
+        // a reply opened again before the server answered: who is taken off now stays off too
+        let reply_put: Vec<String> = if draft.exact_recipients || matches!(init.kind, ComposeKind::New) {
+            Vec::new()
+        } else {
+            draft.to.iter().chain(&draft.cc).map(|r| recips::key_of(r)).collect()
+        };
+        let reply_sender = cached_recipients(init.original.as_ref(), &init.kind, &init.me)
+            .0
+            .first()
+            .map(|r| recips::key_of(r));
         let mut view = Self {
             embedded: init.embedded,
-            pgp: init.pgp_default.filter(|_| draft.smime.is_none()),
+            // what was chosen for a mail that opens again (undo send, a local draft, a error
+            // with the key) goes before the default of the account
+            pgp: draft.pgp.or(init.pgp_default.filter(|_| draft.smime.is_none())),
             // both on by default: PGP wins, as before there was S/MIME
             smime: draft
                 .smime
-                .or(init.smime_default.filter(|_| init.pgp_default.is_none())),
+                .or(init.smime_default.filter(|_| init.pgp_default.is_none() && draft.pgp.is_none())),
             smime_book: init.smime_book.clone(),
             smime_warn: None,
             from_label,
@@ -305,6 +319,9 @@ impl ComposeView {
             kind: init.kind,
             own_quote: draft.own_quote || (fresh && matches!(init.original, Some((_, Some(_))))),
             exact_recipients: draft.exact_recipients,
+            reply_put,
+            reply_sender,
+            recipients_off: draft.recipients_off.clone(),
             to,
             cc,
             bcc,
@@ -438,7 +455,9 @@ impl ComposeView {
         })
         .detach();
         // a new reply, or one that came with text (from the AI panel) but no people yet
-        let no_people = view.recips.to.is_empty() && view.dref.is_none();
+        // not when the lists were final before: an empty To was the choice of the user
+        let no_people =
+            view.recips.to.is_empty() && view.dref.is_none() && !view.exact_recipients;
         if fresh || no_people {
             let cached = cached_recipients(init.original.as_ref(), &view.kind, &init.me);
             view.fill_reply_recipients(&init.me, cached, window, cx);
