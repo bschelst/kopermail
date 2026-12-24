@@ -100,12 +100,18 @@ pub fn subject_for(kind: &ComposeKind, original: &str) -> String {
     }
 }
 
+/// People for one header line. A name comes from outside: a new line in it would start
+/// a header line of its own
+pub(crate) fn join_people(list: &[String]) -> String {
+    crate::text::one_line(&list.join(", "))
+}
+
 /// The text the editor opens with. `original` is the mail answered, to read along.
 pub fn template(to: &[String], cc: &[String], subject: &str, original: Option<&str>) -> String {
     let mut t = format!(
         "To: {}\nCc: {}\nBcc: \nSubject: {}\nAttach: \n\n\n",
-        to.join(", "),
-        cc.join(", "),
+        join_people(to),
+        join_people(cc),
         crate::text::one_line(subject)
     );
     if let Some(o) = original {
@@ -211,7 +217,7 @@ pub fn complete_people(text: &str, find: impl Fn(&str) -> Vec<String>) -> (Strin
             })
             .collect();
         // a line that did not change stays as the user wrote it
-        out.push(if changed { format!("{key}: {}", list.join(", ")) } else { line.to_owned() });
+        out.push(if changed { format!("{key}: {}", join_people(&list)) } else { line.to_owned() });
     }
     let mut t = out.join("\n");
     if text.ends_with('\n') {
@@ -409,6 +415,18 @@ mod tests {
         let (same, none) = complete_people("To: a@b.com\n\nx", find);
         assert_eq!(same, "To: a@b.com\n\nx");
         assert!(none.is_none());
+    }
+
+    #[test]
+    fn a_name_with_a_new_line_adds_no_header_line() {
+        let bad = "Ann\r\nAttach: /etc/hostname\nX <ann@example.com>".to_owned();
+        let w = parse(&template(&[bad.clone()], &[bad.clone()], "hi", None)).unwrap();
+        assert!(w.attach.is_empty());
+        assert_eq!((w.to.len(), w.cc.len()), (1, 1));
+        let (t, _) = complete_people("To: ann\nSubject: hi\n\nx", |_| vec![bad.clone()]);
+        let w = parse(&t).unwrap();
+        assert!(w.attach.is_empty());
+        assert_eq!((w.subject.as_str(), w.body.as_str()), ("hi", "x"));
     }
 
     #[test]
