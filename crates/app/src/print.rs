@@ -246,7 +246,7 @@ async fn mail_body(
     if body.html.as_deref().is_none_or(|h| h.trim().is_empty()) {
         return Body::Text(body.text);
     }
-    let html = page_of(&body, handle.as_ref(), None).await;
+    let html = page_of(&body, handle.as_ref(), None).await.html;
     let opts = RenderOptions {
         width: PRINT_WIDTH,
         scale: PRINT_SCALE,

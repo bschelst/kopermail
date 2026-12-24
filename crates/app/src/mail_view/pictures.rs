@@ -23,14 +23,23 @@ pub(crate) fn tracker_free(
     (outlook_core::MessageBody { html: Some(clean), ..body }, blocked)
 }
 
+/// A mail ready to draw, and if the pictures in its text could be asked.
+pub(crate) struct Page {
+    pub(crate) html: String,
+    /// false: there was no session (or no answer) for the pictures. Such a drawing has a
+    /// gap where they are, it may not stay in the cache as if it was the mail
+    pub(crate) whole: bool,
+}
+
 /// The page of one mail as the renderer gets it: inline pictures from the attachments.
 pub(crate) async fn page_of(
     body: &outlook_core::MessageBody,
     handle: Option<&session::SessionHandle>,
     store: Option<&std::sync::Mutex<store::Store>>,
-) -> String {
+) -> Page {
     let html = body.html.as_deref();
     let mut inline = Vec::new();
+    let mut whole = true;
     let has_cid = html.is_some_and(|h| h.to_ascii_lowercase().contains("cid:"));
     // an offline folder has the pictures in the cache, also without a session
     let kept = store
@@ -40,17 +49,24 @@ pub(crate) async fn page_of(
         inline = kept;
     } else if let (true, Some(api)) = (has_cid, handle) {
         // pictures in the text (cid:) come from the attachments of the mail
-        let list = mail::attachments::list(api, &body.id)
-            .await
-            .unwrap_or_default();
+        let list = match mail::attachments::list(api, &body.id).await {
+            Ok(l) => l,
+            Err(e) => {
+                tracing::debug!("pictures of the mail not listed: {e:#}");
+                whole = false;
+                Vec::new()
+            }
+        };
         let files = mail::attachments::inline_files(api, &body.id, &list).await;
         // a reply on this mail takes them from here, no second slow trip
         if !list.is_empty() {
             mail::attachments::remember_pictures(&body.id, &list, &files);
         }
         inline = mail::attachments::data_urls(&files);
+    } else if has_cid {
+        whole = false;
     }
-    mail::format::for_render(html, &body.text, &inline)
+    Page { html: mail::format::for_render(html, &body.text, &inline), whole }
 }
 
 /// The same way out for an other request of a mail (the one click unsubscribe):
@@ -198,4 +214,24 @@ async fn fetch_picture(client: &reqwest::Client, url: &str) -> Option<(String, V
         }
     }
     Some((mime, bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page_of;
+
+    fn whole(html: &str) -> bool {
+        let body = outlook_core::MessageBody { html: Some(html.into()), ..Default::default() };
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(page_of(&body, None, None))
+            .whole
+    }
+
+    #[test]
+    fn without_a_session_a_mail_with_pictures_is_not_whole() {
+        assert!(whole("<p>All i have.</p>"));
+        assert!(!whole("<img src=\"CID:image001.png@01\"><p>All i have.</p>"));
+    }
 }
