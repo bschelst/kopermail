@@ -37,18 +37,34 @@ fn a_reopened_draft_gets_its_pictures_back() {
         info("a1", "drawing1.png", 900, Some("drawing1.5@kopermail")),
         info("a2", "plan.pdf", 5000, None),
     ];
-    let pics = vec![crate::attachments::InlineFile {
+    let pics = || vec![crate::attachments::InlineFile {
         cid: "drawing1.5@kopermail".into(),
         name: "drawing1.png".into(),
         content_type: "image/png".into(),
         bytes: vec![1; 700],
     }];
-    let (d, up) = with_pictures(Draft::default(), list, pics);
+    let (d, up) = with_pictures(Draft::default(), list.clone(), pics());
     assert_eq!(d.attachments.len(), 1);
     assert_eq!(d.attachments[0].inline_id.as_deref(), Some("drawing1.5@kopermail"));
     // the server size of the picture is its byte size now, so a save does not
     // upload it again, the pdf keeps the size the server gave
     assert_eq!(up.iter().map(|u| u.size).collect::<Vec<_>>(), vec![700, 5000]);
+    // known by its content, the pdf is only on the server
+    assert_eq!(up[0].hash, Some(d.attachments[0].content_key()));
+    assert_eq!(up[1].hash, None);
+    // not inline and not in the text: a normal file with a content id, it stays on the
+    // server list so it has a chip
+    let mut as_file = list;
+    as_file[0].inline = false;
+    let (d, up) = with_pictures(Draft::default(), as_file.clone(), pics());
+    assert!(d.attachments.is_empty());
+    assert_eq!((up[0].size, up[0].hash), (900, None));
+    let r = DraftRef { uploaded: up, ..DraftRef::default() };
+    assert_eq!(only_on_server(&d, &r), ["drawing1.png", "plan.pdf"]);
+    // the text shows it: a picture, also without the inline mark
+    let body = r#"<img src="cid:drawing1.5@kopermail">"#.to_owned();
+    let (d, _) = with_pictures(Draft { body, ..Draft::default() }, as_file, pics());
+    assert_eq!(d.attachments.len(), 1);
 }
 
 #[test]

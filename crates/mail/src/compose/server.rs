@@ -598,11 +598,23 @@ pub(super) fn owa_draft(d: &Draft) -> std::borrow::Cow<'_, Draft> {
 
 /// The pictures go in the draft as inline files. They stay listed as uploaded, with
 /// their own byte size: a save matches on name and size, so they are not sent twice.
+/// A image with a content id that is no picture of the text (not inline and the text
+/// does not name it) stays a file on the server, else it has no chip and gets lost
 pub(super) fn with_pictures(
     mut draft: Draft,
     list: Vec<crate::attachments::AttachmentInfo>,
     pictures: Vec<crate::attachments::InlineFile>,
 ) -> (Draft, Vec<UploadedAttachment>) {
+    let shown = |cid: &str| {
+        draft.body.contains(cid) || draft.body.contains(&crate::sync::encode_segment(cid))
+    };
+    let pictures: Vec<crate::attachments::InlineFile> = pictures
+        .into_iter()
+        .filter(|p| {
+            let cid = Some(p.cid.as_str());
+            shown(&p.cid) || list.iter().any(|a| a.inline && a.content_id.as_deref() == cid)
+        })
+        .collect();
     // with the content key: a picture deleted in the text later is then known as ours
     let key = |p: &crate::attachments::InlineFile| {
         Attachment {
