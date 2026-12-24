@@ -139,7 +139,7 @@ impl Shell {
     /// empty reading pane, like the other paths do when the open mail goes
     fn clear_reader(&mut self, cx: &mut Context<Self>) {
         self.body = None;
-        self.rich.clear();
+        self.drop_rich();
         self.selected_message = None;
         cx.notify();
     }

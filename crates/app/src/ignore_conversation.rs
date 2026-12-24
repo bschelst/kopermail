@@ -130,7 +130,7 @@ impl Shell {
         // the open mail went too: empty reading pane, not a mail that is not there anymore
         if self.selected_message.as_ref().is_some_and(|id| changes.iter().any(|c| &c.id == id)) {
             self.body = None;
-            self.rich.clear();
+            self.drop_rich();
             self.selected_message = None;
         }
         if n > 0 {
