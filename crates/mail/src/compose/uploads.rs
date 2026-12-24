@@ -17,75 +17,35 @@ pub(crate) fn clean_file_name(name: &str) -> String {
     }
 }
 
-/// a local file as it is matched: name, size and content key
-type NameSizeKey = (String, u64, u64);
-type Fits<'a> = &'a dyn Fn(&UploadedAttachment, &NameSizeKey) -> bool;
-
-/// The names of the files that are only on the server draft: no local file or link of
-/// `draft` is behind them. A mail made from the local files alone goes without these.
-/// One local file counts for one entry, the entries on the remove list do not count.
-/// Only files the server put there count (no `hash`): one that went up from here was a
-/// local file, is it not in `draft` any more the user took it off (a picture deleted in
-/// the text has no chip and stays in `uploaded`). A entry of size 0 is a cloud link
+/// The names of the files that are only on the server draft: no local file of `draft` is
+/// behind them. A mail made from the local files alone goes without these. The entries on
+/// the remove list do not count, and only files the server put there do (no `hash`): one
+/// that went up from here was a local file, is it not in `draft` any more the user took it
+/// off (a picture deleted in the text has no chip and stays in `uploaded`)
 pub fn only_on_server(draft: &Draft, r: &DraftRef) -> Vec<String> {
-    let items = ItemCopies::of(draft);
-    let mut left: Vec<&UploadedAttachment> =
-        r.uploaded.iter().filter(|u| !r.remove.contains(&u.id)).collect();
-    let mut local: Vec<NameSizeKey> = draft
-        .attachments
+    let there: Vec<&UploadedAttachment> =
+        r.uploaded.iter().filter(|u| !r.is_going(u) && !u.is_link()).collect();
+    let local = LocalFile::all(&draft.attachments, ItemCopies::of(draft));
+    there
         .iter()
-        .map(|a| (clean_file_name(&a.name), a.bytes.len() as u64, a.content_key()))
-        .collect();
-    // the sure pairs first, else a file takes the entry of a other one: by content, then
-    // by name and size (own files before copies), a copy of a attached mail by its name last
-    let sure = |u: &UploadedAttachment, (_, _, key): &NameSizeKey| u.hash == Some(*key);
-    let own = |u: &UploadedAttachment, (name, size, key): &NameSizeKey| {
-        !items.has(*key) && u.stands_for(name, *size, *key, false)
-    };
-    let same = |u: &UploadedAttachment, (name, size, key): &NameSizeKey| u.stands_for(name, *size, *key, false);
-    let copy = |u: &UploadedAttachment, (name, size, key): &NameSizeKey| {
-        u.stands_for(name, *size, *key, items.has(*key))
-    };
-    let rules: [Fits; 4] = [&sure, &own, &same, &copy];
-    for fits in rules {
-        local.retain(|l| match left.iter().position(|u| fits(u, l)) {
-            Some(i) => {
-                left.remove(i);
-                false
-            }
-            None => true,
-        });
-    }
-    left.retain(|u| u.hash.is_none() && u.size > 0);
-    left.into_iter().map(|u| u.name.clone()).collect()
+        .zip(pairs(&there, &local))
+        .filter(|(u, own)| own.is_none() && u.hash.is_none())
+        .map(|(u, _)| u.name.clone())
+        .collect()
 }
 
-/// The files of `new` not on the server yet. A file is known by its content, a entry
-/// without a key (put there by the server, or a old row) by name and size, and every
-/// entry stands for one file only: two same files go both
+/// The files of `new` not on the server yet, see `pairs`: two same files go both
 pub(crate) fn not_uploaded<'a>(
     new: &'a [Attachment],
     uploaded: &[UploadedAttachment],
     items: ItemCopies<'_>,
 ) -> Vec<&'a Attachment> {
-    let mut taken = vec![false; uploaded.len()];
+    let there: Vec<&UploadedAttachment> = uploaded.iter().filter(|u| !u.is_link()).collect();
+    let taken = pairs(&there, &LocalFile::all(new, items));
     new.iter()
-        .filter(|a| {
-            let key = a.content_key();
-            let name = clean_file_name(&a.name);
-            let size = a.bytes.len() as u64;
-            let hit = uploaded
-                .iter()
-                .enumerate()
-                .position(|(i, u)| !taken[i] && u.stands_for(&name, size, key, items.has(key)));
-            match hit {
-                Some(i) => {
-                    taken[i] = true;
-                    false
-                }
-                None => true,
-            }
-        })
+        .enumerate()
+        .filter(|(i, _)| !taken.contains(&Some(*i)))
+        .map(|(_, a)| a)
         .collect()
 }
 
@@ -147,6 +107,7 @@ pub(super) async fn upload_link(
         name: l.name.clone(),
         size: 0,
         hash: None,
+        link: Some(true),
     })
 }
 
@@ -233,6 +194,7 @@ async fn upload_large(
         name,
         size: total as u64,
         hash: None,
+        link: Some(false),
     })
 }
 
@@ -268,5 +230,6 @@ async fn upload_one(
         name,
         size: a.bytes.len() as u64,
         hash: None,
+        link: Some(false),
     })
 }

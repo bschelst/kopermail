@@ -142,7 +142,7 @@ async fn put_files(api: &impl MailApi, r: &mut DraftRef, d: &Draft) -> Result<()
     if !r.remove.is_empty() {
         // DeleteAttachment is not done on this route yet, the file stays on the draft
         tracing::info!("owa: {} removed file(s) stay on the server draft", r.remove.len());
-        r.remove.clear();
+        r.put_back(|_| true);
     }
     // links are in the text already here, see compose::owa_draft
     if !d.links.is_empty() {
@@ -157,7 +157,19 @@ async fn put_files(api: &impl MailApi, r: &mut DraftRef, d: &Draft) -> Result<()
         name: a.name.clone(),
         size: a.bytes.len() as u64,
         hash: Some(a.content_key()),
+        link: Some(false),
     }));
+    Ok(())
+}
+
+/// The server makes a forward with every file of the original, one that was taken off can
+/// not be deleted on this route
+fn can_leave_out(kind: &ComposeKind, d: &Draft) -> Result<()> {
+    let forward = matches!(kind, ComposeKind::Forward(_)) && !d.own_quote;
+    anyhow::ensure!(
+        !forward || d.taken_off.is_empty(),
+        "this account can not leave a file of the original off a forward. Copy the text into a new mail"
+    );
     Ok(())
 }
 
@@ -175,6 +187,7 @@ pub(crate) async fn save(
             r
         }
         None => {
+            can_leave_out(kind, d)?;
             let made = call(api, "CreateItem", owa::create_item(kind, d, p, Disposition::SaveOnly)?).await?;
             let id = owa::new_item_id(&made).context("owa made the draft but gave no id")?;
             DraftRef {
@@ -202,6 +215,14 @@ pub(crate) async fn send(
         d.send_at.is_none(),
         "this account can not send at a later time, remove the send time and send it again"
     );
+    // a save puts these back in the list, a send would go out with them
+    anyhow::ensure!(
+        !existing.as_ref().is_some_and(|r| r.remove.iter().any(|id| !id.is_empty())),
+        "this account can not take a file off a saved draft. Copy the text into a new mail"
+    );
+    if existing.is_none() {
+        can_leave_out(kind, d)?;
+    }
     if existing.is_none() && d.attachments.is_empty() {
         call(api, "CreateItem", owa::create_item(kind, d, p, Disposition::SendAndSaveCopy)?).await?;
         return Ok(());

@@ -6,10 +6,13 @@
 //! create (or createReply/createReplyAll/createForward), patch, add attachments, send.
 //! That gives html with the quoted thread, scheduled send and attachments of any count.
 
+mod matching;
 mod recipients;
-mod uploads;
 mod server;
+mod taken;
+mod uploads;
 
+pub use matching::{CopyKind, ItemCopies, LocalFile, img_cid, pairs, text_has_cid};
 pub use recipients::{bare_address, display_name, reply_recipients, split_addresses};
 use recipients::{final_recipients, recipient_list};
 pub use uploads::only_on_server;
@@ -222,6 +225,15 @@ pub struct Draft {
     /// saved again would be old after a restart
     #[serde(rename = "item_keys_kept", skip_serializing_if = "std::ops::Not::not")]
     pub item_keys_kept_test: bool,
+    /// content keys of the other files compose took from the original. A own file with the
+    /// same name and size is not the copy of the server then, it goes up too. None: a row
+    /// from before this was kept (or made in code), name and size decide as before
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_copies: Option<Vec<u64>>,
+    /// files of the original the user took off. The server puts them on every new forward
+    /// draft again, see `taken`. Never sent
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub taken_off: Vec<LocalFile>,
 }
 
 impl Draft {
@@ -238,33 +250,6 @@ fn old_row() -> bool {
 
 fn is_old_row(old: &bool) -> bool {
     *old
-}
-
-/// Which local files are a copy compose made of a attached item of the original.
-#[derive(Debug, Clone, Copy)]
-pub struct ItemCopies<'a> {
-    keys: &'a [u64],
-    /// a old row: every file may be one
-    all: bool,
-}
-
-impl<'a> ItemCopies<'a> {
-    pub fn of(d: &'a Draft) -> Self {
-        Self { keys: &d.item_copies, all: d.is_old_row() }
-    }
-
-    pub fn new(keys: &'a [u64], all: bool) -> Self {
-        Self { keys, all }
-    }
-
-    /// no copies at all (a new mail, a reply)
-    pub fn none() -> Self {
-        Self { keys: &[], all: false }
-    }
-
-    pub fn has(&self, key: u64) -> bool {
-        self.all || self.keys.contains(&key)
-    }
 }
 
 /// A file of the original that can not go along, and why
@@ -348,28 +333,9 @@ pub struct UploadedAttachment {
     /// put there itself (a forward) or a old row, those match on name and size
     #[serde(default)]
     pub hash: Option<u64>,
-}
-
-impl UploadedAttachment {
-    /// This entry on the server is the local file `name` (`size` bytes, `key` its
-    /// content key). One that went up from here by its content, one the server put
-    /// there by name and size. A attached mail or event the server copied on a forward
-    /// is a .eml or .ics in compose, other name and other size: that one by the name
-    /// compose gives it, but only when the local file is that copy (`item_copy`). A
-    /// own file that has the same name is a other file and goes up
-    pub fn stands_for(&self, name: &str, size: u64, key: u64, item_copy: bool) -> bool {
-        match self.hash {
-            Some(h) => h == key,
-            None if self.name == name && self.size == size => true,
-            None if !item_copy => false,
-            None => {
-                let local = uploads::clean_file_name(name);
-                let as_mail = uploads::clean_file_name(&crate::attachments::eml_name(&self.name));
-                let (ics, _) = crate::attachments::item_file_kind(&self.name, "BEGIN:VCALENDAR");
-                local == as_mail || local == uploads::clean_file_name(&ics)
-            }
-        }
-    }
+    /// a cloud link and no file, None is a old row, see `is_link`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<bool>,
 }
 
 /// The server side of a draft that is being written.
@@ -391,6 +357,28 @@ pub struct DraftRef {
     /// it a other id, it is found back on name and size and still deleted
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<UploadedAttachment>,
+}
+
+impl DraftRef {
+    /// On the remove list, it goes at the next save. A file without id can not be deleted
+    /// (the owa route gives none), it stays on the draft and in the list
+    pub fn is_going(&self, u: &UploadedAttachment) -> bool {
+        !u.id.is_empty() && self.remove.contains(&u.id)
+    }
+
+    /// The server can not delete these (by id): they come back in the list, else they
+    /// would go out without a chip
+    pub(crate) fn put_back(&mut self, can_not: impl Fn(&str) -> bool) {
+        self.remove.retain(|id| !can_not(id));
+        let (back, rest): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.removed).into_iter().partition(|u| can_not(&u.id));
+        self.removed = rest;
+        for u in back {
+            if !self.uploaded.contains(&u) {
+                self.uploaded.push(u);
+            }
+        }
+    }
 }
 
 /// File bytes as one base64 string for serde.
