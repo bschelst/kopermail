@@ -380,6 +380,7 @@ fn a_backup_opens_nothing_of_here() {
     here.translate.libre_key_set = true;
     let mut from = here.clone();
     from.translate.libre_url = "https://other.example.com".into();
+    from.translate.provider = settings::TranslateProvider::Libre;
     from.general.teams_program = Some("/tmp/x".into());
     from.mcp.enabled = true;
     from.mcp.toggle_folder("a1", "inbox");
@@ -406,10 +407,19 @@ fn a_backup_opens_nothing_of_here() {
     here.translate.libre_key_set = false;
     let (merged, _) = merge(&here, &from, &HashSet::new());
     assert_eq!(merged.translate.libre_url, "https://mine.example.com");
-    // no server here: the address comes in, a key is typed again
-    here.translate = Default::default();
+    // DeepL here: no other service comes in
+    here.translate = settings::Translate {
+        provider: settings::TranslateProvider::Deepl,
+        deepl_key_set: true,
+        ..Default::default()
+    };
     let (merged, _) = merge(&here, &from, &HashSet::new());
+    assert_eq!(merged.translate, here.translate);
+    // no service here: the address comes in, a key is typed again
+    here.translate = Default::default();
+    let (merged, plan) = merge(&here, &from, &HashSet::new());
     assert_eq!(merged.translate.libre_url, "https://other.example.com");
+    assert!(plan_text(&plan, false).contains("Mail you translate goes to: https://other.example.com."));
     assert!(!merged.translate.libre_key_set);
 }
 

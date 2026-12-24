@@ -13,7 +13,7 @@
 use std::collections::HashSet;
 
 use settings::{
-    GATEWAY_SECRET, LEGACY_GATEWAY_ID, MAX_GATEWAYS, MAX_TRUSTED_SENDERS, Settings, gateway_secret,
+    GATEWAY_SECRET, LEGACY_GATEWAY_ID, MAX_GATEWAYS, MAX_TRUSTED_SENDERS, Settings, TranslateProvider, gateway_secret,
 };
 
 /// sanitized() keeps this many assistants, more are dropped anyway
@@ -40,6 +40,8 @@ pub(crate) struct Guarded {
     /// accounts of here (or the first one) with other copy addresses in the backup, not
     /// restored
     pub copies_left_out: usize,
+    /// the translation server that comes in, nothing was chosen here
+    pub new_translate: Option<String>,
 }
 
 /// keyring names of the password of a gateway, the old name too for gw1
@@ -120,10 +122,13 @@ pub(crate) fn apply(
     out.general.teams_program = here.general.teams_program.clone();
     // the clients of here keep their token, a file can not give them more folders
     out.mcp = here.mcp.clone();
-    // the text and the key only go to the server chosen here
-    if here.translate.libre_key_set || !here.translate.libre_url.is_empty() {
+    // the text and the key only go to the service chosen here, DeepL too
+    let t = &here.translate;
+    if t.provider != TranslateProvider::Off || t.deepl_key_set || t.libre_key_set || !t.libre_url.is_empty() {
         out.translate.libre_url = here.translate.libre_url.clone();
         out.translate.provider = here.translate.provider;
+    } else if from.translate.provider == TranslateProvider::Libre {
+        g.new_translate = Some(from.translate.libre_url.clone()).filter(|u| !u.is_empty());
     }
     // about this keyring
     out.translate.libre_key_set = here.translate.libre_key_set;
@@ -277,6 +282,9 @@ pub(crate) fn text(g: &Guarded) -> String {
             " All mail of the new account(s) also goes to: {}.",
             g.new_copies.join(", ")
         ));
+    }
+    if let Some(url) = &g.new_translate {
+        t.push_str(&format!(" Mail you translate goes to: {url}."));
     }
     if g.copies_left_out > 0 {
         t.push_str(&format!(
