@@ -153,13 +153,9 @@ impl Shell {
 
     pub(super) fn templates_section(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let m = &self.settings.mail;
-        let mut out = v_flex().gap_2().child(
-            div()
-                .pt_4()
-                .text_sm()
-                .text_color(p.muted)
-                .child("Templates"),
-        );
+        let mut out = v_flex()
+            .gap_2()
+            .child(ui::section_title("Templates", p));
         if m.templates.is_empty() {
             return out.child(ui::caption("None yet.", p));
         }
@@ -223,14 +219,14 @@ impl Shell {
             )
             .child({
                 let n = name.clone();
-                ui::button(("tpl-edit", i), "Edit", p, false).on_click(cx.listener(
+                ui::button(("tpl-edit", i), "Edit", false).on_click(cx.listener(
                     move |this, _, window, cx| {
                         this.edit_snippet(super::SnippetKind::Template, Some(n.clone()), window, cx)
                     },
                 ))
             })
             .child(
-                ui::danger_button(("tpl-del", i), "Delete", p).on_click(cx.listener(
+                ui::danger_button(("tpl-del", i), "Delete").on_click(cx.listener(
                     move |this, _, _, cx| {
                         let n = name.clone();
                         this.update_settings(

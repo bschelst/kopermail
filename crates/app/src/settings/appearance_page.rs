@@ -123,7 +123,7 @@ impl Shell {
                                 .unwrap_or_else(|| ::settings::DISPLAY_NAME.to_owned()),
                         ),
                     )
-                    .child(ui::button("title-change", "Change", p, false).on_click(cx.listener(
+                    .child(ui::button("title-change", "Change", false).on_click(cx.listener(
                         |this, _, window, cx| {
                             this.ask_text(
                                 "Name at the top",
@@ -141,7 +141,7 @@ impl Shell {
                         },
                     )))
                     .when(a.title.is_some(), |d| {
-                        d.child(ui::button("title-reset", "Kopermail", p, false).on_click(
+                        d.child(ui::button("title-reset", "Kopermail", false).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.update_settings(|st| st.appearance.title = None, cx);
                                 cx.notify();

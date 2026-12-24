@@ -6,7 +6,8 @@
 //! and the phishing warnings.
 
 use gpui::{
-    Context, Div, ParentElement as _, StatefulInteractiveElement as _, prelude::FluentBuilder as _,
+    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    prelude::FluentBuilder as _,
 };
 use gpui_kit::component::v_flex;
 
@@ -19,7 +20,7 @@ impl Shell {
         let v = self.settings.privacy;
         v_flex()
             .child(ui::heading("Privacy & security", p))
-            .child(ui::section_title("Trackers", p))
+            .child(ui::section_title("Trackers", p).pt_2())
             .child(ui::caption(
                 "Mailing tools hide a tiny picture in a mail to see when and where you open it, \
                  and put codes in links to see who clicked. This is all done in Kopermail, \

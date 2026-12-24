@@ -124,7 +124,7 @@ impl Shell {
                                     })),
                             )
                             .child(div().flex_1())
-                            .child(ui::button(("sig-edit", i), "Edit", p, false).on_click(
+                            .child(ui::button(("sig-edit", i), "Edit", false).on_click(
                                 cx.listener(move |this, _, window, cx| {
                                     this.edit_snippet(
                                         super::SnippetKind::Signature,
@@ -134,7 +134,7 @@ impl Shell {
                                     )
                                 }),
                             ))
-                            .child(ui::danger_button(("sig-del", i), "Delete", p).on_click(
+                            .child(ui::danger_button(("sig-del", i), "Delete").on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     let n = n3.clone();
                                     this.update_settings(

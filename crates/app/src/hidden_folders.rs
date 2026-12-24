@@ -275,7 +275,7 @@ impl Shell {
                     .py_2()
                     .child(ui::meta(format!("Page {} of {pages}", page_no + 1), p))
                     .child(
-                        ui::button(("hidden-folders-prev", 0usize), "Previous", p, false).on_click(
+                        ui::button(("hidden-folders-prev", 0usize), "Previous", false).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 this.hidden_folder_page = page_no.saturating_sub(1);
                                 cx.notify();
@@ -283,7 +283,7 @@ impl Shell {
                         ),
                     )
                     .child(
-                        ui::button(("hidden-folders-next", 1usize), "Next", p, false).on_click(
+                        ui::button(("hidden-folders-next", 1usize), "Next", false).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 this.hidden_folder_page = (page_no + 1).min(pages - 1);
                                 cx.notify();

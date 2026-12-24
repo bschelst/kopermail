@@ -8,7 +8,7 @@ use gpui::{Context, Div, ParentElement, SharedString, Styled, div, prelude::*};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use mail::mailbox::SentMe;
 
 use crate::mailbox_ui::RuleAddress;
@@ -189,43 +189,34 @@ impl Shell {
                         // does not know
                         .when(enabled && (local || !r.complex), |d| {
                             let id = r.id.clone();
-                            d.child(ui::button(("rule-run-one", i), "Run now", p, false).on_click(
+                            d.child(ui::button(("rule-run-one", i), "Run now", false).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     this.ask_run_rules_in(None, Some(id.clone()), cx);
                                     cx.notify();
                                 }),
                             ))
                         })
-                        .when(local && i > 0, |d| {
+                        // the first one can not go up, greyed it keeps the others in their column
+                        .when(local, |d| {
                             let id = r.id.clone();
-                            d.child(ui::button(("rule-up", i), "Up", p, false).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.move_local_rule_up(id.clone(), cx);
-                                    cx.notify();
-                                }),
-                            ))
-                        })
-                        // the first rule has no Up, an empty spot as wide keeps Run in its column
-                        .when(local && i == 0, |d| {
                             d.child(
-                                div()
-                                    .px_3()
-                                    .py_1()
-                                    .border_1()
-                                    .border_color(gpui::transparent_black())
-                                    .text_color(gpui::transparent_black())
-                                    .child("Up"),
+                                ui::button(("rule-up", i), "Up", false)
+                                    .disabled(i == 0)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.move_local_rule_up(id.clone(), cx);
+                                        cx.notify();
+                                    })),
                             )
                         })
                         .when(!r.complex, |d| {
-                            d.child(ui::button(("rule-edit", i), "Edit", p, false).on_click(
+                            d.child(ui::button(("rule-edit", i), "Edit", false).on_click(
                                 cx.listener(move |this, _, window, cx| {
                                     this.edit_rule(Some(rule.clone()), window, cx);
                                     cx.notify();
                                 }),
                             ))
                         })
-                        .child(ui::button(("rule-del", i), "Delete", p, false).on_click(
+                        .child(ui::danger_button(("rule-del", i), "Delete").on_click(
                             cx.listener(move |this, _, _, cx| {
                                 this.delete_rule(id2.clone(), cx);
                                 cx.notify();

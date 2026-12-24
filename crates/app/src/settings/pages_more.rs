@@ -44,7 +44,7 @@ impl Shell {
                     .items_center()
                     .gap_2()
                     .child(div().text_color(p.text).child(m.port.to_string()))
-                    .child(ui::button("mcp-port", "Change", p, false).on_click(cx.listener(
+                    .child(ui::button("mcp-port", "Change", false).on_click(cx.listener(
                         |this, _, window, cx| {
                             this.ask_text(
                                 "MCP port",
@@ -57,7 +57,7 @@ impl Shell {
                             );
                         },
                     )))
-                    .child(ui::button("mcp-free-port", "Free port", p, false).on_click(
+                    .child(ui::button("mcp-free-port", "Free port", false).on_click(
                         cx.listener(|this, _, _, cx| {
                             // the system gives a port nobody uses right now
                             let free = std::net::TcpListener::bind(("127.0.0.1", 0))
@@ -117,7 +117,7 @@ impl Shell {
                             .flex()
                             .gap_2()
                             .children(config.map(|c| {
-                                ui::button(("mcp-copy", i), "Copy config", p, false).on_click(
+                                ui::button(("mcp-copy", i), "Copy config", false).on_click(
                                     cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(c.clone()));
                                         this.notice =
@@ -126,7 +126,7 @@ impl Shell {
                                     }),
                                 )
                             }))
-                            .child(ui::danger_button(("mcp-del", i), "Delete", p).on_click(
+                            .child(ui::danger_button(("mcp-del", i), "Delete").on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     let name = name.clone();
                                     this.ask(
@@ -145,7 +145,7 @@ impl Shell {
         }
         // flex: else the button stretches over the whole width of the page
         page = page.child(div().pt_2().flex().child(
-            ui::button("mcp-new-token", "New token", p, true).on_click(cx.listener(
+            ui::button("mcp-new-token", "New token", true).on_click(cx.listener(
                 |this, _, window, cx| {
                     this.ask_text(
                         "New MCP token",
@@ -224,7 +224,11 @@ impl Shell {
                         .child(label.to_owned()),
                 )
                 .child(ui::caption(
-                    format!("{} allowed, page {} of {pages}", allowed.len(), page_no + 1),
+                    if pages > 1 {
+                        format!("{} allowed, page {} of {pages}", allowed.len(), page_no + 1)
+                    } else {
+                        format!("{} allowed", allowed.len())
+                    },
                     p,
                 )),
         );
@@ -269,7 +273,6 @@ impl Shell {
                         ui::button(
                             (SharedString::from(format!("{key}-prev")), 0usize),
                             "Previous",
-                            p,
                             false,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -282,7 +285,6 @@ impl Shell {
                         ui::button(
                             (SharedString::from(format!("{key}-next")), 1usize),
                             "Next",
-                            p,
                             false,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -529,18 +531,18 @@ impl Shell {
             )
             .when(ready, |d| {
                 d.child(
-                    ui::button(("update-restart", 0usize), "Restart now", p, true)
+                    ui::button(("update-restart", 0usize), "Restart now", true)
                         .on_click(cx.listener(|this, _, _, cx| this.restart_into_update(cx))),
                 )
             })
             .when_some(link, |d, url| {
                 d.child(
-                    ui::button(("update-get", 0usize), "Download", p, true)
+                    ui::button(("update-get", 0usize), "Download", true)
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 )
             })
             .child(
-                ui::button(("update-check", 0usize), "Check now", p, false)
+                ui::button(("update-check", 0usize), "Check now", false)
                     .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(true, cx))),
             );
         ui::row("Updates", None, right, p)
