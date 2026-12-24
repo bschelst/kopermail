@@ -220,11 +220,8 @@ pub(crate) fn recipients(m: &Value, key: &str) -> Vec<String> {
         .map(|a| {
             let name = person(a, "Name");
             let addr = person(a, "Address");
-            match (name.is_empty(), addr.is_empty()) {
-                (false, false) if name != addr => outlook_core::address_line(&name, &addr),
-                (true, _) => addr,
-                _ => name,
-            }
+            let name = if name == addr { "" } else { name.as_str() };
+            outlook_core::address_line(name, &addr)
         })
         .filter(|s| !s.is_empty())
         .take(500)

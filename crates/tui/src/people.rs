@@ -175,11 +175,7 @@ impl App {
             self.status = "this contact has no mail address".into();
             return;
         };
-        let to = if c.display_name.trim().is_empty() {
-            addr.clone()
-        } else {
-            outlook_core::address_line(&c.display_name, addr)
-        };
+        let to = outlook_core::address_line(&c.display_name, addr);
         self.mail_to(to);
     }
 

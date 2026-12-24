@@ -6,7 +6,8 @@
 
 /// `Name <address>`. The name comes from outside and the field is split again later: a
 /// name with an address, a `;` or a loose quote in it would add or hide a person.
-/// `Last, First` stays as it is
+/// `Last, First` stays as it is. Without a name or address only the other one. The
+/// address can not be two either, `a@x.com, b@y.com` becomes one that is refused
 pub fn address_line(name: &str, address: &str) -> String {
     let with_address = name.contains('@');
     let safe: String = name
@@ -19,7 +20,16 @@ pub fn address_line(name: &str, address: &str) -> String {
         })
         .collect();
     let name = safe.split_whitespace().collect::<Vec<_>>().join(" ");
-    if name.is_empty() { address.to_owned() } else { format!("{name} <{address}>") }
+    let address: String = address
+        .trim()
+        .chars()
+        .map(|c| if matches!(c, ',' | ';' | '<' | '>' | '"') || c.is_control() { '_' } else { c })
+        .collect();
+    match (name.is_empty(), address.is_empty()) {
+        (true, _) => address,
+        (_, true) => name,
+        _ => format!("{name} <{address}>"),
+    }
 }
 
 #[cfg(test)]
@@ -32,5 +42,8 @@ mod tests {
         assert_eq!(address_line("e@y.com, Bob", "b@x.com"), "e@y.com Bob <b@x.com>");
         assert_eq!(address_line("A; \"B\n<c@y.com>", "b@x.com"), "A B c@y.com <b@x.com>");
         assert_eq!(address_line("\"\"", "b@x.com"), "b@x.com");
+        assert_eq!(address_line("", "b@x.com, e@y.com"), "b@x.com_ e@y.com");
+        assert_eq!(address_line("Bob", "b@x.com>,<e@y.com"), "Bob <b@x.com___e@y.com>");
+        assert_eq!(address_line("e@y.com, b@x.com", ""), "e@y.com b@x.com");
     }
 }

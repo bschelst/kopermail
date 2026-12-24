@@ -87,7 +87,7 @@ impl App {
                         .messages
                         .iter()
                         .find(|m| m.id == *id)
-                        .map(|m| vec![m.from_address.clone()])
+                        .map(|m| vec![outlook_core::address_line("", &m.from_address)])
                         .unwrap_or_default(),
                     _ => Vec::new(),
                 };

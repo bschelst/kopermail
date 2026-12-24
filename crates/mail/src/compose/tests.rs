@@ -1046,3 +1046,12 @@ fn a_removed_id_with_no_name_known_does_not_block_the_draft() {
     let r = block_on(save(&api, &ComposeKind::New, &d, Some(r))).unwrap();
     assert!(r.remove.is_empty());
 }
+
+#[test]
+fn two_people_in_one_address_are_refused() {
+    let lines = [("Bob", "b@x.com, e@y.com"), ("", "b@x.com;e@y.com")].map(|(n, a)| outlook_core::address_line(n, a));
+    for line in lines {
+        assert_eq!(crate::split_addresses(&line).len(), 1, "{line}");
+        assert!(crate::bare_address(&line).is_none(), "{line}");
+    }
+}

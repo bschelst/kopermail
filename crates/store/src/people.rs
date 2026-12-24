@@ -103,11 +103,8 @@ impl Store {
         let rows = st.query_map(params![starts, words, limit], |r| {
             let name: String = r.get(0)?;
             let addr: String = r.get(1)?;
-            Ok(if name.is_empty() || name.eq_ignore_ascii_case(&addr) {
-                addr
-            } else {
-                outlook_core::address_line(&name, &addr)
-            })
+            let name = if name.eq_ignore_ascii_case(&addr) { "" } else { name.as_str() };
+            Ok(outlook_core::address_line(name, &addr))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
