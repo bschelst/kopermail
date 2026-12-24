@@ -31,6 +31,8 @@ pub(crate) struct PaneUi {
     save: Option<Task<()>>,
     /// the scroll of the conversation under the mail, it knows its real height too
     pub(crate) thread_scroll: gpui::ScrollHandle,
+    /// frames that still have to scroll it to the open mail
+    pub(crate) thread_show: std::cell::Cell<u8>,
 }
 
 #[derive(Clone, Copy)]

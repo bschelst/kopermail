@@ -10,6 +10,10 @@ use outlook_core::MessageSummary;
 
 use crate::state::{Shell, View};
 
+/// The first frame of the panel does not know yet how low it has to be, all mails fit then
+/// and nothing scrolls. The one after it has the real height.
+const SHOW_FRAMES: u8 = 2;
+
 /// The places of the mails as they show, the newest on top.
 pub(super) fn newest_first(thread: &[MessageSummary]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..thread.len()).collect();
@@ -73,14 +77,25 @@ impl Shell {
 
     /// Scroll the conversation to the open mail, else the place of the one before stays.
     pub(crate) fn show_open_in_thread(&self) {
+        self.pane_ui.thread_show.set(SHOW_FRAMES);
+    }
+
+    /// The scroll itself, from the drawing of the panel. True: one more frame needed.
+    pub(super) fn scroll_thread_to_open(&self) -> bool {
+        let left = self.pane_ui.thread_show.get();
+        if left == 0 {
+            return false;
+        }
+        self.pane_ui.thread_show.set(left - 1);
         let open = self.selected_message.as_deref();
         let order = newest_first(&self.thread);
         let Some(row) = order.iter().position(|&i| Some(self.thread[i].id.as_str()) == open) else {
-            return;
+            return false;
         };
         // the title above the rows is the first child, on the top row show it too
         let child = if row == 0 { 0 } else { row + 1 };
         self.pane_ui.thread_scroll.scroll_to_item(child);
+        left > 1
     }
 
     pub(crate) fn thread_page_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {

@@ -378,6 +378,9 @@ impl Shell {
         // came after the mail, so it jumped up and down with every mail length (and
         // after a long one it was out of view)
         // as high as its mails, up to the height the user dragged it to
+        if !self.thread.is_empty() && self.scroll_thread_to_open() {
+            cx.notify();
+        }
         let thread = (!self.thread.is_empty()).then(|| {
             let scroll = &self.pane_ui.thread_scroll;
             // both parts of the last frame together, that sum does not move with the drag
