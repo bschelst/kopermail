@@ -94,7 +94,7 @@ fn parse_people(v: &Value) -> Vec<String> {
                 out.push(if name.is_empty() || name.eq_ignore_ascii_case(addr) {
                     addr.to_owned()
                 } else {
-                    format!("{name} <{addr}>")
+                    outlook_core::address_line(name, addr)
                 });
             }
         }

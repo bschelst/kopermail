@@ -4,6 +4,9 @@
 
 //! Domain types shared by the store, the session and the ui.
 
+mod address;
+pub use address::address_line;
+
 use serde::{Deserialize, Serialize};
 
 pub mod clock;

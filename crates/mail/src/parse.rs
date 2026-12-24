@@ -26,6 +26,15 @@ fn text(v: &Value, key: &str, max: usize) -> String {
     decode_entities(s).chars().take(max).collect()
 }
 
+/// A name or address, always on one line: it is used in header lines too
+fn person(v: &Value, key: &str) -> String {
+    let one: String = text(v, key, MAX_NAME)
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    one.trim().to_owned()
+}
+
 /// Server text for our types: no control characters, at most `max` chars.
 pub(crate) fn clean(s: &str, max: usize) -> String {
     s.chars().filter(|c| !c.is_control()).take(max).collect()
@@ -164,8 +173,8 @@ fn sender(m: &Value) -> (String, String) {
     let Some(addr) = addr else {
         return (String::new(), String::new());
     };
-    let name = text(addr, "Name", MAX_NAME);
-    let address = text(addr, "Address", MAX_NAME);
+    let name = person(addr, "Name");
+    let address = person(addr, "Address");
     if name.is_empty() {
         (address.clone(), address)
     } else {
@@ -209,13 +218,10 @@ pub(crate) fn recipients(m: &Value, key: &str) -> Vec<String> {
     list.iter()
         .filter_map(|r| field(r, "EmailAddress"))
         .map(|a| {
-            let name = text(a, "Name", MAX_NAME);
-            let addr = text(a, "Address", MAX_NAME);
-            match (name.is_empty(), addr.is_empty()) {
-                (false, false) if name != addr => format!("{name} <{addr}>"),
-                (true, _) => addr,
-                _ => name,
-            }
+            let name = person(a, "Name");
+            let addr = person(a, "Address");
+            let name = if name == addr { "" } else { name.as_str() };
+            outlook_core::address_line(name, &addr)
         })
         .filter(|s| !s.is_empty())
         .take(500)
@@ -414,6 +420,17 @@ mod tests {
         assert_eq!(body.text, "line 1\nline 2");
         let done = json!({"value": [{"Id": "m", "Flag": {"FlagStatus": "Complete"}}]});
         assert!(!parse_messages(&done, "f").unwrap()[0].flagged);
+    }
+
+    #[test]
+    fn a_name_is_always_one_line() {
+        // also as entity, those are decoded
+        let m = json!({"Id": "m",
+            "From": {"EmailAddress": {"Name": "Ann\nX: y", "Address": "ann@x.com"}},
+            "ToRecipients": [{"EmailAddress": {"Name": "Bob&#10;X: y", "Address": "bob@x.com"}}]});
+        let list = parse_messages(&json!({"value": [m.clone()]}), "f").unwrap();
+        assert_eq!(list[0].from, "Ann X: y");
+        assert!(parse_body(&m, "m").to.iter().all(|t| !t.contains('\n')));
     }
 
     #[test]

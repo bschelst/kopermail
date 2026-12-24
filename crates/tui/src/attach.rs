@@ -166,7 +166,7 @@ impl App {
         };
         let mut t = compose::template(&d.to, &d.cc, &d.subject, None);
         if !d.bcc.is_empty() {
-            t = t.replacen("Bcc: \n", &format!("Bcc: {}\n", d.bcc.join(", ")), 1);
+            t = t.replacen("Bcc: \n", &format!("Bcc: {}\n", compose::join_people(&d.bcc)), 1);
         }
         t.push_str(&body);
         self.draft = Some(r);
