@@ -116,6 +116,7 @@ impl Shell {
     /// ctrl adds or removes one, shift takes the range from the opened one.
     pub fn click_message(&mut self, id: String, ctrl: bool, shift: bool, cx: &mut Context<Self>) {
         self.keys_on_list = true;
+        self.keys_on_thread = false;
         if !ctrl && !shift {
             self.selection.clear();
             self.open_message(id, cx);

@@ -297,6 +297,7 @@ impl Shell {
                 }
                 let key = ev.keystroke.key.as_str();
                 let done = match this.view {
+                    crate::state::View::Mail if this.thread_has_keys() => this.thread_page_key(key, cx),
                     crate::state::View::Mail if !this.keys_on_list && this.body.is_some() => {
                         this.reader_key(key, cx)
                     }

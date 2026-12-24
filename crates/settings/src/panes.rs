@@ -49,7 +49,7 @@ impl Pane {
             Self::CalSide => (240., 240., 420.),
             Self::CalEvent => (340., 280., 640.),
             // some three mails, it was 190 and took too much from the mail itself
-            Self::Thread => (120., 60., 600.),
+            Self::Thread => (140., 60., 600.),
         }
     }
 
@@ -157,7 +157,7 @@ mod tests {
 
     #[test]
     fn the_conversation_height_is_kept() {
-        assert_eq!(PaneSizes::default().get(Pane::Thread), 120.);
+        assert_eq!(PaneSizes::default().get(Pane::Thread), 140.);
         let s = PaneSizes::default().with(Pane::Thread, 260.);
         let text = serde_json::to_string(&s).unwrap();
         let back: PaneSizes = serde_json::from_str(&text).unwrap();

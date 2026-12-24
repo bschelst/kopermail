@@ -202,6 +202,7 @@ impl Shell {
             note_turn: 0,
             mailto_waits: None,
             keys_on_list: false,
+            keys_on_thread: false,
             outbox: Vec::new(),
             sending_rows: Default::default(),
             mailbox_storage: Default::default(),
