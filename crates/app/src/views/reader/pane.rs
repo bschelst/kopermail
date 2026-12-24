@@ -15,9 +15,7 @@ impl Shell {
         let style = self.settings.regional.date_style;
         let mut list = v_flex()
             .gap_0p5()
-            .pt_4()
-            .border_t_1()
-            .border_color(p.border)
+            .pt_2()
             .child(
                 div()
                     .px_2()
@@ -48,7 +46,7 @@ impl Shell {
                     .items_center()
                     .gap_3()
                     .px_2()
-                    .py_1p5()
+                    .py_1()
                     .rounded_md()
                     .when(here, |d| d.bg(p.selected))
                     .when(!here, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
@@ -366,16 +364,32 @@ impl Shell {
         // the conversation under the mail, always on the same place: in the scroll it
         // came after the mail, so it jumped up and down with every mail length (and
         // after a long one it was out of view)
+        // as high as its mails, up to the height the user dragged it to
         let thread = (!self.thread.is_empty()).then(|| {
-            div()
-                .id("thread-panel")
+            let scroll = &self.pane_ui.thread_scroll;
+            // both parts of the last frame together, that sum does not move with the drag
+            let pane = self.find.scroll.bounds().size.height + scroll.bounds().size.height;
+            let cap = super::super::pane_grip::thread_cap(
+                f32::from(self.pane_size(::settings::Pane::Thread)),
+                f32::from(pane),
+            );
+            v_flex()
+                .relative()
                 .flex_none()
-                .h(gpui::px(THREAD_PANEL_H))
-                .px_6()
-                .pb_2()
+                .border_t_1()
+                .border_color(p.border)
                 .bg(p.bg)
-                .overflow_y_scroll()
-                .child(self.thread_list(&m.id, p, cx))
+                .child(
+                    div()
+                        .id("thread-panel")
+                        .max_h(gpui::px(cap))
+                        .px_6()
+                        .pb_2()
+                        .overflow_y_scroll()
+                        .track_scroll(scroll)
+                        .child(self.thread_list(&m.id, p, cx)),
+                )
+                .child(self.thread_grip(p, cx))
         });
 
         // the find bar stays above the mail: inside the scroll it went out of view as
@@ -445,9 +459,6 @@ impl Shell {
         .children(thread)
     }
 }
-
-/// the height of the conversation panel under the mail, some five mails
-const THREAD_PANEL_H: f32 = 190.;
 
 /// Where the sideways bar goes, from the pane and the mail box of the last frame:
 /// (left in the pane, width). No width before the mail was laid out once, or when

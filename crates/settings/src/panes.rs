@@ -2,7 +2,7 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The widths (and the one height) of the panes the user dragged, so they come back
+//! The widths (and a few heights) of the panes the user dragged, so they come back
 //! after a restart. None: the default size of that pane.
 
 use serde::{Deserialize, Serialize};
@@ -22,16 +22,19 @@ pub enum Pane {
     CalSide,
     /// the panel of a chosen event at the right of the calendar
     CalEvent,
+    /// the mails of the conversation under the open mail (a height, the most it takes)
+    Thread,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 6] = [
+    pub const ALL: [Pane; 7] = [
         Self::Folders,
         Self::ListRight,
         Self::ListBottom,
         Self::AiSide,
         Self::CalSide,
         Self::CalEvent,
+        Self::Thread,
     ];
 
     /// default, smallest and biggest size in px
@@ -45,6 +48,8 @@ impl Pane {
             // the small month needs 240
             Self::CalSide => (240., 240., 420.),
             Self::CalEvent => (340., 280., 640.),
+            // some three mails, it was 190 and took too much from the mail itself
+            Self::Thread => (120., 60., 600.),
         }
     }
 
@@ -68,6 +73,7 @@ pub struct PaneSizes {
     pub ai_side: Option<f32>,
     pub cal_side: Option<f32>,
     pub cal_event: Option<f32>,
+    pub thread: Option<f32>,
 }
 
 impl PaneSizes {
@@ -79,6 +85,7 @@ impl PaneSizes {
             Pane::AiSide => self.ai_side,
             Pane::CalSide => self.cal_side,
             Pane::CalEvent => self.cal_event,
+            Pane::Thread => self.thread,
         }
     }
 
@@ -99,6 +106,7 @@ impl PaneSizes {
             Pane::AiSide => Self { ai_side: v, ..self },
             Pane::CalSide => Self { cal_side: v, ..self },
             Pane::CalEvent => Self { cal_event: v, ..self },
+            Pane::Thread => Self { thread: v, ..self },
         }
     }
 
@@ -145,6 +153,18 @@ mod tests {
         assert_eq!(s.get(Pane::CalEvent), 400.);
         assert_eq!(s.get(Pane::Folders), 300.);
         assert_eq!(s.list_right, None);
+    }
+
+    #[test]
+    fn the_conversation_height_is_kept() {
+        assert_eq!(PaneSizes::default().get(Pane::Thread), 120.);
+        let s = PaneSizes::default().with(Pane::Thread, 260.);
+        let text = serde_json::to_string(&s).unwrap();
+        let back: PaneSizes = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.sanitized().get(Pane::Thread), 260.);
+        // never away and never the hole window
+        assert_eq!(s.with(Pane::Thread, 0.).get(Pane::Thread), 60.);
+        assert_eq!(s.with(Pane::Thread, 5000.).get(Pane::Thread), 600.);
     }
 
     #[test]
