@@ -456,6 +456,9 @@ impl ComposeView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.waits_for_account(cx) {
+            return;
+        }
         if failed > 0 {
             let _ = self.shell.update(cx, |s, cx| {
                 s.notice = Some(no_effect_note(failed, "went"));
@@ -473,6 +476,50 @@ impl ComposeView {
         self.drop_local_row(cx);
         self._autosave = None;
         self.close_view(window, cx);
+    }
+
+    /// The mail goes to an other account, with its copy on this computer. The old copy
+    /// only goes when the new one is there.
+    fn move_to_account(&mut self, next: String, cx: &mut Context<Self>) -> Result<(), String> {
+        let old = std::mem::replace(&mut self.account, next);
+        let old_row = self.local_row.take();
+        let kept = self.keep_local(cx);
+        let new = std::mem::replace(&mut self.account, old);
+        if kept.is_err() {
+            self.local_row = old_row;
+            return kept;
+        }
+        let new_row = std::mem::replace(&mut self.local_row, old_row);
+        self.drop_local_row(cx);
+        self.account = new;
+        self.local_row = new_row;
+        self.refresh_handle(cx);
+        if let Some(shell) = self.shell.upgrade() {
+            (self.from_label, self.senders) = shell.read(cx).from_choices(&self.account);
+        }
+        self.from = super::from_part::known_sender(&self.senders, self.from.as_deref());
+        kept
+    }
+
+    /// No account to send it from: the mail stays open, and saved on this computer.
+    fn waits_for_account(&mut self, cx: &mut Context<Self>) -> bool {
+        let account = self.account.clone();
+        let Ok(Some((why, next))) = self.shell.update(cx, |s, cx| s.sender_missing(&account, cx))
+        else {
+            return false;
+        };
+        self.busy = false;
+        self.sending = false;
+        let kept = match next {
+            Some(next) => self.move_to_account(next, cx),
+            None => self.keep_local(cx),
+        };
+        self.error = Some(match kept {
+            Ok(()) => why.to_owned(),
+            Err(e) => format!("{why}. It is not saved on this computer: {e}"),
+        });
+        cx.notify();
+        true
     }
 
     /// Ask first: the dialog of the main window for a tab there, the own prompt of the

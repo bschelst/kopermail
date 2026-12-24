@@ -60,7 +60,7 @@ impl Shell {
 
     /// The session of a background account, its events come back with its id.
     pub(crate) fn start_account_session(&mut self, rt: &mut AccountRt, cx: &mut Context<Self>) {
-        if self.still_signing_out(&rt.id, cx) {
+        if self.still_signing_out(&rt.id, cx) || (rt.id == PRIMARY && self.removing_first) {
             return;
         }
         if rt.kind.is_mail_server() {

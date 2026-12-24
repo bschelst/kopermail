@@ -89,6 +89,9 @@ impl Shell {
     /// Switch one calendar on or off in "My calendars".
     /// A new calendar of your own: its name, then made on the server.
     pub fn ask_new_calendar(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        if self.needs_account("New calendar", cx) {
+            return;
+        }
         self.ask_text(
             "New calendar",
             "It shows under My calendars, also in Outlook on the web.",

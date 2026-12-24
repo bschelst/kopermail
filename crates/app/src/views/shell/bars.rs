@@ -205,7 +205,9 @@ impl Shell {
         }
         // no button on the empty first account: there is nothing to sign in to, the
         // welcome popup asks wich account to add
-        if !self.demo && !self.hidden_account(&self.active_id) {
+        // after a first sign-in that failed or was closed there is something to try again
+        let retry = !self.removing_first && matches!(self.session, SessionState::Failed(_));
+        if !self.demo && (retry || !self.hidden_account(&self.active_id)) {
             // an imap or pop account connects to its server, it has no sign-in page
             let offline = if self.kind_of(&self.active_id).is_mail_server() {
                 "Connect"

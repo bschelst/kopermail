@@ -541,9 +541,6 @@ fn main() -> Result<()> {
             }
         }
     };
-    if !demo {
-        accounts::remove_first::finish_removal(&paths.database, &paths.profile);
-    }
     // the drivers load while the settings and the mail are read, the window needs them
     #[cfg(target_os = "linux")]
     gpui_wgpu::WgpuContext::warm_up();
@@ -618,6 +615,14 @@ fn main() -> Result<()> {
     );
     perf::step("settings and spelling");
     mem_trim::start();
+    if !demo {
+        accounts::remove_first::finish_removal(
+            &paths.database,
+            &paths.profile,
+            &paths.settings,
+            &mut settings,
+        );
+    }
     let (store, cache_info) = open_store(&paths, demo)?;
     perf::step("store open");
     // the session and the mcp server need tokio, gpui has its own executor
@@ -706,8 +711,9 @@ fn main() -> Result<()> {
             } else {
                 // signed in before: start hidden with the saved profile, a window only
                 // comes when microsoft asks for a sign-in
-                let profile = shell.read(cx).paths.profile.clone();
-                if profile.exists() {
+                // a first sign-in that failed left a profile too: that asks which account
+                let s = shell.read(cx);
+                if s.paths.profile.exists() && !s.hidden_account(&s.active_id) {
                     shell.update(cx, |s, cx| s.start_session(cx));
                 }
                 // the other accounts sync beside it

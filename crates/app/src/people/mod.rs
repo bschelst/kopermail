@@ -183,6 +183,9 @@ impl Shell {
 
     /// Asks a name, then makes a contact folder with it.
     pub(crate) fn new_contact_folder(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        if self.needs_account("New contact folder", cx) {
+            return;
+        }
         self.ask_text(
             "New contact folder",
             "The folder comes under Contacts, also in Outlook.",
@@ -440,6 +443,10 @@ impl Shell {
             self.people.error = None;
             return;
         }
+        if self.no_account() && self.settings.dav.is_empty() {
+            self.people.error = Some("No account yet. Add one in Settings > Accounts to see your contacts".into());
+            return;
+        }
         // only imap or pop: there is nothing to sign in to, say where contacts can live
         if handle.is_none() && self.accounts_for(Page::People).is_empty() {
             self.people.loaded = true;
@@ -506,6 +513,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.settings.dav.is_empty() && self.needs_account("New contact", cx) {
+            return;
+        }
         let c = id
             .as_ref()
             .and_then(|id| {

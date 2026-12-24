@@ -79,6 +79,8 @@ pub struct ModalFocus {
     had_layer: bool,
     /// the field that had the focus before the settings opened (a mail being written)
     before_settings: Option<FocusHandle>,
+    /// the welcome popup in a window that is too small for it
+    pub(crate) welcome_scroll: gpui::ScrollHandle,
 }
 
 impl ModalFocus {
@@ -92,6 +94,7 @@ impl ModalFocus {
             had_preview: false,
             had_layer: false,
             before_settings: None,
+            welcome_scroll: gpui::ScrollHandle::new(),
         }
     }
 }
@@ -117,6 +120,11 @@ impl Shell {
     pub(crate) fn sync_modal_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let top = self.top_modal();
         if top == self.modal.top {
+            // a mail link at the start opens a mail under the welcome popup and that one
+            // took the focus: Esc did nothing then
+            if top == Some(Modal::Onboarding) && !self.modal.handle.contains_focused(window, cx) {
+                window.focus(&self.modal.handle, cx);
+            }
             return;
         }
         self.modal.top = top;

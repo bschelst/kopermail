@@ -457,10 +457,29 @@ impl Shell {
         }
     }
 
+    /// A mail written while there was no account: nobody can send it, so it stays open.
+    /// Gives why, and the account to send it from when there is one now.
+    pub(crate) fn sender_missing(
+        &mut self,
+        account: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<(&'static str, Option<String>)> {
+        if !self.hidden_account(account) {
+            return None;
+        }
+        self.needs_account("Not sent", cx);
+        if self.hidden_account(&self.active_id) {
+            return Some(("Not sent: add an account first, then Send again", None));
+        }
+        let next = Some(self.active_id.clone());
+        Some(("Not sent yet: check the From address, then Send again", next))
+    }
+
     /// The first account keeps its id: a mail of it that stays in the outbox after a remove
     /// goes out from the next account there. So it is dropped, and said.
     fn sender_removed(&mut self, q: &Queued, cx: &mut Context<Self>) -> bool {
-        let gone = q.account == crate::accounts::PRIMARY && self.hidden_account(&q.account);
+        // never removed in this run: then the mail stays, whatever the lists show
+        let gone = self.first_life > 0 && self.hidden_account(&q.account);
         if gone {
             self.notice = Some("Not sent: the account of that mail was removed".into());
             cx.notify();

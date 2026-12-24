@@ -57,7 +57,14 @@ impl Shell {
         self.forget_first_in_memory();
         // asked before the settings forget on which gateway it runs
         let gateway = self.gateway_forget_job(self.gateway_target(PRIMARY), PRIMARY);
+        // a change of the file from outside comes in first, else it looks like our own save
+        self.update_settings(|_| {}, cx);
+        let (before, seen) = (self.settings.clone(), self.settings_seen);
         self.update_settings(|s| s.forget_account(PRIMARY), cx);
+        // the file did not take it: the marker stays, the next start does it again
+        let unsaved = (self.settings_seen == seen
+            && settings::on_disk::change_patch(&before, &self.settings).is_some())
+        .then(|| "the settings could not be saved".to_owned());
         self.refresh_mcp_accounts();
         self.notice = Some("Removing the account...".into());
 
@@ -75,7 +82,7 @@ impl Shell {
                     let busy = (!last_write_done(&store)).then(|| "a sync is still busy".to_owned());
                     let cache = wipe_cache(&store);
                     // a marker that stays would delete the next sign-in at a later start
-                    let left = sign_in.or(busy).or(cache).or_else(|| drop_marker(&dir));
+                    let left = sign_in.or(busy).or(cache).or(unsaved).or_else(|| drop_marker(&dir));
                     (store, left)
                 })
                 .await;
@@ -100,14 +107,7 @@ impl Shell {
 
     /// The shared mailboxes that open with the sign-in of the first account.
     pub(crate) fn shared_of_first(&self) -> Vec<String> {
-        self.settings
-            .accounts
-            .iter()
-            .filter(|a| {
-                matches!(&a.kind, settings::AccountKind::Shared { owner, .. } if owner == PRIMARY)
-            })
-            .map(|a| a.id.clone())
-            .collect()
+        shared_with_first(&self.settings)
     }
 
     /// Its session stops, open or in the background. Gives its cache and its profile. An
@@ -239,9 +239,19 @@ pub(crate) fn removal_open(database: &std::path::Path) -> bool {
     database.with_file_name(MARKER).exists()
 }
 
-/// At start, before the cache opens: finish a removal that was cut off by a quit.
-pub(crate) fn finish_removal(database: &std::path::Path, profile: &std::path::Path) {
+/// At start, before the cache opens: finish a removal that was cut off by a quit. Not
+/// saved settings keep the marker, else the old address comes back.
+pub(crate) fn finish_removal(
+    database: &std::path::Path,
+    profile: &std::path::Path,
+    file: &std::path::Path,
+    settings: &mut settings::Settings,
+) {
     if !removal_open(database) {
+        return;
+    }
+    if let Err(e) = forget_first(database, file, settings) {
+        tracing::warn!("removed account, the settings still have it: {e}");
         return;
     }
     let mut left: Vec<String> = Vec::new();
@@ -270,6 +280,42 @@ pub(crate) fn finish_removal(database: &std::path::Path, profile: &std::path::Pa
     } else {
         tracing::warn!("removed account, still there: {}", left.join(", "));
     }
+}
+
+/// The first account and its shared mailboxes out of the settings, and saved. The folder
+/// of a shared one goes before, after it nothing knows that folder any more.
+fn forget_first(
+    database: &std::path::Path,
+    file: &std::path::Path,
+    settings: &mut settings::Settings,
+) -> anyhow::Result<()> {
+    let before = settings.clone();
+    for id in shared_with_first(settings) {
+        if let Some(data) = database.parent()
+            && settings::ExtraAccount::valid_id(&id)
+            && let Err(e) = std::fs::remove_dir_all(account_dir(data, &id))
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            anyhow::bail!("the folder of the shared mailbox {id}: {e}");
+        }
+        settings.forget_account(&id);
+    }
+    settings.forget_account(PRIMARY);
+    if settings::on_disk::change_patch(&before, settings).is_some() {
+        settings::on_disk::save_seen(file, settings)?;
+    }
+    Ok(())
+}
+
+fn shared_with_first(settings: &settings::Settings) -> Vec<String> {
+    settings
+        .accounts
+        .iter()
+        .filter(|a| {
+            matches!(&a.kind, settings::AccountKind::Shared { owner, .. } if owner == PRIMARY)
+        })
+        .map(|a| a.id.clone())
+        .collect()
 }
 
 /// The cache empty, what went wrong when it is not.
@@ -302,11 +348,16 @@ mod tests {
         for f in [&db, &dir.join("mail.db-wal"), &other] {
             std::fs::write(f, b"x").unwrap();
         }
+        let file = dir.join("settings.json");
+        let mut s = settings::Settings::default();
+        s.general.account = Some("me@example.com".into());
         // no marker: nothing may go
-        finish_removal(&db, &profile);
-        assert!(db.exists() && profile.exists());
+        finish_removal(&db, &profile, &file, &mut s);
+        assert!(db.exists() && profile.exists() && s.general.account.is_some());
         std::fs::write(dir.join(MARKER), b"").unwrap();
-        finish_removal(&db, &profile);
+        finish_removal(&db, &profile, &file, &mut s);
+        assert!(s.general.account.is_none(), "the address may not come back");
+        assert!(settings::load(&file).general.account.is_none() && file.exists());
         assert!(!db.exists() && !profile.exists() && !dir.join("mail.db-wal").exists());
         assert!(!removal_open(&db));
         assert!(other.exists(), "the other accounts stay");

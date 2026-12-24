@@ -182,6 +182,7 @@ impl Shell {
             .general
             .is_muted(&self.active_id, chrono::Utc::now().timestamp());
         let removable = !self.hidden_account(&active);
+        let no_account = self.no_account();
         let offline_now = self.account_offline(&self.active_id);
         let view_page = super::super::shell::account_page(&self.kind_of(&self.active_id));
         let hidden_now = self.hidden_folder_names(&self.active_id);
@@ -191,7 +192,7 @@ impl Shell {
             .min_w_0()
             .child(self.section_header(id, title, open, toggle, p, cx))
             // the same facts as on the right click, already on hover (not over that menu)
-            .when(!super::super::menu_guard::menu_open(), |d| {
+            .when(!no_account && !super::super::menu_guard::menu_open(), |d| {
                 let head = head.clone();
                 d.tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::element(head.clone()).build(window, cx)
@@ -202,6 +203,20 @@ impl Shell {
             .context_menu(move |menu, window, cx| {
                 super::super::menu_guard::opened(window, cx);
                 let mut menu = menu;
+                // nothing to rename or to sync yet
+                if no_account {
+                    let add = this.clone();
+                    return menu.item(
+                        PopupMenuItem::new("Add an account").icon(IconName::Plus).on_click(
+                            move |_, _, cx| {
+                                let _ = add.update(cx, |s, cx| {
+                                    s.onboarding = true;
+                                    cx.notify();
+                                });
+                            },
+                        ),
+                    );
+                }
                 let who = menu_who.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_: &mut gpui::Window, _: &mut gpui::App| who())
