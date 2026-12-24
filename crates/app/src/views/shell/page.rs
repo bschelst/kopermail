@@ -59,6 +59,7 @@ impl Shell {
             .detach();
         }
         self.sync_modal_focus(window, cx);
+        self.sync_settings_focus(window, cx);
         // statistics turned off while its page was open: back to the mail
         if !self.settings.general.statistics {
             if self.view == View::Stats {

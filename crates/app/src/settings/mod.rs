@@ -350,7 +350,9 @@ impl Shell {
                     if self.settings_nav_scroll.bounds_for_item(i).is_some() {
                         self.settings_nav_seen.set(Some(section));
                     } else {
-                        cx.notify();
+                        // after this drawing, a notify in the middle of it is dropped
+                        let id = cx.entity_id();
+                        cx.defer(move |cx| cx.notify(id));
                     }
                 }
                 None => self.settings_nav_seen.set(Some(section)),

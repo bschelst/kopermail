@@ -81,6 +81,9 @@ pub fn segment(
         // Tab reaches it and Enter or Space picks it, like the buttons next to it
         .tab_index(0)
         .focus_visible(move |s| s.border_color(focus).bg(raised))
+        // a click leaves the keys where they are, like a button does: with the focus on
+        // it Escape was dead once an other page took its place
+        .on_mouse_down(gpui::MouseButton::Left, |_, window, _| window.prevent_default())
         .min_w(crate::theme::spx(56.))
         .flex()
         .justify_center()

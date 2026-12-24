@@ -67,6 +67,9 @@ pub struct ModalFocus {
     pub(crate) handle: FocusHandle,
     /// the popup that had the focus in the last frame
     top: Option<Modal>,
+    /// the settings page of the last frame and what had the focus then
+    page: Option<crate::settings::Section>,
+    last: Option<FocusHandle>,
 }
 
 impl ModalFocus {
@@ -74,6 +77,8 @@ impl ModalFocus {
         Self {
             handle: cx.focus_handle(),
             top: None,
+            page: None,
+            last: None,
         }
     }
 }
@@ -125,6 +130,23 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// Every frame: a button or field of a settings page keeps the focus after that page
+    /// is gone, and then no key works anymore. The app gets it back, except when
+    /// something else took the focus meanwhile.
+    pub(crate) fn sync_settings_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let page = match self.view {
+            crate::state::View::Settings(s) => Some(s),
+            _ => None,
+        };
+        let focused = window.focused(cx);
+        let left = self.modal.page.is_some() && self.modal.page != page;
+        if left && self.top_modal().is_none() && focused.is_some() && focused == self.modal.last {
+            window.focus(&self.focus, cx);
+        }
+        self.modal.page = page;
+        self.modal.last = window.focused(cx);
     }
 
     /// Esc and Enter for a popup layer, and its own key context. `which` is the popup
