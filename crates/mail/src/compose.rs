@@ -12,6 +12,7 @@ mod server;
 
 pub use recipients::{bare_address, display_name, reply_recipients, split_addresses};
 use recipients::{final_recipients, recipient_list};
+pub use uploads::only_on_server;
 use uploads::{check_attachments, clean_file_name, upload, upload_link, with_link_list};
 pub(crate) use uploads::not_uploaded;
 pub use server::{create, discard, load_draft, save, send, send_draft, update};
@@ -206,6 +207,64 @@ pub struct Draft {
     /// the user said to send without `missing_files`: the outbox may leave those out,
     /// no others
     pub missing_ok: bool,
+    /// content keys of the .eml and .ics files compose made of the attached mails and
+    /// events of the original. Only these are the copy the server put on a forward, a
+    /// own file with the same name is not. Never sent
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub item_copies: Vec<u64>,
+    /// a row from before `item_copies` was kept: it still matches every .eml or .ics on
+    /// name, else its forwarded mails would go a second time. Only a missing field is a
+    /// old row, a draft made in code (`Draft::default()`) is not, so it is written as false
+    #[serde(default = "old_row", skip_serializing_if = "is_old_row")]
+    pub item_keys_old: bool,
+    /// local test builds of this branch wrote `item_keys_kept: true` in stead: such a row has
+    /// the keys, it is not old. Written back as long as it is set, else a outbox row
+    /// saved again would be old after a restart
+    #[serde(rename = "item_keys_kept", skip_serializing_if = "std::ops::Not::not")]
+    pub item_keys_kept_test: bool,
+}
+
+impl Draft {
+    /// saved before the copy keys were kept, see `item_keys_old`
+    pub fn is_old_row(&self) -> bool {
+        self.item_keys_old && !self.item_keys_kept_test
+    }
+}
+
+/// a saved draft without `item_keys_old` is from before the copy keys
+fn old_row() -> bool {
+    true
+}
+
+fn is_old_row(old: &bool) -> bool {
+    *old
+}
+
+/// Which local files are a copy compose made of a attached item of the original.
+#[derive(Debug, Clone, Copy)]
+pub struct ItemCopies<'a> {
+    keys: &'a [u64],
+    /// a old row: every file may be one
+    all: bool,
+}
+
+impl<'a> ItemCopies<'a> {
+    pub fn of(d: &'a Draft) -> Self {
+        Self { keys: &d.item_copies, all: d.is_old_row() }
+    }
+
+    pub fn new(keys: &'a [u64], all: bool) -> Self {
+        Self { keys, all }
+    }
+
+    /// no copies at all (a new mail, a reply)
+    pub fn none() -> Self {
+        Self { keys: &[], all: false }
+    }
+
+    pub fn has(&self, key: u64) -> bool {
+        self.all || self.keys.contains(&key)
+    }
 }
 
 /// A file of the original that can not go along, and why
@@ -291,6 +350,28 @@ pub struct UploadedAttachment {
     pub hash: Option<u64>,
 }
 
+impl UploadedAttachment {
+    /// This entry on the server is the local file `name` (`size` bytes, `key` its
+    /// content key). One that went up from here by its content, one the server put
+    /// there by name and size. A attached mail or event the server copied on a forward
+    /// is a .eml or .ics in compose, other name and other size: that one by the name
+    /// compose gives it, but only when the local file is that copy (`item_copy`). A
+    /// own file that has the same name is a other file and goes up
+    pub fn stands_for(&self, name: &str, size: u64, key: u64, item_copy: bool) -> bool {
+        match self.hash {
+            Some(h) => h == key,
+            None if self.name == name && self.size == size => true,
+            None if !item_copy => false,
+            None => {
+                let local = uploads::clean_file_name(name);
+                let as_mail = uploads::clean_file_name(&crate::attachments::eml_name(&self.name));
+                let (ics, _) = crate::attachments::item_file_kind(&self.name, "BEGIN:VCALENDAR");
+                local == as_mail || local == uploads::clean_file_name(&ics)
+            }
+        }
+    }
+}
+
 /// The server side of a draft that is being written.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -306,6 +387,10 @@ pub struct DraftRef {
     pub uploaded: Vec<UploadedAttachment>,
     /// attachments the user removed, deleted on the next save
     pub remove: Vec<String>,
+    /// what the files in `remove` were. When the server says one is gone (404) but gave
+    /// it a other id, it is found back on name and size and still deleted
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<UploadedAttachment>,
 }
 
 /// File bytes as one base64 string for serde.

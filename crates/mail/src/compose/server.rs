@@ -46,7 +46,89 @@ pub async fn create(api: &impl MailApi, kind: &ComposeKind) -> Result<DraftRef> 
         },
         uploaded,
         remove: Vec::new(),
+        removed: Vec::new(),
     })
+}
+
+async fn delete_attachment(api: &impl MailApi, draft_id: &str, id: &str) -> Result<()> {
+    let path = format!(
+        "{}/attachments/{}",
+        message_path(draft_id),
+        crate::sync::encode_segment(id)
+    );
+    let del = FetchRequest {
+        method: Method::Delete,
+        path,
+        body: None,
+        prefer: None,
+        binary: false,
+        chunk: None,
+        text_body: false,
+        image: None,
+        piece: None,
+    };
+    api.request(del).await.map(|_| ())
+}
+
+/// After a 404 on removing `gone`: look on the draft if the file is still there under
+/// a other id and delete that one. Can it not be checked the save fails, the remove
+/// stays on the list and is tried again, better then sending a removed file
+async fn clear_left_over(api: &impl MailApi, r: &DraftRef, gone: &UploadedAttachment) -> Result<()> {
+    let on_draft = crate::attachments::list(api, &r.id)
+        .await
+        .context("could not check if a removed file is still on the draft")?;
+    // a kept file that is on the remove list too is not kept, its own turn comes
+    let kept: Vec<UploadedAttachment> =
+        r.uploaded.iter().filter(|u| !r.remove.contains(&u.id)).cloned().collect();
+    let Some(other) = left_over(&on_draft, &kept, gone)? else {
+        return Ok(());
+    };
+    tracing::warn!("compose: the removed file {:?} was still on the draft with a other id, deleted that one", gone.name);
+    match delete_attachment(api, &r.id, &other).await {
+        Err(e) if crate::api::http_status(&e) == Some(404) => {
+            // that one went too in the mean time: done when no copy is left now
+            let now = crate::attachments::list(api, &r.id)
+                .await
+                .context("could not check if a removed file is still on the draft")?;
+            match left_over(&now, &kept, gone)? {
+                None => Ok(()),
+                Some(_) => Err(e),
+            }
+        }
+        done => done,
+    }
+}
+
+/// The id of a copy of `gone` still on the draft: same name and size, and more of
+/// those on the server then the kept files of that name and size. A kept file is never
+/// taken, only a id we do not know. Has a kept file lost its id too, the unknown one can
+/// be that file or the removed one: a error then, deleting could lose a file and leaving
+/// it could send a removed one. The user gets out by removing both
+pub(super) fn left_over(
+    on_draft: &[crate::attachments::AttachmentInfo],
+    uploaded: &[UploadedAttachment],
+    gone: &UploadedAttachment,
+) -> Result<Option<String>> {
+    let same = |name: &str, size: u64| name == gone.name && size == gone.size;
+    let kept: Vec<&str> = uploaded
+        .iter()
+        .filter(|u| u.id != gone.id && same(&u.name, u.size))
+        .map(|u| u.id.as_str())
+        .collect();
+    let unknown = on_draft
+        .iter()
+        .filter(|a| !a.inline && a.id != gone.id && same(&a.name, a.size))
+        .find(|a| !kept.contains(&a.id.as_str()));
+    let Some(unknown) = unknown else {
+        return Ok(None);
+    };
+    if kept.iter().any(|id| !on_draft.iter().any(|a| a.id == *id)) {
+        bail!(
+            "it is not clear which file {:?} on the draft was removed, remove all files with that name and add the right one again",
+            gone.name
+        );
+    }
+    Ok(Some(unknown.id.clone()))
 }
 
 /// The files the server copied from the original onto a new forward draft. Not the
@@ -80,7 +162,7 @@ pub(super) fn copies_of(list: Vec<crate::attachments::AttachmentInfo>) -> Vec<Up
 /// Write the draft to the server: fields, removed and new attachments.
 /// The new files of `draft` are on the server afterwards and listed in `r.uploaded`.
 pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Result<()> {
-    check_attachments(&draft.attachments, &r.uploaded)?;
+    check_attachments(&draft.attachments, &r.uploaded, ItemCopies::of(draft))?;
     let patch = FetchRequest {
         method: Method::Patch,
         path: message_path(&r.id),
@@ -93,28 +175,39 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
         piece: None,
     };
     api.request(patch).await?;
-    for id in std::mem::take(&mut r.remove) {
-        let path = format!(
-            "{}/attachments/{}",
-            message_path(&r.id),
-            crate::sync::encode_segment(&id)
-        );
-        let del = FetchRequest {
-            method: Method::Delete,
-            path,
-            body: None,
-            prefer: None,
-            binary: false,
-            chunk: None,
-            text_body: false,
-            image: None,
-            piece: None,
-        };
-        api.request(del).await?;
+    // one by one off the list, a failure keeps the rest for the next save
+    while let Some(id) = r.remove.first().cloned() {
+        // already gone is removed too. Before this one 404 stopped every save and send
+        // of the draft for good, the patch above showed the draft itself is still there
+        match delete_attachment(api, &r.id, &id).await {
+            Ok(()) => {}
+            Err(e) if crate::api::http_status(&e) == Some(404) => {
+                tracing::warn!("compose: a removed file was not on the draft any more: {e:#}");
+                // a 404 says only this id is gone, not the file. Is it there with a other
+                // id it would go out with the mail, the user removed it
+                // a draft of a older version has no `removed`: a file removed from the list
+                // of local files is still in `uploaded` until this save
+                let gone = r
+                    .removed
+                    .iter()
+                    .chain(r.uploaded.iter())
+                    .find(|u| u.id == id)
+                    .cloned();
+                match gone {
+                    Some(gone) => clear_left_over(api, r, &gone).await?,
+                    // name and size not known, a copy with a other id can not be found.
+                    // Stopping here would block this draft for ever (the old bug)
+                    None => tracing::warn!("compose: removed file {id:?} is gone and its name is not known, not checked for a copy"),
+                }
+            }
+            Err(e) => return Err(e),
+        }
+        r.remove.remove(0);
+        r.removed.retain(|u| u.id != id);
         r.uploaded.retain(|u| u.id != id);
     }
     // on content, not name and size: two different files of the same size both go
-    for a in not_uploaded(&draft.attachments, &r.uploaded) {
+    for a in not_uploaded(&draft.attachments, &r.uploaded, ItemCopies::of(draft)) {
         let up = upload(api, &r.id, a, draft.html).await?;
         r.uploaded.push(up);
     }
@@ -162,6 +255,7 @@ pub async fn save(
     check_attachments(
         &draft.attachments,
         existing.as_ref().map_or(&[], |r| &r.uploaded),
+        ItemCopies::of(draft),
     )?;
     if api.personal() {
         let base = existing.clone().unwrap_or_default();
@@ -187,8 +281,19 @@ pub async fn save(
         if !had_draft || crate::api::http_status(&e) != Some(404) || !draft_gone(api, &r.id).await {
             return Err(e);
         }
+        // createforward puts the files of the original on the new one again, else a file
+        // that was only on the lost draft is gone: say it, never send without
+        if !matches!(make, ComposeKind::Forward(_)) {
+            let lost = only_on_server(draft, &r);
+            if !lost.is_empty() {
+                bail!(
+                    "the draft is not on the server any more and these files were only there: {}. Remove all files with that name and add the right ones again",
+                    lost.join(", ")
+                );
+            }
+        }
         tracing::warn!("compose: the saved draft is not on the server any more ({e:#}), a new one is made");
-        check_attachments(&draft.attachments, &[])?;
+        check_attachments(&draft.attachments, &[], ItemCopies::of(draft))?;
         r = make_draft(api, make, draft).await?;
         update(api, &mut r, draft).await?;
     }
@@ -493,11 +598,33 @@ pub(super) fn owa_draft(d: &Draft) -> std::borrow::Cow<'_, Draft> {
 
 /// The pictures go in the draft as inline files. They stay listed as uploaded, with
 /// their own byte size: a save matches on name and size, so they are not sent twice.
+/// A image with a content id that is no picture of the text (not inline and the text
+/// does not name it) stays a file on the server, else it has no chip and gets lost
 pub(super) fn with_pictures(
     mut draft: Draft,
     list: Vec<crate::attachments::AttachmentInfo>,
     pictures: Vec<crate::attachments::InlineFile>,
 ) -> (Draft, Vec<UploadedAttachment>) {
+    let shown = |cid: &str| {
+        draft.body.contains(cid) || draft.body.contains(&crate::sync::encode_segment(cid))
+    };
+    let pictures: Vec<crate::attachments::InlineFile> = pictures
+        .into_iter()
+        .filter(|p| {
+            let cid = Some(p.cid.as_str());
+            shown(&p.cid) || list.iter().any(|a| a.inline && a.content_id.as_deref() == cid)
+        })
+        .collect();
+    // with the content key: a picture deleted in the text later is then known as ours
+    let key = |p: &crate::attachments::InlineFile| {
+        Attachment {
+            name: p.name.clone(),
+            content_type: p.content_type.clone(),
+            bytes: p.bytes.clone(),
+            inline_id: Some(p.cid.clone()),
+        }
+        .content_key()
+    };
     let uploaded = list
         .into_iter()
         .map(|a| {
@@ -508,7 +635,7 @@ pub(super) fn with_pictures(
                 size: pic.map_or(a.size, |p| p.bytes.len() as u64),
                 id: a.id,
                 name: a.name,
-                hash: None,
+                hash: pic.map(key),
             }
         })
         .collect();
