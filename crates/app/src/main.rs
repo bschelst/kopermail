@@ -225,6 +225,15 @@ fn open_store(paths: &Paths, demo: bool) -> Result<(store::Store, CacheInfo)> {
     }
     // before the tokio runtime exists, the keyring backend blocks
     let (key, source) = vault::cache_key(&paths.cache_key).context("cannot get the cache key")?;
+    // the old cache of a removed account could not be deleted yet: it may not show again
+    if accounts::remove_first::removal_open(&paths.database) {
+        let info = CacheInfo {
+            encrypted: false,
+            key_in_file: source == vault::KeySource::KeyFile,
+            note: "In memory, the removed account is not cleaned up yet".into(),
+        };
+        return Ok((store::Store::open_in_memory()?, info));
+    }
     let (store, replaced) = store::Store::open_encrypted(&paths.database, key.hex())
         .context("cannot open the encrypted mail cache")?;
     if replaced {
@@ -532,6 +541,9 @@ fn main() -> Result<()> {
             }
         }
     };
+    if !demo {
+        accounts::remove_first::finish_removal(&paths.database, &paths.profile);
+    }
     // the drivers load while the settings and the mail are read, the window needs them
     #[cfg(target_os = "linux")]
     gpui_wgpu::WgpuContext::warm_up();

@@ -117,6 +117,8 @@ impl Shell {
         });
         // the file like it is at the start, a change outside the app is seen at the next save
         let settings_seen = ::settings::on_disk::fingerprint(&paths.settings);
+        let removing_first =
+            !demo && crate::accounts::remove_first::removal_open(&paths.database);
         let mut shell = Self {
             settings,
             paths,
@@ -219,6 +221,9 @@ impl Shell {
             dialog: None,
             sign_out_asked: false,
             onboarding: false,
+            removing_first,
+            first_life: 0,
+            signing_out: Default::default(),
             last_full_tree: None,
             cal: Default::default(),
             people: Default::default(),

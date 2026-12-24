@@ -278,6 +278,12 @@ pub struct Shell {
     sign_out_asked: bool,
     /// the welcome popup of the first start is open
     pub(crate) onboarding: bool,
+    /// the first account is on its way out, its files go in a moment
+    pub(crate) removing_first: bool,
+    /// goes up when the first account is removed: a late answer for the old one is dropped
+    pub(crate) first_life: u32,
+    /// accounts whose sign-in is deleted right now, they can not start till that is done
+    pub(crate) signing_out: std::collections::HashSet<String>,
     /// when the whole folder tree was read last
     pub last_full_tree: Option<std::time::Instant>,
     pub cal: crate::calendar::CalState,

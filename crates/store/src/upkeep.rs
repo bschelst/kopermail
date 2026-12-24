@@ -156,6 +156,25 @@ impl Store {
         Ok(())
     }
 
+    /// Everything out, also the outbox, the local drafts and the marks: the account of
+    /// this cache is removed, but the file itself is used again (the first account).
+    pub fn wipe(&mut self) -> Result<()> {
+        let tables: Vec<String> = {
+            let mut q = self.conn.prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+            )?;
+            let names = q.query_map([], |r| r.get(0))?;
+            names.collect::<rusqlite::Result<_>>()?
+        };
+        // all or nothing, a half empty cache shows mails without a folder
+        let tx = self.conn.transaction()?;
+        for t in &tables {
+            tx.execute(&format!("DELETE FROM \"{}\"", t.replace('"', "\"\"")), [])?;
+        }
+        tx.commit()?;
+        self.compact()
+    }
+
     /// Empty the whole cache. The next sync downloads everything again.
     /// The outbox stays: those mails are not on the server yet.
     pub fn clear(&mut self) -> Result<()> {

@@ -135,6 +135,9 @@ impl Shell {
         if is_opening(self.sign_in_clicked.get(id).copied(), now) {
             return;
         }
+        if self.still_signing_out(id, cx) {
+            return;
+        }
         self.sign_in_clicked.insert(id.to_owned(), now);
         if self.demo {
             // made-up accounts, no browser starts

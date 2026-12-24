@@ -457,8 +457,22 @@ impl Shell {
         }
     }
 
+    /// The first account keeps its id: a mail of it that stays in the outbox after a remove
+    /// goes out from the next account there. So it is dropped, and said.
+    fn sender_removed(&mut self, q: &Queued, cx: &mut Context<Self>) -> bool {
+        let gone = q.account == crate::accounts::PRIMARY && self.hidden_account(&q.account);
+        if gone {
+            self.notice = Some("Not sent: the account of that mail was removed".into());
+            cx.notify();
+        }
+        gone
+    }
+
     /// In the outbox (and its row in the cache) with the reason in the status bar.
     fn park(&mut self, mut q: Queued, why: Option<String>, cx: &mut Context<Self>) {
+        if self.sender_removed(&q, cx) {
+            return;
+        }
         let saved = self.save_row(&mut q);
         if let Err(e) = &saved {
             tracing::warn!("outbox: mail of {} kept in memory only: {e:#}", q.account);

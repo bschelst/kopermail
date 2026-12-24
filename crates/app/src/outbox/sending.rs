@@ -311,6 +311,9 @@ impl Shell {
     /// bell tells it, no window pops up for a account the user is not looking at.
     pub(super) fn refused(&mut self, mut q: Queued, why: String, cx: &mut Context<Self>) {
         tracing::warn!("outbox: mail of {} refused: {why}", q.account);
+        if self.sender_removed(&q, cx) {
+            return;
+        }
         // also of the open account it stays in the Outbox: no compose pops up by itself,
         // the notice has Open again and Retry
         q.refused = Some(why.clone());

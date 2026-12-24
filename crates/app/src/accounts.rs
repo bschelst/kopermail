@@ -8,6 +8,7 @@
 //! Switching swaps the active parts with the ones of the chosen account.
 
 mod names;
+pub(crate) mod remove_first;
 mod shared;
 mod running;
 mod changes;

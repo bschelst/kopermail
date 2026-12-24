@@ -63,14 +63,16 @@ impl Choice {
 impl Shell {
     /// The first account was never used: no browser profile and no address saved.
     pub(crate) fn primary_unused(&self) -> bool {
-        !self.demo
-            && !self.primary_profile().exists()
-            && self
-                .settings
-                .general
-                .account
-                .as_deref()
-                .is_none_or(str::is_empty)
+        let never = || {
+            !self.primary_profile().exists()
+                && self
+                    .settings
+                    .general
+                    .account
+                    .as_deref()
+                    .is_none_or(str::is_empty)
+        };
+        !self.demo && (self.removing_first || never())
     }
 
     /// The browser profile of the first account. paths.profile is the one of the open
@@ -119,6 +121,8 @@ impl Shell {
         self.onboarding = false;
         tracing::info!("welcome popup: {choice:?} chosen");
         match choice {
+            // the place of the first account is not free yet, an added one works the same
+            Choice::Work if self.removing_first => self.add_account(cx),
             Choice::Work => {
                 self.mark_for_gateway(crate::accounts::PRIMARY, cx);
                 self.start_session(cx);
