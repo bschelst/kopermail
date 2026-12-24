@@ -11,8 +11,8 @@ use gpui::{Context, IntoElement, Styled as _};
 use crate::state::Shell;
 
 /// a day column never gets smaller than this, events keep a few words. A whole week fits
-/// next to the calendar list in a window of 1024 wide
-pub(super) const MIN_DAY_COL: f32 = 88.;
+/// next to the calendar list in a window of 1024 wide, also with a second time zone
+pub(super) const MIN_DAY_COL: f32 = 86.;
 
 /// below this a day column shows "Wed" and not "Wednesday"
 const SHORT_NAMES_BELOW: f32 = 130.;
@@ -67,6 +67,12 @@ mod tests {
         assert_eq!(day_name(wed, 0.), "Wednesday");
         assert_eq!(day_name(wed, 200.), "Wednesday");
         assert_eq!(day_name(wed, 110.), "Wed");
+    }
+
+    #[test]
+    fn a_week_with_two_time_zones_fits_at_1024() {
+        // what the rail and the calendar list leave, minus two hour columns
+        assert!(col_width(716., 112., 7) >= MIN_DAY_COL);
     }
 
     #[test]

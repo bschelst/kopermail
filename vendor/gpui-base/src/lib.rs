@@ -109,6 +109,7 @@ pub use dialog::{
 pub use element_ext::ElementExt;
 pub use event::{InteractiveElementExt, OngoingScrollExt};
 pub use focus_trap::FocusTrapElement;
+pub use focus_trap::release_focus_trap;
 #[doc(hidden)]
 pub use focus_trap::active_focus_trap;
 pub use geometry::*;

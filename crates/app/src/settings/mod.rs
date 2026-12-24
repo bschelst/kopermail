@@ -488,6 +488,10 @@ impl Shell {
         use gpui::{InteractiveElement as _, IntoElement as _, StatefulInteractiveElement as _};
         use gpui_kit::base::FocusTrapElement as _;
         use gpui_kit::component::button::ButtonVariants as _;
+        // the trap of the frame before is still there, a card on top could not get Tab
+        if self.layer_over_settings() {
+            gpui_kit::base::release_focus_trap(&self.modal.settings, cx);
+        }
         let View::Settings(section) = self.view else {
             return None;
         };
