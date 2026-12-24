@@ -401,6 +401,7 @@ impl Shell {
         if self.ai_small() || self.ai_squeezed() {
             return Some(self.ai_strip(bottom, p, cx));
         }
+        self.ai.panel_here.set(true);
         let (_, float_bottom) =
             self.float_clamped(self.ai.float_at.unwrap_or((FLOAT_MARGIN, FLOAT_MARGIN)));
         let (float_w, float_max_h) = self.float_card_size(float_bottom);

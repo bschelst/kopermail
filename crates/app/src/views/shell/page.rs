@@ -293,6 +293,15 @@ impl Shell {
                 // text field has the focus (its Home and End would be gone)
                 let m = &ev.keystroke.modifiers;
                 let free = window.focused(cx).is_none() || this.focus.is_focused(window);
+                let plain = !(m.control || m.alt || m.shift || m.platform);
+                // the page keys in the AI panel scroll its text, a field in it keeps them
+                if plain && this.ai_focus.is_focused(window) {
+                    let s = this.ai.scroll.clone();
+                    if super::super::find::page_scroll(&s, ev.keystroke.key.as_str(), cx) {
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
                 if !free || m.control || m.alt || m.shift || m.platform {
                     return;
                 }
@@ -346,5 +355,10 @@ impl Shell {
             .children(self.dialog_layer(&p, cx))
             .children(self.viewer_layer(cx))
             .children(self.doc_viewer_layer(cx))
+            .map(|d| {
+                // all of it is built now, so it is known if the AI panel is there
+                self.free_lost_ai_focus(window, cx);
+                d
+            })
     }
 }

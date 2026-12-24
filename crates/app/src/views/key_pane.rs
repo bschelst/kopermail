@@ -61,12 +61,40 @@ pub(crate) fn list_palette(list_has_keys: bool, p: &Palette) -> Palette {
     Palette { selected: p.text.opacity(0.08), ..*p }
 }
 
+/// the way one arrow key scrolls, some two lines
+const LINE_STEP: f32 = 40.;
+
+/// The new offset (0 is the top, below it negative), never past the ends.
+fn line_scrolled(offset: f32, max: f32, delta: isize) -> f32 {
+    (offset - delta as f32 * LINE_STEP).clamp(-max.max(0.), 0.)
+}
+
 impl Shell {
     /// Once per frame, before the panes are drawn
     pub(crate) fn note_key_pane(&mut self, window: &Window, cx: &App) {
         let ai = self.ai_focus.contains_focused(window, cx);
         let free = window.focused(cx).is_none() || self.focus.is_focused(window);
-        self.key_pane = key_pane(ai, free, self.keys_on_list, self.body.is_some());
+        // without a reading pane the list is the only one that can have them
+        let mail_open =
+            self.body.is_some() && self.settings.mail.reading_pane != settings::ReadingPane::Off;
+        self.key_pane = key_pane(ai, free, self.keys_on_list, mail_open);
+        self.ai.panel_here.set(false);
+    }
+
+    /// After the panes are drawn: the AI panel is closed or gone but still had the
+    /// focus. Without this no key did anything until the next click
+    pub(crate) fn free_lost_ai_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ai.panel_here.get() && self.ai_focus.contains_focused(window, cx) {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    /// Up and down in the AI panel scroll its text a few lines, not the mail list
+    pub(crate) fn ai_line_scroll(&self, delta: isize, cx: &mut Context<Self>) {
+        let s = &self.ai.scroll;
+        let y = line_scrolled(f32::from(s.offset().y), f32::from(s.max_offset().y), delta);
+        s.set_offset(gpui::point(s.offset().x, gpui::px(y)));
+        cx.notify();
     }
 
     /// Does this pane get the edge now: only with the setting on (Settings > Appearance)
@@ -102,6 +130,14 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrows_in_the_panel_stop_at_its_ends() {
+        assert_eq!(line_scrolled(0., 100., 1), -40.);
+        assert_eq!(line_scrolled(-80., 100., 1), -100.);
+        assert_eq!(line_scrolled(-20., 100., -1), 0.);
+        assert_eq!(line_scrolled(0., 0., 1), 0.);
+    }
 
     #[test]
     fn the_keys_go_where_the_handler_sends_them() {
