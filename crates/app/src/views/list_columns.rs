@@ -30,7 +30,8 @@ pub(super) const ROW_RIGHT: f32 = DELETE_W + SCROLL_GAP;
 const LINE_H: f32 = 20.;
 /// the sender picture before the name, it fits in one line so no row gets higher
 const FACE: f32 = 18.;
-/// a From column smaller then this has no picture, the name needs the room
+/// a From column with less room then this has no picture, the name needs it. For the
+/// normal text size, bigger text needs more
 const FACE_FROM: f32 = 110.;
 /// the list width before the first paint measured it
 const GUESS_RIGHT: f32 = 430.;
@@ -165,6 +166,12 @@ fn kind_icon(m: &MessageSummary) -> Option<IconName> {
         _ if m.verb == 2 => Some(IconName::Forward),
         _ => None,
     }
+}
+
+/// Is there room for the picture: a mail in a opened conversation goes in, so it has less
+fn has_face(width: f32, child: bool, text_scale: f32) -> bool {
+    let indent = if child { super::list::CHILD_INDENT } else { 0. };
+    width - indent >= FACE_FROM * text_scale
 }
 
 /// The address the picture of a row is of. In Sent the row shows who it went to, the
@@ -316,7 +323,7 @@ impl Shell {
                             d
                         }
                     })
-                    .when(width >= FACE_FROM, |d| {
+                    .when(has_face(width, child, crate::theme::text_scale()), |d| {
                         let photo = face_address(m, &who).and_then(|a| self.photos.get(a));
                         d.child(super::avatar::avatar(&who, photo, FACE, self.scale))
                     })
@@ -638,8 +645,12 @@ mod tests {
         // Sent shows Bob: not the photo of Ann next to it
         assert_eq!(face_address(&m, &shown(true)), None);
         // the normal column has room for it, the smallest one not
-        assert!(ListColumn::From.default_width() >= FACE_FROM);
-        assert!(ListColumn::From.width_range().0 < FACE_FROM);
+        let normal = ListColumn::From.default_width();
+        assert!(has_face(normal, false, 1.) && has_face(normal, true, 1.));
+        assert!(!has_face(ListColumn::From.width_range().0, false, 1.));
+        // a mail in a conversation goes in, and big text needs more: the name goes first
+        assert!(has_face(FACE_FROM, false, 1.) && !has_face(FACE_FROM, true, 1.));
+        assert!(!has_face(FACE_FROM, false, 1.5));
     }
 
     #[test]
