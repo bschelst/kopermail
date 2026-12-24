@@ -65,8 +65,19 @@ impl Shell {
             return;
         };
         self.open_from_thread(id, cx);
-        // the title above the rows is the first child; on the top row show it too
-        let child = if next == 0 { 0 } else { next + 1 };
+        // now, not when the text is there: without a connection that never comes
+        self.show_open_in_thread();
+    }
+
+    /// Scroll the conversation to the open mail, else the place of the one before stays.
+    pub(crate) fn show_open_in_thread(&self) {
+        let open = self.selected_message.as_deref();
+        let order = newest_first(&self.thread);
+        let Some(row) = order.iter().position(|&i| Some(self.thread[i].id.as_str()) == open) else {
+            return;
+        };
+        // the title above the rows is the first child, on the top row show it too
+        let child = if row == 0 { 0 } else { row + 1 };
         self.pane_ui.thread_scroll.scroll_to_item(child);
     }
 

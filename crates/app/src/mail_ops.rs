@@ -80,6 +80,7 @@ impl Shell {
             .and_then(|s| s.conversation(&conv).ok())
             .filter(|t| t.len() > 1)
             .unwrap_or_default();
+        self.show_open_in_thread();
         // when no conversation shows, the log tells if the cache had one
         tracing::debug!(
             "conversation of the opened mail: {} mails in the cache (id {})",

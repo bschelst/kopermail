@@ -8,6 +8,8 @@ use super::*;
 
 /// the face in front of a mail of the conversation, smaller than in the mail list
 const THREAD_FACE: f32 = 22.;
+/// a pane with less width shows only name and date in the conversation, no first words
+const THREAD_TEXT_FROM: f32 = 500.;
 
 impl Shell {
     /// The rows are direct children of the box that scrolls: the arrow keys ask the
@@ -33,6 +35,9 @@ impl Shell {
             .iter()
             .map(|m| m.preview.split_whitespace().collect::<Vec<_>>().join(" "))
             .collect();
+        // 0 before the first frame. Next to the assistant panel there is no room for the text
+        let w = self.reader_pane_w.get();
+        let narrow = w > 0. && w < THREAD_TEXT_FROM * self.scale;
         // the same warning banner on top of every mail says nothing, the new text does
         let cut = shared_lead(&previews);
         // newest on top, like the mail list
@@ -67,20 +72,25 @@ impl Shell {
                     .child(
                         div()
                             .w(gpui::px(160.))
-                            .flex_none()
+                            // in a narrow pane the name has all the room, a text of two dots
+                            // said nothing
+                            .when(narrow, |d| d.flex_1().min_w_0())
+                            .when(!narrow, |d| d.flex_none())
                             .truncate()
                             .when(here, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
                             .child(SharedString::from(m.from.clone())),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .text_color(p.muted)
-                            .child(SharedString::from(preview)),
-                    )
+                    .when(!narrow, |d| {
+                        d.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_sm()
+                                .text_color(p.muted)
+                                .child(SharedString::from(preview)),
+                        )
+                    })
                     .child(
                         div()
                             .flex_none()

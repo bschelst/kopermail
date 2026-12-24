@@ -65,10 +65,18 @@ fn dragged_height(d: ThreadDrag, y: f32) -> f32 {
     Pane::Thread.clamp(if h >= d.most { d.saved.max(d.most) } else { h })
 }
 
+/// What the mail above the conversation needs: its title, the header and some lines of text.
+const MAIL_ROOM: f32 = 260.;
+
 /// The most the conversation takes of the pane: the saved height, and in a low window
-/// not more then half, else no mail was left. `pane` is 0 before the first frame.
+/// not more then half, and the mail keeps room for its header and some lines. `pane` is 0
+/// before the first frame.
 pub(crate) fn thread_cap(saved: f32, pane: f32) -> f32 {
-    if pane > 0. { saved.min((pane / 2.).max(Pane::Thread.range().1)) } else { saved }
+    if pane <= 0. {
+        return saved;
+    }
+    let room = (pane / 2.).min(pane - MAIL_ROOM);
+    saved.min(room.max(Pane::Thread.range().1))
 }
 
 impl Shell {
@@ -271,7 +279,9 @@ mod tests {
     fn a_low_window_keeps_room_for_the_mail() {
         assert_eq!(thread_cap(400., 0.), 400.);
         assert_eq!(thread_cap(400., 1000.), 400.);
-        assert_eq!(thread_cap(400., 500.), 250.);
+        assert_eq!(thread_cap(400., 600.), 300.);
+        // the reading pane under the list is low, there the mail goes first
+        assert_eq!(thread_cap(140., 340.), 80.);
         assert_eq!(thread_cap(400., 50.), 60.);
     }
 
