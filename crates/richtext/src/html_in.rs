@@ -75,7 +75,8 @@ fn https_src(src: &str) -> Option<&str> {
     let u = src.trim();
     let ok = u.len() > 8
         && u.len() <= MAX_URL
-        && u[..8].eq_ignore_ascii_case("https://")
+        // `get`: byte 8 can be in the middle of a letter
+        && u.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://"))
         && !u.chars().any(|c| c.is_control() || c.is_whitespace());
     ok.then_some(u)
 }
@@ -776,6 +777,15 @@ mod tests {
         // a marker on a span stays
         let quest = runs.iter().find(|r| r.text.contains("QUEST")).unwrap();
         assert_eq!(quest.style.highlight, Some(0xff9900));
+    }
+
+    #[test]
+    fn a_picture_address_with_other_letters_is_no_crash() {
+        for src in ["1234567é.png", "https:/é/x.png", "日本語日本語"] {
+            let html = format!("<p>a<img src=\"{src}\">b</p>");
+            assert!(web_pictures(&html, 10).is_empty(), "{src}");
+            from_html(&html);
+        }
     }
 
     #[test]

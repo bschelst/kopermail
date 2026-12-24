@@ -199,7 +199,7 @@ fn link_of<'a>(doc: &'a BaseDocument, mut node: &'a Node) -> Option<String> {
             let h = href.trim();
             let ok = ["https://", "http://", "mailto:"]
                 .iter()
-                .any(|p| h.len() > p.len() && h[..p.len()].eq_ignore_ascii_case(p));
+                .any(|p| h.len() > p.len() && h.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p)));
             return ok.then(|| h.to_owned());
         }
         node = doc.get_node(node.parent?)?;
@@ -324,7 +324,7 @@ pub fn picture_urls(html: &str) -> Vec<String> {
             let u = url.trim();
             let web = ["https://", "http://"]
                 .iter()
-                .any(|p| u.len() > p.len() && u[..p.len()].eq_ignore_ascii_case(p));
+                .any(|p| u.len() > p.len() && u.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p)));
             if web && !out.iter().any(|x| x == u) {
                 out.push(u.to_owned());
                 if out.len() >= MAX_PICTURES {
@@ -458,6 +458,8 @@ mod tests {
 
     #[test]
     fn picture_urls_and_back() {
+        // byte 7 and 8 in the middle of a letter
+        assert!(picture_urls("<img src=\"1234567é.png\"><img src=\"日本語日本語\">").is_empty());
         let html = "<p><img width=1 src=\"https://a.example/x.png?a=1&amp;b=2\">\
                     <IMG SRC='http://b.example/y.gif'><img data-src=\"https://no.example\">\
                     <img src=\"cid:abc\"><img src=\"https://a.example/x.png?a=1&amp;b=2\"></p>";
@@ -499,7 +501,8 @@ mod tests {
     #[test]
     fn a_mail_is_drawn_with_its_text_and_links() {
         let html = "<html><body><p>Hello <a href=\"https://example.com\">there</a></p>\
-                    <p><a href=\"javascript:alert(1)\">bad</a></p></body></html>";
+                    <p><a href=\"javascript:alert(1)\">bad</a></p>\
+                    <p><a href=\"日本語日本語\">other</a></p></body></html>";
         let m = draw(html, 600, 1.0).expect("drawn");
         assert_eq!(m.width, 600);
         assert!(m.png.starts_with(&[0x89, b'P', b'N', b'G']));

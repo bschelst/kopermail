@@ -5,6 +5,8 @@
 //! Text with links, broken in lines by us and not by ratatui: so we know where each link
 //! lands on the screen and a click on it can open it. Used by the reader and the event.
 
+use std::rc::Rc;
+
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -34,7 +36,8 @@ pub type Row = Vec<Piece>;
 #[derive(Default)]
 pub struct Laid {
     pub lines: Vec<Line<'static>>,
-    pub links: Vec<(usize, u16, u16, String)>,
+    /// one address is shared by all the words of its link
+    pub links: Vec<(usize, u16, u16, Rc<str>)>,
 }
 
 /// the style of a link
@@ -87,6 +90,7 @@ pub fn lay_out(rows: &[Row], max: u16) -> Laid {
         // a line that came from breaking does not start with a space
         let mut wrapped = false;
         for piece in row {
+            let link: Option<Rc<str>> = piece.link.as_deref().map(Rc::from);
             for word in words(&piece.text) {
                 let blank = word.trim().is_empty();
                 let w = width(word);
@@ -109,7 +113,7 @@ pub fn lay_out(rows: &[Row], max: u16) -> Laid {
                         x = 0;
                         wrapped = true;
                     }
-                    if let Some(url) = &piece.link {
+                    if let Some(url) = &link {
                         laid.links.push((laid.lines.len(), x as u16, pw as u16, url.clone()));
                     }
                     line.push(Span::styled(part, piece.style));
@@ -176,7 +180,7 @@ pub fn draw(f: &mut Frame, area: Rect, block: Block, rows: &[Row], scroll: &mut 
         .filter(|(row, ..)| *row >= top && *row < top + usize::from(inner.height))
         .map(|(row, x, w, url)| {
             let y = inner.y + (row - top) as u16;
-            (Rect::new(inner.x + x, y, (*w).min(inner.width.saturating_sub(*x)), 1), url.clone())
+            (Rect::new(inner.x + x, y, (*w).min(inner.width.saturating_sub(*x)), 1), url.to_string())
         })
         .collect();
     f.render_widget(Paragraph::new(laid.lines).block(block).scroll((*scroll, 0)), area);
