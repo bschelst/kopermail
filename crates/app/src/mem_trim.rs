@@ -9,6 +9,7 @@
 
 #![cfg_attr(not(all(target_os = "linux", target_env = "gnu")), allow(dead_code))]
 
+use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
 /// how often: often enough to see a trend in the log, seldom enough to cost nothing
@@ -16,17 +17,54 @@ const EVERY: Duration = Duration::from_secs(5 * 60);
 /// the first one a while after the start, when the first sync is done
 const FIRST: Duration = Duration::from_secs(2 * 60);
 
+/// after a big mail: a moment later, so the work and its cleaning up are done
+const SOON: Duration = Duration::from_secs(4);
+/// html from this size leaves some 100 MB of freed heap behind
+pub const BIG_HTML: usize = 1_000_000;
+/// styled lines from this count are such a mail too
+pub const BIG_LINES: usize = 5_000;
+
+/// wakes the thread before its time
+static WAKE: OnceLock<mpsc::SyncSender<()>> = OnceLock::new();
+
+/// Something big was just let go: give it back in a few seconds in stead of at the next
+/// round. A few big mails after each other kept more then a GB that long.
+pub fn soon() {
+    if let Some(tx) = WAKE.get() {
+        // full means a trim is already asked, that one is enough
+        let _ = tx.try_send(());
+    }
+}
+
+/// Sleep till the next round, or a moment after `soon`. False when nobody can ask anymore.
+fn wait(rx: &mpsc::Receiver<()>, round: Duration, soon: Duration) -> bool {
+    match rx.recv_timeout(round) {
+        Ok(()) => {
+            std::thread::sleep(soon);
+            // asked again meanwhile, this same trim does those too
+            while rx.try_recv().is_ok() {}
+            true
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => true,
+        Err(mpsc::RecvTimeoutError::Disconnected) => false,
+    }
+}
+
 /// Start the trim in a thread of its own, it sleeps most of the time.
 pub fn start() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
+        let (tx, rx) = mpsc::sync_channel(1);
+        if WAKE.set(tx).is_err() {
+            return;
+        }
         let spawned = std::thread::Builder::new()
             .name("mem-trim".into())
-            .spawn(|| {
-                std::thread::sleep(FIRST);
-                loop {
+            .spawn(move || {
+                let mut round = FIRST;
+                while wait(&rx, round, SOON) {
                     trim_once();
-                    std::thread::sleep(EVERY);
+                    round = EVERY;
                 }
             });
         if let Err(e) = spawned {
@@ -78,6 +116,26 @@ mod tests {
         assert_eq!(parse_resident("1030000 151000 20000 3000 0 600000 0\n"), Some(151_000));
         assert_eq!(parse_resident(""), None);
         assert_eq!(parse_resident("12 x 3"), None);
+    }
+
+    #[test]
+    fn asked_twice_is_one_trim() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        tx.try_send(()).unwrap();
+        assert!(tx.try_send(()).is_err(), "one is waiting already");
+        let long = Duration::from_secs(60);
+        let t = std::time::Instant::now();
+        assert!(wait(&rx, long, Duration::ZERO));
+        assert!(t.elapsed() < long, "it does not wait for the round");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn without_asking_the_round_comes() {
+        let (tx, rx) = mpsc::sync_channel::<()>(1);
+        assert!(wait(&rx, Duration::from_millis(1), Duration::ZERO));
+        drop(tx);
+        assert!(!wait(&rx, Duration::from_secs(60), Duration::ZERO));
     }
 
     #[cfg(all(target_os = "linux", target_env = "gnu"))]

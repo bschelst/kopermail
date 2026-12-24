@@ -41,9 +41,12 @@ impl Shell {
         // the styled lines (find, plain view) of a big mail took a second on the ui
         // thread, those come in the background now
         let html = self.body.as_ref().and_then(|b| b.html.clone());
-        self.rich = Vec::new();
+        if std::mem::take(&mut self.rich).len() > crate::mem_trim::BIG_LINES {
+            crate::mem_trim::soon();
+        }
         match html {
             Some(h) if h.len() > RICH_IN_BACKGROUND => {
+                let big = h.len() > crate::mem_trim::BIG_HTML;
                 let mid = id.to_owned();
                 let job = cx.background_executor().spawn(async move {
                     let t = std::time::Instant::now();
@@ -53,6 +56,10 @@ impl Shell {
                 });
                 cx.spawn(async move |this, cx| {
                     let rich = job.await;
+                    // the parsed page behind it is gone now, that was the most of it
+                    if big {
+                        crate::mem_trim::soon();
+                    }
                     let _ = this.update(cx, |s, cx| {
                         if s.body.as_ref().is_some_and(|b| b.id == mid) {
                             s.rich = rich;
