@@ -97,6 +97,8 @@ impl Shell {
     pub(crate) fn step_page(&mut self, delta: isize, cx: &mut Context<Self>) {
         if matches!(self.view, crate::state::View::People) {
             self.people_step(delta, cx);
+        } else if self.key_pane == crate::views::key_pane::KeyPane::Ai {
+            self.ai_line_scroll(delta, cx);
         } else if self.thread_has_keys() {
             self.thread_step(delta, cx);
         } else {

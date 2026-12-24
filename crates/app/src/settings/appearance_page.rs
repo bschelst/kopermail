@@ -187,6 +187,15 @@ impl Shell {
                 cx,
             ))
             .child(self.toggle(
+                "focus-edge",
+                "Border around the active pane",
+                Some("A thin line in the theme colour around the mail list, the open mail or the AI panel, whichever one the keyboard works in"),
+                a.focus_edge,
+                |s| s.appearance.focus_edge = !s.appearance.focus_edge,
+                p,
+                cx,
+            ))
+            .child(self.toggle(
                 "ribbon-big",
                 "Big ribbon",
                 Some("Large buttons with their group names under them. When off, the ribbon is one slim row of buttons. The arrow at the right end of the ribbon also switches it."),

@@ -104,6 +104,8 @@ pub struct AiState {
     /// a page with the floating card was drawn this frame, the card itself goes in a
     /// layer over the whole window so it can be dragged everywhere
     pub float_here: std::cell::Cell<bool>,
+    /// the panel itself (not its small strip) was drawn this frame
+    pub panel_here: std::cell::Cell<bool>,
     /// the size of the page with the panel, a narrow one gets the panel under it
     pub area: crate::ui::SizeCell,
     pub busy: bool,

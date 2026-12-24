@@ -202,6 +202,8 @@ impl Shell {
             note_turn: 0,
             mailto_waits: None,
             keys_on_list: false,
+            key_pane: Default::default(),
+            ai_focus: cx.focus_handle(),
             keys_on_thread: false,
             outbox: Vec::new(),
             sending_rows: Default::default(),

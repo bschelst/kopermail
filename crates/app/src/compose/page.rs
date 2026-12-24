@@ -220,7 +220,7 @@ impl ComposeView {
                             .children(self.mention_layer(&p, window, cx))
                             .children(self.dictate_layer(&p, cx)),
                     )
-                    .children(self.ai_panel(&p, cx)),
+                    .children(self.ai_panel(&p, window, cx)),
             )
             .children(self.spell_lang_chip(cx))
             .children(self.card_layer(&p, cx))

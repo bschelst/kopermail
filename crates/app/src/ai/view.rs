@@ -401,6 +401,7 @@ impl Shell {
         if self.ai_small() || self.ai_squeezed() {
             return Some(self.ai_strip(bottom, p, cx));
         }
+        self.ai.panel_here.set(true);
         let (_, float_bottom) =
             self.float_clamped(self.ai.float_at.unwrap_or((FLOAT_MARGIN, FLOAT_MARGIN)));
         let (float_w, float_max_h) = self.float_card_size(float_bottom);
@@ -429,6 +430,20 @@ impl Shell {
         Some(
             v_flex()
                 .id("ai-panel")
+                // a click in the panel takes the keys from list and mail, a field in it
+                // that took the click keeps them
+                .track_focus(&self.ai_focus)
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _: &gpui::MouseDownEvent, window, cx| {
+                        if !this.ai_focus.contains_focused(window, cx) {
+                            window.focus(&this.ai_focus, cx);
+                        }
+                        // the mail around it would take the keys back with the same click
+                        cx.stop_propagation();
+                    }),
+                )
+                .relative()
                 .when(floating, |d| {
                     d.w(px(float_w))
                         .max_h(px(float_max_h))
@@ -471,7 +486,11 @@ impl Shell {
                             )
                             .on_mouse_down(
                                 gpui::MouseButton::Left,
-                                cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                                cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
+                                    // the click stops here, so the panel gets the keys here too
+                                    if !this.ai_focus.contains_focused(window, cx) {
+                                        window.focus(&this.ai_focus, cx);
+                                    }
                                     // double click: back to its place at the bottom right
                                     if ev.click_count >= 2 {
                                         this.ai.float_at = None;
@@ -744,6 +763,17 @@ impl Shell {
                 )
                 .vertical_scrollbar(&self.ai.scroll),
                 )
+                // the same edge as list and mail get when they have the keys
+                .when(self.edge_on(crate::views::key_pane::KeyPane::Ai), |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .border_1()
+                            .border_color(p.accent)
+                            .when(floating, |d| d.rounded_lg()),
+                    )
+                })
                 .into_any_element(),
         )
     }

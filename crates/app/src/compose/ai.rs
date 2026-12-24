@@ -8,7 +8,7 @@
 
 use gpui::{
     Context, InteractiveElement as _, IntoElement as _, ParentElement, SharedString,
-    StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _,
+    StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -590,7 +590,12 @@ impl ComposeView {
         cx.notify();
     }
 
-    pub(super) fn ai_panel(&self, p: &Palette, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    pub(super) fn ai_panel(
+        &self,
+        p: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
         if !self.ai.open || !self.ai_on(cx) {
             return None;
         }
@@ -785,6 +790,18 @@ impl ComposeView {
                         .child("Check the text before you send it."),
                 );
         }
+        // the focus in the panel (also a field in it): the same edge as the text gets
+        // when you type there, so you see where the keys go
+        let edge = self
+            .shell
+            .upgrade()
+            .is_some_and(|s| s.read(cx).settings.appearance.focus_edge);
+        let focused = edge
+            && self
+                .ai
+                .focus
+                .as_ref()
+                .is_some_and(|f| f.contains_focused(window, cx));
         // a long answer goes under the edge, the bar shows there is more
         Some(
             div()
@@ -793,8 +810,13 @@ impl ComposeView {
                 .flex_none()
                 .h_full()
                 .bg(p.surface)
-                .border_l_1()
-                .border_color(p.border)
+                .map(|d| {
+                    if focused {
+                        d.border_1().border_b_2().border_color(p.accent)
+                    } else {
+                        d.border_l_1().border_color(p.border)
+                    }
+                })
                 .child(panel)
                 .vertical_scrollbar(&self.ai.scroll)
                 .into_any_element(),

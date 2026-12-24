@@ -60,6 +60,7 @@ impl Shell {
         }
         self.sync_modal_focus(window, cx);
         self.sync_settings_focus(window, cx);
+        self.note_key_pane(window, cx);
         // statistics turned off while its page was open: back to the mail
         if !self.settings.general.statistics {
             if self.view == View::Stats {
@@ -293,18 +294,30 @@ impl Shell {
                 // text field has the focus (its Home and End would be gone)
                 let m = &ev.keystroke.modifiers;
                 let free = window.focused(cx).is_none() || this.focus.is_focused(window);
+                let plain = !(m.control || m.alt || m.shift || m.platform);
+                // the page keys in the AI panel scroll its text, a field in it keeps them
+                if plain && this.ai_text_has_keys(window, cx) {
+                    let s = this.ai.scroll.clone();
+                    if super::super::find::page_scroll(&s, ev.keystroke.key.as_str(), cx) {
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
                 if !free || m.control || m.alt || m.shift || m.platform {
                     return;
                 }
                 let key = ev.keystroke.key.as_str();
                 let done = match this.view {
                     crate::state::View::Mail if this.thread_has_keys() => this.thread_page_key(key, cx),
-                    crate::state::View::Mail if !this.keys_on_list && this.body.is_some() => {
+                    crate::state::View::Mail if !this.keys_on_list && this.mail_in_view() => {
                         this.reader_key(key, cx)
                     }
                     // the list has the focus (a click in it): a page of mails further, like
                     // outlook, and not the open mail. A click in the mail gives them back
-                    crate::state::View::Mail if this.keys_on_list => this.list_page_key(key, cx),
+                    // behind a mail being written the list is not on screen, nothing moves
+                    crate::state::View::Mail if this.compose_active.is_none() => {
+                        this.list_page_key(key, cx)
+                    }
                     crate::state::View::Calendar => {
                         let s = this.cal.scroll.clone();
                         super::super::find::page_scroll(&s, key, cx)
@@ -347,5 +360,10 @@ impl Shell {
             .children(self.dialog_layer(&p, cx))
             .children(self.viewer_layer(cx))
             .children(self.doc_viewer_layer(cx))
+            .map(|d| {
+                // all of it is built now, so it is known if the AI panel is there
+                self.free_lost_ai_focus(window, cx);
+                d
+            })
     }
 }
