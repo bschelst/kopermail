@@ -379,7 +379,9 @@ impl Shell {
         // after a long one it was out of view)
         // as high as its mails, up to the height the user dragged it to
         if !self.thread.is_empty() && self.scroll_thread_to_open() {
-            cx.notify();
+            // after this drawing, a notify in the middle of it is dropped
+            let id = cx.entity_id();
+            cx.defer(move |cx| cx.notify(id));
         }
         let thread = (!self.thread.is_empty()).then(|| {
             let scroll = &self.pane_ui.thread_scroll;
