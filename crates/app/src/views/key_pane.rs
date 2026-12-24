@@ -75,10 +75,13 @@ impl Shell {
         let ai = self.ai_focus.contains_focused(window, cx);
         let free = window.focused(cx).is_none() || self.focus.is_focused(window);
         // without a reading pane the list is the only one that can have them
-        let mail_open =
-            self.body.is_some() && self.settings.mail.reading_pane != settings::ReadingPane::Off;
-        self.key_pane = key_pane(ai, free, self.keys_on_list, mail_open);
+        self.key_pane = key_pane(ai, free, self.keys_on_list, self.mail_in_view());
         self.ai.panel_here.set(false);
+    }
+
+    /// A mail is open and there is a reading pane that shows it
+    pub(crate) fn mail_in_view(&self) -> bool {
+        self.body.is_some() && self.settings.mail.reading_pane != settings::ReadingPane::Off
     }
 
     /// After the panes are drawn: the AI panel is closed or gone but still had the

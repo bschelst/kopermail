@@ -439,6 +439,8 @@ impl Shell {
                         if !this.ai_focus.contains_focused(window, cx) {
                             window.focus(&this.ai_focus, cx);
                         }
+                        // the mail around it would take the keys back with the same click
+                        cx.stop_propagation();
                     }),
                 )
                 .relative()

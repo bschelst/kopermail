@@ -307,12 +307,12 @@ impl Shell {
                 }
                 let key = ev.keystroke.key.as_str();
                 let done = match this.view {
-                    crate::state::View::Mail if !this.keys_on_list && this.body.is_some() => {
+                    crate::state::View::Mail if !this.keys_on_list && this.mail_in_view() => {
                         this.reader_key(key, cx)
                     }
                     // the list has the focus (a click in it): a page of mails further, like
                     // outlook, and not the open mail. A click in the mail gives them back
-                    crate::state::View::Mail if this.keys_on_list => this.list_page_key(key, cx),
+                    crate::state::View::Mail => this.list_page_key(key, cx),
                     crate::state::View::Calendar => {
                         let s = this.cal.scroll.clone();
                         super::super::find::page_scroll(&s, key, cx)
