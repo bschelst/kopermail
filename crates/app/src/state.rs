@@ -245,6 +245,8 @@ pub struct Shell {
     pub(crate) mailto_waits: Option<String>,
     /// the last click was in the mail list (not in the mail): ctrl+a picks all mails
     pub(crate) keys_on_list: bool,
+    /// the last click was in the conversation under the mail: the arrows go through that
+    pub(crate) keys_on_thread: bool,
     /// mails sent while the account was offline, they go out when it is online again
     pub(crate) outbox: Vec<crate::outbox::Queued>,
     /// outbox rows (account, row) of mails on the way now: a load of the outbox may
