@@ -174,12 +174,6 @@ fn has_face(width: f32, child: bool, text_scale: f32) -> bool {
     width - indent >= FACE_FROM * text_scale
 }
 
-/// The address the picture of a row is of. In Sent the row shows who it went to, the
-/// photo of the sender (yourself) does not belong there: None, then the initials
-fn face_address<'a>(m: &'a MessageSummary, shown: &str) -> Option<&'a str> {
-    (shown == m.from.trim()).then_some(m.from_address.as_str())
-}
-
 impl Shell {
     /// The columns that show and their widths on the list as wide as it is now.
     pub(super) fn column_fit(&self) -> Vec<(ListColumn, f32)> {
@@ -302,7 +296,8 @@ impl Shell {
             ListColumn::Kind => self.kind_cell(i, m, p, cx),
             ListColumn::Attachment => icon(m.has_attachments, IconName::Paperclip, p.muted),
             ListColumn::From => {
-                let who = crate::list_view::row_name(m, self.list_shows_to());
+                let show_to = self.list_shows_to();
+                let who = crate::list_view::row_name(m, show_to);
                 let key = self.conv_key(m);
                 let key: &str = &key;
                 let count = self.thread_counts.get(key).copied();
@@ -324,7 +319,8 @@ impl Shell {
                         }
                     })
                     .when(has_face(width, child, crate::theme::text_scale()), |d| {
-                        let photo = face_address(m, &who).and_then(|a| self.photos.get(a));
+                        let photo = crate::list_view::face_address(m, show_to)
+                            .and_then(|a| self.photos.get(a));
                         d.child(super::avatar::avatar(&who, photo, FACE, self.scale))
                     })
                     .child(div().min_w_0().truncate().child(SharedString::from(who)))
@@ -633,17 +629,7 @@ mod tests {
     }
 
     #[test]
-    fn the_picture_is_of_the_name_on_the_row() {
-        let m = MessageSummary {
-            from: " Ann ".into(),
-            from_address: "ann@example.com".into(),
-            to: "Bob <bob@example.com>".into(),
-            ..Default::default()
-        };
-        let shown = |to| crate::list_view::row_name(&m, to);
-        assert_eq!(face_address(&m, &shown(false)), Some("ann@example.com"));
-        // Sent shows Bob: not the photo of Ann next to it
-        assert_eq!(face_address(&m, &shown(true)), None);
+    fn the_picture_only_shows_with_room_for_it() {
         // the normal column has room for it, the smallest one not
         let normal = ListColumn::From.default_width();
         assert!(has_face(normal, false, 1.) && has_face(normal, true, 1.));

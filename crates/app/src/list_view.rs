@@ -212,6 +212,12 @@ pub fn row_name(m: &MessageSummary, show_to: bool) -> String {
     from.to_string()
 }
 
+/// The address the picture of a row is of. In Sent the row shows who it went to, the
+/// photo of the sender (yourself) does not belong there: None, then the initials.
+pub fn face_address(m: &MessageSummary, show_to: bool) -> Option<&str> {
+    (row_name(m, show_to) == m.from.trim()).then_some(m.from_address.as_str())
+}
+
 /// The name a row is sorted on for From, the same one as the row shows.
 fn who(m: &MessageSummary, show_to: bool) -> String {
     row_name(m, show_to).to_lowercase()
@@ -320,6 +326,18 @@ mod tests {
             received,
             ..MessageSummary::default()
         }
+    }
+
+    #[test]
+    fn the_picture_is_of_the_name_on_the_row() {
+        let mail = MessageSummary {
+            from_address: "ann@example.com".into(),
+            to: "Bob <bob@example.com>".into(),
+            ..m("x", " Ann ", "", 0)
+        };
+        assert_eq!(face_address(&mail, false), Some("ann@example.com"));
+        // Sent shows Bob: not the photo of Ann next to it
+        assert_eq!(face_address(&mail, true), None);
     }
 
     #[test]
