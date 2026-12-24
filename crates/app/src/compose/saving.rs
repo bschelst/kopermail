@@ -51,7 +51,16 @@ impl ComposeView {
             },
             links: self.links.clone(),
             own_quote: self.own_quote,
-            exact_recipients: self.exact_recipients,
+            // the sender himself was taken off: then the reply-to goes too, the user picks
+            // who gets it
+            exact_recipients: self.exact_recipients || recips::sender_off(self.reply_sender.as_ref(), &self.reply_put, &self.recips),
+            // someone was taken off: the server may not fill that one in again. The rest of
+            // its list counts, only the server knows the reply-to
+            recipients_off: {
+                let mut off = recips::taken_off(&self.recipients_off, &self.recips);
+                off.extend(recips::taken_off(&self.reply_put, &self.recips));
+                off
+            },
             // the one place: every copy of this mail (outbox, local draft, quit, a
             // reopen) knows the files of the original are still coming. A server draft
             // can not hold it, there it falls off by itself

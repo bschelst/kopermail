@@ -598,6 +598,65 @@ pub fn from_html(html: &str) -> Doc {
     from_html_with(html, &HashMap::new())
 }
 
+/// the text of a link is kept up to here, a site name in it is much shorter
+const MAX_LINK_TEXT: usize = 300;
+
+/// The address and the text of every link, in the order they come. No depth limit: a link
+/// deep in the page is one that can be clicked too. A link in a link can be done with a
+/// table or svg: the outer one has all the text in it, like it is seen. Every node is
+/// looked at once however deep they go, a link is a piece of the one text.
+pub fn link_texts(html: &str) -> Vec<(String, String)> {
+    enum Step {
+        Node(Handle),
+        End(usize),
+    }
+    let Ok(dom) = parse_document(RcDom::default(), Default::default())
+        .from_utf8()
+        .read_from(&mut html.as_bytes())
+    else {
+        return Vec::new();
+    };
+    // all text of the page, spaces as one
+    let mut all = String::new();
+    let mut links: Vec<(String, std::ops::Range<usize>)> = Vec::new();
+    let mut todo = vec![Step::Node(dom.document.clone())];
+    while let Some(step) = todo.pop() {
+        let node = match step {
+            Step::End(i) => {
+                links[i].1.end = all.len();
+                continue;
+            }
+            Step::Node(n) => n,
+        };
+        match &node.data {
+            NodeData::Element { name, .. } if &*name.local == "a" => {
+                if let Some(href) = attr(&node, "href") {
+                    todo.push(Step::End(links.len()));
+                    links.push((href, all.len()..all.len()));
+                }
+            }
+            NodeData::Text { contents } => {
+                for c in contents.borrow().chars() {
+                    if !c.is_whitespace() {
+                        all.push(c);
+                    } else if !all.ends_with(' ') {
+                        all.push(' ');
+                    }
+                }
+            }
+            _ => {}
+        }
+        todo.extend(node.children.borrow().iter().rev().map(|c| Step::Node(c.clone())));
+    }
+    links
+        .into_iter()
+        .map(|(href, r)| {
+            let text = all.get(r).unwrap_or_default().trim_start();
+            (href, text.chars().take(MAX_LINK_TEXT).collect::<String>().trim_end().to_owned())
+        })
+        .collect()
+}
+
 /// The https pictures of a mail, each once and in the order they come, at most `max`.
 /// Tracking pixels (1 by 1) are left out. The addresses are as the page means them
 /// (`&amp;` is `&`), the same keys `from_html_with` looks up.
@@ -777,6 +836,27 @@ mod tests {
         // a marker on a span stays
         let quest = runs.iter().find(|r| r.text.contains("QUEST")).unwrap();
         assert_eq!(quest.style.highlight, Some(0xff9900));
+    }
+
+    #[test]
+    fn links_with_their_text() {
+        let l = link_texts("<p><a href='https://a&#46;b/?x=1&amp;y'> one <b>two</b></a><a name=x>no</a><a href=c></a>");
+        assert_eq!(l, [("https://a.b/?x=1&y".into(), "one two".into()), ("c".to_string(), String::new())]);
+    }
+
+    #[test]
+    fn links_in_links_are_read_once_and_whole() {
+        let html = format!("<svg>{}x{}</svg><a href=z>last</a>", "<a href=q>t".repeat(3000), "</a>".repeat(3000));
+        let l = link_texts(&html);
+        assert_eq!(l.len(), 3001);
+        assert!(l.iter().all(|(_, t)| t.len() <= MAX_LINK_TEXT));
+        assert_eq!(l[3000], ("z".to_owned(), "last".to_owned()));
+        // a link inside does not hide the text of the one around it
+        for inner in ["", "#", "https://evil.example"] {
+            let html = format!("<a href=https://evil.example><table><tr><td>bank.<a href='{inner}'>example</a></td></tr></table></a>");
+            let l = link_texts(&html);
+            assert!(l.contains(&("https://evil.example".into(), "bank.example".into())), "{l:?}");
+        }
     }
 
     #[test]

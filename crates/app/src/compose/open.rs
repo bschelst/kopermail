@@ -260,6 +260,7 @@ impl Shell {
             },
             account: from,
             web_pictures,
+            no_trackers: self.settings.privacy.block_trackers,
             emoticons: mail_settings.emoticons,
             emoji_recent: mail_settings.emoji_recent.clone(),
             local_row: self.local.opening.take(),

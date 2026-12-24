@@ -54,7 +54,9 @@ impl Shell {
         }
     }
 
-    /// The S/MIME start of a new mail of `from`: on per the settings, only with a cert.
+    /// The S/MIME start of a new mail of `from`: on per the settings. Signing only with a
+    /// cert, encrypt stays on without one: Send says then what is missing, else it went
+    /// out readable without a word.
     pub(crate) fn smime_compose_init(&self, from: &str) -> (Option<mail::SmimeMode>, Arc<SmimeBook>) {
         let book = self.smime_book(from);
         let s = &self.settings.smime;
@@ -62,8 +64,12 @@ impl Shell {
             sign: s.signs(from),
             encrypt: s.encrypts(from),
         };
-        (mode.some().filter(|_| book.has_cert), Arc::new(book))
+        (start_mode(mode, book.has_cert), Arc::new(book))
     }
+}
+
+fn start_mode(want: mail::SmimeMode, has_cert: bool) -> Option<mail::SmimeMode> {
+    want.some().filter(|m| has_cert || m.encrypt)
 }
 
 /// The bare addresses of an address line, lower case.
@@ -316,6 +322,16 @@ impl ComposeView {
 mod tests {
     use super::*;
     use smimemail::RecipientState as R;
+
+    #[test]
+    fn encrypt_stays_on_without_a_certificate() {
+        let m = |sign, encrypt| mail::SmimeMode { sign, encrypt };
+        assert_eq!(start_mode(m(true, true), false), Some(m(true, true)));
+        assert_eq!(start_mode(m(false, true), false), Some(m(false, true)));
+        assert_eq!(start_mode(m(true, false), false), None);
+        assert_eq!(start_mode(m(true, false), true), Some(m(true, false)));
+        assert_eq!(start_mode(m(false, false), true), None);
+    }
 
     fn book() -> SmimeBook {
         SmimeBook {

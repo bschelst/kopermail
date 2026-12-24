@@ -89,15 +89,6 @@ pub(crate) fn is_locked(shell: &WeakEntity<Shell>, cx: &App) -> bool {
     shell.upgrade().is_some_and(|s| s.read(cx).lock.locked)
 }
 
-/// The name of a window has the subject in it, also in the taskbar. While locked it is
-/// only the name of the app. `hidden` remembers what is set, so it goes once.
-pub(crate) fn lock_title(window: &mut Window, hidden: &mut bool, locked: bool, title: &str) {
-    if *hidden != locked {
-        *hidden = locked;
-        window.set_window_title(if locked { settings::APP_NAME } else { title });
-    }
-}
-
 /// What another window shows while the app is locked.
 pub(crate) fn locked_window(p: &Palette) -> AnyElement {
     v_flex()

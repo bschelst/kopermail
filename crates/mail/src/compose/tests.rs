@@ -169,6 +169,27 @@ fn reply_goes_to_sender_and_reply_all_skips_me() {
 }
 
 #[test]
+fn who_was_taken_off_stays_off_and_the_reply_to_stays() {
+    let v = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    let r = DraftRef {
+        server_to: v(&["List <reply@x.com>", "Carol <Carol@x.com>"]),
+        server_cc: v(&["dan@x.com"]),
+        ..DraftRef::default()
+    };
+    let d = Draft {
+        recipients_off: v(&["carol@x.com", "dan@x.com"]),
+        ..Draft::default()
+    };
+    assert_eq!(super::recipients::final_recipients(&d, &r), (v(&["List <reply@x.com>"]), vec![]));
+    // moved to bcc: not in to or cc again
+    let hidden = Draft { bcc: v(&["Dan <DAN@x.com>"]), ..Draft::default() };
+    assert_eq!(super::recipients::final_recipients(&hidden, &r).1, Vec::<String>::new());
+    // typed again: it goes along
+    let d = Draft { cc: v(&["dan@x.com"]), ..d };
+    assert_eq!(super::recipients::final_recipients(&d, &r).1, v(&["dan@x.com"]));
+}
+
+#[test]
 fn patch_has_html_options_and_merged_recipients() {
     let r = DraftRef {
         server_to: vec!["Ann <ANN@example.com>".into(), "zed@example.com".into()],
