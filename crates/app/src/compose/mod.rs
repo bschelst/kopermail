@@ -142,6 +142,8 @@ pub struct ComposeView {
     own_quote: bool,
     /// to and cc show the reply recipients, they go out exactly like this
     exact_recipients: bool,
+    /// the keys of the people of the cached mail in to and cc, till the server answers
+    reply_put: Vec<String>,
     to: Entity<InputState>,
     cc: Entity<InputState>,
     bcc: Entity<InputState>,
@@ -336,6 +338,8 @@ pub struct ComposeInit {
     pub auto_copies: (Vec<String>, Vec<String>),
     /// the reader shows the web pictures of the original: they come along in the quote
     pub web_pictures: bool,
+    /// tracking pictures are blocked (Settings > Privacy), also in the quote
+    pub no_trackers: bool,
     /// :) to an emoji while typing (Settings > Mail)
     pub emoticons: bool,
     /// the emoji picked last, for the top of the picker

@@ -104,65 +104,16 @@ pub(crate) fn misleading(text: &str, url: &str) -> Option<(String, String)> {
     (site(&shown) != real_site).then_some((shown, real_bare))
 }
 
-/// The visible text of the first <a> in the html that goes to `url` and has text,
-/// without tags. A logo link to the same place is skipped.
-pub(crate) fn link_text(html: &str, url: &str) -> Option<String> {
-    let same = |href: &str| {
-        let h = href.trim().replace("&amp;", "&").replace("&#38;", "&");
-        h == url || h.trim_end_matches('/') == url.trim_end_matches('/')
-    };
-    let lower = html.to_ascii_lowercase();
-    let mut at = 0;
-    while let Some(rel) = lower[at..].find("<a") {
-        let start = at + rel;
-        at = start + 2;
-        let next = lower.as_bytes().get(start + 2).copied();
-        if !next.is_some_and(|b| b.is_ascii_whitespace()) {
-            continue;
-        }
-        // no end of the tag: no link after it either
-        let open_end = mail::trackers::tag_end(html, start)?;
-        at = open_end;
-        if !mail::trackers::attr(&html[start..open_end], "href").is_some_and(|h| same(&h)) {
-            continue;
-        }
-        let close = close_a(&lower, open_end)?;
-        let text = plain(&html[open_end..close]);
-        if !text.is_empty() {
-            return Some(text);
-        }
-    }
-    None
-}
-
-/// Where the </a> after `from` starts, not </abbr> or </address>.
-fn close_a(lower: &str, from: usize) -> Option<usize> {
-    let mut at = from;
-    while let Some(rel) = lower[at..].find("</a") {
-        let i = at + rel;
-        let next = lower.as_bytes().get(i + 3).copied();
-        if next.is_some_and(|b| b == b'>' || b.is_ascii_whitespace()) {
-            return Some(i);
-        }
-        at = i + 3;
-    }
-    None
-}
-
-/// Inner html as plain text: tags out, the common entities back, spaces as one.
-fn plain(inner: &str) -> String {
-    let mut out = String::new();
-    let mut in_tag = false;
-    for c in inner.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            c if !in_tag => out.push(c),
-            _ => {}
-        }
-    }
-    let out = out.replace("&nbsp;", " ").replace("&amp;", "&");
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+/// The same for a link of a html mail: any <a> to `url` with a text that says an other
+/// site. The html is read like a browser does it, so a address written in a odd way is
+/// the same address.
+fn misleading_in(html: &str, url: &str) -> Option<(String, String)> {
+    let plain = |u: &str| u.trim().trim_end_matches('/').to_owned();
+    let (want, bare) = (url::Url::parse(url.trim()).ok(), plain(url));
+    richtext::link_texts(html)
+        .into_iter()
+        .filter(|(href, _)| plain(href) == bare || (want.is_some() && url::Url::parse(href.trim()).ok() == want))
+        .find_map(|(_, text)| misleading(&text, url))
 }
 
 /// Look-alike letters made the same: rn is m, 0 is o, 1 and i are l, vv is w.
@@ -276,8 +227,14 @@ impl Shell {
 
     /// A link from the reader: first the check on a text that says an other site.
     pub(crate) fn open_mail_link(&mut self, url: &str, cx: &mut Context<Self>) {
+        self.open_shown_link("", url, cx);
+    }
+
+    /// The same when the text that was clicked is known.
+    pub(crate) fn open_shown_link(&mut self, text: &str, url: &str, cx: &mut Context<Self>) {
         let html = self.body.as_ref().and_then(|b| b.html.clone());
-        if let Some((shown, real)) = self.link_mismatch(url, html.as_deref()) {
+        let clicked = misleading(text, url).filter(|_| self.settings.privacy.warn_links);
+        if let Some((shown, real)) = clicked.or_else(|| self.link_mismatch(url, html.as_deref())) {
             let url = url.to_owned();
             self.ask(
                 format!("This link does not go to {shown}"),
@@ -301,7 +258,7 @@ impl Shell {
         if !self.settings.privacy.warn_links {
             return None;
         }
-        misleading(&link_text(html?, url)?, url)
+        misleading_in(html?, url)
     }
 
     /// The look-alike and external bars above a mail, in that order.
@@ -387,12 +344,22 @@ mod tests {
 
     #[test]
     fn the_text_of_a_link_from_the_html() {
+        let says = |html: &str, url: &str| misleading_in(html, url).map(|(shown, _)| shown);
         let html = r#"<p><A class="b" HREF="https://x.ru/a?b=1&amp;c=2"><b>www.bank.be</b>&nbsp;</a><abbr>no</abbr></p>"#;
-        assert_eq!(link_text(html, "https://x.ru/a?b=1&c=2").as_deref(), Some("www.bank.be"));
-        assert_eq!(link_text(html, "https://other.com"), None);
+        assert_eq!(says(html, "https://x.ru/a?b=1&c=2").as_deref(), Some("bank.be"));
+        assert_eq!(says(html, "https://other.com"), None);
         // the logo link first, then the text one, a > in a title
         let html = r#"<a href="https://x.ru/"><img src="l.png"></a> <a title="a>b" href="https://x.ru">bank.be</a >"#;
-        assert_eq!(link_text(html, "https://x.ru").as_deref(), Some("bank.be"));
+        assert_eq!(says(html, "https://x.ru").as_deref(), Some("bank.be"));
+        // letters as numbers, with and without the ; and in capitals
+        for href in ["https://x&#46;ru/a", "https://x&#x2e;ru/a", "https://&#120.ru/a", "HTTPS://X.RU/a", " https://x.ru/a "] {
+            let html = format!("<a href=\"{href}\">bank&#46;be</a>");
+            assert_eq!(says(&html, "https://x.ru/a").as_deref(), Some("bank.be"), "{href}");
+        }
+        // a honest link first does not hide the other one
+        let html = r#"<a href="https://x.ru/a">click here</a><a href="https://x.ru/a">bank.be</a>"#;
+        assert_eq!(says(html, "https://x.ru/a").as_deref(), Some("bank.be"));
+        assert_eq!(says(r#"<a href="https://x.ru/a">x.ru</a>"#, "https://x.ru/a"), None);
     }
 
     #[test]

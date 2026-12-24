@@ -51,7 +51,9 @@ impl ComposeView {
             },
             links: self.links.clone(),
             own_quote: self.own_quote,
-            exact_recipients: self.exact_recipients,
+            // someone was taken off: the server may not fill that one in again
+            exact_recipients: self.exact_recipients
+                || !recips::taken_off(&self.reply_put, &self.recips).is_empty(),
             // the one place: every copy of this mail (outbox, local draft, quit, a
             // reopen) knows the files of the original are still coming. A server draft
             // can not hold it, there it falls off by itself

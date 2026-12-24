@@ -597,6 +597,41 @@ pub fn from_html(html: &str) -> Doc {
     from_html_with(html, &HashMap::new())
 }
 
+/// The address and the text of every link, in the order they come. No depth limit: a link
+/// deep in the page is one that can be clicked too.
+pub fn link_texts(html: &str) -> Vec<(String, String)> {
+    let Ok(dom) = parse_document(RcDom::default(), Default::default())
+        .from_utf8()
+        .read_from(&mut html.as_bytes())
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut todo = vec![dom.document.clone()];
+    while let Some(node) = todo.pop() {
+        if matches!(&node.data, NodeData::Element { name, .. } if &*name.local == "a")
+            && let Some(href) = attr(&node, "href")
+        {
+            out.push((href, text_under(&node)));
+        }
+        todo.extend(node.children.borrow().iter().rev().cloned());
+    }
+    out
+}
+
+/// The text in a node, spaces as one.
+fn text_under(node: &Handle) -> String {
+    let mut text = String::new();
+    let mut todo = vec![node.clone()];
+    while let Some(n) = todo.pop() {
+        if let NodeData::Text { contents } = &n.data {
+            text.push_str(&contents.borrow());
+        }
+        todo.extend(n.children.borrow().iter().rev().cloned());
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The https pictures of a mail, each once and in the order they come, at most `max`.
 /// Tracking pixels (1 by 1) are left out. The addresses are as the page means them
 /// (`&amp;` is `&`), the same keys `from_html_with` looks up.
@@ -776,6 +811,12 @@ mod tests {
         // a marker on a span stays
         let quest = runs.iter().find(|r| r.text.contains("QUEST")).unwrap();
         assert_eq!(quest.style.highlight, Some(0xff9900));
+    }
+
+    #[test]
+    fn links_with_their_text() {
+        let l = link_texts("<p><a href='https://a&#46;b/?x=1&amp;y'> one <b>two</b></a><a name=x>no</a><a href=c></a>");
+        assert_eq!(l, [("https://a.b/?x=1&y".into(), "one two".into()), ("c".to_string(), String::new())]);
     }
 
     #[test]

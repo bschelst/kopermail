@@ -66,6 +66,9 @@ pub struct MailWindow {
     renderer: SharedRenderer,
     browser: Option<std::path::PathBuf>,
     load_remote: bool,
+    /// the subject, what the taskbar shows. Not while the app is locked
+    title: SharedString,
+    title_hidden: bool,
     /// tracker protection: no spy pixels in this window either
     no_trackers: bool,
     /// drawn with dark colours, as the main window did when this one opened
@@ -177,6 +180,15 @@ impl MailWindow {
                 }
             })
             .detach();
+        }
+    }
+
+    /// The subject is not in the taskbar while the app is locked.
+    fn sync_title(&mut self, window: &mut Window, cx: &gpui::App) {
+        let locked = crate::lock::is_locked(&self.shell, cx);
+        if locked != self.title_hidden {
+            self.title_hidden = locked;
+            window.set_window_title(if locked { settings::APP_NAME } else { self.title.as_ref() });
         }
     }
 
@@ -450,7 +462,8 @@ impl crate::views::drag_scroll::DragView for MailWindow {
 
 impl Render for MailWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if crate::lock::is_locked(&self.shell, cx) {
+        self.sync_title(window, cx);
+        if self.title_hidden {
             return crate::lock::locked_window(&crate::theme::palette(cx));
         }
         // timed from the key or click to the frame that shows it
