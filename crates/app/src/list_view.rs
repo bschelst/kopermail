@@ -198,18 +198,24 @@ pub(crate) fn subject_without_prefixes(s: &str) -> &str {
     }
 }
 
+/// Who a row shows in stead of the sender, None when it shows the sender.
+fn shown_recipient(m: &MessageSummary, show_to: bool) -> Option<String> {
+    // "<>" gives no name, then the sender is still better
+    (show_to || m.from.trim().is_empty())
+        .then(|| names_of(&m.to))
+        .filter(|to| !to.is_empty())
+}
+
 /// The name on a row: in Sent and Drafts that is To. A draft has often no sender
 /// yet, then also To, before such a row had a empty circle and no name at all.
 pub fn row_name(m: &MessageSummary, show_to: bool) -> String {
-    let from = m.from.trim();
-    if show_to || from.is_empty() {
-        let to = names_of(&m.to);
-        // "<>" gives no name, then the sender is still better
-        if !to.is_empty() {
-            return to;
-        }
-    }
-    from.to_string()
+    shown_recipient(m, show_to).unwrap_or_else(|| m.from.trim().to_string())
+}
+
+/// The address the picture of a row is of. In Sent the row shows who it went to, the
+/// photo of the sender (yourself) does not belong there: None, then the initials.
+pub fn face_address(m: &MessageSummary, show_to: bool) -> Option<&str> {
+    shown_recipient(m, show_to).is_none().then_some(m.from_address.as_str())
 }
 
 /// The name a row is sorted on for From, the same one as the row shows.
@@ -320,6 +326,24 @@ mod tests {
             received,
             ..MessageSummary::default()
         }
+    }
+
+    #[test]
+    fn the_picture_is_of_the_name_on_the_row() {
+        let mail = MessageSummary {
+            from_address: "ann@example.com".into(),
+            to: "Bob <bob@example.com>".into(),
+            ..m("x", " Ann ", "", 0)
+        };
+        assert_eq!(face_address(&mail, false), Some("ann@example.com"));
+        // Sent shows Bob: not the photo of Ann next to it
+        assert_eq!(face_address(&mail, true), None);
+        // an other person with the same name is still not Ann
+        let same = MessageSummary { to: "Ann <other@example.com>".into(), ..mail.clone() };
+        assert_eq!(face_address(&same, true), None);
+        // nobody in To: the row shows Ann, so her photo too
+        let nobody = MessageSummary { to: "<>".into(), ..mail };
+        assert_eq!(face_address(&nobody, true), Some("ann@example.com"));
     }
 
     #[test]

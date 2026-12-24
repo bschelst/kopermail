@@ -205,10 +205,22 @@ impl Photos {
         self.queue.push_back(key);
     }
 
+    /// The one asked last goes first: after a long scroll that is a row on screen.
     fn pop(&mut self) -> Option<String> {
-        let key = self.queue.pop_front()?;
+        let key = self.queue.pop_back()?;
         self.queued.remove(&key);
         Some(key)
+    }
+
+    /// Already waiting: to the end of the queue, so it is the next one to go.
+    fn raise(&mut self, key: &str) {
+        if self.queued.contains(key)
+            && self.queue.back().is_some_and(|k| k != key)
+            && let Some(at) = self.queue.iter().position(|k| k == key)
+            && let Some(k) = self.queue.remove(at)
+        {
+            self.queue.push_back(k);
+        }
     }
 
     /// Room for one more: "no photo" and failures go first, the photos last.
@@ -280,16 +292,17 @@ pub fn avatar(name: &str, photo: Option<Arc<Pic>>, size: f32, scale: f32) -> Any
 
 impl Shell {
     /// Ask the photo of these senders, the ones not known yet. Call it from render, it
-    /// only queues and starts a few requests.
+    /// only queues and starts a few requests. The first address goes first.
     pub fn want_photos<'a>(
         &mut self,
-        addresses: impl IntoIterator<Item = &'a str>,
+        addresses: impl IntoIterator<Item = &'a str, IntoIter: DoubleEndedIterator>,
         cx: &mut Context<Self>,
     ) {
         if self.demo || self.handle.is_none() || self.photos.off {
             return;
         }
-        for a in addresses {
+        // the queue gives the last one first
+        for a in addresses.into_iter().rev() {
             let key = a.trim().to_ascii_lowercase();
             if key.len() > MAX_ADDRESS
                 || mail::bare_address(&key).is_none()
@@ -300,6 +313,12 @@ impl Shell {
             self.photos.push(key);
         }
         self.next_photos(cx);
+    }
+
+    /// The photo of a row on screen: before the ones that only scrolled past.
+    pub(super) fn want_row_photo(&mut self, address: &str, cx: &mut Context<Self>) {
+        self.photos.raise(&address.trim().to_ascii_lowercase());
+        self.want_photos([address], cx);
     }
 
     fn next_photos(&mut self, cx: &mut Context<Self>) {
@@ -651,6 +670,19 @@ mod tests {
         assert!(!p.wants(&format!("p{}@x.com", MAX_QUEUE + 4)));
         let first = p.pop().unwrap();
         assert!(!p.queued.contains(&first));
+    }
+
+    #[test]
+    fn a_row_on_screen_goes_before_the_ones_scrolled_past() {
+        let mut p = Photos::default();
+        for a in ["a@x.com", "b@x.com", "c@x.com"] {
+            p.push(a.into());
+        }
+        p.raise("a@x.com");
+        p.raise("nobody@x.com");
+        let order: Vec<String> = std::iter::from_fn(|| p.pop()).collect();
+        assert_eq!(order, ["a@x.com", "c@x.com", "b@x.com"]);
+        assert!(p.queued.is_empty());
     }
 
     #[test]
