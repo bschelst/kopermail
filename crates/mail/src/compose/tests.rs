@@ -558,6 +558,17 @@ fn a_file_only_on_the_server_is_known_by_name() {
     let pic = UploadedAttachment { id: "p".into(), name: "image001.png".into(), size: 70, hash: Some(7) };
     let r = DraftRef { uploaded: vec![pic], ..DraftRef::default() };
     assert!(only_on_server(&draft(), &r).is_empty());
+    // the copy of a mail does not take the entry of a own file with that name
+    let (copy, own) = (file("Budget.eml", 20), file("Budget", 200));
+    let sized = |id: &str, size: u64, hash| UploadedAttachment { id: id.into(), name: "Budget".into(), size, hash };
+    let d = Draft { item_copies: vec![copy.content_key()], attachments: vec![copy, own], ..draft() };
+    let r = DraftRef { uploaded: vec![sized("a", 200, None), sized("b", 9000, None)], ..DraftRef::default() };
+    assert!(only_on_server(&d, &r).is_empty());
+    // a picture has its own entry, the file with the same name and size is still missed
+    let pic = file("Budget", 200);
+    let mine = sized("p", 200, Some(pic.content_key()));
+    let r = DraftRef { uploaded: vec![sized("a", 200, None), mine], ..DraftRef::default() };
+    assert_eq!(only_on_server(&Draft { attachments: vec![pic], ..draft() }, &r), ["Budget"]);
     // a cloud link is no file, also when the user took the link off
     let link = UploadedAttachment { id: "l".into(), name: "Doc.docx".into(), size: 0, hash: None };
     let r = DraftRef { uploaded: vec![link], ..DraftRef::default() };

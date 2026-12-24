@@ -37,8 +37,8 @@ fn to_remove(
         .copied()
         .filter(|u| !staying.iter().any(|l| stands_for_local(u, l)))
         .collect();
-    // the staying files that stand for one of the entries: each goes up again for one
-    let cover = staying.iter().filter(|l| hits.iter().any(|u| stands_for_local(u, l))).count();
+    // how many entries have a staying file of there own: each goes up again for one
+    let cover = own_files(&hits, staying);
     let pick = match alone.len() {
         0 if hits.len() <= cover + 1 => hits,
         1 => alone,
@@ -59,6 +59,41 @@ fn to_remove(
 /// in the list it would hide that one, the mail then goes out with a file you do not see
 fn hides_a_copy(uploaded: &[mail::UploadedAttachment], gone: &Local, stays: &Local) -> bool {
     uploaded.iter().any(|u| stands_for_local(u, gone) && stands_for_local(u, stays))
+}
+
+/// How many of `entries` can get a local file each, no file used for two. Counting the
+/// files is not enough: two of them can stand for the same one entry
+fn own_files(entries: &[&mail::UploadedAttachment], files: &[Local]) -> usize {
+    // gives file `f` a entry, a file that has it already moves to a other one if it can
+    fn place(
+        f: usize,
+        entries: &[&mail::UploadedAttachment],
+        files: &[Local],
+        seen: &mut [bool],
+        owner: &mut [Option<usize>],
+    ) -> bool {
+        for (e, u) in entries.iter().enumerate() {
+            if seen[e] || !stands_for_local(u, &files[f]) {
+                continue;
+            }
+            seen[e] = true;
+            if owner[e].is_none_or(|o| place(o, entries, files, seen, owner)) {
+                owner[e] = Some(f);
+                return true;
+            }
+        }
+        false
+    }
+    let mut owner = vec![None; entries.len()];
+    (0..files.len())
+        .filter(|&f| place(f, entries, files, &mut vec![false; entries.len()], &mut owner))
+        .count()
+}
+
+/// On the remove list, it goes at the next save. The owa route has no ids (empty), there
+/// the file stays on the draft, so it stays in the list too
+fn is_going(r: &mail::DraftRef, u: &mail::UploadedAttachment) -> bool {
+    !u.id.is_empty() && r.remove.contains(&u.id)
 }
 
 impl ComposeView {
@@ -114,7 +149,7 @@ impl ComposeView {
         let local = self.local_files();
         self.dref
             .iter()
-            .flat_map(|r| r.uploaded.iter())
+            .flat_map(|r| r.uploaded.iter().filter(|u| !is_going(r, u)))
             .filter(move |u| !local.iter().any(|l| stands_for_local(u, l)))
     }
 
@@ -138,11 +173,14 @@ impl ComposeView {
         let Some(r) = self.dref.as_mut() else {
             return;
         };
-        let picked = to_remove(&r.uploaded, &gone, &staying);
+        // what is on the remove list already does not count again
+        let there: Vec<mail::UploadedAttachment> =
+            r.uploaded.iter().filter(|u| !is_going(r, u)).cloned().collect();
+        let picked = to_remove(&there, &gone, &staying);
         if picked.is_empty() {
             // the server has these already, so they are sent the same. Now the list shows
             // every copy that goes out
-            let hides: Vec<bool> = staying.iter().map(|l| hides_a_copy(&r.uploaded, &gone, l)).collect();
+            let hides: Vec<bool> = staying.iter().map(|l| hides_a_copy(&there, &gone, l)).collect();
             let mut hides = hides.into_iter();
             self.attachments.retain(|_| !hides.next().unwrap_or(false));
             return;
@@ -282,7 +320,7 @@ impl ComposeView {
 
 #[cfg(test)]
 mod tests {
-    use super::{hides_a_copy, to_remove};
+    use super::{hides_a_copy, is_going, to_remove};
     use mail::UploadedAttachment;
 
     fn up(id: &str, name: &str, size: u64, hash: Option<u64>) -> UploadedAttachment {
@@ -330,6 +368,36 @@ mod tests {
         assert!(hides_a_copy(&got, &gone, &staying[0]));
         assert!(!hides_a_copy(&got, &gone, &local("plan.pdf", 9, 3, false)));
         assert!(!hides_a_copy(&[], &gone, &staying[0]));
+    }
+
+    #[test]
+    fn two_files_for_the_same_entry_do_not_cover_a_other_one() {
+        let got = [
+            up("a", "Budget", 200, None),
+            up("b", "Budget", 9000, None),
+            up("c", "Budget", 7000, None),
+            up("d", "Budget", 5000, None),
+        ];
+        // three files stay, but the two own ones both only stand for a
+        let staying = [
+            local("Budget.eml", 300, 2, true),
+            local("Budget", 200, 3, false),
+            local("Budget", 200, 4, false),
+        ];
+        let gone = local("Budget.eml", 400, 1, true);
+        assert!(to_remove(&got, &gone, &staying).is_empty());
+        // three entries: every one has its own file, also when the copy came first
+        assert_eq!(ids(to_remove(&got[..3], &gone, &staying)), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_file_on_the_remove_list_is_not_shown_again() {
+        let a = up("a", "plan.pdf", 9, Some(1));
+        let r = mail::DraftRef { remove: vec!["a".into(), String::new()], ..Default::default() };
+        assert!(is_going(&r, &a));
+        assert!(!is_going(&r, &up("b", "plan.pdf", 9, Some(1))));
+        // no id on the owa route: the file stays on the draft, so it is shown
+        assert!(!is_going(&r, &up("", "plan.pdf", 9, Some(1))));
     }
 
     #[test]

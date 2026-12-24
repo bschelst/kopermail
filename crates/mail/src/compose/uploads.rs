@@ -25,19 +25,31 @@ pub(crate) fn clean_file_name(name: &str) -> String {
 /// the text has no chip and stays in `uploaded`). A entry of size 0 is a cloud link
 pub fn only_on_server(draft: &Draft, r: &DraftRef) -> Vec<String> {
     let items = ItemCopies::of(draft);
-    let mut left: Vec<&UploadedAttachment> = r
-        .uploaded
+    let mut left: Vec<&UploadedAttachment> =
+        r.uploaded.iter().filter(|u| !r.remove.contains(&u.id)).collect();
+    let mut local: Vec<(String, u64, u64)> = draft
+        .attachments
         .iter()
-        .filter(|u| u.hash.is_none() && u.size > 0 && !r.remove.contains(&u.id))
+        .map(|a| (clean_file_name(&a.name), a.bytes.len() as u64, a.content_key()))
         .collect();
-    for a in &draft.attachments {
-        let key = a.content_key();
-        let name = clean_file_name(&a.name);
-        let size = a.bytes.len() as u64;
-        if let Some(i) = left.iter().position(|u| u.stands_for(&name, size, key, items.has(key))) {
-            left.remove(i);
-        }
+    // the sure pairs first, else a file takes the entry of a other one: by content, then
+    // by name and size, a copy of a attached mail by its name last
+    let sure = |u: &UploadedAttachment, (_, _, key): &(String, u64, u64)| u.hash == Some(*key);
+    let same = |u: &UploadedAttachment, (name, size, key): &(String, u64, u64)| u.stands_for(name, *size, *key, false);
+    let copy = |u: &UploadedAttachment, (name, size, key): &(String, u64, u64)| {
+        u.stands_for(name, *size, *key, items.has(*key))
+    };
+    let rules: [&dyn Fn(&UploadedAttachment, &(String, u64, u64)) -> bool; 3] = [&sure, &same, &copy];
+    for fits in rules {
+        local.retain(|l| match left.iter().position(|u| fits(u, l)) {
+            Some(i) => {
+                left.remove(i);
+                false
+            }
+            None => true,
+        });
     }
+    left.retain(|u| u.hash.is_none() && u.size > 0);
     left.into_iter().map(|u| u.name.clone()).collect()
 }
 
