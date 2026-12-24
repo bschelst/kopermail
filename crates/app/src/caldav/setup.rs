@@ -439,6 +439,7 @@ impl Shell {
                 continue;
             }
             let Some(st) = from.get(src) else { continue };
+            let before = added;
             let here = self.dav.colls.entry(dst.clone()).or_default();
             for (href, item) in &st.items {
                 // the item under the url of here: same name, the other collection
@@ -452,9 +453,12 @@ impl Shell {
                     added += 1;
                 }
             }
-            changed.push(dst.clone());
+            // saved once each, and only when something came in
+            if added > before && !changed.contains(dst) {
+                changed.push(dst.clone());
+            }
         }
-        if added > 0
+        if !changed.is_empty()
             && let Some(store) = self.dav_store()
             && let Ok(mut s) = store.lock()
         {

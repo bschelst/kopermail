@@ -168,15 +168,21 @@ impl Smime {
         let ids = |v: Vec<String>| {
             let mut out: Vec<String> = Vec::new();
             for a in v {
+                // full: looking on makes a long list very slow
+                if out.len() >= MAX_OWN {
+                    break;
+                }
                 if ExtraAccount::valid_id(&a) && !out.contains(&a) {
                     out.push(a);
                 }
             }
-            out.truncate(MAX_OWN);
             out
         };
         let mut contacts: Vec<SmimeContact> = Vec::new();
         for c in self.contacts {
+            if contacts.len() >= MAX_SMIME_CONTACTS {
+                break;
+            }
             if let Some(a) = clean_address(&c.address)
                 && valid_cert_fingerprint(&c.fingerprint)
                 && !contacts.iter().any(|x| x.address == a)
@@ -184,7 +190,6 @@ impl Smime {
                 contacts.push(SmimeContact { address: a, ..c });
             }
         }
-        contacts.truncate(MAX_SMIME_CONTACTS);
         Smime {
             keys: self
                 .keys

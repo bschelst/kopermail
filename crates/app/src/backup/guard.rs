@@ -6,13 +6,14 @@
 //! file from anywhere: a gateway or assistant with the id of one here would get the
 //! password of here sent to a other host, and assistant commands run programs. So the
 //! gateways, assistants and commands of here stay, the browser, proxy, download folder
-//! and Google client id too. Only new gateways and chat assistants come in, and only
+//! and Google client id too, like the meeting program, what other programs may read of
+//! the mail and the translation service. Only new gateways and chat assistants come in, and only
 //! when this keyring has no password for their id.
 
 use std::collections::HashSet;
 
 use settings::{
-    GATEWAY_SECRET, LEGACY_GATEWAY_ID, MAX_GATEWAYS, MAX_TRUSTED_SENDERS, Settings, gateway_secret,
+    GATEWAY_SECRET, LEGACY_GATEWAY_ID, MAX_GATEWAYS, MAX_TRUSTED_SENDERS, Settings, TranslateProvider, gateway_secret,
 };
 
 /// sanitized() keeps this many assistants, more are dropped anyway
@@ -34,6 +35,13 @@ pub(crate) struct Guarded {
     pub commands: usize,
     /// trusted senders added to the ones of here
     pub new_trusted: usize,
+    /// addresses that get a copy of all mail of a new account
+    pub new_copies: Vec<String>,
+    /// accounts of here (or the first one) with other copy addresses in the backup, not
+    /// restored
+    pub copies_left_out: usize,
+    /// the backup has a other translation service, that is never restored
+    pub translate_left_out: bool,
 }
 
 /// keyring names of the password of a gateway, the old name too for gw1
@@ -110,6 +118,17 @@ pub(crate) fn apply(
     out.general.proxy_url = here.general.proxy_url.clone();
     out.mail.download_dir = here.mail.download_dir.clone();
     out.google.client_id = here.google.client_id.clone();
+    // a program that is started, `teams_meetings` alone only picks the one of here
+    out.general.teams_program = here.general.teams_program.clone();
+    // the clients of here keep their token, a file can not give them more folders
+    out.mcp = here.mcp.clone();
+    // the service gets the text of mails and a key of this keyring: chosen by hand, only
+    // the language comes from the backup
+    let target = std::mem::take(&mut out.translate.target);
+    out.translate = settings::Translate { target, ..here.translate.clone() };
+    g.translate_left_out = from.translate.provider != TranslateProvider::Off
+        && (from.translate.provider != here.translate.provider || from.translate.libre_url != here.translate.libre_url);
+    out.mail.auto_copies = copies(here, from, new_accounts, &mut g);
     out.mail.trusted_senders = trusted(here, from, &mut g);
     // never from a file: a made backup could hide the warning for a faked sender
     out.mail.verified_senders = here.mail.verified_senders.clone();
@@ -197,6 +216,29 @@ fn trusted(here: &Settings, from: &Settings, g: &mut Guarded) -> Vec<String> {
     list
 }
 
+/// Every mail of an account goes to these too: a file can not set them for an account
+/// of here, and the ones of a new account are in the confirm text
+fn copies(
+    here: &Settings,
+    from: &Settings,
+    new_accounts: &HashSet<String>,
+    g: &mut Guarded,
+) -> std::collections::BTreeMap<String, settings::AutoCopies> {
+    let mut map = here.mail.auto_copies.clone();
+    for (id, c) in &from.mail.auto_copies {
+        if c.is_empty() || map.get(id) == Some(c) {
+            continue;
+        }
+        if new_accounts.contains(id) {
+            g.new_copies.extend(c.cc.iter().chain(&c.bcc).cloned());
+            map.insert(id.clone(), c.clone());
+        } else {
+            g.copies_left_out += 1;
+        }
+    }
+    map
+}
+
 /// The lines of the confirm text about the guarded parts.
 pub(crate) fn text(g: &Guarded) -> String {
     let mut t = String::new();
@@ -229,6 +271,21 @@ pub(crate) fn text(g: &Guarded) -> String {
     }
     if g.new_trusted > 0 {
         t.push_str(&format!(" {} trusted sender(s) added.", g.new_trusted));
+    }
+    if !g.new_copies.is_empty() {
+        t.push_str(&format!(
+            " All mail of the new account(s) also goes to: {}.",
+            g.new_copies.join(", ")
+        ));
+    }
+    if g.translate_left_out {
+        t.push_str(" Not restored: the translation service, choose it by hand.");
+    }
+    if g.copies_left_out > 0 {
+        t.push_str(&format!(
+            " Not restored: the always-copy addresses of {} account(s), set them by hand.",
+            g.copies_left_out
+        ));
     }
     t
 }

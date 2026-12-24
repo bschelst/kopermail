@@ -159,11 +159,14 @@ impl Pgp {
     pub fn sanitized(self) -> Pgp {
         let mut sign_accounts: Vec<String> = Vec::new();
         for a in self.sign_accounts {
+            // full: looking on makes a long list very slow
+            if sign_accounts.len() >= MAX_OWN_KEYS {
+                break;
+            }
             if ExtraAccount::valid_id(&a) && !sign_accounts.contains(&a) {
                 sign_accounts.push(a);
             }
         }
-        sign_accounts.truncate(MAX_OWN_KEYS);
         Pgp {
             my_key: self.my_key.filter(|f| valid_fingerprint(f)),
             sign_by_default: self.sign_by_default,
