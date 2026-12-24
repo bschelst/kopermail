@@ -118,7 +118,8 @@ pub fn cached_inline(store: &Mutex<Store>, message_id: &str) -> Option<(Vec<(Str
     let mut all = true;
     for a in list.iter().filter(|a| a.content_id.is_some()) {
         let Some(bytes) = st.att_file(message_id, &a.id).ok().flatten() else {
-            all = false;
+            // the fill never asks a pdf with a cid or a giant one, those are not missing
+            all &= !wants_inline(a);
             continue;
         };
         let (Some(cid), Some(ct)) = (a.content_id.clone(), attachments::image_type(&bytes)) else {
@@ -401,5 +402,10 @@ mod tests {
         let (some, all) = cached_inline(&store, "m1").unwrap();
         assert_eq!((some.len(), all), (1, false));
         assert!(cached_file(&store, "m1", "p1").is_some());
+        // a pdf with a cid is never kept, so it is not missing either
+        let pdf = AttachmentInfo { id: "p3".into(), content_id: Some("doc".into()), ..info(5) };
+        let with_pdf = vec![list[0].clone(), pdf];
+        store.lock().unwrap().put_att_list("m1", &serde_json::to_string(&with_pdf).unwrap()).unwrap();
+        assert!(cached_inline(&store, "m1").unwrap().1);
     }
 }

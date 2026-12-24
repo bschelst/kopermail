@@ -42,13 +42,13 @@ pub(crate) async fn page_of(
     let mut whole = true;
     let has_cid = html.is_some_and(|h| h.to_ascii_lowercase().contains("cid:"));
     // an offline folder has the pictures in the cache, also without a session
-    let kept = store
+    let (kept, kept_all) = store
         .filter(|_| has_cid)
         .and_then(|s| mail::offline::cached_inline(s, &body.id))
-        // some are missing there: the server has them all, when there is a session
-        .filter(|(_, all)| *all || handle.is_none());
-    if let Some((kept, all)) = kept {
-        (inline, whole) = (kept, all);
+        .unwrap_or_default();
+    // some are missing there: the server has them all, when there is a session
+    if kept_all {
+        inline = kept;
     } else if let (true, Some(api)) = (has_cid, handle) {
         // pictures in the text (cid:) come from the attachments of the mail
         let list = match mail::attachments::list(api, &body.id).await {
@@ -65,11 +65,19 @@ pub(crate) async fn page_of(
         if !list.is_empty() && all {
             mail::attachments::remember_pictures(&body.id, &list, &files);
         }
-        inline = mail::attachments::data_urls(&files);
+        inline = with_kept(mail::attachments::data_urls(&files), kept);
     } else if has_cid {
-        whole = false;
+        (inline, whole) = (kept, false);
     }
     Page { html: mail::format::for_render(html, &body.text, &inline), whole }
+}
+
+/// The pictures the server gave, and the kept ones it did not give (no line, a timeout):
+/// what is there stays in view.
+fn with_kept(got: Vec<(String, String)>, kept: Vec<(String, String)>) -> Vec<(String, String)> {
+    let more: Vec<_> =
+        kept.into_iter().filter(|(cid, _)| !got.iter().any(|(g, _)| g == cid)).collect();
+    got.into_iter().chain(more).collect()
 }
 
 /// The same way out for an other request of a mail (the one click unsubscribe):
@@ -221,7 +229,16 @@ async fn fetch_picture(client: &reqwest::Client, url: &str) -> Option<(String, V
 
 #[cfg(test)]
 mod tests {
-    use super::page_of;
+    use super::{page_of, with_kept};
+
+    #[test]
+    fn a_kept_picture_stays_when_the_server_gives_it_not() {
+        let p = |cid: &str, url: &str| (cid.to_owned(), url.to_owned());
+        let kept = vec![p("a", "old"), p("b", "kept")];
+        assert_eq!(with_kept(vec![], kept.clone()), kept);
+        // the server wins when both have it
+        assert_eq!(with_kept(vec![p("a", "new")], kept), [p("a", "new"), p("b", "kept")]);
+    }
 
     fn whole(html: &str) -> bool {
         let body = outlook_core::MessageBody { html: Some(html.into()), ..Default::default() };
