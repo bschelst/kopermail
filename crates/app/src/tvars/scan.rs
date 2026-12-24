@@ -79,7 +79,7 @@ pub(super) fn quoted(s: &str) -> Option<(String, usize)> {
 /// text stays as it is).
 pub(super) fn parse(s: &str) -> Option<Var> {
     let inner = s.strip_prefix(OPEN)?;
-    if inner.len() < 3 || !inner[..3].eq_ignore_ascii_case("KM_") {
+    if !inner.get(..3).is_some_and(|s| s.eq_ignore_ascii_case("KM_")) {
         return None;
     }
     let after_km = &inner[3..];
@@ -148,6 +148,9 @@ mod tests {
         assert_eq!(v.args, vec!["a"]);
         assert!(parse("{{Date}}").is_none());
         assert!(parse("{{KM_}}").is_none());
+        // byte 3 in the middle of a letter
+        assert!(parse("{{abé}}").is_none());
+        assert!(parse("{{日本}}").is_none());
         assert!(parse("{{KM_Date").is_none());
         assert!(parse("{{KM_Date=\"x}}").is_none());
     }

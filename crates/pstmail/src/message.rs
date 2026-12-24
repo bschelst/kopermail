@@ -91,9 +91,10 @@ fn decode_html(bytes: &[u8], codepage: Option<i32>) -> String {
 }
 
 fn person_of(cols: &Cols<'_>, row: &Row) -> Person {
-    let smtp = cols.text(row, SMTP_ADDRESS);
-    let addr = if smtp.contains('@') { smtp } else { cols.text(row, EMAIL_ADDRESS) };
-    Person { name: cols.text(row, DISPLAY_NAME), addr: if addr.contains('@') { addr } else { String::new() } }
+    let text = |id| short(cols.text(row, id), MAX_FIELD);
+    let smtp = text(SMTP_ADDRESS);
+    let addr = if smtp.contains('@') { smtp } else { text(EMAIL_ADDRESS) };
+    Person { name: text(DISPLAY_NAME), addr: if addr.contains('@') { addr } else { String::new() } }
 }
 
 fn bodies(p: &pst::Properties) -> (String, Option<String>) {
@@ -342,7 +343,8 @@ pub fn open_mail(path: &Path, slot: usize, nid: u32) -> Result<OpenedMail> {
         }
     }
     // one pass over the html for all pictures, not one per picture
-    let html = parts.html.as_deref().map(|h| if pictures.is_empty() { h.to_owned() } else { replace_cids(h, &pictures) });
+    let of = |id: &str| pictures.get(id).map(String::as_str);
+    let html = parts.html.as_deref().map(|h| mail::format::replace_cids(h, of, mail::format::MAX_WITH_PICTURES));
     let list = |l: &[Person]| l.iter().map(Person::shown).filter(|s| !s.is_empty()).collect();
     // a contact has no text of its own: its card, with the notes under it
     let card = crate::contact::is_contact(m.properties())
@@ -385,28 +387,6 @@ fn eml_name(name: &str) -> String {
     if name.to_ascii_lowercase().ends_with(".eml") { name.to_owned() } else { format!("{name}.eml") }
 }
 
-/// Every `cid:<id>` in the html (any case) whose id is in `data` (lower case keys)
-/// becomes its data url. One pass, other cids stay as they are.
-fn replace_cids(html: &str, data: &HashMap<String, String>) -> String {
-    let lower = html.to_ascii_lowercase();
-    let mut out = String::with_capacity(html.len());
-    let mut at = 0;
-    while let Some(i) = lower.get(at..).and_then(|l| l.find("cid:")) {
-        let start = at + i + 4;
-        let len = lower[start..].find(|c: char| "\"'()<> \t\r\n".contains(c)).unwrap_or(lower.len() - start);
-        match data.get(&lower[start..start + len]) {
-            Some(url) => {
-                out.push_str(&html[at..at + i]);
-                out.push_str(url);
-            }
-            None => out.push_str(&html[at..start + len]),
-        }
-        at = start + len;
-    }
-    out.push_str(&html[at..]);
-    out
-}
-
 /// The bytes of one attachment (`a<node>`) and its file name. An attached mail comes as
 /// its mime, named .eml.
 pub fn attachment_bytes(path: &Path, nid: u32, att: &str) -> Result<(String, Vec<u8>)> {
@@ -428,15 +408,6 @@ pub fn attachment_bytes(path: &Path, nid: u32, att: &str) -> Result<(String, Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cid_is_replaced_case_blind() {
-        let data = HashMap::from([("pic1@x".to_owned(), "data:x".to_owned()), ("pic2".to_owned(), "data:y".to_owned())]);
-        let h = r#"<img src="CID:Pic1@x"><img src='cid:pic2'><img src="cid:other"><img src=cid:pic1@xyz> cid:"#;
-        let out = replace_cids(h, &data);
-        assert_eq!(out, r#"<img src="data:x"><img src='data:y'><img src="cid:other"><img src=cid:pic1@xyz> cid:"#);
-        assert_eq!(replace_cids("Ünïcode cid:PIC2)", &data), "Ünïcode data:y)");
-    }
 
     #[test]
     fn bodies_of_attached_mails_count_in_the_walk() {
