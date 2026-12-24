@@ -197,7 +197,7 @@ pub fn host_of(url: &str) -> Option<&str> {
 }
 
 /// %XX back to bytes, as utf-8 (a broken one is replaced)
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;

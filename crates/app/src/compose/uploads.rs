@@ -180,7 +180,7 @@ impl ComposeView {
             .filter(|u| u.busy())
             .map(|u| u.size)
             .sum();
-        local + coming + self.existing_attachments().map(|u| u.size).sum::<u64>()
+        local + coming + self.existing_attachments().iter().map(|u| u.size).sum::<u64>()
     }
 
     pub(super) fn uploads_busy(&self) -> usize {

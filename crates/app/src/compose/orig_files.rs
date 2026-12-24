@@ -195,6 +195,7 @@ pub(crate) async fn add_originals(
         anyhow::bail!("{ORIGINALS_NOT_IN}, {} file(s) missing: {why}", stop.len());
     }
     add_keys(&mut draft.item_copies, f.item_keys);
+    add_keys(draft.file_copies.get_or_insert_default(), keys_of(&f.got));
     merge_originals(&mut draft, f.got, o.files_too);
     merge_links(&mut draft.links, f.links);
     // what the user said yes to: the notice after the send names them once more
@@ -206,7 +207,10 @@ pub(crate) async fn add_originals(
 fn merge_originals(draft: &mut mail::Draft, got: Vec<Attachment>, files_too: bool) {
     let body = draft.body.clone();
     for a in got {
-        let a = placed(a, |cid| body.contains(&format!("cid:{cid}")));
+        if was_taken_off(&draft.taken_off, &a) {
+            continue;
+        }
+        let a = placed(a, |cid| mail::text_has_cid(&body, cid));
         if a.inline_id.is_none() && !files_too {
             tracing::info!("outbox: {} is not in the text of the reply, it stays out", a.name);
             continue;
@@ -215,6 +219,16 @@ fn merge_originals(draft: &mut mail::Draft, got: Vec<Attachment>, files_too: boo
             draft.attachments.push(a);
         }
     }
+}
+
+fn keys_of(files: &[Attachment]) -> Vec<u64> {
+    files.iter().map(Attachment::content_key).collect()
+}
+
+/// the user removed this one before, a second fetch does not bring it back
+fn was_taken_off(taken: &[mail::LocalFile], a: &Attachment) -> bool {
+    let key = a.content_key();
+    taken.iter().any(|t| t.key == key)
 }
 
 /// the keys of the item copies, each once: a second fetch adds no doubles
@@ -288,7 +302,8 @@ impl ComposeView {
         let shown = self.editor.read(cx).picture_ids();
         let body = self.originals_body.clone();
         move |cid: &str| match &body {
-            Some(b) => b.contains(&format!("cid:{cid}")),
+            // the editor finds a picture only when the text writes the id the same
+            Some(b) => mail::img_cid(b, cid).as_deref() == Some(cid),
             None => shown.iter().any(|s| s == cid),
         }
     }
@@ -296,7 +311,12 @@ impl ComposeView {
     fn take_original_files(&mut self, f: Fetched, files_too: bool, cx: &mut Context<Self>) {
         let in_text = self.cid_in_text(cx);
         add_keys(&mut self.item_copies, f.item_keys);
+        add_keys(self.file_copies.get_or_insert_default(), keys_of(&f.got));
         for a in f.got {
+            if was_taken_off(&self.taken_off, &a) {
+                tracing::info!("compose: {} was taken off before, it stays out", a.name);
+                continue;
+            }
             let a = placed(a, &in_text);
             if a.inline_id.is_none() && !files_too {
                 // a reply takes no files, a picture the text does not show neither
@@ -386,6 +406,29 @@ mod outbox_tests {
         let b = Attachment { bytes: b"bbbb".to_vec(), ..a.clone() };
         merge_originals(&mut d, vec![a.clone(), b, a], true);
         assert_eq!(d.attachments.len(), 2);
+    }
+
+    #[test]
+    fn a_file_taken_off_before_does_not_come_back() {
+        let gone = file("report.pdf", None);
+        let taken = mail::LocalFile {
+            name: gone.name.clone(),
+            size: 5,
+            key: gone.content_key(),
+            kind: mail::CopyKind::File,
+        };
+        let mut d = mail::Draft { taken_off: vec![taken], ..Default::default() };
+        merge_originals(&mut d, vec![gone, file("other.pdf", None)], true);
+        let names: Vec<_> = d.attachments.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["other.pdf"]);
+    }
+
+    #[test]
+    fn a_picture_is_not_in_the_text_for_the_longer_id_of_a_other_one() {
+        let mut d = mail::Draft { body: r#"<img src="cid:logo10">"#.into(), ..Default::default() };
+        merge_originals(&mut d, vec![file("a.png", Some("logo1")), file("b.png", Some("logo10"))], true);
+        let got: Vec<_> = d.attachments.iter().map(|a| a.inline_id.as_deref()).collect();
+        assert_eq!(got, [None, Some("logo10")]);
     }
 
     #[test]

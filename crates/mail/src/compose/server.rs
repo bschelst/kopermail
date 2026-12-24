@@ -23,7 +23,7 @@ pub async fn create(api: &impl MailApi, kind: &ComposeKind) -> Result<DraftRef> 
     // createforward put the files of the original on the draft itself: they are known
     // as uploaded, so compose shows them and nothing goes up a second time
     let uploaded = if matches!(kind, ComposeKind::Forward(_)) {
-        server_copies(api, &id).await
+        server_copies(api, &id, &html_of(&answer)).await
     } else {
         Vec::new()
     };
@@ -132,13 +132,13 @@ pub(super) fn left_over(
 }
 
 /// The files the server copied from the original onto a new forward draft. Not the
-/// pictures of the quote, those are no chip. A failed list is no failed forward, the
+/// pictures the quote shows, those are no chip. A failed list is no failed forward, the
 /// server has them anyway
-async fn server_copies(api: &impl MailApi, draft_id: &str) -> Vec<UploadedAttachment> {
+async fn server_copies(api: &impl MailApi, draft_id: &str, quote: &str) -> Vec<UploadedAttachment> {
     match crate::attachments::list(api, draft_id).await {
         Ok(list) => {
             tracing::info!("compose: the forward draft got {} file(s) of the original from the server", list.len());
-            copies_of(list)
+            copies_of(list, quote)
         }
         Err(e) => {
             tracing::warn!("compose: the files on the forward draft are not listed: {e:#}");
@@ -147,16 +147,23 @@ async fn server_copies(api: &impl MailApi, draft_id: &str) -> Vec<UploadedAttach
     }
 }
 
-pub(super) fn copies_of(list: Vec<crate::attachments::AttachmentInfo>) -> Vec<UploadedAttachment> {
-    list.into_iter()
-        .filter(|a| !a.inline)
-        .map(|a| UploadedAttachment {
-            id: a.id,
-            name: a.name,
-            size: a.size,
-            hash: None,
-        })
-        .collect()
+/// `quote` is the html of the draft. Is it not known every inline one counts as picture
+pub(super) fn copies_of(list: Vec<crate::attachments::AttachmentInfo>, quote: &str) -> Vec<UploadedAttachment> {
+    let picture = |a: &crate::attachments::AttachmentInfo| {
+        a.inline && (quote.is_empty() || a.content_id.as_deref().is_some_and(|c| text_has_cid(quote, c)))
+    };
+    list.into_iter().filter(|a| !picture(a)).map(as_uploaded).collect()
+}
+
+/// A file the server put on the draft itself, no content key
+pub(super) fn as_uploaded(a: crate::attachments::AttachmentInfo) -> UploadedAttachment {
+    UploadedAttachment {
+        id: a.id,
+        name: a.name,
+        size: a.size,
+        hash: None,
+        link: Some(a.link.is_some()),
+    }
 }
 
 /// Write the draft to the server: fields, removed and new attachments.
@@ -175,6 +182,8 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
         piece: None,
     };
     api.request(patch).await?;
+    // no id, no delete: such a file is shown as a file on the draft
+    r.put_back(str::is_empty);
     // one by one off the list, a failure keeps the rest for the next save
     while let Some(id) = r.remove.first().cloned() {
         // already gone is removed too. Before this one 404 stopped every save and send
@@ -208,12 +217,15 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
     }
     // on content, not name and size: two different files of the same size both go
     for a in not_uploaded(&draft.attachments, &r.uploaded, ItemCopies::of(draft)) {
-        let up = upload(api, &r.id, a, draft.html).await?;
+        let mut up = upload(api, &r.id, a, draft.html).await?;
+        if up.id.is_empty() {
+            up.id = id_on_draft(api, r, &up).await.unwrap_or_default();
+        }
         r.uploaded.push(up);
     }
     let mut not_taken = Vec::new();
     for l in &draft.links {
-        let done = r.uploaded.iter().any(|u| u.name == l.name && u.size == 0);
+        let done = r.uploaded.iter().any(|u| u.name == l.name && u.is_link());
         if done {
             continue;
         }
@@ -242,6 +254,22 @@ pub async fn update(api: &impl MailApi, r: &mut DraftRef, draft: &Draft) -> Resu
         api.request(patch).await?;
     }
     Ok(())
+}
+
+/// A file sent in pieces comes back without id, without it the user could not take it off
+/// again. The one we do not know with that name is it. None when that is not sure
+async fn id_on_draft(api: &impl MailApi, r: &DraftRef, up: &UploadedAttachment) -> Option<String> {
+    let list = crate::attachments::list(api, &r.id)
+        .await
+        .inspect_err(|e| tracing::warn!("compose: the id of a big file is not known: {e:#}"))
+        .ok()?;
+    let mut new = list
+        .into_iter()
+        // not a picture of the quote with the same name
+        .filter(|a| !a.inline && clean_file_name(&a.name) == up.name)
+        .filter(|a| !r.uploaded.iter().any(|u| u.id == a.id));
+    let one = new.next()?;
+    new.next().is_none().then_some(one.id)
 }
 
 /// Create when needed, then write. Returns the draft so the next save updates it.
@@ -303,7 +331,18 @@ pub async fn save(
 /// Make the server draft, a reply to a original that is gone goes as new mail.
 async fn make_draft(api: &impl MailApi, make: &ComposeKind, draft: &Draft) -> Result<DraftRef> {
     match create(api, make).await {
-        Ok(r) => Ok(r),
+        Ok(mut r) => {
+            if matches!(make, ComposeKind::Forward(_))
+                && let Err(e) = super::taken::take_off(api, &mut r, draft).await
+            {
+                // this draft has a file the user removed, it may not stay around
+                if let Err(gone) = discard(api, &r.id).await {
+                    tracing::warn!("compose: the new forward draft could not be removed: {gone:#}");
+                }
+                return Err(e);
+            }
+            Ok(r)
+        }
         Err(e) if original_gone(make, &e) => as_new_mail(api, make, draft, e).await,
         Err(e) => Err(e),
     }
@@ -598,22 +637,17 @@ pub(super) fn owa_draft(d: &Draft) -> std::borrow::Cow<'_, Draft> {
 
 /// The pictures go in the draft as inline files. They stay listed as uploaded, with
 /// their own byte size: a save matches on name and size, so they are not sent twice.
-/// A image with a content id that is no picture of the text (not inline and the text
-/// does not name it) stays a file on the server, else it has no chip and gets lost
+/// A image the text does not show stays a file on the server, also one marked inline:
+/// as picture it has no chip and would go out without the user seeing it
 pub(super) fn with_pictures(
     mut draft: Draft,
     list: Vec<crate::attachments::AttachmentInfo>,
     pictures: Vec<crate::attachments::InlineFile>,
 ) -> (Draft, Vec<UploadedAttachment>) {
-    let shown = |cid: &str| {
-        draft.body.contains(cid) || draft.body.contains(&crate::sync::encode_segment(cid))
-    };
-    let pictures: Vec<crate::attachments::InlineFile> = pictures
+    // with the spelling of the text, the editor looks it up like that
+    let pictures: Vec<(String, crate::attachments::InlineFile)> = pictures
         .into_iter()
-        .filter(|p| {
-            let cid = Some(p.cid.as_str());
-            shown(&p.cid) || list.iter().any(|a| a.inline && a.content_id.as_deref() == cid)
-        })
+        .filter_map(|p| Some((img_cid(&draft.body, &p.cid)?, p)))
         .collect();
     // with the content key: a picture deleted in the text later is then known as ours
     let key = |p: &crate::attachments::InlineFile| {
@@ -630,22 +664,24 @@ pub(super) fn with_pictures(
         .map(|a| {
             let pic = pictures
                 .iter()
+                .map(|(_, p)| p)
                 .find(|p| a.content_id.as_deref() == Some(p.cid.as_str()));
             UploadedAttachment {
                 size: pic.map_or(a.size, |p| p.bytes.len() as u64),
                 id: a.id,
                 name: a.name,
                 hash: pic.map(key),
+                link: Some(a.link.is_some()),
             }
         })
         .collect();
     draft.attachments = pictures
         .into_iter()
-        .map(|p| Attachment {
+        .map(|(cid, p)| Attachment {
             name: p.name,
             content_type: p.content_type,
             bytes: p.bytes,
-            inline_id: Some(p.cid),
+            inline_id: Some(cid),
         })
         .collect();
     (draft, uploaded)
