@@ -144,7 +144,8 @@ impl Shell {
         }
         // after this frame is drawn, only then it is known what is still on screen
         cx.defer_in(window, |this, window, cx| {
-            let gone = window.focused(cx).is_some() && !this.focus.contains_focused(window, cx);
+            // a button that is gone took its focus along, then there is none at all
+            let gone = !this.focus.contains_focused(window, cx);
             if gone && this.top_modal().is_none() {
                 window.focus(&this.focus, cx);
             }
