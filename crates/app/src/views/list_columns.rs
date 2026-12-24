@@ -28,6 +28,10 @@ pub(super) const SCROLL_GAP: f32 = 16.;
 pub(super) const ROW_RIGHT: f32 = DELETE_W + SCROLL_GAP;
 /// the height of the first line of a row, the hover buttons are as high
 const LINE_H: f32 = 20.;
+/// the sender picture before the name, it fits in one line so no row gets higher
+const FACE: f32 = 18.;
+/// a From column smaller then this has no picture, the name needs the room
+const FACE_FROM: f32 = 110.;
 /// the list width before the first paint measured it
 const GUESS_RIGHT: f32 = 430.;
 const GUESS_WIDE: f32 = 900.;
@@ -163,6 +167,12 @@ fn kind_icon(m: &MessageSummary) -> Option<IconName> {
     }
 }
 
+/// The address the picture of a row is of. In Sent the row shows who it went to, the
+/// photo of the sender (yourself) does not belong there: None, then the initials
+fn face_address<'a>(m: &'a MessageSummary, shown: &str) -> Option<&'a str> {
+    (shown == m.from.trim()).then_some(m.from_address.as_str())
+}
+
 impl Shell {
     /// The columns that show and their widths on the list as wide as it is now.
     pub(super) fn column_fit(&self) -> Vec<(ListColumn, f32)> {
@@ -202,7 +212,7 @@ impl Shell {
         let mut line = h_flex().h(crate::theme::spx(LINE_H)).items_center().overflow_hidden();
         for (col, w) in fit {
             line = line.child(
-                self.column_cell(i, m, *col, selected, p, cx)
+                self.column_cell(i, m, (*col, *w), selected, p, cx)
                     .w(px(*w))
                     .flex_none(),
             );
@@ -251,7 +261,7 @@ impl Shell {
         &self,
         i: usize,
         m: &MessageSummary,
-        col: ListColumn,
+        (col, width): (ListColumn, f32),
         selected: bool,
         p: &Palette,
         cx: &mut Context<Self>,
@@ -305,6 +315,10 @@ impl Shell {
                         } else {
                             d
                         }
+                    })
+                    .when(width >= FACE_FROM, |d| {
+                        let photo = face_address(m, &who).and_then(|a| self.photos.get(a));
+                        d.child(super::avatar::avatar(&who, photo, FACE, self.scale))
                     })
                     .child(div().min_w_0().truncate().child(SharedString::from(who)))
             }
@@ -609,6 +623,23 @@ mod tests {
         let out = fit(&all(), 10.);
         assert_eq!(width_of(&out, ListColumn::From), 60.);
         assert_eq!(width_of(&out, ListColumn::Subject), 80.);
+    }
+
+    #[test]
+    fn the_picture_is_of_the_name_on_the_row() {
+        let m = MessageSummary {
+            from: " Ann ".into(),
+            from_address: "ann@example.com".into(),
+            to: "Bob <bob@example.com>".into(),
+            ..Default::default()
+        };
+        let shown = |to| crate::list_view::row_name(&m, to);
+        assert_eq!(face_address(&m, &shown(false)), Some("ann@example.com"));
+        // Sent shows Bob: not the photo of Ann next to it
+        assert_eq!(face_address(&m, &shown(true)), None);
+        // the normal column has room for it, the smallest one not
+        assert!(ListColumn::From.default_width() >= FACE_FROM);
+        assert!(ListColumn::From.width_range().0 < FACE_FROM);
     }
 
     #[test]
