@@ -6,8 +6,7 @@
 //! the typing keys of the editor that can not be changed.
 
 use gpui::{
-    Context, Div, InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, div, px,
+    Context, Div, InteractiveElement as _, ParentElement as _, Styled as _, div, px,
 };
 use gpui_kit::component::scroll::ScrollableElement as _;
 
@@ -65,7 +64,7 @@ impl Shell {
                     .items_center()
                     .child(div().flex_1().text_lg().text_color(p.text).child("Keyboard shortcuts"))
                     .child(
-                        ui::button("help-change-keys", "Change shortcuts", p, false).on_click(
+                        ui::button("help-change-keys", "Change shortcuts", false).on_click(
                             cx.listener(|s, _, window, cx| {
                                 s.open_section(Section::Shortcuts, window, cx);
                                 cx.notify();

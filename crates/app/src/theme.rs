@@ -411,6 +411,9 @@ pub fn apply(appearance: &Appearance, system: WindowAppearance, cx: &mut App) {
             // menus and dropdowns a step lighter than the page, like outlook. They had
             // the page black and only a border you could hardly see
             t.popover = hsla(0.0, 0.0, 0.14, 1.0);
+        } else {
+            // the grey of the theme was to light on a selected row (3.7 to 1, 4.5 is needed)
+            t.muted_foreground = hsla(0.0, 0.0, 0.388, 1.0);
         }
         if high_contrast {
             // black and white, the accent is the scheme colour at full strength and light

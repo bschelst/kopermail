@@ -229,7 +229,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap_3()
-            .child(crate::ui::section_title("S/MIME", p))
+            .child(crate::ui::section_title("S/MIME", p).pt_2())
             .child(div().text_sm().text_color(p.muted).child(
                 "Sign and encrypt mail with an S/MIME certificate, the way Outlook, Apple Mail and \
                  Thunderbird do it. Your certificate comes as a .p12 or .pfx file from your company \

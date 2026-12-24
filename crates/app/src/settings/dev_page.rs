@@ -5,7 +5,9 @@
 //! Settings > Developer: how much is logged, the log file and the sent log. Mail
 //! addresses and tokens are masked in the file, the sent log has no mail text.
 
-use gpui::{Context, Div, ParentElement, Styled, div, prelude::FluentBuilder as _};
+use gpui::{
+    Context, Div, ParentElement, StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _,
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 
@@ -29,11 +31,7 @@ impl Shell {
             ]
             .map(|(lvl, label)| {
                 let on = current == lvl;
-                Button::new(lvl)
-                    .label(label)
-                    .small()
-                    .when(on, |b| b.outline())
-                    .when(!on, |b| b.ghost())
+                ui::segment(lvl, label, p, on)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.update_settings(|s| s.developer.log_level = lvl.into(), cx)
                     }))
@@ -121,7 +119,7 @@ impl Shell {
             .child(ui::row(
                 "Settings file",
                 Some(&self.paths.settings.display().to_string()),
-                self.file_buttons(p, cx),
+                self.file_buttons(cx),
                 p,
             ))
             .child(crate::ui::section_title("Last sent mail", p))

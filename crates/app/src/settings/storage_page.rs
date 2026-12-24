@@ -225,7 +225,7 @@ impl Shell {
                 "Per account",
                 "What each account keeps on this computer, the biggest first.",
                 p,
-            ))
+            ).pt_2())
             .child(self.account_sizes_list(p, cx))
             .child(block(
                 "Cache of this account",
@@ -357,7 +357,7 @@ impl Shell {
                 "Keep period",
                 "Mail older than this leaves the cache, offline folders stay whole.",
                 p,
-            ))
+            ).pt_2())
             .child(ui::row(
                 "Keep mail for",
                 Some(&format!("{MIN_SYNC_DAYS} to {MAX_SYNC_DAYS} days")),

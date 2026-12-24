@@ -335,6 +335,14 @@ impl Shell {
         }
     }
 
+    /// Is a older mail of the conversation of this row open, one without a row of its own
+    /// (from the panel under the mail)? Then no row at all was marked.
+    fn holds_open_mail(&self, i: usize, m: &MessageSummary) -> bool {
+        // first the cheap question, only a few rows go on to the one over the hole list
+        crate::list_view::in_thread_with(m, &self.thread, self.selected_message.as_deref())
+            && self.open_row() == Some(i)
+    }
+
     /// One entry of the list, built only when it is on screen.
     #[allow(clippy::too_many_arguments)]
     fn list_item(
@@ -360,7 +368,8 @@ impl Shell {
             return div().into_any_element();
         };
         let selected = self.selected_message.as_deref() == Some(m.id.as_str())
-            || self.selection.contains(&m.id);
+            || self.selection.contains(&m.id)
+            || self.holds_open_mail(i, m);
         if columns {
             return self
                 .column_row(i, m, selected, fit, p, cx)

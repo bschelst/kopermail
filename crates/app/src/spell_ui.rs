@@ -150,7 +150,7 @@ impl Shell {
                 Some(_) => self.dict_picker(&have, p, cx).into_any_element(),
                 None => div()
                     .child(
-                        crate::ui::button("dict-add", "Add a dictionary...", p, false)
+                        crate::ui::button("dict-add", "Add a dictionary...", false)
                             .on_click(cx.listener(|this, _, window, cx| this.open_dict_picker(window, cx))),
                     )
                     .into_any_element(),

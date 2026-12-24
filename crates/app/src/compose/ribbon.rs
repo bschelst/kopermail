@@ -665,8 +665,10 @@ impl ComposeView {
             .px_4()
             .py_2()
             .items_center()
-            // with big text the last buttons go to a second line, else Discard was cut
-            .when(crate::theme::text_scale() > 1.2, |r| r.flex_wrap());
+            // with big text or in a small window the last buttons go to a second line, at the
+            // right under the others, else Discard was cut
+            .flex_wrap()
+            .justify_end();
         // like outlook: Send and From on the left, the rest on the right
         let from = self.sender_picker(cx);
         // Send itself is the big button left of To, like outlook. In a tab the quick

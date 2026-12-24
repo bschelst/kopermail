@@ -12,7 +12,7 @@ use gpui::{
     Context, Div, Entity, FocusHandle, InteractiveElement as _, Keystroke, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, prelude::*, px,
 };
-use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 
@@ -196,8 +196,8 @@ impl Shell {
                 ),
             );
         }
-        let reset_all = ui::button("sc-reset-all", "Reset all", p, false)
-            .when(!any_changed, |b| b.opacity(0.5))
+        let reset_all = ui::button("sc-reset-all", "Reset all", false)
+            .disabled(!any_changed)
             .when(any_changed, |b| {
                 b.on_click(cx.listener(|s, _, _, cx| {
                     s.shortcuts_ui.clash = None;
@@ -260,10 +260,10 @@ impl Shell {
                     gpui_kit::component::h_flex()
                         .gap_2()
                         .child(
-                            ui::button("sc-take", format!("Use it for {me}"), p, true)
+                            ui::button("sc-take", format!("Use it for {me}"), true)
                                 .on_click(cx.listener(|s, _, _, cx| s.take_over(cx))),
                         )
-                        .child(ui::button("sc-keep", "Cancel", p, false).on_click(cx.listener(
+                        .child(ui::button("sc-keep", "Cancel", false).on_click(cx.listener(
                             |s, _, _, cx| {
                                 s.shortcuts_ui.clash = None;
                                 cx.notify();
@@ -354,16 +354,16 @@ impl Shell {
         }
         let id = c.id;
         let change = if capturing.is_some() {
-            ui::button(("sc-cancel", idx(id)), "Cancel", p, false)
+            ui::button(("sc-cancel", idx(id)), "Cancel", false)
                 .on_click(cx.listener(|s, _, _, cx| s.stop_capture(cx)))
         } else {
-            ui::button(("sc-change", idx(id)), "Change", p, false).on_click(cx.listener(
+            ui::button(("sc-change", idx(id)), "Change", false).on_click(cx.listener(
                 move |s, _, window, cx| s.start_capture(id, window, cx),
             ))
         };
         // no reset on a row with its defaults, the place stays so the buttons line up
         let reset = if changed {
-            ui::button(("sc-reset", idx(id)), "Reset", p, false)
+            ui::button(("sc-reset", idx(id)), "Reset", false)
                 .on_click(cx.listener(move |s, _, _, cx| {
                     let defaults = find(id)
                         .map(|c| keys::keys_of(&Default::default(), c))

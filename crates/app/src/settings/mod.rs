@@ -68,6 +68,13 @@ const PAGE_MAX_W: f32 = 960.;
 /// the height of the fade at the bottom of the settings menu
 const NAV_FADE: f32 = 32.;
 
+/// The row of the menu to scroll to for the picked row `i` of `rows`. One further, else the
+/// picked one stands half in the fade. When it is above the view the row itself: with the
+/// next one it stayed just out of sight.
+fn nav_row_to_show(i: usize, rows: usize, above: bool) -> usize {
+    if above || i + 1 >= rows { i } else { i + 1 }
+}
+
 /// The settings menu in groups, in this order.
 const GROUPS: [(&str, &[Section]); 8] = [
     (
@@ -139,19 +146,10 @@ fn clamp_settings_shift((x, y): (f32, f32), (win_w, win_h): (f32, f32)) -> (f32,
 
 impl Shell {
     pub fn render_settings(&self, section: Section, p: &Palette, cx: &mut Context<Self>) -> Div {
-        // the menu is the scroll itself, so the page you are on can be scrolled in view
-        let mut nav = div()
-            .id("settings-nav")
-            .flex()
-            .flex_col()
-            .w_full()
-            .h_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.settings_nav_scroll)
-            .py_6()
-            .border_r_1()
-            .border_color(p.border)
-            .bg(p.surface)
+        // title and search stay on their place, only the pages under it scroll
+        let head = div()
+            .flex_none()
+            .pt_6()
             .child(
                 div()
                     .px_4()
@@ -162,15 +160,25 @@ impl Shell {
                     .child("Settings"),
             )
             .children(self.settings_search.as_ref().map(|s| {
-                div().px_3().pb_3().child(
+                div().px_3().pb_1().child(
                     gpui_kit::component::input::Input::new(s)
                         .small()
                         .prefix(gpui_kit::assets::IconName::Search)
                         .cleanable(true),
                 )
             }));
-        // index of the rows in the menu: title, search, then the rows below
-        let mut ix = 1 + usize::from(self.settings_search.is_some());
+        // the list is the scroll itself, so the page you are on can be scrolled in view
+        let mut nav = div()
+            .id("settings-nav")
+            .flex()
+            .flex_col()
+            .w_full()
+            .h_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.settings_nav_scroll)
+            .pb_6();
+        // index of the rows in the menu
+        let mut ix = 0;
         let mut sel_ix = None;
         // a search: the pages it finds, without the groups
         let q = self
@@ -332,13 +340,19 @@ impl Shell {
         if self.settings_nav_seen.get() != Some(section) {
             match sel_ix {
                 Some(i) => {
-                    self.settings_nav_scroll.scroll_to_item(i);
+                    let scroll = &self.settings_nav_scroll;
+                    let above = scroll
+                        .bounds_for_item(i)
+                        .is_some_and(|b| b.top() + scroll.offset().y < scroll.bounds().top());
+                    scroll.scroll_to_item(nav_row_to_show(i, ix, above));
                     // the first frame has no places of the rows yet, gpui scrolls only
                     // once it has them, so ask one frame more in stead of waiting on the mouse
                     if self.settings_nav_scroll.bounds_for_item(i).is_some() {
                         self.settings_nav_seen.set(Some(section));
                     } else {
-                        cx.notify();
+                        // after this drawing, a notify in the middle of it is dropped
+                        let id = cx.entity_id();
+                        cx.defer(move |cx| cx.notify(id));
                     }
                 }
                 None => self.settings_nav_seen.set(Some(section)),
@@ -348,7 +362,10 @@ impl Shell {
             gpui_kit::component::scroll::Scrollbar::vertical(&self.settings_nav_scroll)
                 .viewport_from_layout(),
         );
-        // a fade at the bottom says there is more under it in a low window
+        // a fade at the bottom says there is more under it in a low window, at the end of
+        // the list it is gone
+        let scroll = &self.settings_nav_scroll;
+        let more_below = scroll.max_offset().y + scroll.offset().y > px(1.);
         let fade = div()
             .absolute()
             .left_0()
@@ -367,9 +384,21 @@ impl Shell {
             // big text in a small window: the page keeps the most room, long names wrap
             .max_w(gpui::relative(0.38))
             .h_full()
-            .child(nav)
-            .child(fade)
-            .child(bar);
+            .flex()
+            .flex_col()
+            .border_r_1()
+            .border_color(p.border)
+            .bg(p.surface)
+            .child(head)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(nav)
+                    .when(more_below, |d| d.child(fade))
+                    .child(bar),
+            );
         // min_w_0: the card is a flex row, without it the widest row of a page set the
         // width and the right side fell outside the card at 1024 px
         div().flex().flex_1().min_h_0().min_w_0().child(nav).child(
@@ -694,16 +723,16 @@ impl Shell {
     }
 
     /// For Developer: normal users have nothing to do in this file.
-    pub fn file_buttons(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+    pub fn file_buttons(&self, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
             .gap_2()
             .child(
-                ui::button("open-settings-file", "Open settings.json", p, false)
+                ui::button("open-settings-file", "Open settings.json", false)
                     .on_click(cx.listener(|this, _, _, cx| this.open_settings_file(cx))),
             )
             .child(
-                ui::button("reload-settings-file", "Reload", p, false)
+                ui::button("reload-settings-file", "Reload", false)
                     .on_click(cx.listener(|this, _, _, cx| this.reload_settings_file(cx))),
             )
     }
@@ -793,7 +822,17 @@ mod search_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::clamp_settings_shift;
+    use super::{clamp_settings_shift, nav_row_to_show};
+
+    #[test]
+    fn the_picked_menu_row_comes_in_view() {
+        // below or in view: one further, clear of the fade
+        assert_eq!(nav_row_to_show(4, 20, false), 5);
+        // above the view: that row, not the one under it
+        assert_eq!(nav_row_to_show(4, 20, true), 4);
+        // the last one has nothing under it
+        assert_eq!(nav_row_to_show(19, 20, false), 19);
+    }
 
     #[test]
     fn settings_popup_stays_reachable() {

@@ -218,6 +218,20 @@ pub fn face_address(m: &MessageSummary, show_to: bool) -> Option<&str> {
     shown_recipient(m, show_to).is_none().then_some(m.from_address.as_str())
 }
 
+/// Is `open` an other mail of the same conversation as this row? `thread` is the one of the
+/// open mail.
+pub fn in_thread_with(row: &MessageSummary, thread: &[MessageSummary], open: Option<&str>) -> bool {
+    let has = |id: &str| thread.iter().any(|t| t.id == id);
+    open.is_some_and(|id| id != row.id && has(id) && has(&row.id))
+}
+
+/// The row of the open mail, else the first row of its conversation.
+pub fn row_of_open(list: &[MessageSummary], thread: &[MessageSummary], open: &str) -> Option<usize> {
+    list.iter()
+        .position(|m| m.id == open)
+        .or_else(|| list.iter().position(|m| in_thread_with(m, thread, Some(open))))
+}
+
 /// The name a row is sorted on for From, the same one as the row shows.
 fn who(m: &MessageSummary, show_to: bool) -> String {
     row_name(m, show_to).to_lowercase()
@@ -326,6 +340,24 @@ mod tests {
             received,
             ..MessageSummary::default()
         }
+    }
+
+    #[test]
+    fn a_row_knows_when_a_mail_of_its_conversation_is_open() {
+        let (new, old, other) = (m("a", "", "", 2), m("b", "", "", 1), m("c", "", "", 3));
+        let thread = [old, new.clone()];
+        assert!(in_thread_with(&new, &thread, Some("b")));
+        // its own mail is the normal mark, and a mail of an other conversation is none
+        assert!(!in_thread_with(&new, &thread, Some("a")));
+        assert!(!in_thread_with(&other, &thread, Some("b")));
+        // a old conversation stays known after the mail was closed
+        assert!(!in_thread_with(&new, &thread, None));
+        assert!(!in_thread_with(&new, &thread, Some("c")));
+        // its own row goes first (the list shows every mail on its own), then the conversation
+        let list = [other.clone(), new.clone(), thread[0].clone()];
+        assert_eq!(row_of_open(&list, &thread, "b"), Some(2));
+        assert_eq!(row_of_open(&list[..2], &thread, "b"), Some(1));
+        assert_eq!(row_of_open(&list[..1], &thread, "b"), None);
     }
 
     #[test]
