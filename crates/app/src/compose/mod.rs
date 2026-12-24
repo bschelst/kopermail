@@ -263,6 +263,10 @@ pub struct ComposeView {
     /// content keys of the .eml and .ics files made of attached mails and events of the
     /// original, see `mail::Draft::item_copies`
     item_copies: Vec<u64>,
+    /// the same for the other files of the original, see `mail::Draft::file_copies`
+    file_copies: Option<Vec<u64>>,
+    /// files of the original the user took off, see `mail::Draft::taken_off`
+    taken_off: Vec<mail::LocalFile>,
     account: String,
     rt: Arc<Runtime>,
     demo: bool,
@@ -385,6 +389,7 @@ fn fingerprint(d: &Draft) -> u64 {
     for l in &d.links {
         (&l.name, &l.url).hash(&mut h);
     }
+    d.taken_off.len().hash(&mut h);
     h.finish()
 }
 

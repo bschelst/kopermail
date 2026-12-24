@@ -143,6 +143,10 @@ impl ComposeView {
         if draft.is_old_row() {
             draft.item_copies.extend(old_item_keys(&draft.attachments));
         }
+        // the same for the other files: what it has now can be the server copy, a file
+        // added later is a own one, also with the same name and size
+        let now: Vec<u64> = draft.attachments.iter().map(mail::Attachment::content_key).collect();
+        draft.file_copies.get_or_insert(now);
         draft.item_keys_old = false;
         draft.item_keys_kept_test = false;
         let editor = cx.new(|cx| {
@@ -388,6 +392,8 @@ impl ComposeView {
             missing_ask: false,
             missing_ok: false,
             item_copies: draft.item_copies.clone(),
+            file_copies: draft.file_copies.clone(),
+            taken_off: draft.taken_off.clone(),
             account: init.account.clone(),
             rt: init.rt,
             demo: init.demo,

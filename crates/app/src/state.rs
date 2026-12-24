@@ -207,6 +207,8 @@ pub struct Shell {
     pub inbox_id: Option<String>,
     /// ctrl/shift click selection, empty when only `selected_message` is selected
     pub selection: BTreeSet<String>,
+    /// the last mail Shift went to, the next Shift+arrow goes on from there
+    pub(crate) pick_end: Option<String>,
     /// attachments of the opened message
     pub attachments: Vec<mail::attachments::AttachmentInfo>,
     /// the opened html body as styled lines

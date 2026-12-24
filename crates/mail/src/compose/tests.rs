@@ -43,7 +43,9 @@ fn a_reopened_draft_gets_its_pictures_back() {
         content_type: "image/png".into(),
         bytes: vec![1; 700],
     }];
-    let (d, up) = with_pictures(Draft::default(), list.clone(), pics());
+    let shown = |body: &str| Draft { body: body.into(), ..Draft::default() };
+    let text = r#"<img src="cid:drawing1.5@kopermail">"#;
+    let (d, up) = with_pictures(shown(text), list.clone(), pics());
     assert_eq!(d.attachments.len(), 1);
     assert_eq!(d.attachments[0].inline_id.as_deref(), Some("drawing1.5@kopermail"));
     // the server size of the picture is its byte size now, so a save does not
@@ -52,6 +54,15 @@ fn a_reopened_draft_gets_its_pictures_back() {
     // known by its content, the pdf is only on the server
     assert_eq!(up[0].hash, Some(d.attachments[0].content_key()));
     assert_eq!(up[1].hash, None);
+    // the text writes the id a other way: the picture gets that id, the editor needs it
+    let (d, _) = with_pictures(shown(r#"<img src="cid:drawing1.5%40kopermail">"#), list.clone(), pics());
+    assert_eq!(d.attachments[0].inline_id.as_deref(), Some("drawing1.5%40kopermail"));
+    // marked inline, but the text does not show it or only a longer id: it has a chip
+    for body in ["", r#"<img src="cid:drawing1.5@kopermail2">"#, "about cid:drawing1.5@kopermail"] {
+        let (d, up) = with_pictures(shown(body), list.clone(), pics());
+        assert!(d.attachments.is_empty(), "{body}");
+        assert_eq!((up[0].size, up[0].hash), (900, None));
+    }
     // not inline and not in the text: a normal file with a content id, it stays on the
     // server list so it has a chip
     let mut as_file = list;
@@ -242,12 +253,12 @@ fn bad_input_is_refused() {
     };
     assert!(patch_json(&bad, &DraftRef::default()).is_err());
     // a big file is fine (it goes in pieces), too much together is not
-    assert!(check_attachments(&[file("big", MAX_ATTACHMENT_BYTES + 1)], &[], ItemCopies::none()).is_ok());
+    assert!(check_attachments(&[file("big", MAX_ATTACHMENT_BYTES + 1)], &[], ItemCopies::new(&[], None)).is_ok());
     let many: Vec<_> = (0..9)
         .map(|i| file(&format!("f{i}"), MAX_ATTACHMENT_BYTES))
         .collect();
-    assert!(check_attachments(&many, &[], ItemCopies::none()).is_err());
-    assert!(check_attachments(&[file("ok", 10)], &[], ItemCopies::none()).is_ok());
+    assert!(check_attachments(&many, &[], ItemCopies::new(&[], None)).is_err());
+    assert!(check_attachments(&[file("ok", 10)], &[], ItemCopies::new(&[], None)).is_ok());
     let empty = Draft {
         to: vec![],
         cc: vec![],
@@ -530,7 +541,7 @@ fn a_lost_draft_is_not_made_again_without_a_file_that_was_only_there() {
             ("/api/beta/me/messages", Ok(json!({"Id": "n1"}))),
         ])
     };
-    let up = UploadedAttachment { id: "a".into(), name: "Budget".into(), size: 9000, hash: None };
+    let up = UploadedAttachment { id: "a".into(), name: "Budget".into(), size: 9000, hash: None, link: None };
     let old = DraftRef { id: "old".into(), uploaded: vec![up], ..DraftRef::default() };
     let api = routes();
     let e = block_on(send(&api, &ComposeKind::New, &draft(), Some(old.clone()))).unwrap_err();
@@ -543,7 +554,7 @@ fn a_lost_draft_is_not_made_again_without_a_file_that_was_only_there() {
 
 #[test]
 fn a_file_only_on_the_server_is_known_by_name() {
-    let up = |id: &str| UploadedAttachment { id: id.into(), name: "Budget".into(), size: 9000, hash: None };
+    let up = |id: &str| UploadedAttachment { id: id.into(), name: "Budget".into(), size: 9000, hash: None, link: None };
     let copy = file("Budget.eml", 20);
     let d = Draft { item_copies: vec![copy.content_key()], attachments: vec![copy], ..draft() };
     let mut r = DraftRef { uploaded: vec![up("a")], ..DraftRef::default() };
@@ -555,12 +566,12 @@ fn a_file_only_on_the_server_is_known_by_name() {
     r.remove.push("b".into());
     assert!(only_on_server(&d, &r).is_empty());
     // a picture that went up from here and is deleted in the text is not missed
-    let pic = UploadedAttachment { id: "p".into(), name: "image001.png".into(), size: 70, hash: Some(7) };
+    let pic = UploadedAttachment { id: "p".into(), name: "image001.png".into(), size: 70, hash: Some(7), link: None };
     let r = DraftRef { uploaded: vec![pic], ..DraftRef::default() };
     assert!(only_on_server(&draft(), &r).is_empty());
     // the copy of a mail does not take the entry of a own file with that name
     let (copy, own) = (file("Budget.eml", 20), file("Budget", 200));
-    let sized = |id: &str, size: u64, hash| UploadedAttachment { id: id.into(), name: "Budget".into(), size, hash };
+    let sized = |id: &str, size: u64, hash| UploadedAttachment { id: id.into(), name: "Budget".into(), size, hash, link: None };
     let d = Draft { item_copies: vec![copy.content_key()], attachments: vec![copy, own], ..draft() };
     let r = DraftRef { uploaded: vec![sized("a", 200, None), sized("b", 9000, None)], ..DraftRef::default() };
     assert!(only_on_server(&d, &r).is_empty());
@@ -577,7 +588,7 @@ fn a_file_only_on_the_server_is_known_by_name() {
     let r = DraftRef { uploaded: vec![sized("a", 200, None), mine], ..DraftRef::default() };
     assert_eq!(only_on_server(&Draft { attachments: vec![pic], ..draft() }, &r), ["Budget"]);
     // a cloud link is no file, also when the user took the link off
-    let link = UploadedAttachment { id: "l".into(), name: "Doc.docx".into(), size: 0, hash: None };
+    let link = UploadedAttachment { id: "l".into(), name: "Doc.docx".into(), size: 0, hash: None, link: None };
     let r = DraftRef { uploaded: vec![link], ..DraftRef::default() };
     assert!(only_on_server(&draft(), &r).is_empty());
 }
@@ -613,13 +624,13 @@ fn two_files_with_the_same_name_and_size_both_go() {
     assert_eq!(a.content_key(), with_bytes("scan.pdf", b"aaaa").content_key());
     let new = [a.clone(), b.clone()];
     // one of them went up before: only the other one goes now
-    let up = UploadedAttachment { id: "1".into(), name: "scan.pdf".into(), size: 4, hash: Some(a.content_key()) };
-    let todo = not_uploaded(&new, std::slice::from_ref(&up), ItemCopies::none());
+    let up = UploadedAttachment { id: "1".into(), name: "scan.pdf".into(), size: 4, hash: Some(a.content_key()), link: None };
+    let todo = not_uploaded(&new, std::slice::from_ref(&up), ItemCopies::new(&[], None));
     assert_eq!(todo, [&b]);
     // a server copy (no key) stands for one file, not for both
     let copy = UploadedAttachment { hash: None, ..up };
-    assert_eq!(not_uploaded(&new, &[copy], ItemCopies::none()).len(), 1);
-    assert_eq!(not_uploaded(&new, &[], ItemCopies::none()).len(), 2);
+    assert_eq!(not_uploaded(&new, &[copy], ItemCopies::new(&[], None)).len(), 1);
+    assert_eq!(not_uploaded(&new, &[], ItemCopies::new(&[], None)).len(), 2);
 }
 
 #[test]
@@ -634,12 +645,12 @@ fn the_files_a_forward_draft_got_from_the_server_count_as_uploaded() {
         {"Id": "f1", "Name": "plan.pdf", "Size": 9, "ContentType": "application/pdf"},
         {"Id": "p1", "Name": "logo.png", "Size": 3, "IsInline": true, "ContentId": "c1"},
     ]}));
-    let got = super::server::copies_of(list);
+    let got = super::server::copies_of(list, "");
     assert_eq!(got.len(), 1);
     assert_eq!((got[0].id.as_str(), got[0].size, got[0].hash), ("f1", 9, None));
     // our own copy of that file goes not up again
     let mine = [with_bytes("plan.pdf", &[0; 9])];
-    assert!(not_uploaded(&mine, &got, ItemCopies::none()).is_empty());
+    assert!(not_uploaded(&mine, &got, ItemCopies::new(&[], None)).is_empty());
 }
 
 #[test]
@@ -650,7 +661,7 @@ fn a_attached_mail_the_server_copied_is_the_eml_of_compose() {
         {"@odata.type": "#Microsoft.OutlookServices.ItemAttachment",
          "Id": "i2", "Name": "Team meeting", "Size": 9000},
     ]}));
-    let got = super::server::copies_of(list);
+    let got = super::server::copies_of(list, "");
     assert!(got.iter().all(|u| u.hash.is_none()));
     // compose made a .eml and a .ics of them, other names and other sizes: still the same
     let mine = [
@@ -658,12 +669,12 @@ fn a_attached_mail_the_server_copied_is_the_eml_of_compose() {
         with_bytes("Team meeting.ics", &[2; 40]),
     ];
     let keys: Vec<u64> = mine.iter().map(Attachment::content_key).collect();
-    let made = ItemCopies::new(&keys, false);
+    let made = ItemCopies::new(&keys, None);
     assert!(not_uploaded(&mine, &got, made).is_empty());
-    assert!(got[0].stands_for(&mine[0].name, 300, keys[0], true));
+    assert!(got[0].stands_for(&LocalFile::of(&mine[0], made)));
     // a item named with .EML already gets no second .eml, on both sides
-    let caps = UploadedAttachment { id: "i3".into(), name: "Old.EML".into(), size: 5000, hash: None };
-    assert!(caps.stands_for("Old.EML", 4100, 0, true));
+    let caps = UploadedAttachment { id: "i3".into(), name: "Old.EML".into(), size: 5000, hash: None, link: None };
+    assert!(caps.stands_for(&LocalFile { name: "Old.EML".into(), size: 4100, key: 0, kind: CopyKind::Item }));
     // a other file of the same name is no item copy, that one goes up
     let pdf = [with_bytes("RE: Pending Vendor\tFrom\tSubject.pdf", &[1; 300])];
     assert_eq!(not_uploaded(&pdf, &got, made).len(), 1);
@@ -678,19 +689,19 @@ fn a_own_eml_with_the_name_of_a_forwarded_mail_still_goes() {
         {"@odata.type": "#Microsoft.OutlookServices.ItemAttachment",
          "Id": "i1", "Name": "Budget", "Size": 9000},
     ]}));
-    let got = super::server::copies_of(list);
+    let got = super::server::copies_of(list, "");
     // the user put a own Budget.eml on, compose made no copy of it
     let own = [with_bytes("Budget.eml", &[7; 120])];
-    assert_eq!(not_uploaded(&own, &got, ItemCopies::none()).len(), 1);
+    assert_eq!(not_uploaded(&own, &got, ItemCopies::new(&[], None)).len(), 1);
     // it counts for the size limit too, it is not on the server yet
-    assert!(!got[0].stands_for("Budget.eml", 120, own[0].content_key(), false));
+    assert!(!got[0].stands_for(&LocalFile::of(&own[0], ItemCopies::new(&[], None))));
     // the copy compose made of the forwarded one is still the server copy
     let copy = [with_bytes("Budget.eml", &[8; 300])];
     let keys = [copy[0].content_key()];
-    assert!(not_uploaded(&copy, &got, ItemCopies::new(&keys, false)).is_empty());
+    assert!(not_uploaded(&copy, &got, ItemCopies::new(&keys, None)).is_empty());
     // a own one next to it: the copy is matched, the own file goes up
     let both = [copy[0].clone(), own[0].clone()];
-    let todo = not_uploaded(&both, &got, ItemCopies::new(&keys, false));
+    let todo = not_uploaded(&both, &got, ItemCopies::new(&keys, None));
     assert_eq!(todo.len(), 1);
     assert_eq!(todo[0].bytes, own[0].bytes);
 }
@@ -701,7 +712,7 @@ fn a_old_row_without_the_copy_keys_still_matches_on_name() {
         {"@odata.type": "#Microsoft.OutlookServices.ItemAttachment",
          "Id": "i1", "Name": "Budget", "Size": 9000},
     ]}));
-    let got = super::server::copies_of(list);
+    let got = super::server::copies_of(list, "");
     let old = Draft {
         attachments: vec![with_bytes("Budget.eml", &[8; 300])],
         item_keys_old: true,
@@ -777,6 +788,7 @@ fn a_removed_file_that_is_already_gone_does_not_block_the_draft() {
         name: "fw".into(),
         size: 9,
         hash: None,
+        link: None,
     });
     r.remove.push("old".into());
     let r = block_on(save(&api, &ComposeKind::New, &d, Some(r))).unwrap();
@@ -805,8 +817,8 @@ fn a_other_failure_of_the_remove_still_stops_the_save() {
 #[test]
 fn a_forwarded_file_counts_once_for_the_size_limit() {
     let big = with_bytes("plan.pdf", &vec![0; MAX_TOTAL_ATTACHMENT_BYTES / 2 + 1]);
-    let copy = UploadedAttachment { id: "f1".into(), name: "plan.pdf".into(), size: big.bytes.len() as u64, hash: None };
-    assert!(super::uploads::check_attachments(std::slice::from_ref(&big), std::slice::from_ref(&copy), ItemCopies::none()).is_ok());
+    let copy = UploadedAttachment { id: "f1".into(), name: "plan.pdf".into(), size: big.bytes.len() as u64, hash: None, link: None };
+    assert!(super::uploads::check_attachments(std::slice::from_ref(&big), std::slice::from_ref(&copy), ItemCopies::new(&[], None)).is_ok());
 }
 
 #[test]
@@ -851,7 +863,7 @@ impl MailApi for MovedOnServer {
 }
 
 fn removed_fw(r: &mut DraftRef) {
-    let gone = UploadedAttachment { id: "old".into(), name: "fw.pdf".into(), size: 9, hash: None };
+    let gone = UploadedAttachment { id: "old".into(), name: "fw.pdf".into(), size: 9, hash: None, link: None };
     r.remove.push(gone.id.clone());
     r.removed.push(gone);
 }
@@ -906,8 +918,8 @@ fn a_removed_file_that_can_not_be_checked_stops_the_save() {
 #[test]
 fn a_left_over_is_only_a_file_we_do_not_know() {
     use super::server::left_over;
-    let gone = UploadedAttachment { id: "old".into(), name: "a.pdf".into(), size: 5, hash: None };
-    let kept = UploadedAttachment { id: "k1".into(), name: "a.pdf".into(), size: 5, hash: None };
+    let gone = UploadedAttachment { id: "old".into(), name: "a.pdf".into(), size: 5, hash: None, link: None };
+    let kept = UploadedAttachment { id: "k1".into(), name: "a.pdf".into(), size: 5, hash: None, link: None };
     // the kept file of the same name and size is never taken
     assert_eq!(left_over(&[on_draft("k1", "a.pdf", 5)], std::slice::from_ref(&kept), &gone).unwrap(), None);
     // one more then kept: the unknown one is the left over
@@ -943,7 +955,7 @@ fn a_kept_file_with_a_new_id_is_never_deleted_for_the_removed_one() {
     let d = draft();
     let mut r = block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
     removed_fw(&mut r);
-    let kept = UploadedAttachment { id: "kept".into(), name: "fw.pdf".into(), size: 9, hash: None };
+    let kept = UploadedAttachment { id: "kept".into(), name: "fw.pdf".into(), size: 9, hash: None, link: None };
     r.uploaded.push(kept.clone());
     let e = block_on(super::server::update(&api, &mut r, &d)).unwrap_err();
     assert!(e.to_string().contains("fw.pdf"), "{e:#}");
@@ -970,7 +982,7 @@ fn a_old_draft_without_removed_finds_the_file_in_uploaded() {
     let d = draft();
     let mut r = block_on(save(&api, &ComposeKind::New, &d, None)).unwrap();
     // a older version kept only the id, the file was still in uploaded
-    r.uploaded.push(UploadedAttachment { id: "old".into(), name: "fw.pdf".into(), size: 9, hash: None });
+    r.uploaded.push(UploadedAttachment { id: "old".into(), name: "fw.pdf".into(), size: 9, hash: None, link: None });
     r.remove.push("old".into());
     let r = block_on(save(&api, &ComposeKind::New, &d, Some(r))).unwrap();
     assert!(r.remove.is_empty());
@@ -1045,4 +1057,169 @@ fn a_removed_id_with_no_name_known_does_not_block_the_draft() {
     r.remove.push("ghost".into());
     let r = block_on(save(&api, &ComposeKind::New, &d, Some(r))).unwrap();
     assert!(r.remove.is_empty());
+}
+
+fn on_server(id: &str, name: &str, size: u64) -> UploadedAttachment {
+    UploadedAttachment { id: id.into(), name: name.into(), size, hash: None, link: Some(false) }
+}
+
+#[test]
+fn a_own_file_like_a_forwarded_one_goes_up_too() {
+    let (copy, own) = (with_bytes("scan.pdf", b"aaaa"), with_bytes("scan.pdf", b"bbbb"));
+    let got = [on_server("s", "scan.pdf", 4)];
+    let files = [copy.content_key()];
+    // in both orders the copy is the one that is there
+    for new in [[copy.clone(), own.clone()], [own.clone(), copy.clone()]] {
+        assert_eq!(not_uploaded(&new, &got, ItemCopies::new(&[], Some(&files))), [&own]);
+    }
+    // the copy is not here: the own one does not hide the server file
+    let d = Draft { attachments: vec![own], file_copies: Some(files.to_vec()), ..draft() };
+    let r = DraftRef { uploaded: got.to_vec(), ..DraftRef::default() };
+    assert_eq!(only_on_server(&d, &r), ["scan.pdf"]);
+}
+
+#[test]
+fn one_local_file_hides_one_server_file() {
+    let got = [on_server("a", "scan.pdf", 4), on_server("b", "scan.pdf", 4)];
+    let there: Vec<&UploadedAttachment> = got.iter().collect();
+    let one = LocalFile { name: "scan.pdf".into(), size: 4, key: 1, kind: CopyKind::File };
+    assert_eq!(pairs(&there, std::slice::from_ref(&one)), [Some(0), None]);
+    // which of the two is which does not matter
+    let mut both = pairs(&there, &[one.clone(), one]);
+    both.sort();
+    assert_eq!(both, [Some(0), Some(1)]);
+}
+
+#[test]
+fn a_empty_file_is_no_link() {
+    let r = DraftRef { uploaded: vec![on_server("e", "empty.txt", 0)], ..DraftRef::default() };
+    assert_eq!(only_on_server(&draft(), &r), ["empty.txt"]);
+    let link = UploadedAttachment { link: Some(true), ..on_server("l", "Doc.docx", 0) };
+    let r = DraftRef { uploaded: vec![link], ..DraftRef::default() };
+    assert!(only_on_server(&draft(), &r).is_empty());
+}
+
+fn forward_routes(files: Value) -> crate::testkit::Routes {
+    crate::testkit::Routes::new(vec![
+        ("/api/beta/me/messages/old", Err(404)),
+        ("/api/beta/me/messages/m1/createforward", Ok(json!({"Id": "n1"}))),
+        ("/api/beta/me/messages/n1/attachments/", Ok(Value::Null)),
+        ("/api/beta/me/messages/n1/attachments", Ok(json!({ "value": files }))),
+        ("/api/beta/me/messages/n1", Ok(Value::Null)),
+    ])
+}
+
+fn taken(name: &str, size: u64) -> LocalFile {
+    LocalFile { name: name.into(), size, key: 0, kind: CopyKind::File }
+}
+
+#[test]
+fn a_file_taken_off_a_forward_does_not_come_back() {
+    let files = json!([{"Id": "f1", "Name": "secret.pdf", "Size": 9}, {"Id": "f2", "Name": "plan.pdf", "Size": 9}]);
+    let d = Draft { taken_off: vec![taken("secret.pdf", 9)], ..draft() };
+    let kind = ComposeKind::Forward("m1".into());
+    let lost = DraftRef { id: "old".into(), ..DraftRef::default() };
+    // the first draft, and a new one after the server lost the old
+    for existing in [None, Some(lost)] {
+        let api = forward_routes(files.clone());
+        block_on(send(&api, &kind, &d, existing)).unwrap();
+        let calls = api.calls.lock().unwrap();
+        let at = |m: Method, end: &str| calls.iter().position(|c| c.method == m && c.path.ends_with(end));
+        let gone = at(Method::Delete, "/attachments/f1").expect("deleted");
+        assert!(gone < at(Method::Post, "/n1/send").expect("sent"));
+        assert!(at(Method::Delete, "/attachments/f2").is_none());
+    }
+}
+
+#[test]
+fn a_forward_is_not_sent_when_the_removed_file_is_not_sure() {
+    // two with that name and only one taken off, the other one is not here
+    let files = json!([{"Id": "f1", "Name": "scan.pdf", "Size": 9}, {"Id": "f2", "Name": "scan.pdf", "Size": 9}]);
+    let d = Draft { taken_off: vec![taken("scan.pdf", 9)], ..draft() };
+    let api = forward_routes(files);
+    let e = block_on(send(&api, &ComposeKind::Forward("m1".into()), &d, None)).unwrap_err();
+    assert!(e.to_string().contains("scan.pdf"), "{e:#}");
+    assert!(!api.paths().iter().any(|p| p.ends_with("/send")));
+    // the half draft is thrown away
+    assert!(api.paths().iter().any(|p| p.ends_with("/n1/move")));
+}
+
+#[test]
+fn two_removed_files_with_one_name_and_size_both_go() {
+    let files = json!([{"Id": "f1", "Name": "scan.pdf", "Size": 9}, {"Id": "f2", "Name": "scan.pdf", "Size": 9}]);
+    let d = Draft { taken_off: vec![taken("scan.pdf", 9), taken("scan.pdf", 9)], ..draft() };
+    let api = forward_routes(files);
+    block_on(send(&api, &ComposeKind::Forward("m1".into()), &d, None)).unwrap();
+    let gone = api.calls.lock().unwrap().iter().filter(|c| c.method == Method::Delete).count();
+    assert_eq!(gone, 2);
+}
+
+#[test]
+fn a_kept_file_of_a_other_size_does_not_count() {
+    let files = json!([{"Id": "f1", "Name": "scan.pdf", "Size": 9}, {"Id": "f2", "Name": "scan.pdf", "Size": 9},
+        {"Id": "f3", "Name": "scan.pdf", "Size": 4}]);
+    let small = with_bytes("scan.pdf", b"aaaa");
+    let d = Draft {
+        file_copies: Some(vec![small.content_key()]),
+        attachments: vec![small],
+        taken_off: vec![taken("scan.pdf", 9)],
+        ..draft()
+    };
+    let api = forward_routes(files);
+    // the second big one is not here, deleting both would lose it
+    assert!(block_on(send(&api, &ComposeKind::Forward("m1".into()), &d, None)).is_err());
+    assert!(!api.calls.lock().unwrap().iter().any(|c| c.method == Method::Delete && c.path.contains("/attachments/")));
+}
+
+#[test]
+fn a_removed_file_without_id_stays_in_the_list() {
+    let api = Recorder { answer: Some(json!({"Id": "x"})), ..Default::default() };
+    let mine = |name: &str| UploadedAttachment { hash: Some(5), ..on_server("", name, 9) };
+    let mut r = DraftRef {
+        id: "d1".into(),
+        uploaded: vec![mine("b.zip")],
+        remove: vec![String::new()],
+        removed: vec![mine("a.zip")],
+        ..DraftRef::default()
+    };
+    block_on(update(&api, &mut r, &draft())).unwrap();
+    assert!(!api.calls.lock().unwrap().iter().any(|c| c.method == Method::Delete));
+    let names: Vec<&str> = r.uploaded.iter().map(|u| u.name.as_str()).collect();
+    assert_eq!(names, ["b.zip", "a.zip"]);
+    assert!(r.remove.is_empty() && r.removed.is_empty());
+}
+
+#[test]
+fn a_big_file_gets_its_id_from_the_draft() {
+    let api = crate::testkit::Routes::new(vec![
+        ("/api/beta/me/messages/d1/attachments/createUploadSession", Ok(json!({"UploadUrl": "https://outlook.office.com/api/up/1"}))),
+        ("https://outlook.office.com/api/up/1", Ok(Value::Null)),
+        ("/api/beta/me/messages/d1/attachments", Ok(json!({"value": [{"Id": "big1", "Name": "big.bin", "Size": 4_500_100}]}))),
+        ("/api/beta/me/messages/d1", Ok(Value::Null)),
+    ]);
+    let d = Draft { attachments: vec![file("big.bin", 4_500_000)], ..draft() };
+    let mut r = DraftRef { id: "d1".into(), ..DraftRef::default() };
+    block_on(update(&api, &mut r, &d)).unwrap();
+    assert_eq!(r.uploaded[0].id, "big1");
+}
+
+#[test]
+fn a_content_id_counts_only_whole() {
+    let body = r#"<img src="cid:logo10"><td style="background:url(cid:bg)"><img SRC='cid:a%40b'>"#;
+    assert!(text_has_cid(body, "logo10") && !text_has_cid(body, "logo1"));
+    assert!(text_has_cid(body, "bg") && text_has_cid(body, "a@b"));
+    assert_eq!(img_cid(body, "a@b").as_deref(), Some("a%40b"));
+    assert_eq!(img_cid(body, "bg"), None);
+    assert_eq!(img_cid(body, "logo1"), None);
+    assert_eq!(img_cid("<img src = \"cid:logo\">", "logo").as_deref(), Some("logo"));
+}
+
+#[test]
+fn a_inline_file_the_quote_does_not_show_is_listed_on_a_forward() {
+    let list = crate::attachments::parse_attachment_list(&json!({"value": [
+        {"Id": "p1", "Name": "logo.png", "Size": 3, "IsInline": true, "ContentId": "c1"},
+        {"Id": "p2", "Name": "photo.png", "Size": 3, "IsInline": true, "ContentId": "c12"},
+    ]}));
+    let got = super::server::copies_of(list, r#"<img src="cid:c12">"#);
+    assert_eq!(got.iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), ["p1"]);
 }

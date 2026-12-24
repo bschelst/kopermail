@@ -219,6 +219,8 @@ impl Shell {
             )
             .on_action(cx.listener(|this, _: &NextMessage, _, cx| this.step_page(1, cx)))
             .on_action(cx.listener(|this, _: &PrevMessage, _, cx| this.step_page(-1, cx)))
+            .on_action(cx.listener(|this, _: &PickNext, window, cx| this.pick_by_key(1, window, cx)))
+            .on_action(cx.listener(|this, _: &PickPrev, window, cx| this.pick_by_key(-1, window, cx)))
             .on_action(cx.listener(|this, _: &SyncNow, _, cx| this.start_sync(Duration::ZERO, cx)))
             .on_action(cx.listener(|this, _: &FindInMail, window, cx| this.open_find(window, cx)))
             .on_action(cx.listener(|this, _: &CopyMailText, window, cx| {
@@ -288,6 +290,13 @@ impl Shell {
             }))
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "escape" {
+                    // the picked mails go, the open one stays open. Not when a field, a
+                    // panel or a popup over the list had the key
+                    if !this.selection.is_empty() && this.can_pick_by_key(window, cx) {
+                        this.selection.clear();
+                        cx.notify();
+                        return;
+                    }
                     this.escape_pressed(cx);
                 }
                 // the page keys scroll the open mail or the calendar, but never when a
@@ -303,10 +312,24 @@ impl Shell {
                     }
                     return;
                 }
-                if !free || m.control || m.alt || m.shift || m.platform {
+                if m.shift && !(m.control || m.alt || m.platform) {
+                    if this.pick_page_key(ev.keystroke.key.as_str(), window, cx) {
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
+                if !free || m.control || m.alt || m.platform {
                     return;
                 }
                 let key = ev.keystroke.key.as_str();
+                // like a double click on the row
+                if key == "enter" && !ev.is_held && this.keys_on_list && this.can_pick_by_key(window, cx) {
+                    if let Some(id) = this.selected_message.clone() {
+                        this.open_mail_window(id, cx);
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
                 let done = match this.view {
                     crate::state::View::Mail if this.thread_has_keys() => this.thread_page_key(key, cx),
                     crate::state::View::Mail if !this.keys_on_list && this.mail_in_view() => {
