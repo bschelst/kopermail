@@ -8,7 +8,7 @@
 //! list has them, like outlook.
 
 use gpui::{
-    App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, Styled, Window, div,
+    App, Context, Div, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Styled, Window, div,
 };
 
 use crate::state::Shell;
@@ -90,6 +90,18 @@ impl Shell {
         if !self.ai.panel_here.get() && self.ai_focus.contains_focused(window, cx) {
             window.focus(&self.focus, cx);
         }
+    }
+
+    /// The AI panel or the text of its answer has the focus (a click in the text puts it
+    /// there), not a field to type in: those keep their own keys
+    pub(crate) fn ai_text_has_keys(&self, window: &Window, cx: &App) -> bool {
+        let typing = self
+            .ai
+            .question
+            .iter()
+            .chain(self.ai.lang_search.iter().map(|(input, _)| input))
+            .any(|input| input.focus_handle(cx).is_focused(window));
+        !typing && self.ai_focus.contains_focused(window, cx)
     }
 
     /// Up and down in the AI panel scroll its text a few lines, not the mail list

@@ -296,7 +296,7 @@ impl Shell {
                 let free = window.focused(cx).is_none() || this.focus.is_focused(window);
                 let plain = !(m.control || m.alt || m.shift || m.platform);
                 // the page keys in the AI panel scroll its text, a field in it keeps them
-                if plain && this.ai_focus.is_focused(window) {
+                if plain && this.ai_text_has_keys(window, cx) {
                     let s = this.ai.scroll.clone();
                     if super::super::find::page_scroll(&s, ev.keystroke.key.as_str(), cx) {
                         cx.stop_propagation();
