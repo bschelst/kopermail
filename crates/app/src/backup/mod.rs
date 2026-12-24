@@ -133,6 +133,9 @@ pub(crate) fn local_targets(merged: &Settings, from: &Settings) -> Vec<(String, 
             }
         }
     }
+    // a made file can have the same one a thousand times, each one is work
+    out.sort_unstable();
+    out.dedup();
     out
 }
 
@@ -175,6 +178,8 @@ pub(crate) struct Plan {
     pub old_secret: usize,
     /// (id, name) of the calendar/contacts servers that come in
     pub new_dav: Vec<(String, String)>,
+    /// names of the servers that used the password of a mail account of here
+    pub dav_password: Vec<String>,
     /// gateways, assistants, commands and trusted senders, see guard
     pub guard: Guarded,
 }
@@ -209,7 +214,8 @@ pub(crate) fn merge(here: &Settings, from: &Settings, taken: &HashSet<String>) -
     out.smime = here.smime.clone();
     let mut accounts = here.accounts.clone();
     for a in &from.accounts {
-        if accounts.iter().any(|b| same(a, b)) {
+        // the first account is not in the list, its id is always taken
+        if a.id == crate::accounts::PRIMARY || accounts.iter().any(|b| same(a, b)) {
             plan.known += 1;
         } else if secret_here(&a.id, taken) {
             plan.old_secret += 1;
@@ -235,8 +241,16 @@ pub(crate) fn merge(here: &Settings, from: &Settings, taken: &HashSet<String>) -
             plan.old_secret += 1;
             continue;
         }
+        let mut d = d.clone();
+        // the password of a mail account of here never goes to a server of the backup,
+        // only one that comes in together with its mail account shares the login
+        if d.same_login && !plan.new.iter().any(|(id, _)| *id == d.linked) {
+            d.same_login = false;
+            d.linked.clear();
+            plan.dav_password.push(d.name.clone());
+        }
         plan.new_dav.push((d.id.clone(), d.name.clone()));
-        dav.push(d.clone());
+        dav.push(d);
     }
     out.dav = dav;
     let new_ids: HashSet<String> = plan.new.iter().map(|(id, _)| id.clone()).collect();
@@ -246,7 +260,8 @@ pub(crate) fn merge(here: &Settings, from: &Settings, taken: &HashSet<String>) -
 
 /// The new accounts that still need a password or a sign-in, as "name: what".
 pub(crate) fn still_needed(merged: &Settings, plan: &Plan, restored: &HashSet<String>) -> Vec<String> {
-    let mut out = Vec::new();
+    let mut out: Vec<String> =
+        plan.dav_password.iter().map(|n| format!("{n}: type the password")).collect();
     for (id, name) in &plan.new {
         let Some(a) = merged.accounts.iter().find(|a| &a.id == id) else { continue };
         let need = match &a.kind {
@@ -286,7 +301,7 @@ pub(crate) fn plan_text(plan: &Plan, with_passwords: bool) -> String {
         t.push_str(&format!(" {} account(s) or server(s) left out: this keyring still has a password of a removed account with the same id. Add them by hand.", plan.old_secret));
     }
     t.push_str(&guard::text(&plan.guard));
-    t.push_str(" The other settings (mail, rules, signatures, templates, appearance ...) become the ones of the backup. Kept as they are here: the screen lock, the PGP and S/MIME keys, the gateways and assistants of here, the browser, the proxy, the download folder and the Google client id. No account is removed.");
+    t.push_str(" The other settings (mail, rules, signatures, templates, appearance ...) become the ones of the backup. Kept as they are here: the screen lock, the PGP and S/MIME keys, the gateways and assistants of here, the browser, the proxy, the download folder, the Google client id, the meeting program, what other programs may read and a translation server set here. No account is removed.");
     if with_passwords {
         t.push_str(" Passwords of the new accounts go into the system keyring.");
     }

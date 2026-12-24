@@ -372,3 +372,68 @@ fn an_old_password_here_keeps_a_new_id_out() {
         (2, 1, 0)
     );
 }
+
+#[test]
+fn a_backup_opens_nothing_of_here() {
+    let mut here = Settings { accounts: vec![imap("a1", "one@example.com")], ..Default::default() };
+    here.translate.libre_url = "https://mine.example.com".into();
+    here.translate.libre_key_set = true;
+    let mut from = here.clone();
+    from.translate.libre_url = "https://other.example.com".into();
+    from.general.teams_program = Some("/tmp/x".into());
+    from.mcp.enabled = true;
+    from.mcp.toggle_folder("a1", "inbox");
+    from.accounts.push(imap("primary", "p@example.com"));
+    from.accounts.push(imap("n1", "new@example.com"));
+    let dav = |id: &str, linked: &str| settings::DavAccount {
+        id: id.into(),
+        linked: linked.into(),
+        same_login: true,
+        ..Default::default()
+    };
+    from.dav = vec![dav("d1", "a1"), dav("d2", "primary"), dav("d3", "n1")];
+    let (merged, plan) = merge(&here, &from, &HashSet::new());
+    assert_eq!(merged.mcp, here.mcp);
+    assert_eq!(merged.general.teams_program, None);
+    assert_eq!(merged.translate.libre_url, "https://mine.example.com");
+    assert_eq!(plan.new.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["n1"]);
+    // the login is only shared with the mail account that came in too
+    let shared: Vec<bool> = merged.dav.iter().map(|d| d.same_login).collect();
+    assert_eq!(shared, [false, false, true]);
+    assert_eq!(still_needed(&merged, &plan, &HashSet::new()).len(), 3);
+
+    // a server without a key stays too
+    here.translate.libre_key_set = false;
+    let (merged, _) = merge(&here, &from, &HashSet::new());
+    assert_eq!(merged.translate.libre_url, "https://mine.example.com");
+    // no server here: the address comes in, a key is typed again
+    here.translate = Default::default();
+    let (merged, _) = merge(&here, &from, &HashSet::new());
+    assert_eq!(merged.translate.libre_url, "https://other.example.com");
+    assert!(!merged.translate.libre_key_set);
+}
+
+#[test]
+fn the_same_local_calendar_twice_is_one_target() {
+    let mut from = Settings::default();
+    let mut a = settings::DavAccount::new_local("l1");
+    let first = a.collections[0].clone();
+    a.collections.extend(vec![first; 50]);
+    from.dav = vec![a];
+    assert_eq!(local_targets(&from, &from).len(), 2);
+}
+
+#[test]
+fn a_backup_sends_no_copies_of_an_account_of_here() {
+    let here = Settings { accounts: vec![imap("a1", "one@example.com")], ..Default::default() };
+    let mut from = here.clone();
+    from.accounts.push(imap("n1", "new@example.com"));
+    let copy = |a: &str| settings::AutoCopies { cc: vec![], bcc: vec![a.into()] };
+    for (id, a) in [("primary", "x@example.org"), ("a1", "y@example.org"), ("n1", "z@example.org")] {
+        from.mail.auto_copies.insert(id.into(), copy(a));
+    }
+    let (merged, plan) = merge(&here, &from, &HashSet::new());
+    assert_eq!(merged.mail.auto_copies.keys().collect::<Vec<_>>(), ["n1"]);
+    let text = plan_text(&plan, false);
+    assert!(text.contains("z@example.org") && text.contains("2 account(s), set them by hand"));
+}
