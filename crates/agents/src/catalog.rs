@@ -76,11 +76,14 @@ pub fn scan_clis() -> Vec<CliHit> {
 pub(crate) fn resolve_program(program: &str) -> Option<PathBuf> {
     let path = Path::new(program);
     if path.is_absolute() || program.contains('/') || program.contains('\\') {
-        return is_runnable(path).then(|| path.to_path_buf());
+        // from here on absolute: the child has its own folder, a relative path would be a
+        // other file there
+        return std::path::absolute(path).ok().filter(|p| is_runnable(p));
     }
     for directory in candidate_dirs() {
         if let Some(found) = executable(&directory, program) {
-            return Some(found);
+            // a PATH can have a relative folder too
+            return std::path::absolute(found).ok();
         }
     }
     None

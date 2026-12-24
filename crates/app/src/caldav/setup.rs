@@ -22,6 +22,10 @@ pub(crate) struct FoundRow {
 }
 
 pub struct DavForm {
+    /// a new number for each search: a late answer of a other form or login is dropped
+    pub(crate) search: u64,
+    /// server, address, user name and linked account `found` belongs to
+    pub(crate) found_for: [String; 4],
     pub server: Entity<InputState>,
     pub email: Entity<InputState>,
     pub username: Entity<InputState>,
@@ -36,6 +40,9 @@ pub struct DavForm {
     pub error: Option<String>,
     pub refresh_mins: u32,
 }
+
+/// 0 is a form that did not search yet
+static NEXT_SEARCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// (id, shown name, address, user, mail server) of the imap / pop accounts
 pub(crate) fn mail_accounts(s: &settings::Settings) -> Vec<(String, String, String, String, String)> {
@@ -117,6 +124,13 @@ impl Shell {
         server.update(cx, |s, cx| s.focus(window, cx));
         let found = a.collections.iter().map(|c| FoundRow { coll: coll_of(c), on: c.enabled }).collect();
         self.dav.form = Some(DavForm {
+            search: 0,
+            found_for: [
+                a.server.clone(),
+                a.email.clone(),
+                a.username.clone(),
+                if a.same_login { a.linked.clone() } else { String::new() },
+            ],
             server,
             email,
             username,
@@ -136,6 +150,8 @@ impl Shell {
         let info = linked.as_ref().and_then(|id| mail_accounts(&self.settings).into_iter().find(|m| &m.0 == id));
         let Some(f) = self.dav.form.as_mut() else { return };
         f.linked = linked;
+        // a answer that still comes is for the login of before
+        (f.search, f.busy) = (0, false);
         if let Some((_, _, address, user, _)) = info {
             let (email, username) = (f.email.clone(), f.username.clone());
             email.update(cx, |s, cx| s.set_value(address, window, cx));
@@ -176,6 +192,8 @@ impl Shell {
         let Some(f) = self.dav.form.as_ref() else { return };
         let read = |e: &Entity<InputState>| e.read(cx).value().to_string();
         let (server, email, user) = (read(&f.server), read(&f.email), read(&f.username));
+        let link = f.linked.clone().unwrap_or_default();
+        let found_for = [&server, &email, &user, &link].map(|s| s.trim().to_owned());
         let mail_host = f
             .linked
             .as_ref()
@@ -205,6 +223,7 @@ impl Shell {
         };
         if self.demo {
             if let Some(f) = self.dav.form.as_mut() {
+                f.found_for = found_for;
                 f.found = super::demo::found().into_iter().map(|coll| FoundRow { coll, on: true }).collect();
                 f.error = None;
             }
@@ -219,9 +238,11 @@ impl Shell {
                 return;
             }
         };
+        let search = NEXT_SEARCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if let Some(f) = self.dav.form.as_mut() {
             f.busy = true;
             f.error = None;
+            f.search = search;
         }
         let start = dav::Start { url, email: Some(email).filter(|e| e.contains('@')), mail_host };
         let task = self.rt.spawn(async move {
@@ -231,10 +252,11 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let outcome = task.await;
             let _ = this.update(cx, |shell, cx| {
-                let Some(f) = shell.dav.form.as_mut() else { return };
+                let Some(f) = shell.dav.form.as_mut().filter(|f| f.search == search) else { return };
                 f.busy = false;
                 match outcome {
                     Ok(Ok(found)) => {
+                        f.found_for = found_for;
                         // what was on stays on, the new ones come on
                         let was: Vec<(String, bool)> = f.found.iter().map(|r| (r.coll.url.clone(), r.on)).collect();
                         f.found = found
@@ -274,6 +296,13 @@ impl Shell {
         }
         let read = |e: &Entity<InputState>| e.read(cx).value().trim().to_string();
         let (server, email, username) = (read(&f.server), read(&f.email), read(&f.username));
+        // else the password goes to a server that was found with a other login
+        let link = f.linked.clone().unwrap_or_default();
+        if [&server, &email, &username, &link].map(|s| s.as_str()) != f.found_for.each_ref().map(|s| s.trim()) {
+            self.dav_form_error("The server or the login changed: find the calendars again");
+            cx.notify();
+            return;
+        }
         let typed = f.password.read(cx).value().to_string();
         let id = f.editing.clone().unwrap_or_else(new_id);
         let is_new = f.editing.is_none();
@@ -439,6 +468,7 @@ impl Shell {
                 continue;
             }
             let Some(st) = from.get(src) else { continue };
+            let before = added;
             let here = self.dav.colls.entry(dst.clone()).or_default();
             for (href, item) in &st.items {
                 // the item under the url of here: same name, the other collection
@@ -452,9 +482,12 @@ impl Shell {
                     added += 1;
                 }
             }
-            changed.push(dst.clone());
+            // saved once each, and only when something came in
+            if added > before && !changed.contains(dst) {
+                changed.push(dst.clone());
+            }
         }
-        if added > 0
+        if !changed.is_empty()
             && let Some(store) = self.dav_store()
             && let Ok(mut s) = store.lock()
         {

@@ -278,16 +278,15 @@ fn models_url(base_url: &str) -> String {
 /// plain text. The settings page shows a warning for it
 pub fn is_plain_http_remote(base_url: &str) -> bool {
     let base = base_url.trim();
-    let is_http = base.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("http://"));
-    if !is_http {
+    // the same parser as the request: with an own split `http://a.com\\@localhost` was
+    // this computer here and a.com on the wire
+    let Ok(url) = reqwest::Url::parse(base) else {
+        return base.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("http:"));
+    };
+    if url.scheme() != "http" {
         return false;
     }
-    let host = authority(base);
-    let host = match host.strip_prefix('[') {
-        Some(v6) => v6.split(']').next().unwrap_or(""),
-        None => host.rsplit_once(':').map_or(host, |(name, _)| name),
-    };
-    let host = host.to_ascii_lowercase();
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']).to_ascii_lowercase();
     // a real ip parse: "127.0.0.1.evil.com" is no loopback
     let loopback = host == "localhost"
         || host.ends_with(".localhost")
@@ -295,14 +294,27 @@ pub fn is_plain_http_remote(base_url: &str) -> bool {
     !loopback
 }
 
+/// https, or http on this computer. Checked at every request, not only when the form is
+/// saved: the key and the mail go along
+pub fn usable_url(url: &str) -> Result<(), String> {
+    let https = reqwest::Url::parse(url.trim()).is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
+    if https && !is_plain_http_remote(url) {
+        Ok(())
+    } else {
+        Err("The address must be https, or http on this computer".to_owned())
+    }
+}
+
 async fn post(url: &str, key: &str, anthropic: bool, body: &Value) -> Result<Value, String> {
-    let client = client(TURN_TIMEOUT)?;
+    usable_url(url)?;
+    let client = client(TURN_TIMEOUT, url)?;
     let request = authorize(client.post(url).json(body), key, anthropic);
     read_json(request).await
 }
 
 async fn get(key: &str, url: &str, anthropic: bool) -> Result<Value, String> {
-    let client = client(PROBE_TIMEOUT)?;
+    usable_url(url)?;
+    let client = client(PROBE_TIMEOUT, url)?;
     let request = authorize(client.get(url), key, anthropic);
     read_json(request).await
 }
@@ -341,9 +353,13 @@ fn endpoint(profile: &AgentProfile) -> Result<(String, String, bool, String), St
     }
 }
 
-fn client(timeout: std::time::Duration) -> Result<reqwest::Client, String> {
+fn client(timeout: std::time::Duration, url: &str) -> Result<reqwest::Client, String> {
+    let builder = netproxy::apply(reqwest::Client::builder());
+    // http is only for this computer (usable_url), a proxy would read it all
+    let http = reqwest::Url::parse(url).is_ok_and(|u| u.scheme() == "http");
+    let builder = if http { builder.no_proxy() } else { builder };
     // no redirects: the key header would go along to an other host
-    netproxy::apply(reqwest::Client::builder())
+    builder
         .timeout(timeout)
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -623,6 +639,13 @@ mod tests {
         assert!(is_plain_http_remote("http://localhost.evil.com/v1"));
         assert!(is_plain_http_remote("http://127.0.0.1.evil.com/v1"));
         assert!(!is_plain_http_remote("http://127.0.0.2:8080"));
+        assert!(is_plain_http_remote("http://evil.com\\@localhost/v1"));
+        assert!(is_plain_http_remote("http://localhost@evil.com/v1"));
+        assert!(is_plain_http_remote("http:evil.com"));
+        assert!(usable_url("https://a.com/v1").is_ok() && usable_url("http://localhost:1/v1").is_ok());
+        for bad in ["http://a.com/v1", "http://evil.com\\@localhost/v1", "ftp://a.com", "a.com", ""] {
+            assert!(usable_url(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

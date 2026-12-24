@@ -207,6 +207,8 @@ pub struct Shell {
     pub inbox_id: Option<String>,
     /// ctrl/shift click selection, empty when only `selected_message` is selected
     pub selection: BTreeSet<String>,
+    /// the last mail Shift went to, the next Shift+arrow goes on from there
+    pub(crate) pick_end: Option<String>,
     /// attachments of the opened message
     pub attachments: Vec<mail::attachments::AttachmentInfo>,
     /// the opened html body as styled lines
@@ -565,6 +567,8 @@ pub struct Shell {
     /// the named mcp tokens, and the set the server checks (shared: a delete counts
     /// at once)
     pub mcp_tokens: Vec<mcp::NamedToken>,
+    /// deleted, but the file could not be written: refused as long as the app runs
+    pub(crate) mcp_revoked: Vec<mcp::AccessToken>,
     pub mcp_token_set: mcp::TokenSet,
     /// the mailboxes the server may read from, kept up to date with the accounts
     pub mcp_accounts: mcp::Accounts,
@@ -746,7 +750,12 @@ impl Shell {
             .mcp_token_set
             .write()
             .unwrap_or_else(|e| e.into_inner()) =
-            self.mcp_tokens.iter().map(|t| t.token.clone()).collect();
+            self.valid_mcp_tokens().into_iter().map(|t| t.token).collect();
+    }
+
+    /// The tokens without the ones deleted here that the file still has
+    fn valid_mcp_tokens(&self) -> Vec<mcp::NamedToken> {
+        self.mcp_tokens.iter().filter(|t| !self.mcp_revoked.contains(&t.token)).cloned().collect()
     }
 }
 

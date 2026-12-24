@@ -245,6 +245,19 @@ impl Shell {
         window.refresh();
     }
 
+    /// The mails that have a row now, as places in `visible_messages`. The ones in a
+    /// collapsed group are left out, picking a range may never take what is not seen
+    pub(crate) fn shown_rows(&self) -> Vec<usize> {
+        let columns = self.settings.list_columns.layout == settings::ListLayout::Columns;
+        self.list_items(columns, self.list_shows_to())
+            .into_iter()
+            .filter_map(|it| match it {
+                ListItem::Mail(i) => Some(i),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The entries of the list in order: the Other line, day groups, mails, the end.
     fn list_items(&self, columns: bool, show_to: bool) -> Vec<ListItem> {
         // --demo --demo-open=starting: only the start screen, for screenshots of it
