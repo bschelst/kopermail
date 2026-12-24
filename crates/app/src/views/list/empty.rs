@@ -72,7 +72,12 @@ fn starting_state(sign_in: bool, p: &Palette, mono: &'static str) -> Div {
 impl Shell {
     /// No mail to show: why, and a way out when there is no account.
     pub(super) fn empty_state(&self, busy: bool, p: &Palette, cx: &mut Context<Self>) -> Div {
-        if self.no_account() {
+        // the outbox and the drafts here say their own thing
+        let local = matches!(
+            self.selected_folder.as_deref(),
+            Some(crate::accounts::OUTBOX | crate::accounts::LOCAL_DRAFTS)
+        );
+        if self.no_account() && !local {
             return div().child(self.no_account_state(p, cx));
         }
         if self.session_starting() {

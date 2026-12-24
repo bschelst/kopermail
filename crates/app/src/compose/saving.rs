@@ -156,8 +156,7 @@ impl ComposeView {
                 cx.background_executor().timer(AUTOSAVE_EVERY).await;
                 let go = this.update_in(cx, |v, window, cx| {
                     let d = v.draft(cx);
-                    let empty =
-                        d.body.trim().is_empty() && d.subject.trim().is_empty() && d.to.is_empty();
+                    let empty = v.nothing_written(&d, cx);
                     let changed = v.saved_print != Some(fingerprint(&d));
                     // only here on this computer: try the server again when it is there
                     let to_server = v.local_row.is_some() && {
@@ -194,13 +193,37 @@ impl ComposeView {
         }
     }
 
+    /// An untouched new mail. Its body can still have html without a letter in it, that one
+    /// was kept as a empty draft. A draft that is saved already is never untouched: made
+    /// empty it has to be saved empty.
+    fn nothing_written(&self, d: &Draft, cx: &gpui::App) -> bool {
+        if self.dref.is_some() || self.local_row.is_some() {
+            return false;
+        }
+        let editor = self.editor.read(cx);
+        let no_body = d.body.trim().is_empty()
+            || (matches!(self.kind, ComposeKind::New)
+                && editor.text().trim().is_empty()
+                && editor.picture_ids().is_empty()
+                // a table without text in it is work too
+                && !d.body.to_ascii_lowercase().contains("<table"));
+        no_body
+            && d.subject.trim().is_empty()
+            && d.to.is_empty()
+            // the automatic copies are not typed by the user
+            && d.cc.iter().chain(&d.bcc).all(|a| auto_copies::is_auto(a, &self.auto_keys))
+            && d.reply_to.is_empty()
+            && d.attachments.is_empty()
+            && d.links.is_empty()
+    }
+
     /// The x on its tab: save what was typed, then close. Nothing to save: close.
     pub(crate) fn close_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // opened offline and signed in after: the old handle said "not signed in"
         self.refresh_handle(cx);
         let d = self.draft(cx);
         let saved = self.saved_print == Some(fingerprint(&d));
-        let empty = d.body.trim().is_empty() && d.subject.trim().is_empty() && d.to.is_empty();
+        let empty = self.nothing_written(&d, cx);
         // demo saves nothing by design, the status line says so already
         if self.sending {
             // the pictures are still drawn for a send, ask if that one stops
@@ -483,10 +506,13 @@ impl ComposeView {
     fn move_to_account(&mut self, next: String, cx: &mut Context<Self>) -> Result<(), String> {
         let old = std::mem::replace(&mut self.account, next);
         let old_row = self.local_row.take();
+        // a draft on the server is in the old mailbox, the new one does not know it
+        let old_dref = self.dref.take();
         let kept = self.keep_local(cx);
         let new = std::mem::replace(&mut self.account, old);
         if kept.is_err() {
             self.local_row = old_row;
+            self.dref = old_dref;
             return kept;
         }
         let new_row = std::mem::replace(&mut self.local_row, old_row);
@@ -510,11 +536,19 @@ impl ComposeView {
         };
         self.busy = false;
         self.sending = false;
+        // files that are only in the draft of the old mailbox can not come along
+        let left = match (&next, &self.dref) {
+            (Some(_), Some(r)) => mail::only_on_server(&self.draft(cx), r),
+            _ => Vec::new(),
+        };
         let kept = match next {
             Some(next) => self.move_to_account(next, cx),
             None => self.keep_local(cx),
         };
         self.error = Some(match kept {
+            Ok(()) if !left.is_empty() => {
+                format!("{why}. Attach these files again, they were in the old account: {}", left.join(", "))
+            }
             Ok(()) => why.to_owned(),
             Err(e) => format!("{why}. It is not saved on this computer: {e}"),
         });

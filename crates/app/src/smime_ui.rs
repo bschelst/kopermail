@@ -252,6 +252,9 @@ impl Shell {
             .flex_col()
             .gap_2()
             .children(self.account_menu("smime-account", &ids, &id, pick, p, cx).map(|b| div().flex().child(b)));
+        if self.no_account() {
+            return out.child(crate::ui::caption("Add an account first, a certificate belongs to an account.", p));
+        }
         let mine = div().flex().flex_col().gap_1().pb_2().border_b_1().border_color(p.border);
         let now = now_secs();
         let mine = match self.smime_own_info(&id) {

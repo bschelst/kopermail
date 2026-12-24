@@ -56,6 +56,7 @@ impl Shell {
     pub(super) fn status_bar(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let (label, color) = match &self.session {
             _ if self.demo => ("Demo mode, made-up data".to_string(), p.muted),
+            SessionState::Idle if self.no_account() => ("No account yet".to_string(), p.muted),
             SessionState::Idle => (
                 "Not signed in, showing the local cache".to_string(),
                 p.muted,

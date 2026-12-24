@@ -161,6 +161,11 @@ impl Shell {
         view: WeakEntity<ComposeView>,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<i64> {
+        // its cache is only in memory now, a draft in there would be gone after it
+        anyhow::ensure!(
+            !(self.removing_first && account == crate::accounts::PRIMARY),
+            "the old account is still being removed, try again in a moment"
+        );
         let new_row = self.store_local_draft(account, row, parts, cx)?;
         self.local.open.retain(|(a, r, v)| !(a == account && *r == new_row) && v.upgrade().is_some());
         self.local.open.push((account.to_owned(), new_row, view));

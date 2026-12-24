@@ -333,11 +333,13 @@ impl Shell {
             })
             // what goes per account sits together below one picker, the page was
             // a long mix of all-accounts and one-account rows before
-            .child(ui::section_title("Settings per account", p))
-            .child(self.account_picker_row(super::Section::Account, false, p, cx))
-            .child(self.send_from_section(p, cx))
-            .child(self.auto_copies_section(p, cx))
-            .child(self.hidden_folders_section(p, cx))
+            .when(!self.no_account(), |d| {
+                d.child(ui::section_title("Settings per account", p))
+                    .child(self.account_picker_row(super::Section::Account, false, p, cx))
+                    .child(self.send_from_section(p, cx))
+                    .child(self.auto_copies_section(p, cx))
+                    .child(self.hidden_folders_section(p, cx))
+            })
             .child(self.google_section_view(p, cx))
             // the profile is the one of the first account, say so in stead of "This
             // account" wich was not clear with more accounts open
