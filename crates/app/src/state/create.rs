@@ -368,6 +368,7 @@ impl Shell {
             drafts: Vec::new(),
             mcp: None,
             mcp_tokens: Vec::new(),
+            mcp_revoked: Vec::new(),
             mcp_token_set: Default::default(),
             mcp_accounts: Default::default(),
             link: Default::default(),
