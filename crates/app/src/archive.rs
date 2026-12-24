@@ -236,7 +236,7 @@ impl Shell {
         self.selected_message = None;
         self.selection.clear();
         self.body = None;
-        self.rich.clear();
+        self.drop_rich();
         self.attachments.clear();
         self.thread.clear();
         self.outside = None;
@@ -282,7 +282,7 @@ impl Shell {
         self.notice = None;
         self.body = None;
         self.body_loading = true;
-        self.rich.clear();
+        self.drop_rich();
         self.thread.clear();
         self.attachments.clear();
         self.mail_view.forget_current();
