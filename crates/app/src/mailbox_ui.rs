@@ -367,6 +367,10 @@ impl Shell {
 
     pub fn save_auto_replies(&mut self, cx: &mut Context<Self>) {
         let demo = self.demo;
+        if !demo && self.forms.auto.as_ref().is_some_and(|f| !f.loaded) {
+            self.notice = Some("The automatic replies are not loaded yet, open this page again".into());
+            return;
+        }
         let Some(f) = self
             .forms
             .auto

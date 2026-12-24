@@ -288,9 +288,13 @@ impl Shell {
             return;
         };
         let me = self.own_addresses(&account);
+        // the demo has no server, there a queue would wait for ever
+        let queue = (!self.demo).then(|| account.clone());
         let job = self
             .rt
-            .spawn_blocking(move || rules_pass(&store, &rules, &mails, &me, run.marks()));
+            .spawn_blocking(move || {
+                rules_pass(queue.as_deref(), &store, &rules, &mails, &me, run.marks())
+            });
         cx.spawn(async move |this, cx| {
             let out = job.await;
             let _ = this.update(cx, |s, cx| {
@@ -318,10 +322,21 @@ impl Shell {
         if run != Run::Auto || out.hit > 0 {
             self.notice = Some(rules_notice(run, out.hit, out.later));
         }
-        if out.changes.is_empty() {
+        if out.changes.is_empty() && out.queued == 0 {
             return;
         }
         self.refresh_lists(cx);
+        if out.queued > 0 {
+            if !out.gone.is_empty() {
+                self.tabs_forget(&account, &out.gone, cx);
+            }
+            self.refresh_pending();
+            self.ensure_pending_timer(cx);
+            self.replay_pending(&account, cx);
+        }
+        if out.changes.is_empty() {
+            return;
+        }
         self.send_changes_for(account, "Running rules", out.changes, |_, _, _| {}, cx);
     }
 

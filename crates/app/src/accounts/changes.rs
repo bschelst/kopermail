@@ -245,8 +245,7 @@ impl Shell {
             self.refresh_mcp_accounts();
         }
         // asked before the settings forget on which gateway it runs
-        let gateway = self.gateway_target(&id);
-        self.forget_on_gateway(gateway, id.clone(), false, cx);
+        let gateway = self.gateway_forget_job(self.gateway_target(&id), &id);
         // the search box may not show its mails and folders any more
         self.jump.forget_account(&id);
         let dir = account_dir(&data_dir(self), &id);
@@ -279,6 +278,17 @@ impl Shell {
                 });
                 cx.notify();
             });
+            // after that notice, else it was gone before somebody could read it
+            if let Some(job) = gateway
+                && let Some(e) = forget_failure(job).await
+            {
+                let _ = this.update(cx, |s, cx| {
+                    s.notice = Some(format!(
+                        "Account removed here, but its sign-in is still on the gateway: {e}"
+                    ));
+                    cx.notify();
+                });
+            }
         })
         .detach();
         cx.notify();
@@ -359,15 +369,13 @@ impl Shell {
         o.handle = None;
         o.session = SessionState::Idle;
         tracing::info!("account {id}: signed out");
-        if o.profile.exists()
-            && let Err(e) = std::fs::remove_dir_all(&o.profile)
-        {
-            self.notice = Some(format!("Could not remove the sign-in of that account: {e}"));
-        } else {
-            self.notice = Some("Signed out".into());
-        }
-        let gateway = self.gateway_target(id);
-        self.forget_on_gateway(gateway, id.to_owned(), true, cx);
+        let left = o.profile
+            .exists()
+            .then(|| std::fs::remove_dir_all(&o.profile).err())
+            .flatten()
+            .map(|e| format!("Could not remove the sign-in of that account: {e}"));
+        self.notice = Some(left.clone().unwrap_or_else(|| "Signed out".into()));
+        self.sign_out_on_gateway(id, left, cx);
         cx.notify();
     }
 
@@ -380,46 +388,35 @@ impl Shell {
     }
 
     /// The browser profile with the sign-in is on the gateway, so it has to go there. The
-    /// session here must be stopped before. When it fails the user hears that the sign-in
-    /// is still there; `say` tells it too when it went well.
-    pub(crate) fn forget_on_gateway(
-        &mut self,
+    /// session here must be stopped before.
+    fn gateway_forget_job(
+        &self,
         target: Option<session::remote::GatewayTarget>,
-        id: String,
-        say: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(target) = target else {
+        id: &str,
+    ) -> Option<tokio::task::JoinHandle<anyhow::Result<()>>> {
+        let target = target?;
+        let label = id.to_owned();
+        Some(self.rt.spawn(async move { session::remote::forget_on_gateway(&target, &label).await }))
+    }
+
+    /// Sign out of an account on a gateway. When it fails the user hears that the sign-in
+    /// is still there. `left` is what went wrong on this computer, it stays in the notice.
+    pub(crate) fn sign_out_on_gateway(&mut self, id: &str, left: Option<String>, cx: &mut Context<Self>) {
+        let Some(job) = self.gateway_forget_job(self.gateway_target(id), id) else {
             return;
         };
-        if say {
-            self.notice = Some("Signing out on the gateway...".into());
-        }
-        let label = id.clone();
-        let job = self
-            .rt
-            .spawn(async move { session::remote::forget_on_gateway(&target, &label).await });
+        self.notice = Some("Signing out on the gateway...".into());
         cx.spawn(async move |this, cx| {
-            let failed = match job.await {
-                Ok(Ok(())) => None,
-                Ok(Err(e)) => Some(format!("{e:#}")),
-                Err(e) => Some(e.to_string()),
-            };
+            let failed = forget_failure(job).await;
             let _ = this.update(cx, |s, cx| {
-                match failed {
-                    None => {
-                        tracing::info!("account {id}: the sign-in is gone from the gateway");
-                        if say {
-                            s.notice = Some("Signed out, also on the gateway".into());
-                        }
+                s.notice = Some(match (failed, left) {
+                    (None, None) => "Signed out, also on the gateway".into(),
+                    (None, Some(l)) => format!("Signed out on the gateway. {l}"),
+                    (Some(e), None) => {
+                        format!("Signed out here, but the sign-in is still on the gateway: {e}")
                     }
-                    Some(e) => {
-                        tracing::warn!("account {id}: the sign-in stayed on the gateway: {e}");
-                        s.notice = Some(format!(
-                            "Signed out here, but the sign-in is still on the gateway: {e}"
-                        ));
-                    }
-                }
+                    (Some(e), Some(l)) => format!("{l}. It is also still on the gateway: {e}"),
+                });
                 cx.notify();
             });
         })
@@ -446,4 +443,15 @@ impl Shell {
         self.others.insert(i, rt);
         cx.notify();
     }
+}
+
+/// Why the gateway did not forget the sign-in, None when it did.
+async fn forget_failure(job: tokio::task::JoinHandle<anyhow::Result<()>>) -> Option<String> {
+    let why = match job.await {
+        Ok(Ok(())) => return None,
+        Ok(Err(e)) => format!("{e:#}"),
+        Err(e) => e.to_string(),
+    };
+    tracing::warn!("a sign-in stayed on the gateway: {why}");
+    Some(why)
 }

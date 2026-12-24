@@ -145,13 +145,16 @@ impl Shell {
     fn sign_out_now(&mut self, cx: &mut Context<Self>) {
         self.stop_session();
         let id = self.active_id.clone();
-        let gateway = self.gateway_target(&id);
-        self.forget_on_gateway(gateway, id, true, cx);
-        if self.paths.profile.exists()
-            && let Err(e) = std::fs::remove_dir_all(&self.paths.profile)
-        {
-            self.notice = Some(format!("Could not remove browser profile: {e}"));
+        let left = self.paths
+            .profile
+            .exists()
+            .then(|| std::fs::remove_dir_all(&self.paths.profile).err())
+            .flatten()
+            .map(|e| format!("Could not remove browser profile: {e}"));
+        if left.is_some() {
+            self.notice = left.clone();
         }
+        self.sign_out_on_gateway(&id, left, cx);
         self.endpoints.clear();
     }
 

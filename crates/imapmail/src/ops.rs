@@ -61,7 +61,8 @@ const RAW_KEEP_MAX: usize = 160 * 1024 * 1024;
 struct RawMail {
     id: String,
     at: std::time::Instant,
-    bytes: Vec<u8>,
+    /// shared, a copy per file of a mail of 150 MB is a lot
+    bytes: std::sync::Arc<Vec<u8>>,
 }
 
 /// The one mail that is kept. A timer takes it away: it can be big, and without a next
@@ -77,7 +78,7 @@ impl LastRaw {
         Self { slot: Default::default(), keep, max }
     }
 
-    fn get(&self, id: &str) -> Option<Vec<u8>> {
+    fn get(&self, id: &str) -> Option<std::sync::Arc<Vec<u8>>> {
         let slot = self.slot.lock().ok()?;
         slot.as_ref()
             .filter(|m| m.id == id && m.at.elapsed() < self.keep)
@@ -91,13 +92,13 @@ impl LastRaw {
     }
 
     /// Has to run in tokio, for the timer.
-    fn put(&self, id: &str, bytes: &[u8]) {
+    fn put(&self, id: &str, bytes: std::sync::Arc<Vec<u8>>) {
         if bytes.len() > self.max {
             return;
         }
         let at = std::time::Instant::now();
         if let Ok(mut slot) = self.slot.lock() {
-            *slot = Some(RawMail { id: id.to_owned(), at, bytes: bytes.to_vec() });
+            *slot = Some(RawMail { id: id.to_owned(), at, bytes });
         }
         // weak: the account can be gone before the time is over
         let (slot, keep) = (std::sync::Arc::downgrade(&self.slot), self.keep);
@@ -450,14 +451,14 @@ impl Imap {
     }
 
     /// The whole mail as it is on the server.
-    pub async fn raw(&mut self, id: &str) -> Result<Vec<u8>> {
+    pub async fn raw(&mut self, id: &str) -> Result<std::sync::Arc<Vec<u8>>> {
         if let Some(bytes) = self.last_raw.get(id) {
             return Ok(bytes);
         }
         // first away with the old one, never two big mails at once
         self.last_raw.clear();
-        let bytes = self.fetch_raw(id, None).await?;
-        self.last_raw.put(id, &bytes);
+        let bytes = std::sync::Arc::new(self.fetch_raw(id, None).await?);
+        self.last_raw.put(id, bytes.clone());
         Ok(bytes)
     }
 
@@ -854,17 +855,17 @@ mod tests {
     async fn the_last_mail_is_shared_and_goes_away() {
         let long = std::time::Duration::from_secs(60);
         let kept = LastRaw::new(long, 10);
-        kept.put("a", b"0123456789");
+        kept.put("a", b"0123456789".to_vec().into());
         // each file of the mail comes out of the same bytes
-        assert_eq!(kept.get("a").as_deref(), Some(&b"0123456789"[..]));
-        assert_eq!(kept.get("a").as_deref(), Some(&b"0123456789"[..]));
+        assert_eq!(kept.get("a").as_deref().map(Vec::as_slice), Some(&b"0123456789"[..]));
+        assert_eq!(kept.get("a").as_deref().map(Vec::as_slice), Some(&b"0123456789"[..]));
         assert!(kept.get("b").is_none());
         kept.clear();
-        kept.put("b", b"0123456789x");
+        kept.put("b", b"0123456789x".to_vec().into());
         assert!(kept.get("b").is_none(), "over the max");
 
         let short = LastRaw::new(std::time::Duration::from_millis(5), 10);
-        short.put("a", b"x");
+        short.put("a", b"x".to_vec().into());
         for _ in 0..200 {
             if short.slot.lock().unwrap().is_none() {
                 return;

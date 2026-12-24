@@ -245,10 +245,10 @@ fn only_a_full_run_marks_mail_done() {
     }];
     let unruled = |st: &Mutex<Store>| st.lock().unwrap().unruled_in("inbox", 0, i64::MAX, 50).unwrap();
     // one rule by hand: the other rules still have to run on it
-    let out = rules_pass(&store, &one, std::slice::from_ref(&m), &[], false);
+    let out = rules_pass(None, &store, &one, std::slice::from_ref(&m), &[], false);
     assert_eq!(out.hit, 1);
     assert_eq!(unruled(&store).len(), 1);
-    rules_pass(&store, &one, std::slice::from_ref(&m), &[], true);
+    rules_pass(None, &store, &one, std::slice::from_ref(&m), &[], true);
     assert!(unruled(&store).is_empty());
 }
 
@@ -287,4 +287,33 @@ fn the_plan_goes_into_the_cache() {
         s.message("1").unwrap().is_none(),
         "moved out of the cache folder"
     );
+}
+
+// closed half way the pass, the move still has to go out the next time
+#[test]
+fn a_rule_move_is_in_the_queue_before_the_mail_counts_as_done() {
+    let mut s = Store::open_in_memory().unwrap();
+    let m = MessageSummary {
+        id: "1".into(),
+        folder_id: "inbox".into(),
+        subject: "Weekly deals".into(),
+        received: 10,
+        ..MessageSummary::default()
+    };
+    s.upsert_messages(std::slice::from_ref(&m)).unwrap();
+    let store = Mutex::new(s);
+    let rules = vec![Rule {
+        id: "a".into(),
+        name: "a".into(),
+        enabled: true,
+        subject_contains: vec!["deals".into()],
+        move_to: Some("shop".into()),
+        ..Rule::default()
+    }];
+    let out = rules_pass(Some("acc"), &store, &rules, std::slice::from_ref(&m), &[], true);
+    assert_eq!((out.hit, out.queued, out.changes.len()), (1, 1, 0));
+    assert_eq!(out.gone, ["1"]);
+    let waiting = store.lock().unwrap().pending("acc").unwrap();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].target, "1");
 }

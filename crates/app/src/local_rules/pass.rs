@@ -30,7 +30,12 @@ pub(crate) enum Run {
 /// What one pass did, worked out off the UI thread.
 #[derive(Default)]
 pub(super) struct PassOut {
+    /// not in the queue on disk, these go to the server from memory
     pub(super) changes: Vec<Change>,
+    /// in the queue already
+    pub(super) queued: usize,
+    /// moved or deleted mails of the queued ones
+    pub(super) gone: Vec<String>,
     pub(super) hit: usize,
     pub(super) later: usize,
 }
@@ -159,7 +164,10 @@ pub(super) fn rules_notice(run: Run, hit: usize, later: usize) -> String {
 
 /// The rules on the mails, the cache changes made here, the server ones returned.
 /// One lock per mail so the list keeps working in the mean time.
+/// With `queue` (the account) the server ones go in the queue on disk under the same lock,
+/// before the mail counts as done: closed half way they still go out the next time.
 pub(super) fn rules_pass(
+    queue: Option<&str>,
     store: &Mutex<Store>,
     rules: &[Rule],
     mails: &[MessageSummary],
@@ -197,7 +205,23 @@ pub(super) fn rules_pass(
         }
         let c = plan_changes(&mut s, &cur, &p);
         out.hit += usize::from(!c.is_empty());
-        out.changes.extend(c);
+        for change in c {
+            let kept = queue.is_some_and(|a| match s.pending_add(a, &change.id, &change.op) {
+                Ok(_) => true,
+                Err(e) => {
+                    tracing::warn!("rules: a change is not in the queue, sent directly: {e}");
+                    false
+                }
+            });
+            if !kept {
+                out.changes.push(change);
+                continue;
+            }
+            out.queued += 1;
+            if matches!(change.op, PendingOp::Move(_) | PendingOp::Delete { .. }) {
+                out.gone.push(change.id);
+            }
+        }
     }
     if !mark {
         return out;

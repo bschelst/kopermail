@@ -35,7 +35,7 @@ const MAX_MESSAGE: usize = 96 * 1024 * 1024;
 /// time the browser gets to quit by itself before it is killed
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 /// a slow cold start gets this long for its first answer, kopermail waits 120 s on it
-const SLOW_START: Duration = Duration::from_secs(100);
+const SLOW_START: Duration = Duration::from_secs(120);
 /// a browser that never answered is not asked to quit, it is killed after this
 const KILL_GRACE: Duration = Duration::from_secs(1);
 

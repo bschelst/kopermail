@@ -241,8 +241,11 @@ impl Backend for Pop {
         json!({"DisplayName": self.account.name, "EmailAddress": self.account.address})
     }
     fn reset(&mut self) {}
-    async fn raw(&mut self, id: &str) -> Result<Vec<u8>> {
-        self.local.raw(local_id(id)?)?.context("that mail is not here anymore")
+    async fn raw(&mut self, id: &str) -> Result<std::sync::Arc<Vec<u8>>> {
+        self.local
+            .raw(local_id(id)?)?
+            .map(std::sync::Arc::new)
+            .context("that mail is not here anymore")
     }
     async fn message(&mut self, id: &str) -> Result<Value> {
         let raw = self.raw(id).await?;

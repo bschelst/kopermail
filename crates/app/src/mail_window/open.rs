@@ -88,6 +88,8 @@ impl Shell {
             read_only,
             draw_round: 0,
             sel_mt: None,
+            title: title.clone(),
+            title_hidden: false,
         };
         let bounds = Bounds::centered(None, size(px(980.), px(820.)), cx);
         // our own title bar like the main window and the compose window

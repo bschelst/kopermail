@@ -19,7 +19,7 @@ pub(crate) trait Backend {
     fn me(&self) -> Value;
     /// after an error: the connection (if any) is made again next time
     fn reset(&mut self);
-    async fn raw(&mut self, id: &str) -> Result<Vec<u8>>;
+    async fn raw(&mut self, id: &str) -> Result<std::sync::Arc<Vec<u8>>>;
     /// the whole mail for export and source, refused over MAX_MAIL (pop has its mails
     /// local and capped at download already)
     async fn raw_capped(&mut self, id: &str) -> Result<Vec<u8>> {
@@ -28,7 +28,7 @@ pub(crate) trait Backend {
         if raw.len() as u64 > max {
             anyhow::bail!("the mail is bigger than {} MB", max / (1024 * 1024));
         }
-        Ok(raw)
+        Ok(std::sync::Arc::unwrap_or_clone(raw))
     }
     /// only the header part of a mail, for the header check. Default cuts it from the
     /// whole mail (pop has it local anyway)
@@ -81,7 +81,7 @@ impl Backend for Imap {
     fn reset(&mut self) {
         Imap::reset(self)
     }
-    async fn raw(&mut self, id: &str) -> Result<Vec<u8>> {
+    async fn raw(&mut self, id: &str) -> Result<std::sync::Arc<Vec<u8>>> {
         Imap::raw(self, id).await
     }
     async fn raw_capped(&mut self, id: &str) -> Result<Vec<u8>> {

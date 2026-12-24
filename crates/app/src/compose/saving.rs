@@ -9,10 +9,16 @@ use super::*;
 impl ComposeView {
     pub(crate) fn draft(&self, cx: &gpui::App) -> Draft {
         let read = |e: &Entity<InputState>| e.read(cx).value().to_string();
-        Draft {
+        // with what is typed but no token yet, somebody typed in again is not taken off
+        let now = recips::Recipients {
             to: split_addresses(&self.field_text(AddressField::To, cx)),
             cc: split_addresses(&self.field_text(AddressField::Cc, cx)),
             bcc: split_addresses(&self.field_text(AddressField::Bcc, cx)),
+        };
+        Draft {
+            to: now.to.clone(),
+            cc: now.cc.clone(),
+            bcc: now.bcc.clone(),
             reply_to: split_addresses(&read(&self.reply_to)),
             subject: read(&self.subject),
             body: if self.html {
@@ -53,12 +59,12 @@ impl ComposeView {
             own_quote: self.own_quote,
             // the sender himself was taken off: then the reply-to goes too, the user picks
             // who gets it
-            exact_recipients: self.exact_recipients || recips::sender_off(self.reply_sender.as_ref(), &self.reply_put, &self.recips),
+            exact_recipients: self.exact_recipients || recips::sender_off(self.reply_sender.as_ref(), &self.reply_put, &now),
             // someone was taken off: the server may not fill that one in again. The rest of
             // its list counts, only the server knows the reply-to
             recipients_off: {
-                let mut off = recips::taken_off(&self.recipients_off, &self.recips);
-                off.extend(recips::taken_off(&self.reply_put, &self.recips));
+                let mut off = recips::taken_off(&self.recipients_off, &now);
+                off.extend(recips::taken_off(&self.reply_put, &now));
                 off
             },
             // the one place: every copy of this mail (outbox, local draft, quit, a

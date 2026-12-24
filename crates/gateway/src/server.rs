@@ -42,7 +42,7 @@ const TURN_WAIT: Duration = Duration::from_secs(12);
 const TURN_STALE: Duration = Duration::from_secs(10 * 60);
 /// how long the browser gets to turn its downloads off before kopermail hears Ok. Fits in
 /// its reply time next to TURN_WAIT and TAKEOVER_WAIT, a slower one goes on in the relay
-const DENIAL_WAIT: Duration = Duration::from_secs(15);
+const DENIAL_WAIT: Duration = Duration::from_secs(5);
 /// keepalive probes after this much quiet, then every interval (linux and android send
 /// 9 probes before they drop the connection)
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
@@ -592,7 +592,17 @@ async fn run_browser(
         }?;
         // on a error the browser is dropped here, that kills it
         let mut denial = Denial::ask(launched.take_pipes()?);
-        denial.settled(DENIAL_WAIT).await?;
+        // a sign out or a newer connection may not wait on this one
+        let mut stopped = stop.clone();
+        let stopped = async {
+            let _ = stopped.wait_for(|s| *s).await;
+        };
+        tokio::select! {
+            done = denial.settled(DENIAL_WAIT) => {
+                done?;
+            }
+            _ = stopped => anyhow::bail!("stopped while the browser started"),
+        }
         anyhow::Ok((launched, denial))
     }
     .await;

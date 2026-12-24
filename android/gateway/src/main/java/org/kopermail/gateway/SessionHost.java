@@ -505,18 +505,19 @@ final class SessionHost {
      */
     boolean remove(int slot, String owner) {
         if (slot < 1 || slot > SLOTS || owner == null) return false;
+        final long gen;
         synchronized (this) {
             if (!owner.equals(prefs().getString("slot" + slot, null)) || WIPING.equals(busy[slot])) {
                 return false;
             }
-            generation[slot]++;
+            gen = ++generation[slot];
             busy[slot] = WIPING;
             prefs().edit().remove("slot" + slot).remove("block" + slot).remove("name" + slot)
                     .putBoolean("dirty" + slot, true).commit();
         }
         cancelSignIn(slot);
         changed();
-        work.execute(() -> wipe(slot));
+        work.execute(() -> wipe(slot, gen));
         return true;
     }
 
@@ -530,6 +531,13 @@ final class SessionHost {
     public int forget(String user, String label) {
         String key = user + "/" + label;
         int found = 0;
+        // removed on the phone before but the wipe failed: whose it was is not known any
+        // more, it can be this one, so it is wiped too
+        int left = 0;
+        // given to a other account but its wipe did not work yet: same story, only that
+        // account can be signing in there now, so it is not touched
+        boolean unsure = false;
+        final long gen;
         synchronized (this) {
             SharedPreferences p = prefs();
             for (int i = 1; i <= SLOTS; i++) {
@@ -537,10 +545,13 @@ final class SessionHost {
                 if (key.equals(owner)) found = i;
                 // removed on the phone just now, that can be this one: not done yet
                 else if (owner == null && WIPING.equals(busy[i])) return 1;
+                else if (owner == null && busy[i] == null && p.getBoolean("dirty" + i, false)) left = i;
+                else if (owner != null && p.getBoolean("dirty" + i, false)) unsure = true;
             }
-            if (found == 0) return 0;
+            if (found == 0) found = left;
+            if (found == 0) return unsure ? 1 : 0;
             if (WIPING.equals(busy[found])) return 1;
-            generation[found]++;
+            gen = ++generation[found];
             busy[found] = WIPING;
             // the owner stays till it is wiped, so a next try finds the place again
             p.edit().putBoolean("dirty" + found, true).commit();
@@ -548,9 +559,11 @@ final class SessionHost {
         int slot = found;
         cancelSignIn(slot);
         changed();
-        Future<Boolean> done = work.submit(() -> wipe(slot));
+        Future<Boolean> done = work.submit(() -> wipe(slot, gen));
         try {
-            return done.get(FORGET_WAIT_S, TimeUnit.SECONDS) ? 0 : 1;
+            if (!done.get(FORGET_WAIT_S, TimeUnit.SECONDS)) return 1;
+            // one more like that: the answer is no, trying again takes the next
+            return leftOver() ? 1 : 0;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return 1;
@@ -560,11 +573,28 @@ final class SessionHost {
         }
     }
 
-    /** On the work thread, for a place marked WIPING: wipes it and frees it. */
-    private boolean wipe(int slot) {
+    /** A place without owner that still has a sign-in on it. */
+    private synchronized boolean leftOver() {
+        SharedPreferences p = prefs();
+        for (int i = 1; i <= SLOTS; i++) {
+            if (p.getString("slot" + i, null) == null && p.getBoolean("dirty" + i, false)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * On the work thread, for a place marked WIPING: wipes it and frees it. When the gateway
+     * stopped meanwhile the place can be of a new account already: then nothing is written,
+     * it stays dirty and is wiped again before its next use.
+     */
+    private boolean wipe(int slot, long gen) {
         boolean wiped = false;
         try {
             synchronized (bindLocks[slot]) {
+                // waited in the row while the gateway stopped: can be a new sign-in by now
+                synchronized (this) {
+                    if (generation[slot] != gen) return false;
+                }
                 // the wipe needs the process, after a disconnect it is gone: bind starts it
                 IBinder b = bind(slot);
                 // RESET answers only when the cookies are gone and on disk
@@ -573,14 +603,15 @@ final class SessionHost {
             }
         } finally {
             synchronized (this) {
-                if (wiped) {
+                boolean mine = generation[slot] == gen;
+                if (wiped && mine) {
                     SharedPreferences.Editor e = prefs().edit().remove("dirty" + slot);
                     if (!prefs().getBoolean("block" + slot, false)) {
                         e.remove("slot" + slot).remove("name" + slot);
                     }
                     e.commit();
                 }
-                busy[slot] = null;
+                if (mine) busy[slot] = null;
             }
             if (!wiped) Log.w(TAG, "session " + slot + " not wiped now, it is before the next use");
             changed();

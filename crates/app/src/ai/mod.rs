@@ -482,9 +482,16 @@ pub(crate) fn answer_view(id: &'static str, text: &str) -> gpui_kit::component::
 /// data: svg can be as big as it likes there). The tag shows as text.
 fn without_pictures(text: &str) -> String {
     const TAGS: [&str; 6] = ["img", "image", "svg", "picture", "source", "video"];
-    let text = text.replace("![", "[");
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text.as_str();
+    // every one: with only the last ! gone "!![" was a picture again
+    let mut plain = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c == '[' {
+            plain.truncate(plain.trim_end_matches('!').len());
+        }
+        plain.push(c);
+    }
+    let mut out = String::with_capacity(plain.len());
+    let mut rest = plain.as_str();
     while let Some(at) = rest.find('<') {
         let (before, tag) = rest.split_at(at);
         out.push_str(before);
@@ -545,6 +552,7 @@ mod tests {
     #[test]
     fn no_picture_of_any_kind_in_a_answer() {
         assert_eq!(without_pictures("a ![x](http://y) b"), "a [x](http://y) b");
+        assert_eq!(without_pictures("!![x](http://y) !!!!["), "[x](http://y) [");
         assert_eq!(without_pictures("<IMG src=x><svg/>"), "&lt;IMG src=x>&lt;svg/>");
         assert_eq!(without_pictures("a < b <b>é</b> <é"), "a < b <b>é</b> <é");
     }

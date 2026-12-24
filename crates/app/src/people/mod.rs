@@ -716,6 +716,15 @@ impl Shell {
 
     /// Pick a .vcf file and make a contact of every card in it.
     pub fn import_contacts(&mut self, cx: &mut Context<Self>) {
+        if self.demo {
+            return;
+        }
+        // the account of now: an other one can be picked while the file dialog is open
+        let Some((_, handle)) = self.people_handle() else {
+            self.notice = Some("Importing contacts: sign in to that account first".into());
+            cx.notify();
+            return;
+        };
         let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
             directories: false,
@@ -750,7 +759,8 @@ impl Shell {
                     return;
                 }
                 let n = cards.len();
-                s.people_server(
+                s.server_via(
+                    handle,
                     "Importing contacts",
                     move |h| async move {
                         for c in &cards {

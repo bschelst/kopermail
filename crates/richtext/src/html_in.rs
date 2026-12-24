@@ -629,6 +629,8 @@ pub fn link_texts(html: &str) -> Vec<(String, String)> {
             Step::Node(n) => n,
         };
         match &node.data {
+            // code and css is no text that somebody sees
+            NodeData::Element { name, .. } if matches!(&*name.local, "script" | "style" | "title") => continue,
             NodeData::Element { name, .. } if &*name.local == "a" => {
                 if let Some(href) = attr(&node, "href") {
                     todo.push(Step::End(links.len()));
@@ -836,6 +838,12 @@ mod tests {
         // a marker on a span stays
         let quest = runs.iter().find(|r| r.text.contains("QUEST")).unwrap();
         assert_eq!(quest.style.highlight, Some(0xff9900));
+    }
+
+    #[test]
+    fn link_text_is_what_is_seen() {
+        let l = link_texts("<a href='https://a.b'>one <style>x.com{}</style>two</a>");
+        assert_eq!(l, [("https://a.b".to_owned(), "one two".to_owned())]);
     }
 
     #[test]

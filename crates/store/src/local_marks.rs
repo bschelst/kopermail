@@ -119,12 +119,17 @@ impl Store {
         let late = st
             .query_map(params![folder_id, since], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
-        let around = |at: i64| {
-            let from = late.partition_point(|(_, t)| *t < at.saturating_sub(LATE_WINDOW_SECS));
+        let mut group = Vec::new();
+        // up to here they are in the group already
+        let mut taken = 0;
+        for (from, (_, at)) in late.iter().enumerate() {
             let to = late.partition_point(|(_, t)| *t <= at.saturating_add(LATE_WINDOW_SECS));
-            to - from
-        };
-        Ok(late.iter().filter(|(_, t)| around(*t) > MAX_LATE).map(|(id, _)| id.clone()).collect())
+            if to - from > MAX_LATE {
+                group.extend(late[from.max(taken)..to].iter().map(|(id, _)| id.clone()));
+                taken = to;
+            }
+        }
+        Ok(group)
     }
 
     /// A mark for these mails (focus decided), `ruled` when the rules are done too.

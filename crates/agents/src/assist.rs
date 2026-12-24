@@ -249,8 +249,8 @@ fn locked(mut profile: AgentProfile) -> AgentProfile {
     profile
 }
 
-/// A codex command saved before with `{prompt}` in it: out, codex reads stdin then. The
-/// other agents that have it say nothing about stdin in their help, they stay.
+/// A command saved before with `{prompt}` in it, of the agent that reads stdin without
+/// it: out. The other agents that have it say nothing about stdin in their help, they stay.
 fn question_on_stdin(mut profile: AgentProfile) -> AgentProfile {
     let tokens = crate::template::split_command(&profile.command);
     let codex = tokens.windows(2).any(|w| {

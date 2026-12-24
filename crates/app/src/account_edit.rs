@@ -142,6 +142,10 @@ fn other_imap_mailbox(old: &AccountKind, new: &AccountKind) -> bool {
 
 fn forget_waiting(store: &std::sync::Mutex<store::Store>, account: &str) -> Result<usize, String> {
     let mut s = store.lock().map_err(|_| "the cache is locked".to_owned())?;
+    drop_waiting(&mut s, account)
+}
+
+fn drop_waiting(s: &mut store::Store, account: &str) -> Result<usize, String> {
     let gone = s.pending_clear(account).map_err(|e| e.to_string())?;
     if gone > 0 {
         tracing::warn!("account {account}: {gone} waiting change(s) of the old mailbox dropped");
@@ -149,9 +153,11 @@ fn forget_waiting(store: &std::sync::Mutex<store::Store>, account: &str) -> Resu
     Ok(gone)
 }
 
+/// The mails and what waits under one lock: a rules pass that still runs can put a new
+/// change in the queue, but without its mail it finds nothing after this.
 fn forget_old_mailbox(store: &std::sync::Mutex<store::Store>, account: &str) -> Result<(), String> {
-    forget_waiting(store, account)?;
     let mut s = store.lock().map_err(|_| "the cache is locked".to_owned())?;
+    drop_waiting(&mut s, account)?;
     s.clear().map_err(|e| e.to_string())
 }
 
@@ -346,34 +352,6 @@ impl Shell {
             },
             None => None,
         };
-        // the waiting changes of the old mailbox go before anything is saved: when that
-        // fails the form stays open and the account stays on its old server
-        if let (Some(old), Some((kind, ..))) = (&old, &changed)
-            && other_imap_mailbox(&old.kind, kind)
-        {
-            let store = self.account_stores().into_iter().find(|(a, _)| *a == f.id);
-            let dropped = store.map_or(Ok(0), |(_, s)| forget_waiting(&s, &f.id));
-            self.refresh_pending();
-            if let Err(e) = dropped {
-                self.account_edit = Some(f);
-                self.edit_error(format!("The changes that still wait could not be dropped: {e}"), cx);
-                return;
-            }
-        }
-        // a new password goes in first: when the keyring says no, nothing changed yet
-        let password = f
-            .server
-            .as_ref()
-            .filter(|s| s.auth == settings::MailAuth::Password)
-            .map(|s| s.password.read(cx).value().to_string());
-        let new_password = password.filter(|p| !p.is_empty());
-        if let Some(pw) = &new_password
-            && let Err(e) = vault::secret_set(&crate::accounts::imap_secret_name(&f.id), pw)
-        {
-            self.account_edit = Some(f);
-            self.edit_error(format!("The password could not go into the keyring: {e}"), cx);
-            return;
-        }
         // checked before anything is saved, a wrong name keeps the form open
         let teams = match &f.teams {
             Some(e) => match settings::parse_teams_account(&e.read(cx).value()) {
@@ -386,6 +364,43 @@ impl Shell {
             },
             None => None,
         };
+        // a new password goes in first: when the keyring says no, nothing changed yet
+        let password = f
+            .server
+            .as_ref()
+            .filter(|s| s.auth == settings::MailAuth::Password)
+            .map(|s| s.password.read(cx).value().to_string());
+        let new_password = password.filter(|p| !p.is_empty());
+        let old_password = new_password
+            .as_ref()
+            .and_then(|_| vault::secret_get(&crate::accounts::imap_secret_name(&f.id)));
+        if let Some(pw) = &new_password
+            && let Err(e) = vault::secret_set(&crate::accounts::imap_secret_name(&f.id), pw)
+        {
+            self.account_edit = Some(f);
+            self.edit_error(format!("The password could not go into the keyring: {e}"), cx);
+            return;
+        }
+        // the waiting changes of the old mailbox go before the new server is saved, after
+        // all other checks: when that fails the form stays open and the account stays on its old server
+        if let (Some(old), Some((kind, ..))) = (&old, &changed)
+            && other_imap_mailbox(&old.kind, kind)
+        {
+            let store = self.store_for(&f.id);
+            let dropped = store.map_or(Ok(0), |s| forget_waiting(&s, &f.id));
+            self.refresh_pending();
+            if let Err(e) = dropped {
+                // the account stays on the old server, so its password has to come back
+                if let Some(pw) = &old_password
+                    && let Err(e) = vault::secret_set(&crate::accounts::imap_secret_name(&f.id), pw)
+                {
+                    tracing::warn!("the old password could not go back in the keyring: {e}");
+                }
+                self.account_edit = Some(f);
+                self.edit_error(format!("The changes that still wait could not be dropped: {e}"), cx);
+                return;
+            }
+        }
         let label = f.label.read(cx).value().to_string();
         self.set_account_label(f.id.clone(), Some(label), cx);
         if let Some(name) = teams {
