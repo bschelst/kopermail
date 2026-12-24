@@ -12,6 +12,7 @@ mod dav;
 mod data_move;
 mod emoji;
 mod folder_look;
+mod forget_account;
 mod folder_prefs;
 mod gateways;
 mod list_columns;

@@ -64,12 +64,31 @@ impl Shell {
             .into_any_element()
     }
 
+    /// The state of an account in words, the same for the open one and the others.
+    fn sign_in_state(&self, id: &str, session: &outlook_core::SessionState) -> String {
+        use outlook_core::SessionState as S;
+        match session {
+            S::Ready { .. } => "Signed in".to_owned(),
+            S::NeedsSignIn => match self.gateway_name(id) {
+                Some(gw) => crate::views::status_accounts::waiting_on_gateway(&gw),
+                None => "Waiting for sign-in in the browser window".to_owned(),
+            },
+            S::Starting => "Starting".to_owned(),
+            S::OpeningSignIn => "Opening the sign-in window".to_owned(),
+            S::Failed(_) => "Stopped, see the log".to_owned(),
+            _ if self.kind_of(id).is_mail_server() => "Not connected".to_owned(),
+            _ => "Not signed in".to_owned(),
+        }
+    }
+
     /// Every account on one line in the order of the folder pane: who, its state, up and
     /// down, sign in or out, Remove. Add at the end.
     pub(super) fn accounts_list(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         use gpui_kit::component::Sizable as _;
         use gpui_kit::component::button::{Button, ButtonVariants as _};
-        let (name, addr) = self.account.clone().unwrap_or_default();
+        let name = self.account.as_ref().map(|a| a.0.clone()).unwrap_or_default();
+        // signed out it still has its address
+        let addr = self.active_address();
         let line = |kind: &settings::AccountKind,
                     who: String,
                     state: String,
@@ -111,7 +130,7 @@ impl Shell {
         };
         // a new account has no name or address until its sign-in is done
         let who = match (name.is_empty(), addr.is_empty()) {
-            (true, true) => "New account, not signed in yet".to_owned(),
+            (true, true) => "New account".to_owned(),
             // the inside address of a personal account says nothing
             _ if mail::is_internal_alias(&addr) => {
                 format!(
@@ -120,6 +139,7 @@ impl Shell {
                 )
             }
             (true, false) => addr.clone(),
+            (false, true) => name.clone(),
             _ => format!("{name}  <{addr}>"),
         };
         let open_kind = self
@@ -146,57 +166,73 @@ impl Shell {
             None => who,
         };
         let open_group = self.group_pick(&self.active_id, cx);
-        let open_line = line(&open_kind, who, "Open now".into(), open_group).child(edit(
+        // "Open now" stood here, it read like a button that did nothing
+        let mut state = if self.demo {
+            "Signed in".to_owned()
+        } else {
+            self.sign_in_state(&self.active_id, &self.session)
+        };
+        if self.others.iter().any(|o| !self.hidden_account(&o.id)) {
+            state.push_str(" · selected in the folder list");
+        }
+        let signed_out = !self.demo && needs_sign_in(&self.session);
+        let open_line = line(&open_kind, who, state, open_group).child(edit(
             "acct-edit-open".into(),
             self.active_id.clone(),
             cx,
         ));
-        // fixed slots: sign in/out, then remove. An added account is removed, the
-        // first one can only sign out (same word as in its dialog)
-        let open_line = if self.active_is_extra() {
-            open_line.child(div().w(crate::theme::spx(SIGN_W)).flex_none()).child(
-                Button::new("acct-remove-open")
-                    .label("Remove")
-                    .small()
-                    .danger().outline()
-                    .w(crate::theme::spx(REMOVE_W))
-                    .tooltip("Remove this account and its cache from this computer")
-                    .on_click(cx.listener(|this, _, _, cx| this.ask_remove_active(cx))),
-            )
+        // fixed slots like the other rows: sign in or out, then remove
+        let has_sign_in = matches!(
+            open_kind,
+            settings::AccountKind::Microsoft | settings::AccountKind::Personal
+        );
+        let sign = if !has_sign_in {
+            div().w(crate::theme::spx(SIGN_W)).flex_none().into_any_element()
+        } else if signed_out {
+            Button::new("acct-sign-in-open")
+                .label("Sign in")
+                .small()
+                .primary()
+                .w(crate::theme::spx(SIGN_W))
+                .tooltip("Opens a browser window to sign in with this account")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let id = this.active_id.clone();
+                    this.sign_in_now(&id, cx);
+                    cx.notify();
+                }))
+                .into_any_element()
         } else {
-            open_line
-                .child(
-                    Button::new("acct-sign-out-open")
-                        .label("Sign out")
-                        .small()
-                        .danger().outline()
-                        .w(crate::theme::spx(SIGN_W))
-                        .tooltip("Sign out: the sign-in of this account goes from this computer")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.sign_out();
-                            cx.notify();
-                        })),
-                )
-                .child(div().w(crate::theme::spx(REMOVE_W)).flex_none())
+            Button::new("acct-sign-out-open")
+                .label("Sign out")
+                .small()
+                .danger().outline()
+                .w(crate::theme::spx(SIGN_W))
+                .tooltip("Sign out: the sign-in of this account goes from this computer")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.sign_out();
+                    cx.notify();
+                }))
+                .into_any_element()
         };
-        let mut rows: Vec<(String, Div)> = vec![(self.active_id.clone(), open_line)];
+        let open_line = open_line.child(sign).child(
+            Button::new("acct-remove-open")
+                .label("Remove")
+                .small()
+                .danger().outline()
+                .w(crate::theme::spx(REMOVE_W))
+                .tooltip("Remove this account and its cache from this computer")
+                .on_click(cx.listener(|this, _, _, cx| this.ask_remove_active(cx))),
+        );
+        // the empty first account (new install, or just removed) is no account to show
+        let mut rows: Vec<(String, Div)> = Vec::new();
+        if !self.hidden_account(&self.active_id) {
+            rows.push((self.active_id.clone(), open_line));
+        }
         for (i, o) in self.others.iter().enumerate() {
             if self.hidden_account(&o.id) {
                 continue;
             }
-            let state = match &o.session {
-                outlook_core::SessionState::Ready { .. } => "Signed in".to_string(),
-                outlook_core::SessionState::NeedsSignIn => match self.gateway_name(&o.id) {
-                    Some(gw) => crate::views::status_accounts::waiting_on_gateway(&gw),
-                    None => "Waiting for sign-in in the browser window".to_string(),
-                },
-                outlook_core::SessionState::Starting => "Starting".to_string(),
-                outlook_core::SessionState::OpeningSignIn => {
-                    "Opening the sign-in window".to_string()
-                }
-                outlook_core::SessionState::Failed(_) => "Stopped, see the log".to_string(),
-                _ => "Not started".to_string(),
-            };
+            let state = self.sign_in_state(&o.id, &o.session);
             // a shared mailbox opens with the session of an other account: say which
             let state = match &o.kind {
                 settings::AccountKind::Shared { owner, .. } => {
@@ -235,7 +271,8 @@ impl Shell {
                                     .label(if signed_in { "Sign out" } else { "Sign in" })
                                     .small()
                                     .when(signed_in, |b| b.danger().outline())
-                                    .when(!signed_in, |b| b.outline())
+                                    .when(needs_sign_in(&o.session), |b| b.primary())
+                                    .when(!signed_in && !needs_sign_in(&o.session), |b| b.outline())
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if signed_in {
                                             this.sign_out_other(&id, cx);
@@ -275,6 +312,9 @@ impl Shell {
         rows.sort_by_key(|(id, _)| order.iter().position(|a| a == id).unwrap_or(usize::MAX));
         let last = rows.len().saturating_sub(1);
         let mut list = div().flex().flex_col().pb_4();
+        if rows.is_empty() {
+            list = list.child(div().py_2().text_color(p.muted).child("No account yet, add one here."));
+        }
         let editing = self.account_edit.as_ref().map(|f| f.id.clone());
         for (k, (id, row)) in rows.into_iter().enumerate() {
             let in_edit = editing.as_deref() == Some(id.as_str());
@@ -518,4 +558,10 @@ fn logo_label(text: &'static str) -> Div {
         .gap_2()
         .child(ms_logo())
         .child(text)
+}
+
+/// Nothing goes on till the user signs in.
+fn needs_sign_in(session: &outlook_core::SessionState) -> bool {
+    use outlook_core::SessionState as S;
+    matches!(session, S::Idle | S::NeedsSignIn | S::Failed(_))
 }

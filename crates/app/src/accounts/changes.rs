@@ -86,23 +86,7 @@ impl Shell {
             return;
         };
         self.keep_group_scope(id, cx);
-        self.forget_per_mail(id);
-        // teams status and directory belong to one tenant: an other account starts clean,
-        // late answers of the old one are dropped by the generation of the dots
-        self.dots.reset();
-        self.photos.forget_disk();
-        self.account_gen = self.account_gen.wrapping_add(1);
-        // the propose form holds ids of the old account
-        self.propose_forget(None);
-        self.proposal_moving = None;
-        // a translation belongs to a mail of the old account, mail ids repeat
-        self.mt_clear();
-        // the mail tabs are of the old account, they go
-        self.mail_tabs.clear();
-        self.dir_cards = Default::default();
-        // categories are per mailbox (an imap one has its own list), the first sync of
-        // the new one loads them again
-        self.categories.clear();
+        self.forget_open_parts(id);
         // a mail in the undo send window keeps waiting: it knows its own account and
         // goes out trough that one, also after the switch
         let mut next = self.others.remove(i);
@@ -156,23 +140,7 @@ impl Shell {
             set_cache_background(&self.rt, &o.store, true);
         }
         self.bind_shared_all();
-        // everything that was about the other mailbox starts over
-        self.selected_folder = None;
-        self.selected_message = None;
-        self.selection.clear();
-        self.body = None;
-        // the conversation too, ids can be the same in an other account
-        self.thread.clear();
-        self.search_results = None;
-        self.filled.clear();
-        self.refreshed.clear();
-        self.cal = Default::default();
-        // the account picked on People stays picked, its list loads again
-        self.people = crate::people::PeopleState {
-            account: self.people.account.take(),
-            ..Default::default()
-        };
-        self.org = Default::default();
+        self.forget_open_view();
         self.reload_from_store();
         // every tree stays as it was: the one of the account that was open keeps its
         // state in its place, and the clicked one is open only when it was open (a
@@ -209,9 +177,53 @@ impl Shell {
         cx.notify();
     }
 
-    /// Remove an extra account: its session stops, its folder (profile and cache) goes.
+    /// What belongs to the open account beside its mails, before account `next` opens.
+    pub(super) fn forget_open_parts(&mut self, next: &str) {
+        self.forget_per_mail(next);
+        // teams status and directory belong to one tenant: an other account starts clean,
+        // late answers of the old one are dropped by the generation of the dots
+        self.dots.reset();
+        self.photos.forget_disk();
+        self.account_gen = self.account_gen.wrapping_add(1);
+        // the propose form holds ids of the old account
+        self.propose_forget(None);
+        self.proposal_moving = None;
+        // a translation belongs to a mail of the old account, mail ids repeat
+        self.mt_clear();
+        // the mail tabs are of the old account, they go
+        self.mail_tabs.clear();
+        self.dir_cards = Default::default();
+        // categories are per mailbox (an imap one has its own list), the first sync of
+        // the new one loads them again
+        self.categories.clear();
+    }
+
+    /// The open folder, mail, search, calendar and people start over.
+    pub(super) fn forget_open_view(&mut self) {
+        // everything that was about the other mailbox starts over
+        self.selected_folder = None;
+        self.selected_message = None;
+        self.selection.clear();
+        self.body = None;
+        // the conversation too, ids can be the same in an other account
+        self.thread.clear();
+        self.search_results = None;
+        self.filled.clear();
+        self.refreshed.clear();
+        self.cal = Default::default();
+        // the account picked on People stays picked, its list loads again
+        self.people = crate::people::PeopleState {
+            account: self.people.account.take(),
+            ..Default::default()
+        };
+        self.org = Default::default();
+    }
+
+    /// Remove an account: its session stops, its folder (profile and cache) goes. The first
+    /// one has no folder of its own, see remove_first.rs.
     pub fn remove_account(&mut self, id: String, cx: &mut Context<Self>) {
         if id == PRIMARY {
+            self.remove_first_account(cx);
             return;
         }
         if id == self.active_id {
@@ -254,25 +266,19 @@ impl Shell {
         vault::secret_delete(&crate::server_session::google_secret_name(&id));
         let id2 = id.clone();
         self.update_settings(
-            move |s| {
-                s.accounts.retain(|a| a.id != id2);
-                // off its gateway too, a later account with the same id may not end up there
-                s.general.gateways = settings::with_account_on(&s.general.gateways, &id2, None);
-                // its local rules and sender choices go with it
-                s.local_mail.forget(&id2);
-                // and it leaves its group
-                s.account_groups = s.account_groups.without_account(&id2);
-            },
+            // its rules, group, labels and place on a gateway go with it
+            move |s| s.forget_account(&id2),
             cx,
         );
         // the browser needs a moment to let go of its profile
+        let files = self.rt.spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            session::remove_account_folder(&dir.join("browser-profile"), &dir).await
+        });
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(2))
-                .await;
-            let text = match std::fs::remove_dir_all(&dir) {
-                Ok(()) => "Account removed".to_owned(),
-                Err(e) => format!("Account removed, its folder stayed: {e}"),
+            let text = match job_failure(files).await {
+                None => "Account removed".to_owned(),
+                Some(e) => format!("Account removed, its folder stayed: {e}"),
             };
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(text.clone());
@@ -292,16 +298,10 @@ impl Shell {
         cx.notify();
     }
 
-    /// Ask, then remove the open added account and go back to the first one.
+    /// Ask, then remove the open account and go to the next one.
     pub(crate) fn ask_remove_active(&mut self, cx: &mut Context<Self>) {
-        if !self.active_is_extra() {
-            return;
-        }
         let id = self.active_id.clone();
-        let who = self
-            .account
-            .as_ref()
-            .map(|(_, a)| a.clone())
+        let who = Some(self.active_address())
             .filter(|a| !a.is_empty())
             .unwrap_or_else(|| "this account".into());
         tracing::info!("asking to remove account {id}");
@@ -367,14 +367,46 @@ impl Shell {
         o.handle = None;
         o.session = SessionState::Idle;
         tracing::info!("account {id}: signed out");
-        let left = o.profile
-            .exists()
-            .then(|| std::fs::remove_dir_all(&o.profile).err())
-            .flatten()
-            .map(|e| format!("Could not remove the sign-in of that account: {e}"));
-        self.notice = Some(left.clone().unwrap_or_else(|| "Signed out".into()));
-        self.sign_out_on_gateway(id, left, cx);
+        let profile = o.profile.clone();
+        self.forget_sign_in(id, profile, cx);
         cx.notify();
+    }
+
+    /// The sign-in of an account away, on this computer and on its gateway. The session
+    /// must be stopped before. The browser needs a moment to let go of its files, so this
+    /// runs beside the window and the account can not start till it is done.
+    pub(crate) fn forget_sign_in(&mut self, id: &str, profile: PathBuf, cx: &mut Context<Self>) {
+        self.signing_out.insert(id.to_owned());
+        self.notice = Some("Signing out...".into());
+        let job = self.rt.spawn(async move { session::remove_profile(&profile).await });
+        let id = id.to_owned();
+        cx.spawn(async move |this, cx| {
+            let left = job_failure(job).await;
+            if let Some(why) = &left {
+                tracing::warn!("account {id}: the sign-in stayed on this computer: {why}");
+            }
+            let _ = this.update(cx, |s, cx| {
+                let left = left.map(|e| format!("The sign-in is not removed: {e}"));
+                s.notice = Some(left.clone().unwrap_or_else(|| "Signed out".into()));
+                // on a gateway it is not done yet, that one lets it go
+                if !s.sign_out_on_gateway(&id, left, cx) {
+                    s.signing_out.remove(&id);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Still signing out: a browser started now would lose its new sign-in. Says so.
+    pub(crate) fn still_signing_out(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let busy = self.signing_out.contains(id);
+        if busy {
+            self.notice = Some("Still signing out, try again in a moment".into());
+            cx.notify();
+        }
+        busy
     }
 
     /// The gateway this account runs on, None when its browser is on this computer.
@@ -387,7 +419,7 @@ impl Shell {
 
     /// The browser profile with the sign-in is on the gateway, so it has to go there. The
     /// session here must be stopped before.
-    fn gateway_forget_job(
+    pub(super) fn gateway_forget_job(
         &self,
         target: Option<session::remote::GatewayTarget>,
         id: &str,
@@ -399,14 +431,17 @@ impl Shell {
 
     /// Sign out of an account on a gateway. When it fails the user hears that the sign-in
     /// is still there. `left` is what went wrong on this computer, it stays in the notice.
-    pub(crate) fn sign_out_on_gateway(&mut self, id: &str, left: Option<String>, cx: &mut Context<Self>) {
+    /// False: it runs on no gateway, there is nothing to do.
+    fn sign_out_on_gateway(&mut self, id: &str, left: Option<String>, cx: &mut Context<Self>) -> bool {
         let Some(job) = self.gateway_forget_job(self.gateway_target(id), id) else {
-            return;
+            return false;
         };
+        let id = id.to_owned();
         self.notice = Some("Signing out on the gateway...".into());
         cx.spawn(async move |this, cx| {
             let failed = forget_failure(job).await;
             let _ = this.update(cx, |s, cx| {
+                s.signing_out.remove(&id);
                 s.notice = Some(match (failed, left) {
                     (None, None) => "Signed out, also on the gateway".into(),
                     (None, Some(l)) => format!("Signed out on the gateway. {l}"),
@@ -419,11 +454,15 @@ impl Shell {
             });
         })
         .detach();
+        true
     }
 
     /// Start the session of a background account again (after a failed sign-in),
     /// with the browser in view.
     pub(crate) fn sign_in_again(&mut self, id: &str, cx: &mut Context<Self>) {
+        if (id == PRIMARY && self.removing_first) || self.still_signing_out(id, cx) {
+            return;
+        }
         let Some(i) = self.others.iter().position(|o| o.id == id) else {
             return;
         };
@@ -444,12 +483,17 @@ impl Shell {
 }
 
 /// Why the gateway did not forget the sign-in, None when it did.
-async fn forget_failure(job: tokio::task::JoinHandle<anyhow::Result<()>>) -> Option<String> {
-    let why = match job.await {
-        Ok(Ok(())) => return None,
-        Ok(Err(e)) => format!("{e:#}"),
-        Err(e) => e.to_string(),
-    };
+pub(super) async fn forget_failure(job: tokio::task::JoinHandle<anyhow::Result<()>>) -> Option<String> {
+    let why = job_failure(job).await?;
     tracing::warn!("a sign-in stayed on the gateway: {why}");
     Some(why)
+}
+
+/// What went wrong in a job, None when nothing did.
+pub(super) async fn job_failure(job: tokio::task::JoinHandle<anyhow::Result<()>>) -> Option<String> {
+    match job.await {
+        Ok(Ok(())) => None,
+        Ok(Err(e)) => Some(format!("{e:#}")),
+        Err(e) => Some(e.to_string()),
+    }
 }

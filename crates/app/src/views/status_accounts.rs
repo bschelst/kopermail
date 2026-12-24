@@ -89,7 +89,11 @@ pub(crate) fn short_error(e: &str) -> String {
 /// took the start over and closed ours.
 fn handed_off(e: &str) -> bool {
     let e = e.to_ascii_lowercase();
-    e.contains("browser") && (e.contains("exited") || e.contains("existing browser session"))
+    // an other exit code is a real error of the browser, its own text says what
+    e.contains("browser")
+        && ["exited at once", "exited (exit code 0)", "existing browser session"]
+            .iter()
+            .any(|t| e.contains(t))
 }
 
 /// The whole stop reason for the tooltip, with what to do when it was handed off.
@@ -106,12 +110,25 @@ pub(crate) fn full_error(e: &str) -> String {
     }
 }
 
+/// longer than this does not fit in a small window, and a tooltip can not scroll
+const TIP_MAX: usize = 900;
+
+/// The start of a very long error, the log has all of it.
+fn tip_text(text: &str) -> String {
+    if text.chars().count() <= TIP_MAX {
+        return text.to_owned();
+    }
+    let cut: String = text.chars().take(TIP_MAX).collect();
+    format!("{}… (the rest is in the log)", cut.trim_end())
+}
+
 /// A tooltip for a long text: it wraps, also in a small window or with a big zoom.
 pub(crate) fn long_tooltip(
     text: gpui::SharedString,
     window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) -> gpui::AnyView {
+    let text = gpui::SharedString::from(tip_text(&text));
     gpui_kit::component::tooltip::Tooltip::element(move |window, _| {
         let room = window.viewport_size().width - gpui::px(56.);
         div()
@@ -488,12 +505,8 @@ impl Shell {
             true,
             |s, cx| {
                 s.stop_session();
-                let profile = s.paths.profile.clone();
-                s.notice = Some(match std::fs::remove_dir_all(&profile) {
-                    Ok(()) => "Signed out".into(),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => "Signed out".into(),
-                    Err(e) => format!("Could not remove the sign-in of that account: {e}"),
-                });
+                let (id, profile) = (s.active_id.clone(), s.paths.profile.clone());
+                s.forget_sign_in(&id, profile, cx);
                 cx.notify();
             },
             cx,
@@ -554,6 +567,11 @@ mod tests {
         assert_eq!(short_error(e), "Gateway: the browser did not start");
         assert!(full_error(e).contains("Another Edge holds this profile"));
         assert_eq!(full_error("no network"), "no network");
+        let broken = "browser /usr/bin/chromium exited (exit status: 1): cannot open display";
+        assert_eq!(full_error(broken), broken);
+        assert_eq!(tip_text("short"), "short");
+        let big = tip_text(&"y ".repeat(2000));
+        assert!(big.chars().count() < TIP_MAX + 40 && big.ends_with("in the log)"));
         let admin = "runs as administrator: start it as a normal user: browser msedge.exe exited at once";
         assert_eq!(full_error(admin), admin);
         let long = "x".repeat(200);

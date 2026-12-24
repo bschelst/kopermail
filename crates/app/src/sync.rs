@@ -56,6 +56,7 @@ impl Shell {
         let store = self.store.clone();
         // the account can change before the sync ends
         let synced_id = self.active_id.clone();
+        let life = self.first_life;
         let push_id = synced_id.clone();
         let ahead = self.fetches_ahead(&self.active_id);
         // the whole folder tree on the first sync, on the Sync button and every half hour
@@ -86,6 +87,10 @@ impl Shell {
             };
             let clean = matches!(&outcome, Ok(Ok(r)) if r.failed_folders == 0);
             let _ = this.update(cx, |shell, cx| {
+                // the account of this sync was removed meanwhile
+                if shell.first_life != life && synced_id == crate::accounts::PRIMARY {
+                    return;
+                }
                 shell.sync = match outcome {
                     Ok(Ok(r)) if r.failed_folders == 0 => {
                         // the newest mails of the busiest folders are checked, a folder that is opened

@@ -181,7 +181,7 @@ impl Shell {
             .settings
             .general
             .is_muted(&self.active_id, chrono::Utc::now().timestamp());
-        let removable = active != crate::accounts::PRIMARY;
+        let removable = !self.hidden_account(&active);
         let offline_now = self.account_offline(&self.active_id);
         let view_page = super::super::shell::account_page(&self.kind_of(&self.active_id));
         let hidden_now = self.hidden_folder_names(&self.active_id);

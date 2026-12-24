@@ -60,6 +60,9 @@ impl Shell {
 
     /// The session of a background account, its events come back with its id.
     pub(crate) fn start_account_session(&mut self, rt: &mut AccountRt, cx: &mut Context<Self>) {
+        if self.still_signing_out(&rt.id, cx) {
+            return;
+        }
         if rt.kind.is_mail_server() {
             self.start_server_session(rt, cx);
             return;
@@ -170,6 +173,7 @@ impl Shell {
     /// Background sync of an account that is not active, then its name and address.
     pub(crate) fn sync_other(&mut self, i: usize, cx: &mut Context<Self>) {
         let ahead = self.fetches_ahead(&self.others[i].id);
+        let life = self.first_life;
         let o = &mut self.others[i];
         let (Some(h), false) = (o.handle.clone(), o.syncing) else {
             return;
@@ -211,6 +215,9 @@ impl Shell {
                     return;
                 };
                 let _ = this.update(cx, |s, cx| {
+                    if s.first_life != life && id == PRIMARY {
+                        return;
+                    }
                     if let Some(o) = s.others.iter_mut().find(|o| o.id == id)
                         && o.name.is_empty()
                         && o.address.is_empty()
@@ -228,6 +235,13 @@ impl Shell {
                 return;
             };
             let _ = this.update(cx, |s, cx| {
+                // removed while it was syncing: no name, no news of it any more
+                if s.first_life != life && id == PRIMARY {
+                    if let Some(o) = s.others.iter_mut().find(|o| o.id == id) {
+                        o.syncing = false;
+                    }
+                    return;
+                }
                 if let Some(o) = s.others.iter_mut().find(|o| o.id == id) {
                     o.syncing = false;
                     o.unread_count = o.unread();

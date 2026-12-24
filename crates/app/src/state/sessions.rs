@@ -43,6 +43,15 @@ impl Shell {
             cx.notify();
             return;
         }
+        // its profile is deleted right now, a browser on it would lose its sign-in
+        if self.removing_first && self.active_id == crate::accounts::PRIMARY {
+            self.notice = Some("This account is being removed, add a new one in Settings > Accounts".into());
+            cx.notify();
+            return;
+        }
+        if self.still_signing_out(&self.active_id.clone(), cx) {
+            return;
+        }
         self.stop_session();
         // the first account remembers its address in the settings, another one has it
         let account_hint = if self.active_id == crate::accounts::PRIMARY {
@@ -145,16 +154,8 @@ impl Shell {
     fn sign_out_now(&mut self, cx: &mut Context<Self>) {
         self.stop_session();
         let id = self.active_id.clone();
-        let left = self.paths
-            .profile
-            .exists()
-            .then(|| std::fs::remove_dir_all(&self.paths.profile).err())
-            .flatten()
-            .map(|e| format!("Could not remove browser profile: {e}"));
-        if left.is_some() {
-            self.notice = left.clone();
-        }
-        self.sign_out_on_gateway(&id, left, cx);
+        let profile = self.paths.profile.clone();
+        self.forget_sign_in(&id, profile, cx);
         self.endpoints.clear();
     }
 

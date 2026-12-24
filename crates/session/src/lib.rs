@@ -19,6 +19,7 @@ mod page;
 mod park;
 mod sign_in_mark;
 mod stale;
+mod forget_profile;
 pub mod remote;
 mod render;
 mod render_profile;
@@ -26,6 +27,7 @@ mod tokens;
 
 pub use backoff::Backoff;
 pub use stale::end_browsers_on;
+pub use forget_profile::{remove_account_folder, remove_profile};
 pub use render_profile::sweep_stale as sweep_render_profiles;
 pub use browser::{
     CommandReceiver, Responder, SessionConfig, SessionEvent, SessionHandle, handle, is_hang, run,

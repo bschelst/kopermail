@@ -123,6 +123,16 @@ mod tests {
     }
 
     #[test]
+    fn a_wipe_takes_the_outbox_too_and_the_cache_still_works() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.outbox_add("a", b"gone").unwrap();
+        s.wipe().unwrap();
+        assert!(s.outbox("a").unwrap().is_empty());
+        s.outbox_add("a", b"new").unwrap();
+        assert_eq!(s.outbox("a").unwrap().len(), 1);
+    }
+
+    #[test]
     fn survives_a_reopen_and_clear() {
         let dir = std::env::temp_dir().join(format!("outbox-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
