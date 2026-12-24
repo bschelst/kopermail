@@ -5,6 +5,16 @@
 use super::*;
 use super::start::session_switches;
 use super::start::browser_args;
+use super::start::gone_at_once;
+
+#[test]
+fn a_browser_that_quits_every_time_says_what_to_do() {
+    let p = Path::new("/d/profile");
+    // administrator goes first, closing browsers does not help there
+    assert!(gone_at_once(true, 2, p).contains("as administrator"));
+    assert!(gone_at_once(false, 1, p).contains("can not be closed"));
+    assert!(gone_at_once(false, 0, p).contains("/d/profile"));
+}
 
 #[tokio::test]
 async fn a_new_start_waits_for_the_clean_up_of_the_old_browser() {

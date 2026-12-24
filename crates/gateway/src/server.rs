@@ -582,6 +582,11 @@ async fn run_browser(
                 session::launch_session(&exe, &profile, hello.headless, &hello.start, &extra)
                     .await
                     .map_err(|e| {
+                        // these reasons say already what to do, closing browsers is not it
+                        let text = format!("{e:#}");
+                        if text.contains("as administrator") || text.contains("can not be closed") {
+                            return e;
+                        }
                         e.context(format!(
                             "still a other browser on {}: close the browsers on the gateway, or reboot it",
                             profile.display()

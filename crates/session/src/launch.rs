@@ -28,6 +28,11 @@ use crate::cdp::{Cdp, CdpEvent};
 
 const STDERR_TAIL: usize = 6;
 
+/// Edge and chrome dont stay in administrator mode, see `elevated`.
+pub(crate) const AS_ADMINISTRATOR: &str = "runs as administrator: the browser does not stay open that \
+    way. Close Kopermail (or the gateway, when the account signs in there) and start it as a \
+    normal user";
+
 /// The browser quit at once with success: a other browser holds the same profile
 /// (left over, or started again by windows after a reboot) and took over our start.
 /// Without its devtools pipe that one is no use to us.

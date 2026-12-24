@@ -82,7 +82,9 @@ impl Shell {
             ),
         };
         let why = match &self.session {
-            SessionState::Failed(e) if !self.demo => Some(e.clone()),
+            SessionState::Failed(e) if !self.demo => {
+                Some(gpui::SharedString::from(super::super::status_accounts::full_error(e)))
+            }
             _ => None,
         };
         let running = !matches!(self.session, SessionState::Idle | SessionState::Failed(_));
@@ -106,8 +108,7 @@ impl Shell {
                     .child(label);
                 match why {
                     Some(why) => bar.child(text.tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(why.clone())
-                            .build(window, cx)
+                        super::super::status_accounts::long_tooltip(why.clone(), window, cx)
                     })),
                     None => bar.child(text),
                 }

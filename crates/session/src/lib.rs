@@ -9,6 +9,7 @@ mod backoff;
 mod browser;
 mod cdp;
 mod egress;
+mod elevated;
 mod filter;
 mod host;
 mod launch;
@@ -31,6 +32,7 @@ pub use browser::{
     sign_in_timed_out,
 };
 pub use egress::PictureProxy;
+pub use elevated::is_elevated;
 pub use filter::{is_login_host, is_outlook_host, redact_path};
 pub use launch::{
     BrowserKind, HandedOff, Launched, PipeEnds, find_browser, find_browser_kind, find_browsers,
