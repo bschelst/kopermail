@@ -301,7 +301,7 @@ pub(crate) fn plan_text(plan: &Plan, with_passwords: bool) -> String {
         t.push_str(&format!(" {} account(s) or server(s) left out: this keyring still has a password of a removed account with the same id. Add them by hand.", plan.old_secret));
     }
     t.push_str(&guard::text(&plan.guard));
-    t.push_str(" The other settings (mail, rules, signatures, templates, appearance ...) become the ones of the backup. Kept as they are here: the screen lock, the PGP and S/MIME keys, the gateways and assistants of here, the browser, the proxy, the download folder, the Google client id, the meeting program, what other programs may read and a translation server set here. No account is removed.");
+    t.push_str(" The other settings (mail, rules, signatures, templates, appearance ...) become the ones of the backup. Kept as they are here: the screen lock, the PGP and S/MIME keys, the gateways and assistants of here, the browser, the proxy, the download folder, the Google client id, the meeting program, what other programs may read and the translation service. No account is removed.");
     if with_passwords {
         t.push_str(" Passwords of the new accounts go into the system keyring.");
     }

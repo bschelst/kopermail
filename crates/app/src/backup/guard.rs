@@ -7,7 +7,7 @@
 //! password of here sent to a other host, and assistant commands run programs. So the
 //! gateways, assistants and commands of here stay, the browser, proxy, download folder
 //! and Google client id too, like the meeting program, what other programs may read of
-//! the mail and the place a translation key goes to. Only new gateways and chat assistants come in, and only
+//! the mail and the translation service. Only new gateways and chat assistants come in, and only
 //! when this keyring has no password for their id.
 
 use std::collections::HashSet;
@@ -40,8 +40,8 @@ pub(crate) struct Guarded {
     /// accounts of here (or the first one) with other copy addresses in the backup, not
     /// restored
     pub copies_left_out: usize,
-    /// the translation server that comes in, nothing was chosen here
-    pub new_translate: Option<String>,
+    /// the backup has a other translation service, that is never restored
+    pub translate_left_out: bool,
 }
 
 /// keyring names of the password of a gateway, the old name too for gw1
@@ -122,17 +122,12 @@ pub(crate) fn apply(
     out.general.teams_program = here.general.teams_program.clone();
     // the clients of here keep their token, a file can not give them more folders
     out.mcp = here.mcp.clone();
-    // the text and the key only go to the service chosen here, DeepL too
-    let t = &here.translate;
-    if t.provider != TranslateProvider::Off || t.deepl_key_set || t.libre_key_set || !t.libre_url.is_empty() {
-        out.translate.libre_url = here.translate.libre_url.clone();
-        out.translate.provider = here.translate.provider;
-    } else if from.translate.provider == TranslateProvider::Libre {
-        g.new_translate = Some(from.translate.libre_url.clone()).filter(|u| !u.is_empty());
-    }
-    // about this keyring
-    out.translate.libre_key_set = here.translate.libre_key_set;
-    out.translate.deepl_key_set = here.translate.deepl_key_set;
+    // the service gets the text of mails and a key of this keyring: chosen by hand, only
+    // the language comes from the backup
+    let target = std::mem::take(&mut out.translate.target);
+    out.translate = settings::Translate { target, ..here.translate.clone() };
+    g.translate_left_out = from.translate.provider != TranslateProvider::Off
+        && (from.translate.provider != here.translate.provider || from.translate.libre_url != here.translate.libre_url);
     out.mail.auto_copies = copies(here, from, new_accounts, &mut g);
     out.mail.trusted_senders = trusted(here, from, &mut g);
     // never from a file: a made backup could hide the warning for a faked sender
@@ -283,8 +278,8 @@ pub(crate) fn text(g: &Guarded) -> String {
             g.new_copies.join(", ")
         ));
     }
-    if let Some(url) = &g.new_translate {
-        t.push_str(&format!(" Mail you translate goes to: {url}."));
+    if g.translate_left_out {
+        t.push_str(" Not restored: the translation service, choose it by hand.");
     }
     if g.copies_left_out > 0 {
         t.push_str(&format!(

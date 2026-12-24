@@ -415,12 +415,12 @@ fn a_backup_opens_nothing_of_here() {
     };
     let (merged, _) = merge(&here, &from, &HashSet::new());
     assert_eq!(merged.translate, here.translate);
-    // no service here: the address comes in, a key is typed again
+    // nothing chosen here: also then only the language comes in
     here.translate = Default::default();
+    from.translate.target = "nl".into();
     let (merged, plan) = merge(&here, &from, &HashSet::new());
-    assert_eq!(merged.translate.libre_url, "https://other.example.com");
-    assert!(plan_text(&plan, false).contains("Mail you translate goes to: https://other.example.com."));
-    assert!(!merged.translate.libre_key_set);
+    assert_eq!(merged.translate, settings::Translate { target: "nl".into(), ..Default::default() });
+    assert!(plan_text(&plan, false).contains("Not restored: the translation service"));
 }
 
 #[test]
