@@ -232,11 +232,34 @@ fn value(v: &str) -> Span<'static> {
     Span::styled(v, Style::default().fg(STRONG))
 }
 
+/// More would push the people and the keys out of the box
+const MAX_SHOWN_FILES: usize = 6;
+
+/// The files that go along, with the full path so a wrong one is seen before y
+fn attach_lines(files: &[std::path::PathBuf]) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line> = files
+        .iter()
+        .take(MAX_SHOWN_FILES)
+        .enumerate()
+        .map(|(i, p)| {
+            let name = if i == 0 { format!("Attach ({})", files.len()) } else { String::new() };
+            Line::from(vec![label(&name), value(&p.display().to_string())])
+        })
+        .collect();
+    let more = files.len().saturating_sub(MAX_SHOWN_FILES);
+    if more > 0 {
+        lines.push(Line::from(vec![label(""), value(&format!("and {more} more, e shows them all"))]));
+    }
+    lines
+}
+
 fn confirm(f: &mut Frame, app: &App, area: Rect) {
     let Some(c) = &app.confirm else { return };
     let title = format!("{}: send it?", crate::compose::kind_name(&c.kind));
     let mut lines: Vec<Line> = Vec::new();
     if let Some(w) = &c.written {
+        // first, a long To line can push the rest out of the box
+        lines.extend(attach_lines(&w.attach));
         for (name, list) in [("To", &w.to), ("Cc", &w.cc), ("Bcc", &w.bcc)] {
             if !list.is_empty() {
                 lines.push(Line::from(vec![label(name), value(&list.join(", "))]));
@@ -260,10 +283,21 @@ fn confirm(f: &mut Frame, app: &App, area: Rect) {
         (None, false) => "e edit again   d drop",
     };
     lines.push(Line::styled(hint, Style::default().fg(ACCENT)));
-    let r = centered(area, 80, lines.len() as u16 + 2);
+    let r = centered(area, 80, wrapped_rows(&lines, 80.min(area.width).saturating_sub(2)) + 2);
     f.render_widget(Clear, r);
     let p = Paragraph::new(lines).block(pane(&title, true)).wrap(Wrap { trim: false });
     f.render_widget(p, r);
+}
+
+/// The rows these lines take in a box of that width, else the hint under a long line of
+/// people or files falls off. A row more per wrapped line, it breaks between words
+fn wrapped_rows(lines: &[Line], width: u16) -> u16 {
+    let width = usize::from(width.max(1));
+    let rows: usize = lines
+        .iter()
+        .map(|l| l.width().div_ceil(width).max(1) + usize::from(l.width() > width))
+        .sum();
+    u16::try_from(rows).unwrap_or(u16::MAX - 2).min(u16::MAX - 2)
 }
 
 fn gateway_screen(f: &mut Frame, app: &mut App, area: Rect) {
@@ -624,6 +658,20 @@ fn split_pages(hints: &[Hint], width: usize, more: usize) -> Vec<Vec<Hint>> {
 mod tests {
     use super::*;
     use crate::accounts::Feature;
+
+    #[test]
+    fn the_send_question_shows_the_files() {
+        let lines = attach_lines(&["/home/a/plan.pdf".into(), "/home/a/b.txt".into()]);
+        let shown: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        assert!(shown[0].starts_with("Attach") && shown[0].ends_with("/home/a/plan.pdf"));
+        assert!(shown[1].ends_with("/home/a/b.txt"));
+        assert!(attach_lines(&[]).is_empty());
+        let many = attach_lines(&vec!["/a".into(); 40]);
+        assert_eq!(many.len(), MAX_SHOWN_FILES + 1);
+        assert!(many[0].to_string().contains("(40)") && many[6].to_string().contains("34 more"));
+        assert_eq!(wrapped_rows(&[Line::raw("a"), Line::raw("")], 10), 2);
+        assert_eq!(wrapped_rows(&[Line::raw("a".repeat(25))], 10), 4);
+    }
 
     #[test]
     fn only_the_outlook_pages_have_a_feature() {
