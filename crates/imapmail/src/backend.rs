@@ -8,6 +8,7 @@
 use anyhow::Result;
 use serde_json::Value;
 
+use crate::filter::ListFilter;
 use crate::auth::Auth;
 use crate::conn::Account;
 use crate::ops::Imap;
@@ -52,7 +53,13 @@ pub(crate) trait Backend {
     async fn quota(&mut self) -> Result<Value>;
     async fn folders(&mut self, parent: Option<&str>) -> Result<Value>;
     async fn folder(&mut self, id: &str) -> Result<Value>;
-    async fn messages(&mut self, folder: &str, top: u32, skip: u32) -> Result<Value>;
+    async fn messages(
+        &mut self,
+        folder: &str,
+        filter: Option<&ListFilter>,
+        top: u32,
+        skip: u32,
+    ) -> Result<Value>;
     async fn search(&mut self, text: &str, top: u32, operators: bool) -> Result<Value>;
     async fn patch(&mut self, id: &str, body: &Value) -> Result<()>;
     async fn move_to(&mut self, id: &str, dest: &str) -> Result<()>;
@@ -119,8 +126,14 @@ impl Backend for Imap {
     async fn folder(&mut self, id: &str) -> Result<Value> {
         Imap::folder(self, id).await
     }
-    async fn messages(&mut self, folder: &str, top: u32, skip: u32) -> Result<Value> {
-        Imap::messages(self, folder, top, skip).await
+    async fn messages(
+        &mut self,
+        folder: &str,
+        filter: Option<&ListFilter>,
+        top: u32,
+        skip: u32,
+    ) -> Result<Value> {
+        Imap::messages(self, folder, filter, top, skip).await
     }
     async fn search(&mut self, text: &str, top: u32, operators: bool) -> Result<Value> {
         Imap::search(self, text, top, operators).await
