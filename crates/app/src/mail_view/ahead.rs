@@ -255,6 +255,8 @@ impl Shell {
                     let (shown, _) = tracker_free(body.clone(), no_trackers);
                     let shown = fold.then(|| fold_body(&shown)).flatten().unwrap_or(shown);
                     let page = page_of(&shown, handle.as_ref(), Some(&*store)).await;
+                    // it was kept without its pictures, and a click showed that one for good
+                    anyhow::ensure!(page.whole, "its pictures can only come when it is opened");
                     let opts = RenderOptions {
                         width,
                         scale,
@@ -262,7 +264,7 @@ impl Shell {
                         dark,
                         dark_bg: super::dark_bg(),
                     };
-                    let mail = draw_zoomed(cell, browser, page, opts, zoom, false, false).await?;
+                    let mail = draw_zoomed(cell, browser, page.html, opts, zoom, false, false).await?;
                     anyhow::Ok((body.id, mail))
                 });
                 let mail = match job.await {

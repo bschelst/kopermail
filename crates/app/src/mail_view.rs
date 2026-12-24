@@ -522,14 +522,14 @@ impl Shell {
                 let t = std::time::Instant::now();
                 let page = page_of(&body, handle.as_ref(), Some(&*kept_store)).await;
                 let fetched = t.elapsed().as_millis();
-                let out = draw_zoomed(cell, browser, page, opts, zoom, true, false).await;
+                let out = draw_zoomed(cell, browser, page.html, opts, zoom, true, false).await;
                 tracing::info!(
                     "whole mail with its pictures: {fetched} ms to get them, {} ms in all",
                     t.elapsed().as_millis()
                 );
-                out
+                out.map(|d| (d, page.whole))
             });
-            let d = match job.await {
+            let (d, whole) = match job.await {
                 Ok(Ok(d)) => d,
                 // skipped: the drawing in the cache is the one without pictures or only
                 // the top, out with it so a next open draws the whole mail
@@ -545,7 +545,13 @@ impl Shell {
                     });
                     return;
                 }
-                _ => return,
+                // what is in the cache has no pictures: a next open tries it again
+                _ => {
+                    let _ = this.update(cx, |shell, _| {
+                        shell.mail_view.cache.retain(|d| d.key != key2);
+                    });
+                    return;
+                }
             };
             let _ = this.update(cx, |shell, cx| {
                 // tracker protection changed meanwhile: this drawing has the old rule
@@ -553,7 +559,12 @@ impl Shell {
                     return;
                 }
                 let drawn = Drawn::new(key2.clone(), d, width, zoom);
-                keep_in_cache(&mut shell.mail_view.cache, drawn.clone());
+                if whole {
+                    keep_in_cache(&mut shell.mail_view.cache, drawn.clone());
+                } else {
+                    // no session for its pictures: shown now, asked again at a next open
+                    shell.mail_view.cache.retain(|d| d.key != key2);
+                }
                 // only when that mail is still the one on screen
                 if shell.mail_view.key.as_ref() == Some(&key2) {
                     shell.mail_view.drawn = Some(drawn);
