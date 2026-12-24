@@ -8,6 +8,8 @@
 
 use session::{FetchRequest, Method};
 
+use crate::filter::ListFilter;
+
 const PREFIX: &str = "/api/beta/me";
 /// most mails in one list answer
 const MAX_TOP: u32 = 200;
@@ -23,6 +25,7 @@ pub enum Op {
         folder: String,
         top: u32,
         skip: u32,
+        filter: Option<ListFilter>,
     },
     Search {
         text: String,
@@ -172,10 +175,17 @@ pub fn route(req: &FetchRequest) -> Op {
         (Method::Get, [m, id, x])
             if m.eq_ignore_ascii_case("mailfolders") && x.eq_ignore_ascii_case("messages") =>
         {
+            // a filter we can not do is "not here": never answer with more than was asked
+            let filter = match query_value(query, "$filter").map(|f| ListFilter::parse(&f)) {
+                Some(None) => return Op::Unknown,
+                Some(Some(f)) => Some(f),
+                None => None,
+            };
             Op::Messages {
                 folder: (*id).to_owned(),
                 top: number(query, "$top", 50).clamp(1, MAX_TOP),
                 skip: number(query, "$skip", 0),
+                filter,
             }
         }
         (Method::Get, [m]) if m.eq_ignore_ascii_case("messages") => {
@@ -308,6 +318,17 @@ mod tests {
     }
 
     #[test]
+    fn a_filter_is_never_dropped() {
+        let ask = |f: &str| route(&get(&format!("/api/beta/me/mailfolders/inbox/messages?$select=Id&$top=100&$filter={f}&$skip=0")));
+        let Op::Messages { filter: Some(f), .. } = ask("From%2FEmailAddress%2FAddress%20eq%20%27a%40x.com%27") else {
+            panic!("no filter")
+        };
+        assert_eq!(f.from.as_deref(), Some("a@x.com"));
+        assert_eq!(ask("Importance%20eq%20%27high%27"), Op::Unknown);
+        assert_eq!(ask(""), Op::Unknown);
+    }
+
+    #[test]
     fn the_paths_of_the_mail_code_are_known() {
         assert_eq!(route(&get("/api/beta/me")), Op::Me);
         assert_eq!(route(&get(mail::size::QUOTA_PATH)), Op::Quota);
@@ -334,7 +355,8 @@ mod tests {
             Op::Messages {
                 folder: "f.x".into(),
                 top: 50,
-                skip: 0
+                skip: 0,
+                filter: None,
             }
         );
         assert_eq!(

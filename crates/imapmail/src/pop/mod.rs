@@ -29,6 +29,7 @@ use tokio_rustls::rustls::ClientConfig;
 use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::TlsConnector;
 
+use crate::filter::ListFilter;
 use crate::auth::{Auth, Login};
 use crate::backend::Backend;
 use crate::conn::Account;
@@ -145,6 +146,24 @@ fn row_json(r: &Row) -> Value {
         categories: r.categories.clone(),
     };
     convert::summary(&mail_id(r.id), &ids::folder_id(&r.folder), &r.head, &fl, r.received, Some(r.size))
+}
+
+/// A page of the mails that fit a filter.
+fn filtered(local: &Local, role: &str, f: &ListFilter, top: u32, skip: u32) -> Result<Value> {
+    const AT_ONCE: u32 = 500;
+    let want = skip.saturating_add(top) as usize;
+    let mut fit = Vec::new();
+    let mut from = 0;
+    while fit.len() < want {
+        let rows = local.list(role, AT_ONCE, from)?;
+        fit.extend(rows.iter().map(row_json).filter(|m| f.matches(m)));
+        if rows.len() < AT_ONCE as usize {
+            break;
+        }
+        from += AT_ONCE;
+    }
+    let page: Vec<Value> = fit.into_iter().skip(skip as usize).take(top as usize).collect();
+    Ok(json!({ "value": page }))
 }
 
 impl Pop {
@@ -285,10 +304,19 @@ impl Backend for Pop {
         let (unread, total) = self.local.counts(role)?;
         Ok(json!({"Id": ids::folder_id(role), "UnreadItemCount": unread, "TotalItemCount": total}))
     }
-    async fn messages(&mut self, folder: &str, top: u32, skip: u32) -> Result<Value> {
+    async fn messages(
+        &mut self,
+        folder: &str,
+        filter: Option<&ListFilter>,
+        top: u32,
+        skip: u32,
+    ) -> Result<Value> {
         let role = role_of(folder)?;
         if role == "inbox" && skip == 0 {
             self.fetch_if_due().await;
+        }
+        if let Some(f) = filter {
+            return filtered(&self.local, role, f, top, skip);
         }
         let rows = self.local.list(role, top, skip)?;
         Ok(json!({"value": rows.iter().map(row_json).collect::<Vec<_>>()}))
@@ -434,5 +462,35 @@ mod token_tests {
         assert_eq!(search_tokens(r#"hi category:"To Do"  -category:red"#), ["hi", "category:To Do", "-category:red"]);
         assert_eq!(search_tokens("a\u{7}b \"open"), ["ab", "open"]);
         assert!(search_tokens("   ").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod filter_tests {
+    use super::*;
+
+    #[test]
+    fn a_filter_goes_over_every_page() {
+        let mut l = Local::in_memory().unwrap();
+        for i in 0..620i64 {
+            let who = if i % 300 == 0 { "ann@x.org" } else { "joann@x.org" };
+            let m = format!("From: {who}\r\nTo: me@y.org\r\nSubject: {i}\r\n\r\ntext\r\n");
+            l.add("inbox", m.as_bytes(), 1_800_000_000 + i, i != 5).unwrap();
+        }
+        let subjects = |f: &str, top, skip| -> Vec<String> {
+            let f = ListFilter::parse(f).unwrap();
+            let v = filtered(&l, "inbox", &f, top, skip).unwrap();
+            v["value"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m["Subject"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let ann = "From/EmailAddress/Address eq 'ann@x.org'";
+        assert_eq!(subjects(ann, 100, 0), ["600", "300", "0"]);
+        assert_eq!(subjects(ann, 1, 1), ["300"]);
+        assert_eq!(subjects("IsRead eq false", 100, 0), ["5"]);
+        assert!(subjects(ann, 100, 3).is_empty());
     }
 }
