@@ -33,9 +33,17 @@ fn key_delta(key: &str, page: isize, len: isize) -> Option<isize> {
     }
 }
 
+/// Is the open mail one of these? After a delete, a snooze or an other tab no mail is
+/// open while the old conversation is still known, the keys may not go there.
+fn has_open(thread: &[MessageSummary], open: Option<&str>) -> bool {
+    open.is_some_and(|id| thread.iter().any(|m| m.id == id))
+}
+
 impl Shell {
     pub(crate) fn thread_has_keys(&self) -> bool {
-        self.keys_on_thread && self.view == View::Mail && !self.thread.is_empty()
+        self.keys_on_thread
+            && self.view == View::Mail
+            && has_open(&self.thread, self.selected_message.as_deref())
     }
 
     /// A mail of the conversation, the keys stay there.
@@ -100,6 +108,15 @@ mod tests {
         // the open mail is not in it: start on top
         assert_eq!(row_after(None, 1, 8), 0);
         assert_eq!(row_after(Some(0), 1, 0), 0);
+    }
+
+    #[test]
+    fn a_old_conversation_gets_no_keys() {
+        let thread = [MessageSummary { id: "a".into(), ..Default::default() }];
+        assert!(has_open(&thread, Some("a")));
+        assert!(!has_open(&thread, None));
+        assert!(!has_open(&thread, Some("b")));
+        assert!(!has_open(&[], Some("a")));
     }
 
     #[test]

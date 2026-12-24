@@ -53,16 +53,16 @@ struct ThreadDrag {
     start_y: f32,
     /// the height on screen when it began, a short conversation is lower than the saved one
     start_h: f32,
-    /// all its mails in view
-    content: f32,
+    /// the most it can be now: all its mails in view, or the half of a low window
+    most: f32,
     saved: f32,
 }
 
-/// The new height. Past the last mail there is nothing to show: a bigger saved height
-/// stays then, a short conversation must not make the long ones small.
+/// The new height. Past the most there is nothing to gain: a bigger saved height stays
+/// then, a short conversation or a low window must not make the others small.
 fn dragged_height(d: ThreadDrag, y: f32) -> f32 {
     let h = d.start_h + d.start_y - y;
-    Pane::Thread.clamp(if h >= d.content { d.saved.max(d.content) } else { h })
+    Pane::Thread.clamp(if h >= d.most { d.saved.max(d.most) } else { h })
 }
 
 /// The most the conversation takes of the pane: the saved height, and in a low window
@@ -156,10 +156,12 @@ impl Shell {
                 cx.listener(|this, ev: &MouseDownEvent, _, cx| {
                     let scroll = &this.pane_ui.thread_scroll;
                     let shown = f32::from(scroll.bounds().size.height);
+                    let content = shown + f32::from(scroll.max_offset().y);
+                    let pane = shown + f32::from(this.find.scroll.bounds().size.height);
                     this.pane_ui.thread_drag = Some(ThreadDrag {
                         start_y: f32::from(ev.position.y),
                         start_h: shown,
-                        content: shown + f32::from(scroll.max_offset().y),
+                        most: thread_cap(content, pane),
                         saved: this.settings.panes.get(Pane::Thread),
                     });
                     cx.stop_propagation();
@@ -250,16 +252,19 @@ mod tests {
 
     #[test]
     fn the_conversation_grows_upwards_to_its_last_mail() {
-        let d = ThreadDrag { start_y: 700., start_h: 120., content: 300., saved: 120. };
+        let d = ThreadDrag { start_y: 700., start_h: 120., most: 300., saved: 120. };
         assert_eq!(dragged_height(d, 650.), 170.);
         assert_eq!(dragged_height(d, 740.), 80.);
         // not smaller than its minimum, not bigger than all its mails
         assert_eq!(dragged_height(d, 900.), 60.);
         assert_eq!(dragged_height(d, 100.), 300.);
         // two mails with a big saved height: pulling it up keeps that one
-        let short = ThreadDrag { start_h: 95., content: 95., saved: 260., ..d };
+        let short = ThreadDrag { start_h: 95., most: 95., saved: 260., ..d };
         assert_eq!(dragged_height(short, 600.), 260.);
         assert_eq!(dragged_height(short, 710.), 85.);
+        // a low window shows 250 of the saved 400: a small pull up keeps the 400
+        let low = ThreadDrag { start_h: 250., most: 250., saved: 400., ..d };
+        assert_eq!(dragged_height(low, 690.), 400.);
     }
 
     #[test]
