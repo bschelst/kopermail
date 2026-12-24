@@ -41,6 +41,7 @@ mod mail_tab_bar;
 mod native_page;
 mod page_ribbon;
 pub(crate) mod pane_grip;
+mod thread_keys;
 mod rail;
 pub(crate) mod plain_select;
 pub(crate) mod reader;

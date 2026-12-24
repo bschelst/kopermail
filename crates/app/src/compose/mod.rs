@@ -260,6 +260,9 @@ pub struct ComposeView {
     missing_ask: bool,
     /// the user said to send without them
     missing_ok: bool,
+    /// content keys of the .eml and .ics files made of attached mails and events of the
+    /// original, see `mail::Draft::item_copies`
+    item_copies: Vec<u64>,
     account: String,
     rt: Arc<Runtime>,
     demo: bool,

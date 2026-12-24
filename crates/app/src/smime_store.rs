@@ -62,6 +62,15 @@ impl Shell {
         if !draft.links.is_empty() {
             return Err(format!("Cloud links can not go in a {what} mail, attach the files themselves"));
         }
+        // this mail is made here from the local files, a file only on the server draft
+        // would stay behind and the draft is removed after the send
+        let on_server = dref.map(|r| mail::only_on_server(draft, r)).unwrap_or_default();
+        if !on_server.is_empty() {
+            return Err(format!(
+                "These files are only in the draft on the server and can not go in a {what} mail: {}. Remove all files with that name and add the right ones again",
+                on_server.join(", ")
+            ));
+        }
         let (name, address) = self.sender_identity(account);
         if address.is_empty() {
             return Err("Sign in first".into());

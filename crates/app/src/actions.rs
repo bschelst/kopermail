@@ -203,6 +203,9 @@ impl Shell {
     /// Open a mail of the open account. It never goes to an other account, so the two
     /// above can not call each other around.
     pub(crate) fn open_message_here(&mut self, id: String, cx: &mut Context<Self>) {
+        // opened from somewhere else: the arrows are not of the conversation anymore, a
+        // open from there sets it again
+        self.keys_on_thread = false;
         // a other mail starts at its top: the reading pane kept the place where the mail
         // before was scrolled to
         if self.selected_message.as_deref() != Some(id.as_str()) {
@@ -250,7 +253,11 @@ impl Shell {
         self.body_loading = cached.is_none();
         self.body = cached;
         self.rich.clear();
-        self.thread.clear();
+        // a other mail of the same conversation: its rows stay while the mail loads, else
+        // they were gone for a moment and the next arrow key had nowhere to go
+        if !self.thread.iter().any(|m| m.id == id) {
+            self.thread.clear();
+        }
         self.attachments.clear();
         // the drawing of the mail before must not show while this one loads
         self.mail_view.forget_current();

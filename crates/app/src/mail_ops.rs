@@ -80,6 +80,7 @@ impl Shell {
             .and_then(|s| s.conversation(&conv).ok())
             .filter(|t| t.len() > 1)
             .unwrap_or_default();
+        self.show_open_in_thread();
         // when no conversation shows, the log tells if the cache had one
         tracing::debug!(
             "conversation of the opened mail: {} mails in the cache (id {})",
@@ -116,6 +117,7 @@ impl Shell {
     /// ctrl adds or removes one, shift takes the range from the opened one.
     pub fn click_message(&mut self, id: String, ctrl: bool, shift: bool, cx: &mut Context<Self>) {
         self.keys_on_list = true;
+        self.keys_on_thread = false;
         if !ctrl && !shift {
             self.selection.clear();
             self.open_message(id, cx);

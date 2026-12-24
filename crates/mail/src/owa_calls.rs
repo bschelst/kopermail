@@ -135,7 +135,7 @@ pub(crate) async fn delete_for_good(api: &impl MailApi, id: &str) -> Result<()> 
 /// The files of the draft not on the server yet go up, they are kept in `r.uploaded`.
 async fn put_files(api: &impl MailApi, r: &mut DraftRef, d: &Draft) -> Result<()> {
     // on content: two different files with the same name and size go both
-    let new: Vec<crate::compose::Attachment> = crate::compose::not_uploaded(&d.attachments, &r.uploaded)
+    let new: Vec<crate::compose::Attachment> = crate::compose::not_uploaded(&d.attachments, &r.uploaded, crate::compose::ItemCopies::of(d))
         .into_iter()
         .cloned()
         .collect();

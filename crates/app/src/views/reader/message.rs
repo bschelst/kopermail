@@ -234,6 +234,7 @@ impl Shell {
                         let start = super::super::drag_scroll::DragView::auto(this).press(&this.find.scroll, ev.position, ev.modifiers.shift);
                         this.mail_pts = Some((start, ev.position));
                         (this.keys_on_list, this.mail_sel) = (false, None);
+                        this.keys_on_thread = false;
                         this.mail_drag = Some(start);
                         // a double click is a selection too, kept on mouse up
                         this.mail_clicks = ev.click_count;
