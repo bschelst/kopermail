@@ -252,7 +252,7 @@ impl Shell {
             .and_then(|s| s.body(&id).ok().flatten());
         self.body_loading = cached.is_none();
         self.body = cached;
-        self.rich.clear();
+        self.drop_rich();
         // a other mail of the same conversation: its rows stay while the mail loads, else
         // they were gone for a moment and the next arrow key had nowhere to go
         if !self.thread.iter().any(|m| m.id == id) {
@@ -495,7 +495,7 @@ impl Shell {
         self.local_each(&on, |s, id| s.remove_message(id));
         self.refresh_lists(cx);
         self.body = None;
-        self.rich.clear();
+        self.drop_rich();
         self.selected_message = None;
         self.notice = None;
         let folder = self.selected_folder.clone();
