@@ -8,18 +8,22 @@ use super::*;
 
 /// the face in front of a mail of the conversation, smaller than in the mail list
 const THREAD_FACE: f32 = 22.;
+/// a pane with less width shows only name and date in the conversation, no first words
+const THREAD_TEXT_FROM: f32 = 500.;
 
 impl Shell {
-    fn thread_list(&self, current: &str, p: &Palette, cx: &mut Context<Self>) -> Div {
+    /// The rows are direct children of the box that scrolls: the arrow keys ask the
+    /// scroll handle to show row n + 1, the title is the first one.
+    fn thread_list(&self, current: &str, p: &Palette, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let fmt = self.settings.regional.time_format;
         let style = self.settings.regional.date_style;
         let mut list = v_flex()
+            .id("thread-panel")
             .gap_0p5()
-            .pt_4()
-            .border_t_1()
-            .border_color(p.border)
+            .pt_2()
             .child(
                 div()
+                    .flex_none()
                     .px_2()
                     .pb_1()
                     .text_xs()
@@ -31,12 +35,13 @@ impl Shell {
             .iter()
             .map(|m| m.preview.split_whitespace().collect::<Vec<_>>().join(" "))
             .collect();
+        // 0 before the first frame. Next to the assistant panel there is no room for the text
+        let w = self.reader_pane_w.get();
+        let narrow = w > 0. && w < THREAD_TEXT_FROM * self.scale;
         // the same warning banner on top of every mail says nothing, the new text does
         let cut = shared_lead(&previews);
         // newest on top, like the mail list
-        let mut order: Vec<usize> = (0..self.thread.len()).collect();
-        order.sort_by_key(|&i| std::cmp::Reverse(self.thread[i].received));
-        for i in order {
+        for i in super::super::thread_keys::newest_first(&self.thread) {
             let m = &self.thread[i];
             let id = m.id.clone();
             let here = m.id == current;
@@ -45,16 +50,17 @@ impl Shell {
             list = list.child(
                 h_flex()
                     .id(("thread", i))
+                    // with more rows than room they scroll, not shrink
+                    .flex_none()
                     .items_center()
                     .gap_3()
                     .px_2()
-                    .py_1p5()
+                    .py_1()
                     .rounded_md()
                     .when(here, |d| d.bg(p.selected))
                     .when(!here, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_message(id.clone(), cx);
-                        cx.notify();
+                        this.open_from_thread(id.clone(), cx);
                     }))
                     // a small face, like in the mail list
                     .child(crate::views::avatar::avatar(
@@ -66,20 +72,25 @@ impl Shell {
                     .child(
                         div()
                             .w(gpui::px(160.))
-                            .flex_none()
+                            // in a narrow pane the name has all the room, a text of two dots
+                            // said nothing
+                            .when(narrow, |d| d.flex_1().min_w_0())
+                            .when(!narrow, |d| d.flex_none())
                             .truncate()
                             .when(here, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
                             .child(SharedString::from(m.from.clone())),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .text_color(p.muted)
-                            .child(SharedString::from(preview)),
-                    )
+                    .when(!narrow, |d| {
+                        d.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_sm()
+                                .text_color(p.muted)
+                                .child(SharedString::from(preview)),
+                        )
+                    })
                     .child(
                         div()
                             .flex_none()
@@ -366,16 +377,49 @@ impl Shell {
         // the conversation under the mail, always on the same place: in the scroll it
         // came after the mail, so it jumped up and down with every mail length (and
         // after a long one it was out of view)
+        // as high as its mails, up to the height the user dragged it to
         let thread = (!self.thread.is_empty()).then(|| {
-            div()
-                .id("thread-panel")
+            let scroll = &self.pane_ui.thread_scroll;
+            // both parts of the last frame together, that sum does not move with the drag
+            let pane = self.find.scroll.bounds().size.height + scroll.bounds().size.height;
+            let cap = super::super::pane_grip::thread_cap(
+                f32::from(self.pane_size(::settings::Pane::Thread)),
+                f32::from(pane),
+            );
+            v_flex()
+                .relative()
                 .flex_none()
-                .h(gpui::px(THREAD_PANEL_H))
-                .px_6()
-                .pb_2()
+                .border_t_1()
+                .border_color(p.border)
                 .bg(p.bg)
-                .overflow_y_scroll()
-                .child(self.thread_list(&m.id, p, cx))
+                // a click in it gives it the arrows and the page keys
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _: &gpui::MouseDownEvent, window, cx| {
+                        (this.keys_on_list, this.keys_on_thread) = (false, true);
+                        window.focus(&this.focus, cx);
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    self.thread_list(&m.id, p, cx)
+                        .max_h(gpui::px(cap))
+                        .px_6()
+                        .pb_2()
+                        .overflow_y_scroll()
+                        .track_scroll(scroll),
+                )
+                // always in view when there is more, on hover only nobody saw it
+                .when(scroll.max_offset().y > gpui::px(0.5), |d| {
+                    d.child(
+                        div().absolute().inset_0().child(
+                            gpui_kit::component::scroll::Scrollbar::vertical(scroll)
+                                .mode(gpui_kit::component::scroll::ScrollbarMode::Always)
+                                .viewport_from_layout(),
+                        ),
+                    )
+                })
+                .child(self.thread_grip(p, cx))
         });
 
         // the find bar stays above the mail: inside the scroll it went out of view as
@@ -406,8 +450,8 @@ impl Shell {
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(|this, _: &gpui::MouseDownEvent, window, cx| {
-                        if this.keys_on_list {
-                            this.keys_on_list = false;
+                        if this.keys_on_list || this.keys_on_thread {
+                            (this.keys_on_list, this.keys_on_thread) = (false, false);
                             window.focus(&this.focus, cx);
                             cx.notify();
                         }
@@ -445,9 +489,6 @@ impl Shell {
         .children(thread)
     }
 }
-
-/// the height of the conversation panel under the mail, some five mails
-const THREAD_PANEL_H: f32 = 190.;
 
 /// Where the sideways bar goes, from the pane and the mail box of the last frame:
 /// (left in the pane, width). No width before the mail was laid out once, or when

@@ -161,6 +161,8 @@ impl Shell {
         self.selected_message = None;
         self.selection.clear();
         self.body = None;
+        // the conversation too, ids can be the same in an other account
+        self.thread.clear();
         self.search_results = None;
         self.filled.clear();
         self.refreshed.clear();
