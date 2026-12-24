@@ -28,6 +28,11 @@ pub(super) const SCROLL_GAP: f32 = 16.;
 pub(super) const ROW_RIGHT: f32 = DELETE_W + SCROLL_GAP;
 /// the height of the first line of a row, the hover buttons are as high
 const LINE_H: f32 = 20.;
+/// the sender picture before the name, it fits in one line so no row gets higher
+const FACE: f32 = 18.;
+/// a From column with less room then this has no picture, the name needs it. For the
+/// normal text size, bigger text needs more
+const FACE_FROM: f32 = 110.;
 /// the list width before the first paint measured it
 const GUESS_RIGHT: f32 = 430.;
 const GUESS_WIDE: f32 = 900.;
@@ -163,6 +168,12 @@ fn kind_icon(m: &MessageSummary) -> Option<IconName> {
     }
 }
 
+/// Is there room for the picture: a mail in a opened conversation goes in, so it has less
+fn has_face(width: f32, child: bool, text_scale: f32) -> bool {
+    let indent = if child { super::list::CHILD_INDENT } else { 0. };
+    width - indent >= FACE_FROM * text_scale
+}
+
 impl Shell {
     /// The columns that show and their widths on the list as wide as it is now.
     pub(super) fn column_fit(&self) -> Vec<(ListColumn, f32)> {
@@ -202,7 +213,7 @@ impl Shell {
         let mut line = h_flex().h(crate::theme::spx(LINE_H)).items_center().overflow_hidden();
         for (col, w) in fit {
             line = line.child(
-                self.column_cell(i, m, *col, selected, p, cx)
+                self.column_cell(i, m, (*col, *w), selected, p, cx)
                     .w(px(*w))
                     .flex_none(),
             );
@@ -251,7 +262,7 @@ impl Shell {
         &self,
         i: usize,
         m: &MessageSummary,
-        col: ListColumn,
+        (col, width): (ListColumn, f32),
         selected: bool,
         p: &Palette,
         cx: &mut Context<Self>,
@@ -285,7 +296,8 @@ impl Shell {
             ListColumn::Kind => self.kind_cell(i, m, p, cx),
             ListColumn::Attachment => icon(m.has_attachments, IconName::Paperclip, p.muted),
             ListColumn::From => {
-                let who = crate::list_view::row_name(m, self.list_shows_to());
+                let show_to = self.list_shows_to();
+                let who = crate::list_view::row_name(m, show_to);
                 let key = self.conv_key(m);
                 let key: &str = &key;
                 let count = self.thread_counts.get(key).copied();
@@ -305,6 +317,11 @@ impl Shell {
                         } else {
                             d
                         }
+                    })
+                    .when(has_face(width, child, crate::theme::text_scale()), |d| {
+                        let photo = crate::list_view::face_address(m, show_to)
+                            .and_then(|a| self.photos.get(a));
+                        d.child(super::avatar::avatar(&who, photo, FACE, self.scale))
                     })
                     .child(div().min_w_0().truncate().child(SharedString::from(who)))
             }
@@ -609,6 +626,17 @@ mod tests {
         let out = fit(&all(), 10.);
         assert_eq!(width_of(&out, ListColumn::From), 60.);
         assert_eq!(width_of(&out, ListColumn::Subject), 80.);
+    }
+
+    #[test]
+    fn the_picture_only_shows_with_room_for_it() {
+        // the normal column has room for it, the smallest one not
+        let normal = ListColumn::From.default_width();
+        assert!(has_face(normal, false, 1.) && has_face(normal, true, 1.));
+        assert!(!has_face(ListColumn::From.width_range().0, false, 1.));
+        // a mail in a conversation goes in, and big text needs more: the name goes first
+        assert!(has_face(FACE_FROM, false, 1.) && !has_face(FACE_FROM, true, 1.));
+        assert!(!has_face(FACE_FROM, false, 1.5));
     }
 
     #[test]

@@ -57,7 +57,7 @@ impl Shell {
         const LABEL: &str = "Correct what I dictate";
         let who = self.chosen_ai().filter(|_| self.settings.agents.enabled);
         let Some(who) = who else {
-            let pick = ui::button("speech-fix-agents", "Choose an assistant", p, false)
+            let pick = ui::button("speech-fix-agents", "Choose an assistant", false)
                 .on_click(|_, _, cx| cx.defer(|cx| crate::app_menu::open_page(crate::settings::Section::Agents, cx)));
             return ui::row(LABEL, Some("Fixes wrong words and commas with AI. Needs an assistant first."), pick, p)
                 .into_any_element();
@@ -74,7 +74,7 @@ impl Shell {
             return row
                 .child(div().text_sm().text_color(p.muted).child(format!("Downloading, {}%", g.percent())))
                 .child(
-                    ui::button(("speech-stop", m.bytes as usize), "Cancel", p, false)
+                    ui::button(("speech-stop", m.bytes as usize), "Cancel", false)
                         .on_click(cx.listener(|s, _, _, cx| s.stop_speech_get(cx))),
                 )
                 .into_any_element();
@@ -84,7 +84,7 @@ impl Shell {
             return row
                 .when(self.speech_get.is_none(), |d| {
                     d.child(
-                        ui::button(("speech-get", m.bytes as usize), "Download", p, false)
+                        ui::button(("speech-get", m.bytes as usize), "Download", false)
                             .on_click(cx.listener(move |s, _, _, cx| s.get_speech_model(m, cx))),
                     )
                 })
@@ -93,14 +93,14 @@ impl Shell {
         row.child(if used {
             div().text_sm().text_color(p.muted).child("In use").into_any_element()
         } else {
-            ui::button(("speech-use", m.bytes as usize), "Use this one", p, false)
+            ui::button(("speech-use", m.bytes as usize), "Use this one", false)
                 .on_click(cx.listener(move |s, _, _, cx| {
                     s.update_settings(|st| st.mail.speech_model = m.id.into(), cx)
                 }))
                 .into_any_element()
         })
         .child(
-            ui::button(("speech-remove", m.bytes as usize), "Remove", p, false)
+            ui::button(("speech-remove", m.bytes as usize), "Remove", false)
                 .on_click(cx.listener(move |s, _, _, cx| s.remove_speech_model(m, cx))),
         )
         .into_any_element()

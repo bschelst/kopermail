@@ -86,14 +86,21 @@ impl Shell {
         }
     }
 
+    /// The row of the open mail. A older mail of a folded conversation has none, that is
+    /// the row of its conversation (the arrows jumped to the first mail of the folder).
+    pub(crate) fn open_row(&self) -> Option<usize> {
+        crate::list_view::row_of_open(
+            self.visible_messages(),
+            &self.thread,
+            self.selected_message.as_deref()?,
+        )
+    }
+
     /// There is a mail before (-1) or after (1) the open one in the list.
     pub(crate) fn can_step(&self, delta: isize) -> bool {
         let list = self.visible_messages();
-        let pos = self
-            .selected_message
-            .as_ref()
-            .and_then(|id| list.iter().position(|m| &m.id == id));
-        pos.and_then(|i| i.checked_add_signed(delta))
+        self.open_row()
+            .and_then(|i| i.checked_add_signed(delta))
             .is_some_and(|j| j < list.len())
     }
 
@@ -102,11 +109,7 @@ impl Shell {
         if list.is_empty() {
             return;
         }
-        let pos = self
-            .selected_message
-            .as_ref()
-            .and_then(|id| list.iter().position(|m| &m.id == id));
-        let next = match pos {
+        let next = match self.open_row() {
             Some(i) => i.saturating_add_signed(delta).min(list.len() - 1),
             None => 0,
         };

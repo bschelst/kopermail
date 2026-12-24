@@ -198,18 +198,38 @@ pub(crate) fn subject_without_prefixes(s: &str) -> &str {
     }
 }
 
+/// Who a row shows in stead of the sender, None when it shows the sender.
+fn shown_recipient(m: &MessageSummary, show_to: bool) -> Option<String> {
+    // "<>" gives no name, then the sender is still better
+    (show_to || m.from.trim().is_empty())
+        .then(|| names_of(&m.to))
+        .filter(|to| !to.is_empty())
+}
+
 /// The name on a row: in Sent and Drafts that is To. A draft has often no sender
 /// yet, then also To, before such a row had a empty circle and no name at all.
 pub fn row_name(m: &MessageSummary, show_to: bool) -> String {
-    let from = m.from.trim();
-    if show_to || from.is_empty() {
-        let to = names_of(&m.to);
-        // "<>" gives no name, then the sender is still better
-        if !to.is_empty() {
-            return to;
-        }
-    }
-    from.to_string()
+    shown_recipient(m, show_to).unwrap_or_else(|| m.from.trim().to_string())
+}
+
+/// The address the picture of a row is of. In Sent the row shows who it went to, the
+/// photo of the sender (yourself) does not belong there: None, then the initials.
+pub fn face_address(m: &MessageSummary, show_to: bool) -> Option<&str> {
+    shown_recipient(m, show_to).is_none().then_some(m.from_address.as_str())
+}
+
+/// Is `open` an other mail of the same conversation as this row? `thread` is the one of the
+/// open mail.
+pub fn in_thread_with(row: &MessageSummary, thread: &[MessageSummary], open: Option<&str>) -> bool {
+    let has = |id: &str| thread.iter().any(|t| t.id == id);
+    open.is_some_and(|id| id != row.id && has(id) && has(&row.id))
+}
+
+/// The row of the open mail, else the first row of its conversation.
+pub fn row_of_open(list: &[MessageSummary], thread: &[MessageSummary], open: &str) -> Option<usize> {
+    list.iter()
+        .position(|m| m.id == open)
+        .or_else(|| list.iter().position(|m| in_thread_with(m, thread, Some(open))))
 }
 
 /// The name a row is sorted on for From, the same one as the row shows.
@@ -320,6 +340,42 @@ mod tests {
             received,
             ..MessageSummary::default()
         }
+    }
+
+    #[test]
+    fn a_row_knows_when_a_mail_of_its_conversation_is_open() {
+        let (new, old, other) = (m("a", "", "", 2), m("b", "", "", 1), m("c", "", "", 3));
+        let thread = [old, new.clone()];
+        assert!(in_thread_with(&new, &thread, Some("b")));
+        // its own mail is the normal mark, and a mail of an other conversation is none
+        assert!(!in_thread_with(&new, &thread, Some("a")));
+        assert!(!in_thread_with(&other, &thread, Some("b")));
+        // a old conversation stays known after the mail was closed
+        assert!(!in_thread_with(&new, &thread, None));
+        assert!(!in_thread_with(&new, &thread, Some("c")));
+        // its own row goes first (the list shows every mail on its own), then the conversation
+        let list = [other.clone(), new.clone(), thread[0].clone()];
+        assert_eq!(row_of_open(&list, &thread, "b"), Some(2));
+        assert_eq!(row_of_open(&list[..2], &thread, "b"), Some(1));
+        assert_eq!(row_of_open(&list[..1], &thread, "b"), None);
+    }
+
+    #[test]
+    fn the_picture_is_of_the_name_on_the_row() {
+        let mail = MessageSummary {
+            from_address: "ann@example.com".into(),
+            to: "Bob <bob@example.com>".into(),
+            ..m("x", " Ann ", "", 0)
+        };
+        assert_eq!(face_address(&mail, false), Some("ann@example.com"));
+        // Sent shows Bob: not the photo of Ann next to it
+        assert_eq!(face_address(&mail, true), None);
+        // an other person with the same name is still not Ann
+        let same = MessageSummary { to: "Ann <other@example.com>".into(), ..mail.clone() };
+        assert_eq!(face_address(&same, true), None);
+        // nobody in To: the row shows Ann, so her photo too
+        let nobody = MessageSummary { to: "<>".into(), ..mail };
+        assert_eq!(face_address(&nobody, true), Some("ann@example.com"));
     }
 
     #[test]

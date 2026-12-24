@@ -330,6 +330,8 @@ pub(in crate::views) fn conv_count(
         .flex_none()
         .px_1()
         .text_xs()
+        // the normal line is higher then the row of the column view, its top border was cut
+        .line_height(gpui::relative(1.35))
         .text_color(p.muted)
         .border_1()
         .border_color(p.border)

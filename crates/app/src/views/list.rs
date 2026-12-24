@@ -103,7 +103,14 @@ impl Shell {
         // only the rows on screen are built, the list measures them as they come in
         let render = cx.processor(
             move |this: &mut Shell, ix: usize, _, cx| match items.get(ix) {
-                Some(item) => this.list_item(item, busy, columns, look, &row_fit, &pal, cx),
+                Some(item) => {
+                    // the photo is asked by the row self, so also far down in the list
+                    let asked = row_face(item, this.visible_messages(), look.show_to);
+                    if let Some(a) = asked.map(str::to_owned) {
+                        this.want_row_photo(&a, cx);
+                    }
+                    this.list_item(item, busy, columns, look, &row_fit, &pal, cx)
+                }
                 None => div().into_any_element(),
             },
         );
@@ -329,6 +336,14 @@ impl Shell {
         }
     }
 
+    /// Is a older mail of the conversation of this row open, one without a row of its own
+    /// (from the panel under the mail)? Then no row at all was marked.
+    fn holds_open_mail(&self, i: usize, m: &MessageSummary) -> bool {
+        // first the cheap question, only a few rows go on to the one over the hole list
+        crate::list_view::in_thread_with(m, &self.thread, self.selected_message.as_deref())
+            && self.open_row() == Some(i)
+    }
+
     /// One entry of the list, built only when it is on screen.
     #[allow(clippy::too_many_arguments)]
     fn list_item(
@@ -354,15 +369,17 @@ impl Shell {
             return div().into_any_element();
         };
         let selected = self.selected_message.as_deref() == Some(m.id.as_str())
-            || self.selection.contains(&m.id);
+            || self.selection.contains(&m.id)
+            || self.holds_open_mail(i, m);
         if columns {
             return self
                 .column_row(i, m, selected, fit, p, cx)
                 .into_any_element();
         }
+        let photo = crate::list_view::face_address(m, look.show_to).and_then(|a| self.photos.get(a));
         if self.conv_children.contains_key(&m.id) {
             let folder = self.other_folder_name(m);
-            let face = (self.photos.get(&m.from_address), self.scale);
+            let face = (photo, self.scale);
             return conv_child_row(i, m, selected, look, folder, face, self.drag_ids(&m.id), p, cx)
                 .into_any_element();
         }
@@ -378,7 +395,7 @@ impl Shell {
             .map(|c| super::reader::category_color(c, &self.categories, p))
             .collect();
         let face = Face {
-            photo: self.photos.get(&m.from_address),
+            photo,
             thumb: self
                 .settings
                 .mail
@@ -585,6 +602,15 @@ impl Shell {
     }
 }
 
+/// The address whose photo an entry of the list needs, None for the headers and for a
+/// row that shows who it went to.
+fn row_face<'a>(item: &ListItem, list: &'a [MessageSummary], show_to: bool) -> Option<&'a str> {
+    let ListItem::Mail(i) = item else {
+        return None;
+    };
+    crate::list_view::face_address(list.get(*i)?, show_to)
+}
+
 /// One entry of the virtual list.
 pub(crate) enum ListItem {
     /// the "Other mails" line on top of Focused
@@ -655,6 +681,23 @@ mod tests {
         let a = super::fallback_account_color("a1796229255512");
         assert_eq!(a, super::fallback_account_color("a1796229255512"));
         assert!(a.a > 0.99);
+    }
+
+    #[test]
+    fn a_row_far_down_asks_its_own_photo() {
+        let list: Vec<MessageSummary> = (0..200)
+            .map(|n| MessageSummary {
+                from: format!("Person {n}"),
+                from_address: format!("p{n}@example.com"),
+                to: "Bob <bob@example.com>".into(),
+                ..Default::default()
+            })
+            .collect();
+        // before only the first 60 mails got one
+        assert_eq!(row_face(&ListItem::Mail(150), &list, false), Some("p150@example.com"));
+        assert_eq!(row_face(&ListItem::Mail(150), &list, true), None);
+        assert_eq!(row_face(&ListItem::Mail(200), &list, false), None);
+        assert_eq!(row_face(&ListItem::Footer, &list, false), None);
     }
 
     #[test]

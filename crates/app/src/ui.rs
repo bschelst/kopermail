@@ -20,53 +20,25 @@ use gpui::{
 };
 
 use crate::theme::Palette;
+use gpui_kit::component::{
+    Sizable as _,
+    button::{Button, ButtonVariants as _},
+};
 
+/// The small button of the settings pages, the same one as everywhere else in the app.
+/// Before it was a black square of his own and Tab could not reach it.
 pub fn button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
-    p: &Palette,
     primary: bool,
-) -> Stateful<Div> {
-    let (bg, fg, border) = if primary {
-        (p.accent, p.on_accent, p.accent)
-    } else {
-        (p.surface, p.text, p.border)
-    };
-    let hover = p.raised;
-    div()
-        .id(id)
-        .px_3()
-        .py_1()
-        .border_1()
-        .border_color(border)
-        .bg(bg)
-        .text_color(fg)
-        .cursor_pointer()
-        .when(!primary, |d| d.hover(move |s| s.bg(hover)))
-        .active(|s| s.opacity(0.8))
-        .child(label.into())
+) -> Button {
+    let b = Button::new(id).label(label).small();
+    if primary { b.primary() } else { b.outline() }
 }
 
-/// Same shape as `button`, for delete, remove and sign out. In the theme colour: a
-/// red one was the only red button of the app and stood out too much.
-pub fn danger_button(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    p: &Palette,
-) -> Stateful<Div> {
-    let bg = p.accent;
-    div()
-        .id(id)
-        .px_3()
-        .py_1()
-        .border_1()
-        .border_color(bg)
-        .bg(bg)
-        .text_color(p.on_accent)
-        .cursor_pointer()
-        .hover(|s| s.opacity(0.9))
-        .active(|s| s.opacity(0.8))
-        .child(label.into())
+/// Same shape as `button`, for delete, remove and sign out, red like the other ones.
+pub fn danger_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+    Button::new(id).label(label).small().danger().outline()
 }
 
 /// A segmented choice, the selected one gets the accent underline.
@@ -101,11 +73,17 @@ pub fn segment(
     p: &Palette,
     selected: bool,
 ) -> Stateful<Div> {
-    let raised = p.raised;
+    let (raised, focus) = (p.raised, p.text);
     // a full accent block on every choice made a page of orange blocks, now only the
     // border says wich one is picked
     div()
         .id(id)
+        // Tab reaches it and Enter or Space picks it, like the buttons next to it
+        .tab_index(0)
+        .focus_visible(move |s| s.border_color(focus).bg(raised))
+        // a click leaves the keys where they are, like a button does: with the focus on
+        // it Escape was dead once an other page took its place
+        .on_mouse_down(gpui::MouseButton::Left, |_, window, _| window.prevent_default())
         .min_w(crate::theme::spx(56.))
         .flex()
         .justify_center()

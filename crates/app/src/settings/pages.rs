@@ -41,7 +41,7 @@ impl Shell {
             .flex()
             .items_center()
             .gap_2()
-            .child(ui::button((id, 0usize), "\u{2212}", p, false).on_click(
+            .child(ui::button((id, 0usize), "\u{2212}", false).on_click(
                 cx.listener(move |this, _, _, cx| this.update_settings(|s| step(s, false), cx)),
             ))
             .child(
@@ -52,7 +52,7 @@ impl Shell {
                     .text_color(p.text)
                     .child(value),
             )
-            .child(ui::button((id, 1usize), "+", p, false).on_click(
+            .child(ui::button((id, 1usize), "+", false).on_click(
                 cx.listener(move |this, _, _, cx| this.update_settings(|s| step(s, true), cx)),
             ))
     }
@@ -218,11 +218,11 @@ impl Shell {
                         p,
                     ))
                     .child(
-                        ui::button("pick-download-dir", "Choose...", p, false)
+                        ui::button("pick-download-dir", "Choose...", false)
                             .on_click(cx.listener(|this, _, _, cx| this.pick_download_dir(cx))),
                     )
                     .child(
-                        ui::button("default-download-dir", "Default", p, false).on_click(
+                        ui::button("default-download-dir", "Default", false).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.update_settings(|s| s.mail.download_dir = None, cx)
                             }),
@@ -376,7 +376,7 @@ impl Shell {
                             .gap_2()
                             .items_center()
                             .child(ui::caption(addr.clone(), p))
-                            .child(ui::danger_button(("untrust", i), "Remove", p).on_click(
+                            .child(ui::danger_button(("untrust", i), "Remove").on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     let a = a.clone();
                                     this.update_settings(
@@ -404,7 +404,7 @@ impl Shell {
                             .gap_2()
                             .items_center()
                             .child(ui::caption(addr.clone(), p))
-                            .child(ui::danger_button(("unverify", i), "Remove", p).on_click(
+                            .child(ui::danger_button(("unverify", i), "Remove").on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     let a = a.clone();
                                     this.update_settings(

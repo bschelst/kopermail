@@ -22,6 +22,8 @@ use crate::theme::Palette;
 
 /// the name keeps at least this much next to the buttons, the address goes first
 const SENDER_KEEP: f32 = 150.;
+/// with less than this for the name the buttons take a line of their own
+const SENDER_LEAST: f32 = 100.;
 /// a normal ghost icon button
 const BTN_W: f32 = 32.;
 /// the gap between the buttons (gap_0p5)
@@ -366,7 +368,8 @@ impl Shell {
         let (unsub_line, unsub_addr) = if addr_row.is_some() { (None, unsub) } else { (unsub, None) };
         let sender = h_flex()
             .flex_1()
-            .min_w_0()
+            // in a very narrow pane the buttons go under the name, only "Te" was left of it
+            .min_w(crate::theme::spx(SENDER_LEAST))
             .gap_2()
             .items_start()
             // the line takes what the badge leaves, its address wraps inside that
@@ -410,7 +413,8 @@ impl Shell {
             .child(probe(self.head_w.clone(), cx))
             .child(
                 h_flex()
-                    .gap_2()
+                    .flex_wrap()
+                    .gap_x_2()
                     .items_center()
                     .child(sender)
                     .child(self.quick_actions(m, hidden, p, cx)),
