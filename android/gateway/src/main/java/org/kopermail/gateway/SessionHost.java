@@ -549,6 +549,7 @@ final class SessionHost {
                 else if (owner != null && p.getBoolean("dirty" + i, false)) unsure = true;
             }
             if (found == 0) found = left;
+            else unsure = false;
             if (found == 0) return unsure ? 1 : 0;
             if (WIPING.equals(busy[found])) return 1;
             gen = ++generation[found];
@@ -563,7 +564,7 @@ final class SessionHost {
         try {
             if (!done.get(FORGET_WAIT_S, TimeUnit.SECONDS)) return 1;
             // one more like that: the answer is no, trying again takes the next
-            return leftOver() ? 1 : 0;
+            return leftOver() || unsure ? 1 : 0;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return 1;

@@ -429,7 +429,7 @@ impl Shell {
             );
         }
         if restart {
-            self.reconnect_account(&f.id, cx);
+            self.reconnect_account(&f.id, old.as_ref().map(|o| o.kind.clone()), cx);
             self.notice = Some("Account saved, it connects again".into());
         } else {
             self.notice = Some("Account saved".into());
@@ -439,7 +439,9 @@ impl Shell {
 
     /// The account starts again with what the settings now say. The open one goes to
     /// the background for a moment, that is where an account is (re)started.
-    pub(crate) fn reconnect_account(&mut self, id: &str, cx: &mut Context<Self>) {
+    /// `before` is the server it had till now: the settings are saved already, so for the
+    /// open account the switch below only finds the new one.
+    pub(crate) fn reconnect_account(&mut self, id: &str, before: Option<AccountKind>, cx: &mut Context<Self>) {
         let Some(entry) = self.extra_entry(id) else {
             return;
         };
@@ -449,6 +451,9 @@ impl Shell {
         }
         if let Some(i) = self.others.iter().position(|o| o.id == id) {
             let mut rt = self.others.remove(i);
+            if let Some(kind) = before {
+                rt.kind = kind;
+            }
             if let Some(t) = rt.task.take() {
                 t.abort();
             }

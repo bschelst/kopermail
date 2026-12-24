@@ -306,6 +306,15 @@ impl Store {
             > 0)
     }
 
+    /// Like `pending_remove`, but only when it is still the change that was sent: a newer
+    /// one for the same mail can be put in this row while the server was busy, that one stays.
+    pub fn pending_sent(&mut self, row: &PendingRow) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM pending_ops WHERE id = ?1 AND kind = ?2 AND params = ?3",
+            params![row.id, row.kind, row.params],
+        )? > 0)
+    }
+
     /// A try that did not work. `refused`: the server said no, that counts as a try.
     pub fn pending_failed(&mut self, id: i64, error: &str, refused: bool) -> Result<u32> {
         let error: String = error.chars().take(MAX_ERROR).collect();

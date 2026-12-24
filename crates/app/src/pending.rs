@@ -173,11 +173,11 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
         let saved = match result {
             Ok(_) => {
                 out.done += 1;
-                s.pending_remove(row.id).map(|_| ())
+                s.pending_sent(&row).map(|_| ())
             }
             Err(e) if gone_already(&op, &e) => {
                 out.done += 1;
-                s.pending_remove(row.id).map(|_| ())
+                s.pending_sent(&row).map(|_| ())
             }
             Err(e) if waits(&e) => {
                 let why = format!("{e:#}");
@@ -192,7 +192,7 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
                     Ok(n) if n >= 2 => {
                         tracing::warn!("waiting change {} refused twice: {why}", row.id);
                         out.dropped.push((op.label().to_owned(), why));
-                        s.pending_remove(row.id).map(|_| ())
+                        s.pending_sent(&row).map(|_| ())
                     }
                     // the first no: once more, it is the oldest still
                     other => other.map(|_| ()),
