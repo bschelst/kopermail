@@ -10,8 +10,9 @@ use gpui::{Context, IntoElement, Styled as _};
 
 use crate::state::Shell;
 
-/// a day column never gets smaller than this, events keep a few words
-pub(super) const MIN_DAY_COL: f32 = 104.;
+/// a day column never gets smaller than this, events keep a few words. A whole week fits
+/// next to the calendar list in a window of 1024 wide
+pub(super) const MIN_DAY_COL: f32 = 88.;
 
 /// below this a day column shows "Wed" and not "Wednesday"
 const SHORT_NAMES_BELOW: f32 = 130.;
