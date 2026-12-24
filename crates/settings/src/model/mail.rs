@@ -52,8 +52,9 @@ pub struct Mail {
     pub fetch_ahead: bool,
     /// draw html mail in the app itself (experimental), off: the hidden browser draws it
     pub new_drawing: bool,
-    /// mails get a dark background too in a dark theme
-    #[serde(default)]
+    /// mails get a dark background too in a dark theme. It was off before and every file
+    /// has that written down, with the new name they all start with it on
+    #[serde(default = "yes", rename = "dark_mails")]
     pub dark_mail: bool,
     /// Focused and Other tabs in the inbox
     pub focused_inbox: bool,
@@ -259,7 +260,7 @@ impl Default for Mail {
             text_zoom: 100,
             fetch_ahead: false,
             new_drawing: false,
-            dark_mail: false,
+            dark_mail: true,
             focused_inbox: true,
             undo_send_secs: 5,
             sync_every_mins: 5,

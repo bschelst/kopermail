@@ -69,6 +69,10 @@ pub struct ModalFocus {
     top: Option<Modal>,
     /// the settings page of the last frame
     page: Option<crate::settings::Section>,
+    /// the card of the settings popup, Tab stays in it
+    pub(crate) settings: FocusHandle,
+    /// the field that had the focus before the settings opened (a mail being written)
+    before_settings: Option<FocusHandle>,
 }
 
 impl ModalFocus {
@@ -77,6 +81,8 @@ impl ModalFocus {
             handle: cx.focus_handle(),
             top: None,
             page: None,
+            settings: cx.focus_handle(),
+            before_settings: None,
         }
     }
 }
@@ -114,9 +120,9 @@ impl Shell {
                     Modal::SearchFolder => true,
                     Modal::Onboarding | Modal::Pst => false,
                 };
-                let in_field = focused
-                    .as_ref()
-                    .is_some_and(|h| *h != self.focus && *h != self.modal.handle);
+                let in_field = focused.as_ref().is_some_and(|h| {
+                    ![&self.focus, &self.modal.handle, &self.modal.settings].contains(&h)
+                });
                 if !(own_field && in_field) {
                     window.focus(&self.modal.handle, cx);
                 }
@@ -130,15 +136,40 @@ impl Shell {
         }
     }
 
+    /// A card or panel is drawn over the settings popup: Tab is for its buttons then, not
+    /// for the popup under it
+    pub(crate) fn layer_over_settings(&self) -> bool {
+        self.snippet_edit.as_ref().is_some_and(|e| e.big.is_some())
+            || self.meeting_panel.is_some()
+            || self.outbox_panel
+            || self.local.panel
+            || self.bell_panel
+            || self.mbox_job.is_some()
+            || self.mail_import.is_some()
+            || self.jump.open.is_some()
+    }
+
     /// Every frame: a button or field of a settings page keeps the focus after that page
-    /// is gone, and then no key works anymore. The app gets it back then. The search box
-    /// and a mail being written behind the popup are still there, those keep it.
+    /// is gone, and then no key works anymore. The popup gets it back then, or the app when
+    /// it is closed. While it is open Tab may not go to what is behind it, so the focus is
+    /// always in there. A mail being written behind it has it again after.
     pub(crate) fn sync_settings_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let page = match self.view {
             crate::state::View::Settings(s) => Some(s),
             _ => None,
         };
         let before = std::mem::replace(&mut self.modal.page, page);
+        if page.is_some() && self.top_modal().is_none() {
+            let focused = window.focused(cx);
+            // just opened, or something gave it to the app: nobody has it in the popup
+            let lost = focused.as_ref().is_none_or(|h| *h == self.focus) && !self.layer_over_settings();
+            if before.is_none() || lost {
+                if before.is_none() {
+                    self.modal.before_settings = focused.filter(|h| *h != self.focus);
+                }
+                window.focus(&self.modal.settings, cx);
+            }
+        }
         if before.is_none() || before == page {
             return;
         }
@@ -146,9 +177,15 @@ impl Shell {
         cx.defer_in(window, |this, window, cx| {
             // a button that is gone took its focus along, then there is none at all
             let gone = !this.focus.contains_focused(window, cx);
-            if gone && this.top_modal().is_none() {
-                window.focus(&this.focus, cx);
+            if !gone || this.top_modal().is_some() {
+                return;
             }
+            let back = match this.view {
+                crate::state::View::Settings(_) => Some(this.modal.settings.clone()),
+                // only when that field is still on screen
+                _ => this.modal.before_settings.take().filter(|h| this.focus.contains(h, window)),
+            };
+            window.focus(back.as_ref().unwrap_or(&this.focus), cx);
         });
     }
 
