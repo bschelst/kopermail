@@ -47,6 +47,8 @@ actions!(
         Archive,
         NextMessage,
         PrevMessage,
+        PickNext,
+        PickPrev,
         SyncNow,
         FindInMail,
         FocusSearch,
@@ -114,6 +116,9 @@ impl Shell {
             None => 0,
         };
         let id = list[next].id.clone();
+        // the picked mails go, like with a click: Delete would take those and not the
+        // mail that is open now
+        self.selection.clear();
         self.open_message(id, cx);
         self.reveal_in_list(next);
         cx.notify();
@@ -122,19 +127,87 @@ impl Shell {
     /// PgDn, PgUp, Home and End with the focus on the list: the mail a page further
     /// (or the first, the last) opens, like up and down do one at a time.
     pub(crate) fn list_page_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let len = self.visible_messages().len() as isize;
-        if len == 0 {
+        let Some(delta) = self.list_key_delta(key) else {
             return false;
-        }
-        let page = self.list_page_rows();
-        let delta = match key {
-            "pagedown" => page,
-            "pageup" => -page,
-            "home" => -len,
-            "end" => len,
-            _ => return false,
         };
         self.step(delta, cx);
+        true
+    }
+
+    /// How far a page key goes in the list, None: not a page key or no mails
+    fn list_key_delta(&self, key: &str) -> Option<isize> {
+        let len = self.visible_messages().len() as isize;
+        match key {
+            _ if len == 0 => None,
+            "pagedown" => Some(self.list_page_rows()),
+            "pageup" => Some(-self.list_page_rows()),
+            "home" => Some(-len),
+            "end" => Some(len),
+            _ => None,
+        }
+    }
+
+    /// The list can take Shift with a arrow or page key: it is on screen, and no text
+    /// field, conversation or side panel has the keys
+    fn can_pick_by_key(&self, window: &Window, cx: &gpui::App) -> bool {
+        self.view == crate::state::View::Mail
+            && self.compose_active.is_none()
+            && !self.thread_has_keys()
+            && !(self.bell_panel || self.outbox_panel || self.local.panel)
+            && self.key_pane != crate::views::key_pane::KeyPane::Ai
+            && (window.focused(cx).is_none() || self.focus.is_focused(window))
+    }
+
+    /// Shift with up or down: the mails from the open one to there are picked, the open
+    /// one stays open. Back the other way makes it less again, like outlook
+    pub(crate) fn pick_step(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let list = self.visible_messages();
+        if list.is_empty() {
+            return;
+        }
+        // the open mail is not in this list (a search, a filter): nothing to start from
+        let from = match (self.open_row(), &self.selected_message) {
+            (Some(row), _) => row,
+            (None, None) => 0,
+            (None, Some(_)) => return,
+        };
+        // the end of the last time, only while that one is still picked
+        let end = self
+            .pick_end
+            .as_ref()
+            .filter(|id| self.selection.contains(*id))
+            .and_then(|id| list.iter().position(|m| &m.id == id));
+        let (to, rows) = crate::list_view::pick_rows(from, end, delta, list.len());
+        let ids = list[rows].iter().map(|m| m.id.clone()).collect();
+        let last = list[to].id.clone();
+        // only the open one left: that is no selection
+        let only_open = to == from && self.selected_message.is_some();
+        self.selection = if only_open { Default::default() } else { ids };
+        self.pick_end = Some(last);
+        (self.keys_on_list, self.keys_on_thread) = (true, false);
+        self.reveal_in_list(to);
+        cx.notify();
+    }
+
+    fn pick_by_key(&mut self, delta: isize, window: &Window, cx: &mut Context<Self>) {
+        if self.can_pick_by_key(window, cx) {
+            self.pick_step(delta, cx);
+        } else {
+            cx.propagate();
+        }
+    }
+
+    /// Shift with PgUp, PgDn, Home or End, the same as `pick_step`
+    fn pick_page_key(&mut self, key: &str, window: &Window, cx: &mut Context<Self>) -> bool {
+        // after a click in the mail the page keys are of the mail
+        let on_list = self.keys_on_list || !self.mail_in_view();
+        if !on_list || !self.can_pick_by_key(window, cx) {
+            return false;
+        }
+        let Some(delta) = self.list_key_delta(key) else {
+            return false;
+        };
+        self.pick_step(delta, cx);
         true
     }
 

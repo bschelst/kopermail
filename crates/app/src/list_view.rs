@@ -232,6 +232,13 @@ pub fn row_of_open(list: &[MessageSummary], thread: &[MessageSummary], open: &st
         .or_else(|| list.iter().position(|m| in_thread_with(m, thread, Some(open))))
 }
 
+/// Shift with a arrow: `from` is the open row, `end` where the picking was, `delta` how
+/// far it goes. Gives the new end and the rows that are picked.
+pub fn pick_rows(from: usize, end: Option<usize>, delta: isize, len: usize) -> (usize, std::ops::RangeInclusive<usize>) {
+    let to = end.unwrap_or(from).saturating_add_signed(delta).min(len.saturating_sub(1));
+    (to, from.min(to)..=from.max(to))
+}
+
 /// The name a row is sorted on for From, the same one as the row shows.
 fn who(m: &MessageSummary, show_to: bool) -> String {
     row_name(m, show_to).to_lowercase()
@@ -358,6 +365,19 @@ mod tests {
         assert_eq!(row_of_open(&list, &thread, "b"), Some(2));
         assert_eq!(row_of_open(&list[..2], &thread, "b"), Some(1));
         assert_eq!(row_of_open(&list[..1], &thread, "b"), None);
+    }
+
+    #[test]
+    fn shift_and_the_arrows_pick_more_and_less() {
+        assert_eq!(pick_rows(3, None, -1, 9), (2, 2..=3));
+        assert_eq!(pick_rows(3, Some(2), -1, 9), (1, 1..=3));
+        // back: less, and over the open one to the other side
+        assert_eq!(pick_rows(3, Some(1), 1, 9), (2, 2..=3));
+        assert_eq!(pick_rows(3, Some(2), 1, 9), (3, 3..=3));
+        assert_eq!(pick_rows(3, Some(3), 1, 9), (4, 3..=4));
+        // it stops at both ends
+        assert_eq!(pick_rows(3, Some(0), -1, 9), (0, 0..=3));
+        assert_eq!(pick_rows(3, None, 9, 9), (8, 3..=8));
     }
 
     #[test]

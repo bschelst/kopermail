@@ -151,14 +151,16 @@ impl Shell {
                 let (a, b) = if from <= to { (from, to) } else { (to, from) };
                 let ids: Vec<String> = list[a..=b].iter().map(|m| m.id.clone()).collect();
                 self.selection.extend(ids);
+                self.pick_end = Some(id);
             }
-        } else if !self.selection.remove(&id) {
-            self.selection.insert(id);
+        } else {
+            self.toggle_check(id);
         }
     }
 
     /// The check box of a row: pick or unpick that mail, the open one stays open.
     pub fn toggle_check(&mut self, id: String) {
+        self.pick_end = None;
         if !self.selection.remove(&id) {
             self.selection.insert(id);
         }
@@ -166,6 +168,7 @@ impl Shell {
 
     /// The box above the list: all shown mails picked, or none.
     pub fn toggle_check_all(&mut self) {
+        self.pick_end = None;
         let ids: Vec<String> = self
             .visible_messages()
             .iter()
