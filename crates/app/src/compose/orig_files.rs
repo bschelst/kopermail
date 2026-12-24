@@ -125,9 +125,13 @@ pub(crate) async fn fetch_originals(
     who: &str,
 ) -> anyhow::Result<Fetched> {
     // what the reader fetched of this mail just before, in memory
-    let recent = mail::attachments::recall_pictures(mid);
+    let owner = store.lock().ok().and_then(|s| s.owner());
+    let recent = owner.and_then(|o| mail::attachments::recall_pictures(&o, mid));
     let (list, from) = original_list(store, handle, mid, recent.as_ref().map(|r| &r.0)).await?;
-    let seen = recent.map(|r| r.1).unwrap_or_default();
+    let mut seen = recent.map(|r| r.1).unwrap_or_default();
+    // files that share one content id: which picture it was is not known, and one small
+    // picture would be copied for every one of them
+    seen.retain(|(cid, _)| list.iter().filter(|a| a.content_id.as_deref() == Some(cid)).count() == 1);
     let take = list.iter().filter(|a| wanted(a, files_too)).count();
     tracing::info!("{who}: the original has {} file(s) ({from}), {take} go along", list.len());
     let mut out = Fetched { left: left_out(&list, files_too), ..Fetched::default() };

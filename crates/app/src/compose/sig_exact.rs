@@ -198,17 +198,18 @@ pub(crate) fn adopt<'a>(
     sigs: &[Signature],
 ) -> Vec<Attachment> {
     let mut added = Vec::new();
+    // the pictures of all signatures, made once: a mail can name many ids that do not exist
+    let mut pics: Option<Vec<Attachment>> = None;
     for id in ids.into_iter().filter(|i| is_sig_cid(i) || is_pic_cid(i)) {
         if atts.iter().any(|a| a.inline_id.as_deref() == Some(id)) {
             continue;
         }
         // a picture of a normal signature: the logo or icon itself
         if is_pic_cid(id) {
-            let pic = sigs
-                .iter()
-                .flat_map(|s| editable_pics(&s.text))
-                .find(|a| a.inline_id.as_deref() == Some(id));
-            if let Some(a) = pic {
+            let all = pics.get_or_insert_with(|| {
+                sigs.iter().flat_map(|s| editable_pics(&s.text)).collect()
+            });
+            if let Some(a) = all.iter().find(|a| a.inline_id.as_deref() == Some(id)).cloned() {
                 atts.push(a.clone());
                 added.push(a);
             }
@@ -268,12 +269,45 @@ pub(crate) fn expand(
     (body, atts)
 }
 
+/// The `<img>` tag that has this cid as its picture. The cid in plain text, or in an
+/// other tag, is not it: what is before that would go away with it.
+fn img_tag(body: &str, cid: &str) -> Option<(usize, usize)> {
+    let mut from = 0;
+    while let Some(i) = body[from..].find("<img") {
+        let start = from + i;
+        let end = start + tag_len(&body[start..])?;
+        let tag = &body[start..end];
+        let shows = ["src=\"", "src='", "src="].iter().any(|open| {
+            tag.split(&format!("{open}cid:{cid}")).skip(1).any(|after| {
+                after.starts_with(|c: char| matches!(c, '"' | '\'' | '>' | '/') || c.is_whitespace())
+            })
+        });
+        if shows {
+            return Some((start, end));
+        }
+        from = end;
+    }
+    None
+}
+
+/// Length of the tag at the start of this text, a `>` between quotes does not end it.
+fn tag_len(text: &str) -> Option<usize> {
+    let mut quote = None;
+    for (i, c) in text.char_indices() {
+        match (quote, c) {
+            (None, '>') => return Some(i + 1),
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(q), c) if c == q => quote = None,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Where the `<img>` of this cid is, with the paragraph around it when it is alone in
 /// one (a table in a `<p>` is no good html).
 fn img_span(body: &str, cid: &str) -> Option<std::ops::Range<usize>> {
-    let at = body.find(&format!("cid:{cid}"))?;
-    let start = body[..at].rfind("<img")?;
-    let end = at + body[at..].find('>')? + 1;
+    let (start, end) = img_tag(body, cid)?;
     // the paragraph around it, only spaces between
     let before = body[..start].trim_end();
     let after = body[end..].trim_start();
@@ -366,6 +400,17 @@ impl super::ComposeView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_picture_of_the_signature_is_replaced() {
+        // the id in the text or in an alt is no picture, the words before it stay
+        let body = "<img src=\"cid:a\">keep me cid:x <img alt=\"a>b cid:x\" src='cid:x'>end";
+        let r = img_span(body, "x").unwrap();
+        assert_eq!(&body[r], "<img alt=\"a>b cid:x\" src='cid:x'>");
+        assert_eq!(img_span("<img src=\"cid:a\">keep cid:x <b>y</b>", "x"), None);
+        assert_eq!(img_span("<img src=\"cid:xy\">", "x"), None);
+        assert_eq!(img_span("<img src=\"cid:x", "x"), None);
+    }
 
     const DOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
