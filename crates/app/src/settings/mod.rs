@@ -68,6 +68,13 @@ const PAGE_MAX_W: f32 = 960.;
 /// the height of the fade at the bottom of the settings menu
 const NAV_FADE: f32 = 32.;
 
+/// The row of the menu to scroll to for the picked row `i` of `rows`. One further, else the
+/// picked one stands half in the fade. When it is above the view the row itself: with the
+/// next one it stayed just out of sight.
+fn nav_row_to_show(i: usize, rows: usize, above: bool) -> usize {
+    if above || i + 1 >= rows { i } else { i + 1 }
+}
+
 /// The settings menu in groups, in this order.
 const GROUPS: [(&str, &[Section]); 8] = [
     (
@@ -333,9 +340,11 @@ impl Shell {
         if self.settings_nav_seen.get() != Some(section) {
             match sel_ix {
                 Some(i) => {
-                    // one row further, else the page you are on stands half in the fade
-                    let next = if i + 1 < ix { i + 1 } else { i };
-                    self.settings_nav_scroll.scroll_to_item(next);
+                    let scroll = &self.settings_nav_scroll;
+                    let above = scroll
+                        .bounds_for_item(i)
+                        .is_some_and(|b| b.top() + scroll.offset().y < scroll.bounds().top());
+                    scroll.scroll_to_item(nav_row_to_show(i, ix, above));
                     // the first frame has no places of the rows yet, gpui scrolls only
                     // once it has them, so ask one frame more in stead of waiting on the mouse
                     if self.settings_nav_scroll.bounds_for_item(i).is_some() {
@@ -811,7 +820,17 @@ mod search_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::clamp_settings_shift;
+    use super::{clamp_settings_shift, nav_row_to_show};
+
+    #[test]
+    fn the_picked_menu_row_comes_in_view() {
+        // below or in view: one further, clear of the fade
+        assert_eq!(nav_row_to_show(4, 20, false), 5);
+        // above the view: that row, not the one under it
+        assert_eq!(nav_row_to_show(4, 20, true), 4);
+        // the last one has nothing under it
+        assert_eq!(nav_row_to_show(19, 20, false), 19);
+    }
 
     #[test]
     fn settings_popup_stays_reachable() {

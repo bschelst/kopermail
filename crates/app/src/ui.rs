@@ -73,11 +73,14 @@ pub fn segment(
     p: &Palette,
     selected: bool,
 ) -> Stateful<Div> {
-    let raised = p.raised;
+    let (raised, focus) = (p.raised, p.text);
     // a full accent block on every choice made a page of orange blocks, now only the
     // border says wich one is picked
     div()
         .id(id)
+        // Tab reaches it and Enter or Space picks it, like the buttons next to it
+        .tab_index(0)
+        .focus_visible(move |s| s.border_color(focus).bg(raised))
         .min_w(crate::theme::spx(56.))
         .flex()
         .justify_center()
