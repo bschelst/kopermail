@@ -154,6 +154,8 @@ impl Shell {
             && self.compose_active.is_none()
             && !self.thread_has_keys()
             && !(self.bell_panel || self.outbox_panel || self.local.panel)
+            && self.meeting_panel.is_none()
+            && self.invite_popup.cards.is_empty()
             && self.key_pane != crate::views::key_pane::KeyPane::Ai
             && (window.focused(cx).is_none() || self.focus.is_focused(window))
     }
@@ -162,30 +164,31 @@ impl Shell {
     /// one stays open. Back the other way makes it less again, like outlook
     pub(crate) fn pick_step(&mut self, delta: isize, cx: &mut Context<Self>) {
         let list = self.visible_messages();
-        if list.is_empty() {
+        let shown = self.shown_rows();
+        let ids: Vec<&str> = shown.iter().map(|i| list[*i].id.as_str()).collect();
+        if ids.is_empty() {
             return;
         }
-        // the open mail is not in this list (a search, a filter): nothing to start from
-        let from = match (self.open_row(), &self.selected_message) {
+        // the open mail has no row (a search, a filter, its group is closed): nothing to
+        // start from
+        let row = self.open_row().and_then(|r| shown.iter().position(|i| *i == r));
+        let from = match (row, &self.selected_message) {
             (Some(row), _) => row,
             (None, None) => 0,
             (None, Some(_)) => return,
         };
-        // the end of the last time, only while that one is still picked
-        let end = self
-            .pick_end
-            .as_ref()
-            .filter(|id| self.selection.contains(*id))
-            .and_then(|id| list.iter().position(|m| &m.id == id));
-        let (to, rows) = crate::list_view::pick_rows(from, end, delta, list.len());
-        let ids = list[rows].iter().map(|m| m.id.clone()).collect();
-        let last = list[to].id.clone();
-        // only the open one left: that is no selection
-        let only_open = to == from && self.selected_message.is_some();
-        self.selection = if only_open { Default::default() } else { ids };
+        let end = crate::list_view::pick_end_row(&ids, from, self.pick_end.as_deref(), &self.selection);
+        let (to, rows) = crate::list_view::pick_rows(from, end, delta, ids.len());
+        // one row is no selection, the actions take the open mail then
+        let picked = match to == from {
+            true => Default::default(),
+            false => ids[rows].iter().map(|id| id.to_string()).collect(),
+        };
+        let (last, last_row) = (ids[to].to_owned(), shown[to]);
+        self.selection = picked;
         self.pick_end = Some(last);
         (self.keys_on_list, self.keys_on_thread) = (true, false);
-        self.reveal_in_list(to);
+        self.reveal_in_list(last_row);
         cx.notify();
     }
 

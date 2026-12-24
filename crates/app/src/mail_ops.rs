@@ -135,7 +135,9 @@ impl Shell {
             self.open_message(id, cx);
             return;
         }
-        if self.selection.is_empty()
+        // shift takes the open one with the range, when it has a row
+        if !shift
+            && self.selection.is_empty()
             && let Some(cur) = &self.selected_message
         {
             self.selection.insert(cur.clone());
@@ -149,8 +151,21 @@ impl Shell {
                 .unwrap_or(0);
             if let Some(to) = list.iter().position(|m| m.id == id) {
                 let (a, b) = if from <= to { (from, to) } else { (to, from) };
-                let ids: Vec<String> = list[a..=b].iter().map(|m| m.id.clone()).collect();
+                // never the ones of a collapsed group in between, nobody sees those
+                let ids: Vec<String> = self
+                    .shown_rows()
+                    .into_iter()
+                    .filter(|i| (a..=b).contains(i))
+                    .map(|i| list[i].id.clone())
+                    .collect();
                 self.selection.extend(ids);
+                // one row (the open mail is in a closed group, or it was a click on that
+                // one): the actions only look at two or more, so it is a plain click
+                if self.selection.len() < 2 {
+                    self.selection.clear();
+                    self.open_message(id, cx);
+                    return;
+                }
                 self.pick_end = Some(id);
             }
         } else {

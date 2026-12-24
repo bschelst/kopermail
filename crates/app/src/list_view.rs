@@ -239,6 +239,20 @@ pub fn pick_rows(from: usize, end: Option<usize>, delta: isize, len: usize) -> (
     (to, from.min(to)..=from.max(to))
 }
 
+/// The row where the last picking stopped, to go on from there. Only when just the rows
+/// from the open one to there are picked: after Escape, Ctrl+A or a click on a check box
+/// it is a other selection, and the next pick starts at the open one again.
+pub fn pick_end_row(
+    ids: &[&str],
+    from: usize,
+    end: Option<&str>,
+    picked: &std::collections::BTreeSet<String>,
+) -> Option<usize> {
+    let end = ids.iter().position(|id| Some(*id) == end)?;
+    let rows = ids.get(from.min(end)..=from.max(end))?;
+    (rows.len() == picked.len() && rows.iter().all(|id| picked.contains(*id))).then_some(end)
+}
+
 /// The name a row is sorted on for From, the same one as the row shows.
 fn who(m: &MessageSummary, show_to: bool) -> String {
     row_name(m, show_to).to_lowercase()
@@ -378,6 +392,23 @@ mod tests {
         // it stops at both ends
         assert_eq!(pick_rows(3, Some(0), -1, 9), (0, 0..=3));
         assert_eq!(pick_rows(3, None, 9, 9), (8, 3..=8));
+    }
+
+    #[test]
+    fn picking_goes_on_only_while_its_own_rows_are_picked() {
+        let ids = ["a", "b", "c", "d", "e"];
+        let set = |s: &[&str]| s.iter().map(|x| x.to_string()).collect();
+        assert_eq!(pick_end_row(&ids, 2, Some("d"), &set(&["c", "d"])), Some(3));
+        assert_eq!(pick_end_row(&ids, 2, Some("a"), &set(&["a", "b", "c"])), Some(0));
+        // Escape, then Ctrl+A: d is picked again but not by the arrows
+        assert_eq!(pick_end_row(&ids, 2, Some("d"), &set(&[])), None);
+        assert_eq!(pick_end_row(&ids, 2, Some("d"), &set(&ids)), None);
+        // one more or a other one with ctrl and a click
+        assert_eq!(pick_end_row(&ids, 2, Some("d"), &set(&["a", "d"])), None);
+        // its row is gone, or its group was closed
+        assert_eq!(pick_end_row(&ids, 2, Some("x"), &set(&["c", "x"])), None);
+        assert_eq!(pick_end_row(&ids, 2, None, &set(&[])), None);
+        assert_eq!(pick_end_row(&[], 0, Some("a"), &set(&["a"])), None);
     }
 
     #[test]

@@ -292,8 +292,7 @@ impl Shell {
                 if ev.keystroke.key == "escape" {
                     // the picked mails go, the open one stays open. Not when a field, a
                     // panel or a popup over the list had the key
-                    let popup = this.meeting_panel.is_some() || !this.invite_popup.cards.is_empty();
-                    if !popup && !this.selection.is_empty() && this.can_pick_by_key(window, cx) {
+                    if !this.selection.is_empty() && this.can_pick_by_key(window, cx) {
                         this.selection.clear();
                         cx.notify();
                         return;
