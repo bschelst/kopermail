@@ -181,6 +181,8 @@ pub static COMMANDS: &[Command] = &[
     on_mac(ml("mail.archive", "Archive", G::Mail, &["backspace"], mk::<sh::Archive>), &["ctrl-cmd-a"]),
     ml("mail.next", "Next mail", G::Navigate, &["down"], mk::<sh::NextMessage>),
     ml("mail.prev", "Previous mail", G::Navigate, &["up"], mk::<sh::PrevMessage>),
+    ml("mail.pick_next", "Select the next mail too", G::Navigate, &["shift-down"], mk::<sh::PickNext>),
+    ml("mail.pick_prev", "Select the previous mail too", G::Navigate, &["shift-up"], mk::<sh::PickPrev>),
     on_mac(ml("app.sync", "Sync now", G::App, &["f9"], mk::<sh::SyncNow>), &["cmd-shift-n"]),
     on_mac(ml("mail.find", "Find in the mail", G::Navigate, &["f4"], mk::<sh::FindInMail>), &["cmd-f"]),
     on_mac(ml("app.search", "Search", G::Navigate, &["ctrl-e"], mk::<sh::FocusSearch>), &["cmd-alt-f"]),

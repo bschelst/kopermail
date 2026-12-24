@@ -182,6 +182,7 @@ impl Shell {
             focus_tab: store::Focus::Focused,
             inbox_id: None,
             selection: BTreeSet::new(),
+            pick_end: None,
             attachments: Vec::new(),
             rich: Vec::new(),
             thread: Vec::new(),
