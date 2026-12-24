@@ -187,6 +187,7 @@ fn hello(target: &GatewayTarget, label: &str, headless: bool, start: &str, probe
         start: start.to_owned(),
         probe,
         stats: false,
+        forget: false,
         client: String::new(),
         account: String::new(),
     }
@@ -259,6 +260,31 @@ pub async fn fetch_stats(
     Ok(stats.bounded())
 }
 
+/// Sign out on the gateway: it stops the session of `label` and wipes its sign-in there.
+/// Ok only when that is done. Stop the own session of the account first, else it
+/// connects again and makes a new profile.
+pub async fn forget_on_gateway(target: &GatewayTarget, label: &str) -> Result<()> {
+    if !proto::valid_label(label) {
+        anyhow::bail!("not a valid account id");
+    }
+    let mut tls = open(target).await?;
+    let mut h = hello(target, label, true, crate::START_URL, false);
+    h.forget = true;
+    sign_in(&mut tls, target, &h).await.map_err(forget_error)?;
+    Ok(())
+}
+
+/// A gateway of before the sign out does not know the field, say what to do.
+fn forget_error(e: GatewayError) -> GatewayError {
+    if old_gateway_refused(&e) {
+        return GatewayError::Refused(
+            "this gateway cannot forget a sign-in yet, update kopermail-gateway on that machine"
+                .into(),
+        );
+    }
+    e
+}
+
 /// Connect with a few tries when the gateway is just not there (the vm still boots).
 /// A wrong password or certificate is never tried again.
 pub async fn connect_with_retry(
@@ -319,6 +345,15 @@ mod tests {
         assert!(old_gateway_refused(&old));
         assert!(!old_gateway_refused(&GatewayError::Denied));
         assert!(!old_gateway_refused(&GatewayError::Refused("bad label".into())));
+    }
+
+    #[test]
+    fn a_old_gateway_says_to_update_at_sign_out() {
+        let old = forget_error(GatewayError::Refused("the hello does not parse".into()));
+        assert!(old.to_string().contains("update kopermail-gateway"), "{old}");
+        let other = forget_error(GatewayError::Refused("not wiped".into()));
+        assert!(other.to_string().contains("not wiped"), "{other}");
+        assert!(matches!(forget_error(GatewayError::Denied), GatewayError::Denied));
     }
 
     #[test]

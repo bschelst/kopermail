@@ -27,6 +27,7 @@ const MAX_RULES: usize = 200;
 /// css of one rule, and of all classes on one tag
 const MAX_RULE_CSS: usize = 2048;
 const MAX_TAG_CSS: usize = 4096;
+const TOO_BIG: &str = "that signature is too big (1 MB at most with its pictures)";
 
 /// The file as a signature: its name (the file name) and its text for the settings.
 pub(crate) fn import_file(path: &Path) -> Result<(String, String)> {
@@ -147,11 +148,12 @@ pub(crate) fn from_html(
     let body = body_of(html);
     // the pictures as cid: first, the cleaner keeps no data:, after it they go back in
     let mut pics: Vec<(String, Vec<u8>)> = Vec::new();
-    let tagged = map_tags(body, |name, tag| {
+    let tagged = map_tags(body, MAX_EXACT_SIGNATURE_BYTES, |name, tag| {
         let mut attrs = attrs_of(tag);
         let class = attrs.iter().find(|(k, _)| k == "class").map(|(_, v)| v.clone());
         let mut changed = false;
         if let Some(class) = class {
+            let mut css_len = 0;
             let css: Vec<&str> = class
                 .split_whitespace()
                 .filter_map(|c| {
@@ -160,11 +162,11 @@ pub(crate) fn from_html(
                         .or_else(|| rules.get(&(String::new(), c.to_ascii_lowercase())))
                         .map(String::as_str)
                 })
+                .take_while(|c| {
+                    css_len += c.len() + 1;
+                    css_len <= MAX_TAG_CSS
+                })
                 .collect();
-            let mut css = css;
-            while css.iter().map(|c| c.len() + 1).sum::<usize>() > MAX_TAG_CSS {
-                css.pop();
-            }
             if !css.is_empty() {
                 let own = take(&mut attrs, "style").unwrap_or_default();
                 // its own style after the class one, it wins like in css
@@ -207,6 +209,14 @@ pub(crate) fn from_html(
         }
         changed.then(|| build_tag(name, &attrs))
     });
+    // too big already: no cleaning and no text made of it, that is slow on such a size
+    let Some(tagged) = tagged else {
+        bail!(TOO_BIG);
+    };
+    let in_pics: usize = pics.iter().map(|(_, b)| b.len().div_ceil(3) * 4).sum();
+    if tagged.len().saturating_add(in_pics) > MAX_EXACT_SIGNATURE_BYTES {
+        bail!(TOO_BIG);
+    }
     let clean = mail::sanitize::sanitize_signature(&tagged);
     let mut out = clean;
     for (n, (mime, bytes)) in pics.iter().enumerate().rev() {
@@ -218,7 +228,7 @@ pub(crate) fn from_html(
     }
     let text = format!("{EXACT_SIGNATURE_MARK}<div>{out}</div>");
     if text.len() > MAX_EXACT_SIGNATURE_BYTES {
-        bail!("that signature is too big (1 MB at most with its pictures)");
+        bail!(TOO_BIG);
     }
     Ok(text)
 }
@@ -344,11 +354,15 @@ fn strip_comments(css: &str) -> String {
 }
 
 /// Each start tag through `f(name, tag)`, Some is the tag in its place. Comments and
-/// end tags stay as they are. The cleaner after this checks it all again.
-fn map_tags(html: &str, mut f: impl FnMut(&str, &str) -> Option<String>) -> String {
-    let mut out = String::with_capacity(html.len());
+/// end tags stay as they are. The cleaner after this checks it all again. None as soon as
+/// it gets longer then `max`: a small file can grow a lot, each tag gets the css of its class.
+fn map_tags(html: &str, max: usize, mut f: impl FnMut(&str, &str) -> Option<String>) -> Option<String> {
+    let mut out = String::with_capacity(html.len().min(max));
     let mut rest = html;
     while let Some(i) = rest.find('<') {
+        if out.len() > max {
+            return None;
+        }
         out.push_str(&rest[..i]);
         let t = &rest[i..];
         if let Some(c) = t.strip_prefix("<!--") {
@@ -376,7 +390,7 @@ fn map_tags(html: &str, mut f: impl FnMut(&str, &str) -> Option<String>) -> Stri
         }
     }
     out.push_str(rest);
-    out
+    (out.len() <= max).then_some(out)
 }
 
 /// the length of the tag at the start of `t`, quotes are skipped over
@@ -532,6 +546,27 @@ mod tests {
         assert_eq!(decode(b"caf\xe9 \x80"), "café €");
         assert_eq!(decode("ok é".as_bytes()), "ok é");
         assert!(from_html("<html><body> </body></html>", |_| None).is_err());
+    }
+
+    #[test]
+    fn a_signature_that_grows_too_big_stops_early() {
+        let mut calls = 0;
+        let out = map_tags(&"<p>".repeat(1000), 100, |_, _| {
+            calls += 1;
+            Some("x".repeat(50))
+        });
+        assert!(out.is_none());
+        assert_eq!(calls, 3);
+        assert_eq!(map_tags("a<b>c", 5, |_, _| None).as_deref(), Some("a<b>c"));
+        assert_eq!(map_tags("a<b>cd", 5, |_, _| None), None);
+        // a small file, but every tag gets 2 kB of css
+        let css = format!("color:red;font-family:{}", "a".repeat(1900));
+        let html = format!(
+            "<style>.X {{{css}}}</style><body>{}</body>",
+            "<p class=X>a</p>".repeat(2000)
+        );
+        let err = from_html(&html, |_| None).unwrap_err();
+        assert!(err.to_string().contains("too big"), "{err}");
     }
 
     #[test]

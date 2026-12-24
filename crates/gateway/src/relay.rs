@@ -17,6 +17,7 @@ use session::Launched;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::sync::{mpsc, watch};
 
+use crate::downloads::Denial;
 use crate::guard::{self, Action};
 use crate::traffic::Meter;
 
@@ -33,6 +34,10 @@ const BROWSER_STALL: Duration = Duration::from_secs(120);
 const MAX_MESSAGE: usize = 96 * 1024 * 1024;
 /// time the browser gets to quit by itself before it is killed
 const EXIT_GRACE: Duration = Duration::from_secs(5);
+/// a slow cold start gets this long for its first answer, kopermail waits 120 s on it
+const SLOW_START: Duration = Duration::from_secs(100);
+/// a browser that never answered is not asked to quit, it is killed after this
+const KILL_GRACE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ended {
@@ -191,17 +196,29 @@ async fn browser_to_client<W: AsyncWrite + Unpin>(
 }
 
 /// Relay until one side closes or `stop` turns true, then make sure the browser is gone.
+/// Nothing of kopermail goes to the browser before `denial` is settled.
 pub async fn relay<S>(
     stream: S,
-    mut launched: Launched,
-    stop: watch::Receiver<bool>,
+    launched: Launched,
+    denial: Denial,
+    mut stop: watch::Receiver<bool>,
     meter: &Meter,
     paused: &AtomicBool,
 ) -> Result<Ended>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let pipes = launched.take_pipes()?;
+    let denied = tokio::select! {
+        p = denial.into_pipes(SLOW_START) => p.map(Some),
+        _ = async { let _ = stop.wait_for(|s| *s).await; } => Ok(None),
+    };
+    let pipes = match denied {
+        Ok(Some(p)) => p,
+        other => {
+            launched.wait_exit(KILL_GRACE).await;
+            return other.map(|_| Ended::Stopped);
+        }
+    };
     // ask it to quit itself: a killed browser leaves a crashed profile, and kopermail
     // normally sent this already. The id is far above what kopermail uses.
     let close = b"{\"id\":2000000000,\"method\":\"Browser.close\"}\0".to_vec();
@@ -211,7 +228,9 @@ where
 }
 
 /// Relay to the devtools of a android WebView (devtools_ws). The WebView belongs to the
-/// app, it stays when kopermail goes: no Browser.close at the end.
+/// app, it stays when kopermail goes: no Browser.close at the end. No Denial here: a
+/// WebView has no Browser.setDownloadBehavior, and it saves nothing without a
+/// DownloadListener of the app, which is never set.
 pub async fn relay_webview<S>(
     stream: S,
     devtools: crate::devtools_ws::Devtools,

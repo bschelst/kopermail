@@ -128,6 +128,33 @@ pub(crate) fn check_server(i: &ServerInput) -> Result<AccountKind, &'static str>
     Ok(kind)
 }
 
+/// Two imap connections that open an other mailbox. Port and smtp server do not matter,
+/// a server name has no capitals.
+fn other_imap_mailbox(old: &AccountKind, new: &AccountKind) -> bool {
+    match (old, new) {
+        (
+            AccountKind::Imap { imap_host: h1, username: u1, .. },
+            AccountKind::Imap { imap_host: h2, username: u2, .. },
+        ) => !h1.eq_ignore_ascii_case(h2) || u1 != u2,
+        _ => false,
+    }
+}
+
+fn forget_waiting(store: &std::sync::Mutex<store::Store>, account: &str) -> Result<usize, String> {
+    let mut s = store.lock().map_err(|_| "the cache is locked".to_owned())?;
+    let gone = s.pending_clear(account).map_err(|e| e.to_string())?;
+    if gone > 0 {
+        tracing::warn!("account {account}: {gone} waiting change(s) of the old mailbox dropped");
+    }
+    Ok(gone)
+}
+
+fn forget_old_mailbox(store: &std::sync::Mutex<store::Store>, account: &str) -> Result<(), String> {
+    forget_waiting(store, account)?;
+    let mut s = store.lock().map_err(|_| "the cache is locked".to_owned())?;
+    s.clear().map_err(|e| e.to_string())
+}
+
 fn field(hint: &str, v: &str, window: &mut Window, cx: &mut Context<Shell>) -> Entity<InputState> {
     let (hint, v) = (hint.to_owned(), v.to_owned());
     cx.new(|cx| InputState::new(window, cx).placeholder(hint).default_value(v))
@@ -319,6 +346,20 @@ impl Shell {
             },
             None => None,
         };
+        // the waiting changes of the old mailbox go before anything is saved: when that
+        // fails the form stays open and the account stays on its old server
+        if let (Some(old), Some((kind, ..))) = (&old, &changed)
+            && other_imap_mailbox(&old.kind, kind)
+        {
+            let store = self.account_stores().into_iter().find(|(a, _)| *a == f.id);
+            let dropped = store.map_or(Ok(0), |(_, s)| forget_waiting(&s, &f.id));
+            self.refresh_pending();
+            if let Err(e) = dropped {
+                self.account_edit = Some(f);
+                self.edit_error(format!("The changes that still wait could not be dropped: {e}"), cx);
+                return;
+            }
+        }
         // a new password goes in first: when the keyring says no, nothing changed yet
         let password = f
             .server
@@ -408,6 +449,15 @@ impl Shell {
                     && let Err(e) = s.clear()
                 {
                     tracing::warn!("cache of the old shared mailbox stayed: {e:#}");
+                }
+            }
+            // so is an other login or server: a waiting delete or move of the old one
+            // may never run in the new mailbox (ids there can be the same)
+            if other_imap_mailbox(&rt.kind, &entry.kind) {
+                rt.folders.clear();
+                rt.ranks.clear();
+                if let Err(e) = forget_old_mailbox(&rt.store, id) {
+                    tracing::error!("account {id}: the old mailbox stayed in the cache: {e}");
                 }
             }
             rt.kind = entry.kind.clone();
@@ -653,6 +703,24 @@ mod tests {
             username: "me@example.com",
             pop: None,
         }
+    }
+
+    #[test]
+    fn an_other_login_or_server_is_an_other_mailbox() {
+        let imap = |host: &str, user: &str, port: u16| AccountKind::Imap {
+            imap_host: host.into(),
+            imap_port: port,
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+            username: user.into(),
+            auth: Default::default(),
+        };
+        let old = imap("imap.example.com", "pat", 993);
+        assert!(!other_imap_mailbox(&old, &old));
+        assert!(!other_imap_mailbox(&old, &imap("IMAP.example.com", "pat", 143)));
+        assert!(other_imap_mailbox(&old, &imap("imap.example.org", "pat", 993)));
+        assert!(other_imap_mailbox(&old, &imap("imap.example.com", "lee", 993)));
+        assert!(!other_imap_mailbox(&old, &AccountKind::Microsoft));
     }
 
     #[test]

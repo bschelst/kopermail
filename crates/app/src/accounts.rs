@@ -116,11 +116,16 @@ fn account_dir(data: &std::path::Path, id: &str) -> PathBuf {
     data.join("accounts").join(id)
 }
 
-/// The data folder: where the first account's cache is.
+/// The data folder: where the first account's cache is. `paths` is of the open account,
+/// so with an other one open the first is between the others (a new account got its
+/// folder inside the one of the open account, and a removed one kept its folder).
 fn data_dir(shell: &Shell) -> PathBuf {
-    shell
-        .paths
-        .database
+    let database = shell
+        .others
+        .iter()
+        .find(|o| o.id == PRIMARY)
+        .map_or(&shell.paths.database, |o| &o.database);
+    database
         .parent()
         .map(std::path::Path::to_path_buf)
         .unwrap_or_default()

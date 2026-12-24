@@ -286,3 +286,21 @@ fn signature_by_name() {
     // two parts is not a signature
     assert_eq!(plain("{{KM_Signature:\"a\":\"b\"}}"), "{{KM_Signature:\"a\":\"b\"}}");
 }
+
+#[test]
+fn deep_and_endless_ifs_come_to_an_end() {
+    let nest = |n: usize| {
+        let mut t = "x".to_owned();
+        for _ in 0..n {
+            t = format!("{{{{KM_If:\"1\":\"{t}\"}}}}");
+        }
+        t
+    };
+    assert_eq!(plain(&nest(10)), "x");
+    // deeper stays text, and it takes no time
+    let t0 = std::time::Instant::now();
+    assert!(plain(&nest(4000)).contains("KM_If"));
+    // ifs that never close
+    plain(&"{{KM_If:\"".repeat(20_000));
+    assert!(t0.elapsed() < std::time::Duration::from_secs(20));
+}

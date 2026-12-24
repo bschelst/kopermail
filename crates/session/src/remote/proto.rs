@@ -53,6 +53,10 @@ pub struct Hello {
     /// when false, so a older gateway still takes the normal hello
     #[serde(default, skip_serializing_if = "is_false")]
     pub stats: bool,
+    /// sign out: stop the session of this label and wipe its sign-in on the gateway, no
+    /// browser starts. Ok comes when it is done. Left out when false, like stats
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub forget: bool,
     /// the name of the kopermail computer, only to show on the gateway. Left out when
     /// empty, a older gateway refuses fields it does not know
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -76,6 +80,7 @@ impl fmt::Debug for Hello {
             .field("headless", &self.headless)
             .field("probe", &self.probe)
             .field("stats", &self.stats)
+            .field("forget", &self.forget)
             // client and account names not, a log line stays without names
             .finish_non_exhaustive()
     }
@@ -116,6 +121,10 @@ impl Hello {
         }
         if !valid_name(&self.client) || !valid_name(&self.account) {
             bail!("bad computer or account name");
+        }
+        // probe and stats answer Ok too, that may never look like a sign out
+        if self.forget && (self.probe || self.stats) {
+            bail!("one request at a time");
         }
         Ok(())
     }
@@ -242,6 +251,7 @@ mod tests {
             start: crate::START_URL.into(),
             probe: false,
             stats: false,
+            forget: false,
             client: String::new(),
             account: String::new(),
         }
@@ -306,6 +316,8 @@ mod tests {
         type Change = Box<dyn Fn(&mut Hello)>;
         let cases: Vec<Change> = vec![
             Box::new(|h| h.v = 2),
+            Box::new(|h| (h.forget, h.probe) = (true, true)),
+            Box::new(|h| (h.forget, h.stats) = (true, true)),
             Box::new(|h| h.user = "Bart".into()),
             Box::new(|h| h.user = "../x".into()),
             Box::new(|h| h.user = String::new()),
@@ -344,6 +356,20 @@ mod tests {
         assert!(!plain.contains("stats"), "{plain}");
         let mut h = hello();
         h.stats = true;
+        let text = serde_json::to_string(&h).unwrap();
+        assert_eq!(serde_json::from_str::<Hello>(&text).unwrap(), h);
+    }
+
+    #[test]
+    fn forget_is_only_sent_when_asked() {
+        // a older gateway refuses a hello with a field it does not know
+        let plain = serde_json::to_string(&hello()).unwrap();
+        assert!(!plain.contains("forget"), "{plain}");
+        // and a older kopermail does not send it
+        assert!(!serde_json::from_str::<Hello>(&plain).unwrap().forget);
+        let mut h = hello();
+        h.forget = true;
+        h.validate().unwrap();
         let text = serde_json::to_string(&h).unwrap();
         assert_eq!(serde_json::from_str::<Hello>(&text).unwrap(), h);
     }

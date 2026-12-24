@@ -102,6 +102,9 @@ pub struct MailWindow {
     draw_round: u64,
     /// the translation of the selected text, in a card at the mouse
     sel_mt: Option<crate::sel_translate::SelMt>,
+    /// the name of the window, and if the lock took it away
+    title: SharedString,
+    title_hidden: bool,
 }
 
 #[derive(Default)]
@@ -450,7 +453,9 @@ impl crate::views::drag_scroll::DragView for MailWindow {
 
 impl Render for MailWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if crate::lock::is_locked(&self.shell, cx) {
+        let locked = crate::lock::is_locked(&self.shell, cx);
+        crate::lock::lock_title(window, &mut self.title_hidden, locked, &self.title);
+        if locked {
             return crate::lock::locked_window(&crate::theme::palette(cx));
         }
         // timed from the key or click to the frame that shows it

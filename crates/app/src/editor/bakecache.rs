@@ -6,6 +6,7 @@
 //! time: dragging the window edge asks a new size every frame, those wishes wait and only
 //! the last one is baked when the running job is done.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use richtext::ImageFx;
@@ -31,6 +32,13 @@ pub(crate) struct BakeCache<T> {
     running: HashSet<String>,
     /// the last size asked per picture while its job ran
     wanted: HashMap<String, BakeKey>,
+    /// asked for by the paints since the last `begin`
+    seen: RefCell<HashSet<BakeKey>>,
+    /// in sight at the last `begin`, these are not thrown out for an other one
+    visible: HashSet<BakeKey>,
+    /// no room for these now: all that is kept is in sight too
+    refused: HashSet<BakeKey>,
+    refused_before: HashSet<BakeKey>,
     /// jobs started, for the log
     pub(crate) jobs: u64,
 }
@@ -42,6 +50,10 @@ impl<T> Default for BakeCache<T> {
             stamp: 0,
             running: HashSet::new(),
             wanted: HashMap::new(),
+            seen: RefCell::default(),
+            visible: HashSet::new(),
+            refused: HashSet::new(),
+            refused_before: HashSet::new(),
             jobs: 0,
         }
     }
@@ -49,6 +61,11 @@ impl<T> Default for BakeCache<T> {
 
 impl<T: Clone> BakeCache<T> {
     pub(crate) fn get(&self, key: &BakeKey) -> Option<Bake<T>> {
+        let mut seen = self.seen.borrow_mut();
+        if !seen.contains(key) {
+            seen.insert(key.clone());
+        }
+        drop(seen);
         self.map.get(key).map(|(_, b)| b.clone())
     }
 
@@ -73,18 +90,37 @@ impl<T> BakeCache<T> {
         self.map.len()
     }
 
+    /// A paint is done and wants pictures: what it asked for is what is in sight.
+    pub(crate) fn begin(&mut self) {
+        self.visible = self.seen.take();
+        self.refused.clear();
+    }
+
+    /// After the `want`s of a paint. True when one more paint is needed: more then one
+    /// paint can be in `seen`, so a refusal only counts when the next one says the same.
+    /// After that the document rests, the ones without room show plain.
+    pub(crate) fn look_again(&mut self) -> bool {
+        let refused = std::mem::take(&mut self.refused);
+        let again = !refused.is_empty() && refused != self.refused_before;
+        self.refused_before = refused;
+        again
+    }
+
+    /// the oldest one that is not in sight
+    fn oldest_unseen(&self) -> Option<BakeKey> {
+        self.map
+            .iter()
+            .filter(|(k, _)| !self.visible.contains(*k))
+            .min_by_key(|(_, (s, _))| *s)
+            .map(|(k, _)| k.clone())
+    }
+
     fn put(&mut self, key: BakeKey, b: Bake<T>) {
         self.stamp += 1;
-        self.map.insert(key, (self.stamp, b));
+        self.map.insert(key.clone(), (self.stamp, b));
         while self.map.len() > MAX_BAKED {
-            let Some(old) = self
-                .map
-                .iter()
-                .min_by_key(|(_, (s, _))| *s)
-                .map(|(k, _)| k.clone())
-            else {
-                break;
-            };
+            // all in sight: the new one has no place
+            let old = self.oldest_unseen().unwrap_or_else(|| key.clone());
             // a busy one that goes is no problem: its picture stays in `running`, so no
             // second job starts, and the result comes back in when it is done
             self.map.remove(&old);
@@ -98,6 +134,12 @@ impl<T> BakeCache<T> {
         }
         if self.running.contains(&key.0) {
             self.wanted.insert(key.0.clone(), key);
+            return false;
+        }
+        // full with pictures in sight: throwing one out only makes it asked again at the
+        // next paint, that went round for ever
+        if self.map.len() >= MAX_BAKED && self.oldest_unseen().is_none() {
+            self.refused.insert(key);
             return false;
         }
         self.running.insert(key.0.clone());
@@ -175,5 +217,56 @@ mod tests {
         // the newest stay
         assert_eq!(c.get(&key("p199", 50)), Some(Bake::Done(199)));
         assert_eq!(c.get(&key("p0", 50)), None);
+    }
+
+    /// one paint of these keys, gives the jobs it starts and if it asks a new paint
+    fn paint(c: &mut BakeCache<u32>, keys: &[BakeKey]) -> (Vec<BakeKey>, bool) {
+        let missing: Vec<BakeKey> = keys.iter().filter(|k| c.get(k).is_none()).cloned().collect();
+        if missing.is_empty() {
+            return (Vec::new(), false);
+        }
+        c.begin();
+        let jobs = missing.into_iter().filter(|k| c.want(k.clone())).collect();
+        (jobs, c.look_again())
+    }
+
+    /// paints until nothing happens anymore, the count of paints
+    fn settle(c: &mut BakeCache<u32>, keys: &[BakeKey]) -> usize {
+        for n in 1..500 {
+            let (mut jobs, again) = paint(c, keys);
+            if jobs.is_empty() && !again {
+                return n;
+            }
+            while let Some(k) = jobs.pop() {
+                jobs.extend(c.finish(k, Some(1)));
+                assert!(c.len() <= MAX_BAKED);
+            }
+        }
+        panic!("the document never rests");
+    }
+
+    #[test]
+    fn more_in_sight_than_fits_comes_to_rest() {
+        let mut c: BakeCache<u32> = BakeCache::default();
+        let all: Vec<BakeKey> = (0..100).map(|i| key(&format!("p{i}"), 50)).collect();
+        settle(&mut c, &all[..60]);
+        assert_eq!(c.jobs, MAX_BAKED as u64);
+        // nothing changed: no new work
+        settle(&mut c, &all[..60]);
+        assert_eq!(c.jobs, MAX_BAKED as u64);
+        // scrolled away, those come in the place of the ones out of sight, and back again
+        settle(&mut c, &all[60..100]);
+        assert!(all[60..100].iter().all(|k| c.get(k) == Some(Bake::Done(1))));
+        settle(&mut c, &all[..40]);
+        assert!(all[..40].iter().all(|k| c.get(k) == Some(Bake::Done(1))));
+    }
+
+    #[test]
+    fn many_formats_of_one_picture_come_to_rest() {
+        let mut c: BakeCache<u32> = BakeCache::default();
+        let all: Vec<BakeKey> = (0..60).map(|i| key("a", 50 + i)).collect();
+        settle(&mut c, &all);
+        assert_eq!(c.len(), MAX_BAKED);
+        assert_eq!(c.jobs, MAX_BAKED as u64);
     }
 }

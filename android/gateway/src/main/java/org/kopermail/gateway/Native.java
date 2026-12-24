@@ -12,7 +12,7 @@ final class Native {
 
     private Native() { }
 
-    /** The host is called from a rust thread: open(user, label, window, start) gives a pid. */
+    /** The host is called from a rust thread: open, closed and forget of SessionHost. */
     static native String start(String dataDir, String listen, Object host);
     static native String stop();
     static native String stats();

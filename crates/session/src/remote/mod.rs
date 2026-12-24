@@ -14,6 +14,7 @@ pub mod stats;
 pub mod stats_view;
 
 pub use client::{
-    GatewayError, GatewayTarget, RemoteBrowser, connect, connect_with_retry, fetch_stats, probe,
+    GatewayError, GatewayTarget, RemoteBrowser, connect, connect_with_retry, fetch_stats,
+    forget_on_gateway, probe,
 };
 pub use pin::{PinnedCert, fingerprint, parse_fingerprint};

@@ -53,6 +53,22 @@ pub(crate) struct JumpState {
     ticket: u64,
 }
 
+impl JumpState {
+    /// An account is removed: its recent picks and hits go, and a search that still
+    /// runs may not bring them back.
+    pub(crate) fn forget_account(&mut self, id: &str) {
+        self.recent = jump::without_account(&self.recent, id);
+        self.ticket = self.ticket.wrapping_add(1);
+        if let Some(o) = self.open.as_mut() {
+            o.mails.retain(|m| m.0 != id);
+            o.addresses.clear();
+            o.items = jump::without_account(&o.items, id);
+            o.rows = jump::rows(&o.items, &o.open);
+            o.sel = jump::first(&o.rows);
+        }
+    }
+}
+
 impl Shell {
     /// Ctrl+K or a click on the key chip of the search box.
     pub(crate) fn open_jump(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {

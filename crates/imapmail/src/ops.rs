@@ -50,12 +50,68 @@ pub struct Imap {
     folders: Option<(std::time::Instant, Vec<Folder>)>,
     /// the last whole mail: opening it, its files and pictures ask it a few times
     /// right after each other (a uid never gets other content, so this is safe)
-    last_raw: Option<(String, std::time::Instant, Vec<u8>)>,
+    last_raw: LastRaw,
 }
 
-/// how long the last mail is kept, and up to what size
+/// how long the last mail is kept, and up to what size. Microsoft 365 takes 150 MB at most
+/// and others less, so all files of any normal mail come out of one download
 const RAW_KEEP: std::time::Duration = std::time::Duration::from_secs(120);
-const RAW_KEEP_MAX: usize = 40 * 1024 * 1024;
+const RAW_KEEP_MAX: usize = 160 * 1024 * 1024;
+
+struct RawMail {
+    id: String,
+    at: std::time::Instant,
+    bytes: Vec<u8>,
+}
+
+/// The one mail that is kept. A timer takes it away: it can be big, and without a next
+/// request it stayed in memory as long as the app ran.
+struct LastRaw {
+    slot: std::sync::Arc<std::sync::Mutex<Option<RawMail>>>,
+    keep: std::time::Duration,
+    max: usize,
+}
+
+impl LastRaw {
+    fn new(keep: std::time::Duration, max: usize) -> Self {
+        Self { slot: Default::default(), keep, max }
+    }
+
+    fn get(&self, id: &str) -> Option<Vec<u8>> {
+        let slot = self.slot.lock().ok()?;
+        slot.as_ref()
+            .filter(|m| m.id == id && m.at.elapsed() < self.keep)
+            .map(|m| m.bytes.clone())
+    }
+
+    fn clear(&self) {
+        if let Ok(mut slot) = self.slot.lock() {
+            *slot = None;
+        }
+    }
+
+    /// Has to run in tokio, for the timer.
+    fn put(&self, id: &str, bytes: &[u8]) {
+        if bytes.len() > self.max {
+            return;
+        }
+        let at = std::time::Instant::now();
+        if let Ok(mut slot) = self.slot.lock() {
+            *slot = Some(RawMail { id: id.to_owned(), at, bytes: bytes.to_vec() });
+        }
+        // weak: the account can be gone before the time is over
+        let (slot, keep) = (std::sync::Arc::downgrade(&self.slot), self.keep);
+        tokio::spawn(async move {
+            tokio::time::sleep(keep).await;
+            if let Some(slot) = slot.upgrade()
+                && let Ok(mut slot) = slot.lock()
+                && slot.as_ref().is_some_and(|m| m.at == at)
+            {
+                *slot = None;
+            }
+        });
+    }
+}
 
 fn role_of(name: &str, attrs: &[String]) -> Option<&'static str> {
     let has = |a: &str| attrs.iter().any(|x| x.contains(a));
@@ -95,7 +151,7 @@ impl Imap {
             gmail: None,
             caps: None,
             folders: None,
-            last_raw: None,
+            last_raw: LastRaw::new(RAW_KEEP, RAW_KEEP_MAX),
         }
     }
 
@@ -395,15 +451,13 @@ impl Imap {
 
     /// The whole mail as it is on the server.
     pub async fn raw(&mut self, id: &str) -> Result<Vec<u8>> {
-        if let Some((kept, at, bytes)) = &self.last_raw
-            && kept == id
-            && at.elapsed() < RAW_KEEP
-        {
-            return Ok(bytes.clone());
+        if let Some(bytes) = self.last_raw.get(id) {
+            return Ok(bytes);
         }
+        // first away with the old one, never two big mails at once
+        self.last_raw.clear();
         let bytes = self.fetch_raw(id, None).await?;
-        self.last_raw = (bytes.len() <= RAW_KEEP_MAX)
-            .then(|| (id.to_owned(), std::time::Instant::now(), bytes.clone()));
+        self.last_raw.put(id, &bytes);
         Ok(bytes)
     }
 
@@ -795,6 +849,30 @@ mod tests {
     }
 
     use super::*;
+
+    #[tokio::test]
+    async fn the_last_mail_is_shared_and_goes_away() {
+        let long = std::time::Duration::from_secs(60);
+        let kept = LastRaw::new(long, 10);
+        kept.put("a", b"0123456789");
+        // each file of the mail comes out of the same bytes
+        assert_eq!(kept.get("a").as_deref(), Some(&b"0123456789"[..]));
+        assert_eq!(kept.get("a").as_deref(), Some(&b"0123456789"[..]));
+        assert!(kept.get("b").is_none());
+        kept.clear();
+        kept.put("b", b"0123456789x");
+        assert!(kept.get("b").is_none(), "over the max");
+
+        let short = LastRaw::new(std::time::Duration::from_millis(5), 10);
+        short.put("a", b"x");
+        for _ in 0..200 {
+            if short.slot.lock().unwrap().is_none() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the mail stayed in memory");
+    }
 
     #[test]
     fn roles_from_attributes_or_names() {

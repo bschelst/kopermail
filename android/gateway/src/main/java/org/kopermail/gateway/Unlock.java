@@ -9,7 +9,9 @@ import android.app.KeyguardManager;
 import android.content.Context;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
+import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.util.Log;
 
 /**
  * Fingerprint, face or the pin of the phone before the gateway starts or a session page
@@ -23,8 +25,21 @@ final class Unlock {
 
     private Unlock() { }
 
+    /** Only right in the main process, a session process has a old copy: see mustAsk. */
     static boolean wanted(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false);
+    }
+
+    /** The switch as the main process has it now. No answer from there means ask. */
+    private static boolean mustAsk(Context c) {
+        try {
+            Bundle b = c.getContentResolver().call(
+                    SettingsProvider.ADDRESS, SettingsProvider.ASK_UNLOCK, null, null);
+            return b == null || b.getBoolean(SettingsProvider.ASK_UNLOCK, true);
+        } catch (RuntimeException e) {
+            Log.w("kopermail-gateway", "unlock setting not read, asking: " + e);
+            return true;
+        }
     }
 
     static void setWanted(Context c, boolean on) {
@@ -46,7 +61,7 @@ final class Unlock {
 
     /** Runs `ok` right away when the switch is off, else after a good unlock. */
     static void then(Activity a, String why, Runnable ok, Runnable cancelled) {
-        if (!wanted(a)) {
+        if (!mustAsk(a)) {
             ok.run();
             return;
         }

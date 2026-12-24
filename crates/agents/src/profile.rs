@@ -176,7 +176,9 @@ impl AgentProfile {
         Self::cli(
             "codex",
             "Codex CLI",
-            "codex exec --skip-git-repo-check {prompt}",
+            // no {prompt}: without it codex reads the question from stdin, an argument
+            // is visible for everyone on the machine in the process list
+            "codex exec --skip-git-repo-check",
             OutputFormat::Text,
         )
     }

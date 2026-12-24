@@ -311,7 +311,11 @@ fn thread_refs(m: &mail_parser::Message) -> Value {
     if !refs.is_empty() {
         list.push(json!({"Name": "References", "Value": refs.join(" ")}));
     }
-    for name in READER_HEADERS {
+    // a failed check blocks the pictures of a faked sender. Only that one: a server that
+    // does not check adds no header, and then a "pass" on top is written by the sender
+    let failed = (sender_auth(m) == outlook_core::sender_auth::FAILED)
+        .then_some("Authentication-Results");
+    for name in READER_HEADERS.into_iter().chain(failed) {
         if let Some(h) = m.headers().all(name).next() {
             // raw, folded lines and all: the mail code reads them itself
             let raw = String::from_utf8_lossy(h.raw_value());
@@ -511,5 +515,19 @@ Content-Transfer-Encoding: base64\r\n\r\naGVsbG8=\r\n--B--\r\n";
         assert_eq!(h[1]["Name"], "Subject");
         assert_eq!(header_bytes(b"A: 1\n\nbody"), b"A: 1\n");
         assert_eq!(header_bytes(b"A: 1"), b"A: 1");
+    }
+
+    #[test]
+    fn the_reader_hears_only_of_a_failed_sender_check() {
+        let names = |auth: &str| {
+            let raw = format!("{auth}From: a@example.com\r\nSubject: x\r\n\r\nhi\r\n");
+            let m = MessageParser::default().parse(raw.as_bytes()).unwrap().into_owned();
+            thread_refs(&m).to_string()
+        };
+        let bad = "Authentication-Results: mx.example; spf=fail dmarc=fail\r\n";
+        let good = "Authentication-Results: mx.example; spf=pass dkim=pass dmarc=pass\r\n";
+        assert!(names(bad).contains("dmarc=fail"));
+        assert!(!names(good).contains("Authentication"));
+        assert!(!names("").contains("Authentication"));
     }
 }

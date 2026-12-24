@@ -86,18 +86,17 @@ impl Shell {
         let text = to_ics(e, chrono::Utc::now().timestamp());
         let name = mail::attachments::safe_file_name(&format!("{}.ics", e.subject));
         let dir = self.download_dir();
-        let path = dir.join(&name);
-        // disk work not on the ui thread
-        let to = path.clone();
+        // disk work not on the ui thread. The name comes from the invite, so it never
+        // goes over a file that is there already
         let job = cx
             .background_executor()
-            .spawn(async move { std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&to, text)) });
+            .spawn(async move { mail::attachments::save_to(&dir, &name, text.as_bytes()) });
         cx.spawn(async move |this, cx| {
             let written = job.await;
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match written {
-                    Ok(()) => format!("Saved {}", path.display()),
-                    Err(err) => format!("Saving the .ics failed: {err}"),
+                    Ok(path) => format!("Saved {}", path.display()),
+                    Err(err) => format!("Saving the .ics failed: {err:#}"),
                 });
                 cx.notify();
             });

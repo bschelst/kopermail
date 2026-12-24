@@ -247,7 +247,7 @@ impl Shell {
             cx.notify();
             return;
         }
-        if !self.demo && !self.ai.allowed(&profile.id) {
+        if !self.demo && !self.ai.words_allowed(&profile.id) {
             let id = profile.id.clone();
             self.ask(
                 "Send this to the assistant?",
@@ -259,7 +259,7 @@ impl Shell {
                 "Allow for this session",
                 false,
                 move |s, cx| {
-                    s.ai.allow(id);
+                    s.ai.allow_words(id);
                     s.search_ai_build(cx);
                 },
                 cx,

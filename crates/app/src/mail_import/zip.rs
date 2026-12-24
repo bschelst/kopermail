@@ -5,9 +5,10 @@
 //! A small zip reader, only for the mail import: unpacks a .zip (Google Takeout, a zipped
 //! Thunderbird profile) into a fresh temp folder of our own. The file is not trusted:
 //! names with .. or an absolute path are refused (zip-slip), symlinks and encrypted
-//! entries are left out, and the count of entries and the unpacked bytes have a cap
-//! against zip bombs. Only stored and deflate, with zip64 for the big Takeout files.
+//! entries are left out, and the count of entries and folders and the packed and unpacked
+//! bytes have a cap against zip bombs. Two entries on the same bytes: the first is left out. Only stored and deflate, with zip64 for the big Takeout files.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write as _};
 use std::path::{Component, Path, PathBuf};
@@ -17,6 +18,13 @@ use anyhow::{Context as _, Result, bail};
 
 pub(crate) const MAX_ENTRIES: usize = 200_000;
 pub(crate) const MAX_TOTAL: u64 = 4 * 1024 * 1024 * 1024;
+/// Bytes read of the packed data. A file that does not get smaller is packed a bit bigger
+/// then it is, some 0.03% with deflate, so this has room above MAX_TOTAL.
+const MAX_PACKED: u64 = MAX_TOTAL + MAX_TOTAL / 64;
+/// folders made, a export with a folder per mail still fits
+const MAX_DIRS: usize = 50_000;
+/// parts in one path, a deep folder tree of a real mailbox has maybe 20
+const MAX_DEPTH: usize = 64;
 /// a central directory bigger then this is no real one
 const MAX_CENTRAL: u64 = 128 * 1024 * 1024;
 const EOCD_SIG: u32 = 0x0605_4b50;
@@ -29,11 +37,15 @@ const LOC_SIG: u32 = 0x0403_4b50;
 pub(crate) struct Limits {
     pub entries: usize,
     pub total: u64,
+    pub packed: u64,
+    pub dirs: usize,
 }
 
 pub(crate) const LIMITS: Limits = Limits {
     entries: MAX_ENTRIES,
     total: MAX_TOTAL,
+    packed: MAX_PACKED,
+    dirs: MAX_DIRS,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +87,7 @@ fn u64_at(b: &[u8], i: usize) -> Option<u64> {
 }
 
 /// A zip name to a relative path inside the target, None when it is not safe: absolute,
-/// a drive letter, a .. part, control chars, a windows device name. Some("") is a folder
+/// a drive letter, a .. part, control chars, a windows device name, too deep. Some("") is a folder
 /// entry or only dots.
 pub(crate) fn safe_name(raw: &[u8]) -> Option<PathBuf> {
     let text = String::from_utf8_lossy(raw).replace('\\', "/");
@@ -86,6 +98,7 @@ pub(crate) fn safe_name(raw: &[u8]) -> Option<PathBuf> {
         return None;
     }
     let mut out = PathBuf::new();
+    let mut depth = 0usize;
     for part in text.split('/') {
         match part {
             "" | "." => continue,
@@ -103,6 +116,10 @@ pub(crate) fn safe_name(raw: &[u8]) -> Option<PathBuf> {
                     .collect();
                 let clean = clean.trim_end_matches([' ', '.']).to_owned();
                 if clean.is_empty() || clean.len() > 255 || device_name(&clean) {
+                    return None;
+                }
+                depth += 1;
+                if depth > MAX_DEPTH {
                     return None;
                 }
                 out.push(clean);
@@ -264,6 +281,81 @@ fn copy_checked(
     Ok((crc.sum(), n_all))
 }
 
+/// The packed bytes of one entry. Looks at cancel and the budget at each read: deflate
+/// data can go on for gigabytes without giving one byte out.
+struct Packed<'a> {
+    from: io::Take<&'a mut fs::File>,
+    left: &'a mut u64,
+    cancel: &'a AtomicBool,
+}
+
+impl Read for Packed<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.cancel.load(Relaxed) {
+            return Err(io::Error::other(crate::mail_import::CANCELLED));
+        }
+        let n = self.from.read(buf)?;
+        match self.left.checked_sub(n as u64) {
+            Some(left) => *self.left = left,
+            None => return Err(io::Error::other("the zip has too much packed data, it is refused")),
+        }
+        Ok(n)
+    }
+}
+
+/// What is left of the limits while unpacking.
+struct Work<'a> {
+    total: u64,
+    packed: u64,
+    max_dirs: usize,
+    /// folders made, as seen from the target
+    dirs: HashSet<PathBuf>,
+    cancel: &'a AtomicBool,
+}
+
+impl Work<'_> {
+    /// The folder `rel` in `into` with all above it, counted.
+    fn make_dirs(&mut self, into: &Path, rel: &Path) -> Result<()> {
+        if rel.as_os_str().is_empty() || self.dirs.contains(rel) {
+            return Ok(());
+        }
+        let mut at = PathBuf::new();
+        for part in rel.components() {
+            at.push(part);
+            if self.dirs.contains(&at) {
+                continue;
+            }
+            if self.cancel.load(Relaxed) {
+                bail!(crate::mail_import::CANCELLED);
+            }
+            if self.dirs.len() >= self.max_dirs {
+                bail!("the zip has more than {} folders, it is refused", self.max_dirs);
+            }
+            let full = into.join(&at);
+            match fs::create_dir(&full) {
+                Ok(()) => {}
+                // on windows and macos Inbox and INBOX are the same folder
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && full.is_dir() => {}
+                Err(e) => return Err(e.into()),
+            }
+            self.dirs.insert(at.clone());
+        }
+        Ok(())
+    }
+}
+
+/// Where the data of each entry has to stop: at the next entry, the last one at the
+/// central directory. In the order of `offsets`.
+fn data_ends(offsets: &[u64], central: u64) -> Vec<u64> {
+    let mut order: Vec<usize> = (0..offsets.len()).collect();
+    order.sort_by_key(|&i| offsets[i]);
+    let mut ends = vec![central; offsets.len()];
+    for w in order.windows(2) {
+        ends[w[0]] = offsets[w[1]];
+    }
+    ends
+}
+
 /// Unpack `zip` into the empty folder `into`.
 pub(crate) fn extract(
     zip: &Path,
@@ -300,8 +392,8 @@ pub(crate) fn extract(
             limits.total >> 30
         );
     }
-    let mut budget = limits.total;
     let mut report = Report::default();
+    let mut good: Vec<(PathBuf, &Entry)> = Vec::new();
     for e in &entries {
         let Some(rel) = safe_name(&e.name) else {
             report.refused += 1;
@@ -316,7 +408,23 @@ pub(crate) fn extract(
             report.refused += 1;
             continue;
         }
-        match unpack_one(&mut f, e, &into.join(&rel), &mut budget, cancel) {
+        good.push((rel, e));
+    }
+    let packed = good.iter().map(|(_, e)| e.packed).fold(0u64, u64::saturating_add);
+    if packed > limits.packed {
+        bail!("the zip has too much packed data, it is refused");
+    }
+    let offsets: Vec<u64> = good.iter().map(|(_, e)| e.offset).collect();
+    let ends = data_ends(&offsets, offset);
+    let mut work = Work {
+        total: limits.total,
+        packed: limits.packed,
+        max_dirs: limits.dirs,
+        dirs: HashSet::new(),
+        cancel,
+    };
+    for ((rel, e), end) in good.iter().zip(ends) {
+        match unpack_one(&mut f, e, end, into, rel, &mut work) {
             Ok(()) => report.files += 1,
             Err(err)
                 if crate::mail_import::is_cancelled(&err)
@@ -336,9 +444,10 @@ pub(crate) fn extract(
 fn unpack_one(
     f: &mut fs::File,
     e: &Entry,
-    target: &Path,
-    budget: &mut u64,
-    cancel: &AtomicBool,
+    end: u64,
+    into: &Path,
+    rel: &Path,
+    work: &mut Work,
 ) -> Result<()> {
     f.seek(SeekFrom::Start(e.offset))?;
     let mut head = [0u8; 30];
@@ -347,16 +456,26 @@ fn unpack_one(
         bail!("broken local header");
     }
     let skip = u16_at(&head, 26).unwrap_or(0) as i64 + u16_at(&head, 28).unwrap_or(0) as i64;
-    f.seek(SeekFrom::Current(skip))?;
-    if let Some(dir) = target.parent() {
-        fs::create_dir_all(dir)?;
+    let start = f.seek(SeekFrom::Current(skip))?;
+    if start.saturating_add(e.packed) > end {
+        bail!("its data runs into the next entry");
     }
+    if let Some(dir) = rel.parent() {
+        work.make_dirs(into, dir)?;
+    }
+    let target = &into.join(rel);
     // create_new: a second entry with the same name never writes over the first
     let mut out = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(target)?;
-    let packed = (&mut *f).take(e.packed);
+    let packed = Packed {
+        from: f.take(e.packed),
+        left: &mut work.packed,
+        cancel: work.cancel,
+    };
+    let budget = &mut work.total;
+    let cancel = work.cancel;
     let got = if e.method == 8 {
         copy_checked(
             &mut flate2::read::DeflateDecoder::new(packed),

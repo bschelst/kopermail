@@ -140,6 +140,7 @@ fn caps_on_count_and_size() {
         Limits {
             entries: 2,
             total: MAX_TOTAL,
+            ..LIMITS
         },
     );
     assert!(r.unwrap_err().to_string().contains("too many entries"));
@@ -148,6 +149,7 @@ fn caps_on_count_and_size() {
         Limits {
             entries: 10,
             total: 6,
+            ..LIMITS
         },
     );
     assert!(r.unwrap_err().to_string().contains("refused"));
@@ -156,6 +158,7 @@ fn caps_on_count_and_size() {
         Limits {
             entries: 10,
             total: 11,
+            ..LIMITS
         },
     );
     assert_eq!(r.unwrap().files, 3);
@@ -170,4 +173,76 @@ fn junk_is_no_zip() {
     zip[n - 6..n - 2].copy_from_slice(&999_999u32.to_le_bytes());
     let (_t, r) = run(&zip, LIMITS);
     assert!(r.is_err());
+}
+
+#[test]
+fn a_path_can_not_be_too_deep() {
+    assert!(safe_name("d/".repeat(MAX_DEPTH - 1).as_bytes()).is_some());
+    assert!(safe_name(format!("{}f", "d/".repeat(MAX_DEPTH - 1)).as_bytes()).is_some());
+    assert_eq!(safe_name(format!("{}f", "d/".repeat(MAX_DEPTH)).as_bytes()), None);
+}
+
+#[test]
+fn folders_are_counted_once() {
+    let zip = make_zip(&[("a/b/x", b"1", 0), ("a/b/y", b"2", 0), ("a/c/z", b"3", 0)]);
+    let (t, r) = run(&zip, Limits { dirs: 3, ..LIMITS });
+    assert_eq!(r.unwrap().files, 3);
+    assert_eq!(fs::read(t.path().join("out/a/c/z")).unwrap(), b"3");
+    let (_t, r) = run(&zip, Limits { dirs: 2, ..LIMITS });
+    assert!(r.unwrap_err().to_string().contains("folders"));
+}
+
+#[test]
+fn entries_on_the_same_bytes_are_left_out() {
+    assert_eq!(data_ends(&[50, 0, 20], 90), vec![90, 20, 50]);
+    let mut zip = make_zip(&[("a", b"same", 0), ("b", b"same", 0)]);
+    let n = zip.len();
+    let cen = u32::from_le_bytes(zip[n - 6..n - 2].try_into().unwrap()) as usize;
+    // the second one points to the data of the first
+    let at = cen + 46 + 1 + 42;
+    zip[at..at + 4].copy_from_slice(&0u32.to_le_bytes());
+    let (_t, r) = run(&zip, LIMITS);
+    assert_eq!(
+        r.unwrap(),
+        Report {
+            files: 1,
+            refused: 1
+        }
+    );
+}
+
+#[test]
+fn packed_bytes_have_a_budget() {
+    let zip = make_zip(&[("a", b"12345", 0), ("b", b"67890", 0)]);
+    let (_t, r) = run(&zip, Limits { packed: 9, ..LIMITS });
+    assert!(r.unwrap_err().to_string().contains("refused"));
+    let (_t, r) = run(&zip, Limits { packed: 10, ..LIMITS });
+    assert_eq!(r.unwrap().files, 2);
+}
+
+#[test]
+fn cancel_stops_reading_and_folders() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("data");
+    fs::write(&p, b"12345").unwrap();
+    let mut f = fs::File::open(&p).unwrap();
+    let cancel = AtomicBool::new(true);
+    let mut left = 100;
+    let mut packed = Packed {
+        from: (&mut f).take(5),
+        left: &mut left,
+        cancel: &cancel,
+    };
+    let err = anyhow::Error::from(packed.read(&mut [0u8; 8]).unwrap_err());
+    assert!(crate::mail_import::is_cancelled(&err));
+    let mut work = Work {
+        total: 1,
+        packed: 1,
+        max_dirs: 10,
+        dirs: HashSet::new(),
+        cancel: &cancel,
+    };
+    let err = work.make_dirs(t.path(), Path::new("x/y")).unwrap_err();
+    assert!(crate::mail_import::is_cancelled(&err));
+    assert!(!t.path().join("x").exists());
 }

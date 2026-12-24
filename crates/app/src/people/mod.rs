@@ -695,19 +695,18 @@ impl Shell {
             ("contacts.vcf", all)
         };
         let dir = self.download_dir();
-        let path = dir.join(name);
         let count = self.people.list.len();
-        // write on the background, the notice comes when it is done
-        let to = path.clone();
+        // write on the background, the notice comes when it is done. An older export
+        // stays, the new one gets a number
         let job = cx
             .background_executor()
-            .spawn(async move { std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&to, text)) });
+            .spawn(async move { mail::attachments::save_new(&dir, name, text.as_bytes()) });
         cx.spawn(async move |this, cx| {
             let written = job.await;
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match written {
-                    Ok(()) => format!("{count} contacts saved in {}", path.display()),
-                    Err(e) => format!("Export failed: {e}"),
+                    Ok(path) => format!("{count} contacts saved in {}", path.display()),
+                    Err(e) => format!("Export failed: {e:#}"),
                 });
                 cx.notify();
             });
@@ -730,17 +729,20 @@ impl Shell {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            let text = match std::fs::metadata(&path) {
-                Ok(m) if m.len() as usize > mail::contacts::MAX_VCARD_BYTES => {
+            // reading and parsing off the ui thread, a slow disk froze the window
+            let job = cx
+                .background_executor()
+                .spawn(async move { read_vcards(&path).map(|t| mail::contacts::from_vcard(&t)) });
+            let cards = match job.await {
+                Ok(c) => c,
+                Err(why) => {
                     let _ = this.update(cx, |s, cx| {
-                        s.notice = Some("That file is too big for contacts".into());
+                        s.notice = Some(why);
                         cx.notify();
                     });
                     return;
                 }
-                _ => std::fs::read_to_string(&path).unwrap_or_default(),
             };
-            let cards = mail::contacts::from_vcard(&text);
             let _ = this.update(cx, |s, cx| {
                 if cards.is_empty() {
                     s.notice = Some("No contacts found in that file".into());
@@ -768,6 +770,26 @@ impl Shell {
     }
 }
 
+/// The text of a contacts file. The size counts while reading, the file can grow after
+/// a look at its size.
+fn read_vcards(path: &std::path::Path) -> Result<String, String> {
+    use std::io::Read as _;
+    let bad = |e: std::io::Error| format!("That file can not be read: {e}");
+    // looked at before the open too: opening a pipe waits for ever
+    if !std::fs::metadata(path).map_err(bad)?.is_file() {
+        return Err("That is not a file".into());
+    }
+    let max = mail::contacts::MAX_VCARD_BYTES;
+    let mut raw = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(max as u64 + 1).read_to_end(&mut raw))
+        .map_err(bad)?;
+    if raw.len() > max {
+        return Err("That file is too big for contacts".into());
+    }
+    String::from_utf8(raw).map_err(|_| "That file is not a contacts file (no UTF-8 text)".into())
+}
+
 /// A empty line looks like a fault, so say that the contact has no name.
 pub(crate) fn shown_name(c: &Contact) -> &str {
     if c.display_name.trim().is_empty() { "(No name)" } else { &c.display_name }
@@ -776,6 +798,18 @@ pub(crate) fn shown_name(c: &Contact) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_contacts_file_has_a_size_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.vcf");
+        std::fs::write(&file, "BEGIN:VCARD").unwrap();
+        assert_eq!(read_vcards(&file).as_deref(), Ok("BEGIN:VCARD"));
+        std::fs::write(&file, vec![b'x'; mail::contacts::MAX_VCARD_BYTES + 1]).unwrap();
+        assert!(read_vcards(&file).is_err());
+        assert!(read_vcards(dir.path()).is_err());
+        assert!(read_vcards(&dir.path().join("none.vcf")).is_err());
+    }
 
     #[test]
     fn search_looks_at_name_mail_and_company() {

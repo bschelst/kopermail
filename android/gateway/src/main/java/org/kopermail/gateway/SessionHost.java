@@ -16,14 +16,18 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.net.wifi.WifiManager;
 import android.os.Parcel;
 import android.util.Log;
 
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * The host the rust gateway calls (from its own threads): which session process serves
@@ -37,6 +41,8 @@ final class SessionHost {
     private static final String TAG = "kopermail-gateway";
     private static final String PREFS = "sessions";
     private static final int SIGN_IN_NOTIFICATION = 2000;
+    /** how long forget waits for the wipe, kopermail hears a error after it (45 s there) */
+    private static final int FORGET_WAIT_S = 30;
 
     private final Context app;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -47,7 +53,13 @@ final class SessionHost {
 
     /** in busy[]: the place is being wiped, nobody may take it till that is done */
     private static final String WIPING = "\u0000wiping";
-    /** one bind at a time per place, else two threads unbind each others connection */
+    /** in busy[]: disconnected, its process still has to quit */
+    private static final String CLOSING = "\u0000closing";
+    /** goes up when a place is given out or taken away: a open that is still busy with
+     *  the old number may not go on (locked with this object) */
+    private final long[] generation = new long[SLOTS + 1];
+    /** who starts or stops the process of a place holds this, one at a time. Never take it
+     *  on the main thread or with this object locked: a bind waits for the main thread */
     private final Object[] bindLocks = new Object[SLOTS + 1];
     /** disconnect and remove run here, one after the other, never two at once */
     private final ExecutorService work = Executors.newSingleThreadExecutor(r -> {
@@ -68,10 +80,12 @@ final class SessionHost {
     private static final class Claim {
         final int slot;
         final boolean wipe;
+        final long generation;
 
-        Claim(int slot, boolean wipe) {
+        Claim(int slot, boolean wipe, long generation) {
             this.slot = slot;
             this.wipe = wipe;
+            this.generation = generation;
         }
     }
 
@@ -91,7 +105,7 @@ final class SessionHost {
      */
     private synchronized void keepAwake() {
         boolean used = false;
-        for (int i = 1; i <= SLOTS; i++) used |= busy[i] != null && !WIPING.equals(busy[i]);
+        for (int i = 1; i <= SLOTS; i++) used |= connected(i);
         try {
             if (cpu == null) {
                 cpu = app.getSystemService(PowerManager.class)
@@ -120,34 +134,60 @@ final class SessionHost {
      *  only to show ("RackSpace on Bart-laptop"), the place stays on user/label. */
     public int open(String user, String label, boolean window, String start, String name) {
         String key = user + "/" + label;
-        if (isBlocked(key)) return BLOCKED;
-        Claim c = claim(key);
-        if (c == null) return -1;
-        int slot = c.slot;
-        String shown = name == null || name.isEmpty() ? key : name;
-        setName(slot, name);
-        // binding waits on the main thread: never with the lock of this object held
-        IBinder b = bind(slot);
-        if (b == null) {
-            release(slot);
+        Claim c = isBlocked(key) ? null : claim(key);
+        if (c == null) return refused(key);
+        int pid;
+        synchronized (bindLocks[c.slot]) {
+            // disconnected before it even started
+            if (stale(c)) return refused(key);
+            setName(c.slot, name);
+            pid = start(c, window, start, name == null || name.isEmpty() ? key : name);
+            if (stale(c)) {
+                // disconnected meanwhile. A newer open waits on this lock, so the process
+                // is still ours to stop
+                cancelSignIn(c.slot);
+                quit(c.slot);
+                return refused(key);
+            }
+        }
+        if (pid <= 0) {
+            // no process to give: the place goes back, else it stays "in use"
+            release(c);
             return -1;
         }
+        Log.i(TAG, "session " + c.slot + " open (" + (window ? "window" : "hidden") + ")");
+        changed();
+        return pid;
+    }
+
+    /** Why there is no session: the user disconnected it, or no place is free now. */
+    private int refused(String key) {
+        return isBlocked(key) ? BLOCKED : -1;
+    }
+
+    private synchronized boolean stale(Claim c) {
+        return generation[c.slot] != c.generation;
+    }
+
+    /** The process of a claimed place, ready for kopermail. Its pid, or -1. */
+    private int start(Claim c, boolean window, String start, String shown) {
+        int slot = c.slot;
+        // binding waits on the main thread: never with the lock of this object held
+        IBinder b = bind(slot);
+        if (b == null || stale(c)) return -1;
         if (c.wipe) {
             // the dirty mark stays on disk when this fails, the next claim tries again
             if (call(b, SessionService.RESET, null) != 0) {
                 Log.w(TAG, "session " + slot + " not wiped, not given out");
-                release(slot);
                 return -1;
             }
-            synchronized (this) { prefs().edit().remove("dirty" + slot).commit(); }
+            synchronized (this) {
+                if (!stale(c)) prefs().edit().remove("dirty" + slot).commit();
+            }
         }
         if (start != null) call(b, SessionService.LOAD, start);
         int pid = call(b, SessionService.PID, null);
-        if (pid <= 0) {
-            // no process to give: the place goes back, else it stays "in use"
-            release(slot);
-            return -1;
-        }
+        if (pid <= 0) return -1;
         if (window) {
             askSignIn(slot, shown);
         } else {
@@ -156,8 +196,6 @@ final class SessionHost {
             call(b, SessionService.SIGNED_IN, null);
             cancelSignIn(slot);
         }
-        Log.i(TAG, "session " + slot + " open (" + (window ? "window" : "hidden") + ")");
-        changed();
         return pid;
     }
 
@@ -198,10 +236,10 @@ final class SessionHost {
             }
         }
         if (own > 0) {
-            if (busy[own] != null) return null;
+            if (busy[own] != null || p.getBoolean("block" + own, false)) return null;
             busy[own] = key;
             // dirty with its own name: a wipe for a other account failed before
-            return new Claim(own, p.getBoolean("dirty" + own, false));
+            return new Claim(own, p.getBoolean("dirty" + own, false), ++generation[own]);
         }
         int slot = free > 0 ? free : idle;
         if (slot < 0) return null;
@@ -212,11 +250,12 @@ final class SessionHost {
         // on disk before the wipe: a crash half way still wipes next time
         if (wipe) e.putBoolean("dirty" + slot, true);
         e.commit();
-        return new Claim(slot, wipe);
+        return new Claim(slot, wipe, ++generation[slot]);
     }
 
-    private synchronized void release(int slot) {
-        busy[slot] = null;
+    private synchronized void release(Claim c) {
+        // not when it was taken away meanwhile, then it is of somebody else
+        if (!stale(c)) busy[c.slot] = null;
         keepAwake();
     }
 
@@ -276,6 +315,18 @@ final class SessionHost {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** Ends the process of a place, with its lock in bindLocks held. */
+    private void quit(int slot) {
+        IBinder b;
+        synchronized (this) { b = binders[slot]; }
+        boolean alive = b != null && b.isBinderAlive();
+        if (alive) call(b, SessionService.QUIT, null);
+        // unbind after, else BIND_AUTO_CREATE starts the process again at once
+        unbind(slot);
+        // it quits a moment after its answer, a new open may not get the dying one
+        for (int i = 0; alive && i < 40 && b.pingBinder(); i++) SystemClock.sleep(50);
     }
 
     private static int call(IBinder b, int code, String arg) {
@@ -351,6 +402,7 @@ final class SessionHost {
                 synchronized (this) {
                     binders[i] = null;
                     busy[i] = null;
+                    generation[i]++;
                 }
             }
         });
@@ -386,7 +438,7 @@ final class SessionHost {
     }
 
     synchronized boolean connected(int slot) {
-        return busy[slot] != null && !WIPING.equals(busy[slot]);
+        return busy[slot] != null && !WIPING.equals(busy[slot]) && !CLOSING.equals(busy[slot]);
     }
 
     // ---- disconnect from the phone ----
@@ -411,17 +463,27 @@ final class SessionHost {
     void disconnect(int slot) {
         if (slot < 1 || slot > SLOTS) return;
         synchronized (this) {
-            prefs().edit().putBoolean("block" + slot, true).commit();
-            if (!WIPING.equals(busy[slot])) busy[slot] = null;
+            // also in the middle of a sign out: its owner stays blocked. A removed one has
+            // no owner anymore, the block would hit who gets the place next
+            if (prefs().getString("slot" + slot, null) != null) {
+                prefs().edit().putBoolean("block" + slot, true).commit();
+            }
+            // a wipe ends the process itself
+            if (WIPING.equals(busy[slot])) return;
+            generation[slot]++;
+            busy[slot] = CLOSING;
         }
         cancelSignIn(slot);
         changed();
         work.execute(() -> {
-            IBinder b;
-            synchronized (this) { b = binders[slot]; }
-            if (b != null && b.isBinderAlive()) call(b, SessionService.QUIT, null);
-            // unbind after, else BIND_AUTO_CREATE starts the process again at once
-            unbind(slot);
+            try {
+                // waits for a open that is still busy, that one sees it is stale
+                synchronized (bindLocks[slot]) { quit(slot); }
+            } finally {
+                synchronized (this) {
+                    if (CLOSING.equals(busy[slot])) busy[slot] = null;
+                }
+            }
         });
     }
 
@@ -447,31 +509,83 @@ final class SessionHost {
             if (!owner.equals(prefs().getString("slot" + slot, null)) || WIPING.equals(busy[slot])) {
                 return false;
             }
+            generation[slot]++;
             busy[slot] = WIPING;
             prefs().edit().remove("slot" + slot).remove("block" + slot).remove("name" + slot)
                     .putBoolean("dirty" + slot, true).commit();
         }
         cancelSignIn(slot);
         changed();
-        work.execute(() -> {
-            boolean wiped = false;
-            try {
+        work.execute(() -> wipe(slot));
+        return true;
+    }
+
+    /**
+     * Called by rust: kopermail signed out of this account. Waits till its sign-in is wiped
+     * from the phone and the place is free again. A account the user disconnected here is
+     * wiped too but stays blocked, only the phone may allow it again.
+     *
+     * @return 0 when the sign-in is gone (or there was none), else not wiped (yet)
+     */
+    public int forget(String user, String label) {
+        String key = user + "/" + label;
+        int found = 0;
+        synchronized (this) {
+            SharedPreferences p = prefs();
+            for (int i = 1; i <= SLOTS; i++) {
+                String owner = p.getString("slot" + i, null);
+                if (key.equals(owner)) found = i;
+                // removed on the phone just now, that can be this one: not done yet
+                else if (owner == null && WIPING.equals(busy[i])) return 1;
+            }
+            if (found == 0) return 0;
+            if (WIPING.equals(busy[found])) return 1;
+            generation[found]++;
+            busy[found] = WIPING;
+            // the owner stays till it is wiped, so a next try finds the place again
+            p.edit().putBoolean("dirty" + found, true).commit();
+        }
+        int slot = found;
+        cancelSignIn(slot);
+        changed();
+        Future<Boolean> done = work.submit(() -> wipe(slot));
+        try {
+            return done.get(FORGET_WAIT_S, TimeUnit.SECONDS) ? 0 : 1;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return 1;
+        } catch (ExecutionException | TimeoutException e) {
+            Log.w(TAG, "session " + slot + " not wiped in time: " + e);
+            return 1;
+        }
+    }
+
+    /** On the work thread, for a place marked WIPING: wipes it and frees it. */
+    private boolean wipe(int slot) {
+        boolean wiped = false;
+        try {
+            synchronized (bindLocks[slot]) {
                 // the wipe needs the process, after a disconnect it is gone: bind starts it
                 IBinder b = bind(slot);
                 // RESET answers only when the cookies are gone and on disk
                 wiped = b != null && call(b, SessionService.RESET, null) == 0;
-                if (b != null && b.isBinderAlive()) call(b, SessionService.QUIT, null);
-                unbind(slot);
-            } finally {
-                synchronized (this) {
-                    if (wiped) prefs().edit().remove("dirty" + slot).commit();
-                    busy[slot] = null;
-                }
-                if (!wiped) Log.w(TAG, "session " + slot + " not wiped now, it is before the next use");
-                changed();
+                quit(slot);
             }
-        });
-        return true;
+        } finally {
+            synchronized (this) {
+                if (wiped) {
+                    SharedPreferences.Editor e = prefs().edit().remove("dirty" + slot);
+                    if (!prefs().getBoolean("block" + slot, false)) {
+                        e.remove("slot" + slot).remove("name" + slot);
+                    }
+                    e.commit();
+                }
+                busy[slot] = null;
+            }
+            if (!wiped) Log.w(TAG, "session " + slot + " not wiped now, it is before the next use");
+            changed();
+        }
+        return wiped;
     }
 
     private SharedPreferences prefs() {

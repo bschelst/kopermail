@@ -191,6 +191,7 @@ impl Shell {
         }
         // the mcp server reads every mailbox from its own cache, the open one changed
         self.refresh_mcp_accounts();
+        self.reset_mailbox_forms(cx);
         // normally its outbox went at its Ready already, this is only a extra try
         let now_open = self.active_id.clone();
         self.flush_outbox_for(&now_open, cx);
@@ -243,6 +244,11 @@ impl Shell {
             }
             self.refresh_mcp_accounts();
         }
+        // asked before the settings forget on which gateway it runs
+        let gateway = self.gateway_target(&id);
+        self.forget_on_gateway(gateway, id.clone(), false, cx);
+        // the search box may not show its mails and folders any more
+        self.jump.forget_account(&id);
         let dir = account_dir(&data_dir(self), &id);
         // its secrets go with it
         vault::secret_delete(&imap_secret_name(&id));
@@ -332,8 +338,9 @@ impl Shell {
         let who = self.account_name(&id);
         self.ask(
             format!("Sign out of {who}?"),
-            "This forgets the sign-in of this account on this computer. Signing in again can \
-             ask for your password and a second factor (code or app).",
+            "This forgets the sign-in of this account on this computer, and on the gateway \
+             when it runs there. Signing in again can ask for your password and a second \
+             factor (code or app).",
             "Sign out",
             true,
             move |s, cx| s.sign_out_other_now(&id, cx),
@@ -359,7 +366,64 @@ impl Shell {
         } else {
             self.notice = Some("Signed out".into());
         }
+        let gateway = self.gateway_target(id);
+        self.forget_on_gateway(gateway, id.to_owned(), true, cx);
         cx.notify();
+    }
+
+    /// The gateway this account runs on, None when its browser is on this computer.
+    pub(crate) fn gateway_target(&self, id: &str) -> Option<session::remote::GatewayTarget> {
+        if self.demo {
+            return None;
+        }
+        crate::gateway::target_for(&self.settings.general, id, &self.account_name(id))
+    }
+
+    /// The browser profile with the sign-in is on the gateway, so it has to go there. The
+    /// session here must be stopped before. When it fails the user hears that the sign-in
+    /// is still there; `say` tells it too when it went well.
+    pub(crate) fn forget_on_gateway(
+        &mut self,
+        target: Option<session::remote::GatewayTarget>,
+        id: String,
+        say: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = target else {
+            return;
+        };
+        if say {
+            self.notice = Some("Signing out on the gateway...".into());
+        }
+        let label = id.clone();
+        let job = self
+            .rt
+            .spawn(async move { session::remote::forget_on_gateway(&target, &label).await });
+        cx.spawn(async move |this, cx| {
+            let failed = match job.await {
+                Ok(Ok(())) => None,
+                Ok(Err(e)) => Some(format!("{e:#}")),
+                Err(e) => Some(e.to_string()),
+            };
+            let _ = this.update(cx, |s, cx| {
+                match failed {
+                    None => {
+                        tracing::info!("account {id}: the sign-in is gone from the gateway");
+                        if say {
+                            s.notice = Some("Signed out, also on the gateway".into());
+                        }
+                    }
+                    Some(e) => {
+                        tracing::warn!("account {id}: the sign-in stayed on the gateway: {e}");
+                        s.notice = Some(format!(
+                            "Signed out here, but the sign-in is still on the gateway: {e}"
+                        ));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Start the session of a background account again (after a failed sign-in),

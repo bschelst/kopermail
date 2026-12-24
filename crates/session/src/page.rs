@@ -520,7 +520,24 @@ pub fn validate_path(path: &str) -> Result<()> {
     if path.chars().any(|c| c.is_control() || c == ' ') {
         bail!("path has control characters or spaces");
     }
+    if has_dot_segment(path) {
+        bail!("path goes up a folder");
+    }
     Ok(())
+}
+
+/// A "." or ".." part, also written as %2e. The browser resolves those before it sends,
+/// so "/me/todo/../messages" would pass the check on its start and land somewhere else.
+fn has_dot_segment(path: &str) -> bool {
+    path.split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .replace("%2e", ".")
+        .replace("%2f", "/")
+        .replace("%5c", "/")
+        .split('/')
+        .any(|part| part == "." || part == "..")
 }
 
 /// Where the bytes of a onedrive file are: graph gives a short lived download address
@@ -885,6 +902,22 @@ mod tests {
         assert!(validate_path("/a b").is_err());
         assert!(validate_path("/a\nb").is_err());
         assert!(validate_path("api/x").is_err());
+        for up in [
+            "/v1.0/me/todo/../messages/x",
+            "/v1.0/me/todo/%2e%2E/messages/x",
+            "/v1.0/me/todo/.%2e/messages/x",
+            "/v1.0/me/todo/a%2f..%2Fb",
+            "/v1.0/me/todo/..%5cmessages",
+            "/v1.0/me/todo/./x",
+            "/v1.0/me/todo/..?a=1",
+            "/..",
+        ] {
+            assert!(validate_path(up).is_err(), "{up}");
+        }
+        // dots in a name or in the query are fine
+        assert!(validate_path("/v1.0/me/todo/lists/a..b/tasks").is_ok());
+        assert!(validate_path("/v1.0/sites/x.sharepoint.com").is_ok());
+        assert!(validate_path("/api/beta/me/messages?$search=a/../b").is_ok());
     }
 
     #[test]

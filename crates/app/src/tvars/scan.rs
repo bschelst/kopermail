@@ -75,6 +75,13 @@ pub(super) fn quoted(s: &str) -> Option<(String, usize)> {
     None
 }
 
+/// "{{KM_" at the start, the only thing `parse` reads further into.
+pub(super) fn is_ours(s: &str) -> bool {
+    s.strip_prefix(OPEN)
+        .and_then(|r| r.get(..3))
+        .is_some_and(|r| r.eq_ignore_ascii_case("KM_"))
+}
+
 /// A variable at the start of `s` ("{{KM_..."), None when it is not one (then the
 /// text stays as it is).
 pub(super) fn parse(s: &str) -> Option<Var> {
