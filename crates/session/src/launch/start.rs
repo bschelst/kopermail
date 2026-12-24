@@ -136,6 +136,26 @@ async fn profile_free(profile: &Path) -> bool {
     }
 }
 
+/// Why the browser quits every time, with what the user can do about it. The first part
+/// (before the colon) is what a row in the account list shows.
+pub(crate) fn gone_at_once(elevated: bool, left: usize, profile: &Path) -> String {
+    if elevated {
+        return AS_ADMINISTRATOR.to_owned();
+    }
+    if left > 0 {
+        return format!(
+            "a browser that can not be closed is maybe in the way: close every browser window, or \
+             end the browser in the task manager (Activity Monitor on a mac), then sign in again. \
+             The profile is {}",
+            profile.display()
+        );
+    }
+    format!(
+        "still a other browser on {}: close every browser window, or sign out and in on windows",
+        profile.display()
+    )
+}
+
 /// Start, and when a other browser on the same profile took our start (a left over
 /// one, or edge that installed a update and started itself again), end those and
 /// start again. Without this the session stayed dead on a fresh windows.
@@ -147,6 +167,7 @@ async fn launch_at(
     extra: &[&str],
 ) -> Result<Launched> {
     let mut last = launch_once(exe, profile, headless, start, extra).await;
+    let mut left = 0;
     for wait in HAND_OFF_WAITS {
         match &last {
             Err(e) if e.is::<HandedOff>() => {}
@@ -157,22 +178,21 @@ async fn launch_at(
         if YIELD_PROFILES.load(Ordering::Relaxed) {
             return last.map_err(|e| e.context("the window app uses this browser profile"));
         }
-        let n = crate::stale::end_browsers_on(profile)
-            .await
-            .unwrap_or_else(|err| {
-                tracing::warn!("could not end the old browser on the profile: {err:#}");
-                0
-            });
-        tracing::warn!("a other browser held the profile, ended {n} process(es), starting again");
+        let swept = crate::stale::sweep(profile, Some(exe)).await.unwrap_or_else(|err| {
+            tracing::warn!("could not end the old browser on the profile: {err:#}");
+            Default::default()
+        });
+        left = swept.left;
+        tracing::warn!(
+            "a other browser held the profile, ended {} process(es), starting again",
+            swept.ended
+        );
         tokio::time::sleep(wait).await;
         last = launch_once(exe, profile, headless, start, extra).await;
     }
     last.map_err(|e| {
         if e.is::<HandedOff>() {
-            e.context(format!(
-                "still a other browser on {}: close every browser window, or sign out and in on windows",
-                profile.display()
-            ))
+            e.context(gone_at_once(crate::is_elevated(), left, profile))
         } else {
             e
         }

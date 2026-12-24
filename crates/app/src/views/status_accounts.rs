@@ -93,8 +93,10 @@ fn handed_off(e: &str) -> bool {
 }
 
 /// The whole stop reason for the tooltip, with what to do when it was handed off.
-fn full_error(e: &str) -> String {
-    if handed_off(e) {
+pub(crate) fn full_error(e: &str) -> String {
+    // these say already what to do, and it is not a Edge that you can close
+    let told = e.contains("as administrator") || e.contains("can not be closed");
+    if handed_off(e) && !told {
         format!(
             "{e}\n\nAnother Edge holds this profile: close it (or reboot the gateway machine), \
              then Sign in again."
@@ -102,6 +104,21 @@ fn full_error(e: &str) -> String {
     } else {
         e.to_owned()
     }
+}
+
+/// A tooltip for a long text: it wraps, also in a small window or with a big zoom.
+pub(crate) fn long_tooltip(
+    text: gpui::SharedString,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+) -> gpui::AnyView {
+    gpui_kit::component::tooltip::Tooltip::element(move |window, _| {
+        let room = window.viewport_size().width - gpui::px(56.);
+        div()
+            .max_w(room.min(gpui::px(560.)).max(gpui::px(160.)))
+            .child(text.clone())
+    })
+    .build(window, cx)
 }
 
 /// What the button at the end of a row does.
@@ -395,7 +412,7 @@ impl Shell {
                             })
                             .child(r.state)
                             .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(state_tip.clone()).build(window, cx)
+                                long_tooltip(state_tip.clone(), window, cx)
                             }),
                     )
             );
@@ -537,6 +554,8 @@ mod tests {
         assert_eq!(short_error(e), "Gateway: the browser did not start");
         assert!(full_error(e).contains("Another Edge holds this profile"));
         assert_eq!(full_error("no network"), "no network");
+        let admin = "runs as administrator: start it as a normal user: browser msedge.exe exited at once";
+        assert_eq!(full_error(admin), admin);
         let long = "x".repeat(200);
         let s = short_error(&long);
         assert!(s.chars().count() <= SHORT_ERROR && s.ends_with('…'));

@@ -94,7 +94,12 @@ pub(super) async fn start_attached(
         };
         let local = cfg.gateway.is_none();
         if !local || tries >= START_RETRIES || !closed_at_start(&e) || crate::launch::yields_profiles() {
-            return Err(e);
+            // on a slow windows the browser goes away after `launch` looked, same reason
+            return Err(if local && closed_at_start(&e) && crate::is_elevated() {
+                e.context(crate::launch::AS_ADMINISTRATOR)
+            } else {
+                e
+            });
         }
         tries += 1;
         // ours is gone anyway, drop it before the old ones are ended
