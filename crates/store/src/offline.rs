@@ -273,6 +273,7 @@ mod tests {
             size: 2000,
             verb: 0,
             sender_auth: 0,
+            arrived: 0,
         }
     }
 

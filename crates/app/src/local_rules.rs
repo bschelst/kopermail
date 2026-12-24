@@ -110,7 +110,7 @@ impl Shell {
                     return None;
                 }
                 let _ = s.prune_local_marks(now());
-                s.unruled_in(&inbox, since, store::MAX_LOCAL_PASS).ok()
+                s.unruled_in(&inbox, since, now(), store::MAX_LOCAL_PASS).ok()
             })
             .unwrap_or_default();
         let rules = self.local_rules_of(account);

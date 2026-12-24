@@ -350,6 +350,8 @@ pub fn parse_messages(body: &Value, folder_id: &str) -> Result<Vec<MessageSummar
                     .and_then(Value::as_u64)
                     .filter(|c| *c <= u64::from(outlook_core::sender_auth::FAILED))
                     .map_or(0, |c| c as u8),
+                // same, the time of the own server
+                arrived: field(m, "ArrivedAt").and_then(Value::as_i64).unwrap_or(0).max(0),
                 mentioned: field(m, "MentionsPreview")
                     .and_then(|v| field(v, "IsMentioned"))
                     .and_then(Value::as_bool)
