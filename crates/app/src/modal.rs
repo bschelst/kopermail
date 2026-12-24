@@ -71,6 +71,12 @@ pub struct ModalFocus {
     page: Option<crate::settings::Section>,
     /// the card of the settings popup, Tab stays in it
     pub(crate) settings: FocusHandle,
+    /// the card of the big template preview over the settings, the same
+    pub(crate) preview: FocusHandle,
+    /// that preview was open in the last frame
+    had_preview: bool,
+    /// something was over the settings in the last frame
+    had_layer: bool,
     /// the field that had the focus before the settings opened (a mail being written)
     before_settings: Option<FocusHandle>,
 }
@@ -82,6 +88,9 @@ impl ModalFocus {
             top: None,
             page: None,
             settings: cx.focus_handle(),
+            preview: cx.focus_handle(),
+            had_preview: false,
+            had_layer: false,
             before_settings: None,
         }
     }
@@ -136,10 +145,14 @@ impl Shell {
         }
     }
 
+    fn preview_open(&self) -> bool {
+        self.snippet_edit.as_ref().is_some_and(|e| e.big.is_some())
+    }
+
     /// A card or panel is drawn over the settings popup: Tab is for its buttons then, not
     /// for the popup under it
     pub(crate) fn layer_over_settings(&self) -> bool {
-        self.snippet_edit.as_ref().is_some_and(|e| e.big.is_some())
+        self.preview_open()
             || self.meeting_panel.is_some()
             || self.outbox_panel
             || self.local.panel
@@ -159,11 +172,20 @@ impl Shell {
             _ => None,
         };
         let before = std::mem::replace(&mut self.modal.page, page);
+        let preview = page.is_some() && self.preview_open();
+        let opened = !std::mem::replace(&mut self.modal.had_preview, preview) && preview;
+        let layer = page.is_some() && self.layer_over_settings();
+        let uncovered = std::mem::replace(&mut self.modal.had_layer, layer) && !layer;
         if page.is_some() && self.top_modal().is_none() {
             let focused = window.focused(cx);
             // just opened, or something gave it to the app: nobody has it in the popup
             let lost = focused.as_ref().is_none_or(|h| *h == self.focus) && !self.layer_over_settings();
-            if before.is_none() || lost {
+            // what was on top is gone: its button may have the focus still, or Tab went to
+            // the app behind the popup
+            let left = uncovered && !self.modal.settings.contains_focused(window, cx);
+            if opened {
+                window.focus(&self.modal.preview, cx);
+            } else if before.is_none() || lost || left {
                 if before.is_none() {
                     self.modal.before_settings = focused.filter(|h| *h != self.focus);
                 }

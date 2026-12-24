@@ -221,6 +221,14 @@ impl<E: InteractiveElement + ParentElement + Styled + Element + 'static> Element
     }
 }
 
+/// Takes the trap of this container away. A trap stays as long as its handle lives, also
+/// when the container is drawn without it. Drawing it with `focus_trap` puts it back.
+pub fn release_focus_trap(handle: &FocusHandle, cx: &mut App) {
+    FocusTrapManager::global_mut(cx)
+        .traps
+        .retain(|_, h| h.upgrade().is_some_and(|h| h != *handle));
+}
+
 /// Returns the focus handle for the active focus trap, if any.
 #[doc(hidden)]
 pub fn active_focus_trap(window: &Window, cx: &App) -> Option<FocusHandle> {
