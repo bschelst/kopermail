@@ -12,7 +12,7 @@ use anyhow::Result;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::client::{Client, MAX_LISTED, MAX_MAIL};
-use super::local::{Known, Local};
+use super::local::{ALREADY_THERE, Known, Local};
 
 /// most mails taken in one round, the rest comes the next round
 pub const MAX_PER_ROUND: usize = 100;
@@ -76,6 +76,15 @@ where
     } else {
         (c.uidl().await?, c.list().await?)
     };
+    let had = local.uidls()?;
+    let had: HashSet<&str> = had.iter().map(String::as_str).collect();
+    if !local.started()? {
+        local.note_old(&uidls, ALREADY_THERE)?;
+    } else if !had.is_empty() && !uidls.is_empty() && !uidls.iter().any(|(_, u)| had.contains(u.as_str())) {
+        // nothing of the list is known but we had mail. Can be the old mail with new
+        // uidls, can be all new: not known, the Date decides
+        local.note_old(&uidls, 0)?;
+    }
     let mut remove: Vec<(u32, String)> = Vec::new();
     let mut bytes = 0usize;
     for (n, u) in &uidls {

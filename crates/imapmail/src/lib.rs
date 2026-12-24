@@ -57,7 +57,9 @@ pub fn read_eml(id: &str, raw: &[u8]) -> Option<(serde_json::Value, serde_json::
     let ts = convert::mail_date(raw).unwrap_or(0);
     let flags = convert::Flags { seen: true, ..Default::default() };
     let size = u32::try_from(raw.len()).ok();
-    let row = convert::summary(id, "eml", raw, &flags, ts, size);
+    let mut row = convert::summary(id, "eml", raw, &flags, ts, size);
+    // no server got it, only the Date is known
+    row["ArrivedAt"] = 0.into();
     Some((row, full, convert::attachment_list(raw)))
 }
 

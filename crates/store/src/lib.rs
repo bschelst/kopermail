@@ -52,7 +52,7 @@ macro_rules! message_cols {
         "SELECT m.id, m.folder_id, m.subject, m.sender, m.preview, m.received, m.is_read,
     m.flagged, m.has_attachments, m.from_address, m.conversation_id, m.categories, m.focused,
     m.is_draft, m.high_importance, COALESCE(l.pinned, 0), m.mentioned,
-    m.recipients, m.invite, m.size, m.verb, m.sender_auth"
+    m.recipients, m.invite, m.size, m.verb, m.sender_auth, m.arrived"
     };
 }
 /// every message read goes through this
@@ -212,7 +212,8 @@ CREATE TABLE IF NOT EXISTS messages (
     invite INTEGER NOT NULL DEFAULT 0,
     size INTEGER NOT NULL DEFAULT 0,
     verb INTEGER NOT NULL DEFAULT 0,
-    sender_auth INTEGER NOT NULL DEFAULT 0
+    sender_auth INTEGER NOT NULL DEFAULT 0,
+    arrived INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS local_state (
     id TEXT PRIMARY KEY,
@@ -407,6 +408,7 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageSummary> {
         size: r.get::<_, i64>(19)?.max(0) as u64,
         verb: r.get(20)?,
         sender_auth: r.get(21)?,
+        arrived: r.get(22)?,
     })
 }
 

@@ -11,7 +11,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 use super::client::Client;
 use super::fetch::{Leave, round, should_remove};
-use super::local::{Known, Local};
+use super::local::{ALREADY_THERE, Known, Local};
 
 #[derive(Default)]
 struct Server {
@@ -170,6 +170,83 @@ fn each_mail_is_fetched_once_and_kept() {
         let id = local.list("inbox", 10, 0).unwrap().into_iter().find(|r| r.head.windows(12).any(|w| w == b"Subject: two")).unwrap().id;
         let raw = local.raw(id).unwrap().unwrap();
         assert_eq!(raw, mail("two", ".dot line\r\n..two"));
+    });
+}
+
+/// (subject is in the head, time it came in) of every mail of the inbox
+fn came_in(local: &Local, subject: &str) -> i64 {
+    let want = format!("Subject: {subject}\r\n").into_bytes();
+    let rows = local.list("inbox", 500, 0).unwrap();
+    rows.iter().find(|r| r.head.windows(want.len()).any(|w| w == want)).unwrap().arrived
+}
+
+#[test]
+fn only_mail_after_the_first_fetch_is_new() {
+    rt().block_on(async {
+        // more than one round of old mail
+        let old: Vec<(String, Vec<u8>)> =
+            (0..super::fetch::MAX_PER_ROUND + 5).map(|i| (format!("u{i}"), mail(&format!("old{i}"), "a"))).collect();
+        let list: Vec<(&str, Vec<u8>)> = old.iter().map(|(u, m)| (u.as_str(), m.clone())).collect();
+        let s = server(&list);
+        let addr = listen(s.clone()).await;
+        let mut local = Local::in_memory().unwrap();
+        let leave = Leave::default();
+        let r = round(&mut login(addr).await, &mut local, &leave, T0).await.unwrap();
+        assert!(r.more);
+        // this one comes in before the old mail is all here
+        s.lock().unwrap().mails.push(("m1".into(), mail("between", "x"), None));
+        let r = round(&mut login(addr).await, &mut local, &leave, T0 + 60).await.unwrap();
+        assert!(!r.more);
+        assert_eq!(came_in(&local, "between"), T0 + 60);
+        assert_eq!(came_in(&local, "old0"), ALREADY_THERE);
+        assert_eq!(came_in(&local, "old104"), ALREADY_THERE);
+        // this one says it is from 2001, but it came in now
+        let faked = [b"Date: Mon, 1 Jan 2001 10:00:00 +0000\r\n".to_vec(), mail("faked", "x")].concat();
+        s.lock().unwrap().mails.push(("n1".into(), faked, None));
+        round(&mut login(addr).await, &mut local, &leave, T0 + 120).await.unwrap();
+        assert_eq!(came_in(&local, "faked"), T0 + 120);
+        // and it is on the first page, else the sync never sees it
+        assert_eq!(local.list("inbox", 1, 0).unwrap()[0].arrived, T0 + 120);
+    });
+}
+
+#[test]
+fn old_mail_the_server_refused_first_is_still_old() {
+    rt().block_on(async {
+        let s = server(&[("u1", mail("one", "a"))]);
+        let addr = listen(s.clone()).await;
+        let mut local = Local::in_memory().unwrap();
+        let leave = Leave::default();
+        s.lock().unwrap().broken = Some(("RETR", b"-ERR busy\r\n".to_vec()));
+        assert_eq!(round(&mut login(addr).await, &mut local, &leave, T0).await.unwrap().skipped, 1);
+        s.lock().unwrap().broken = None;
+        round(&mut login(addr).await, &mut local, &leave, T0 + 60).await.unwrap();
+        assert_eq!(came_in(&local, "one"), ALREADY_THERE);
+    });
+}
+
+#[test]
+fn new_uidls_for_old_mail_do_not_make_it_new() {
+    rt().block_on(async {
+        // more than one round, so the second one knows some of the new uidls
+        let n = super::fetch::MAX_PER_ROUND + 5;
+        let old: Vec<(String, Vec<u8>)> = (0..n).map(|i| (format!("a{i}"), mail("old", "a"))).collect();
+        let list: Vec<(&str, Vec<u8>)> = old.iter().map(|(u, m)| (u.as_str(), m.clone())).collect();
+        let s = server(&list);
+        let addr = listen(s.clone()).await;
+        let mut local = Local::in_memory().unwrap();
+        let leave = Leave::default();
+        for _ in 0..2 {
+            round(&mut login(addr).await, &mut local, &leave, T0).await.unwrap();
+        }
+        for (i, m) in s.lock().unwrap().mails.iter_mut().enumerate() {
+            m.0 = format!("b{i}");
+        }
+        for _ in 0..2 {
+            round(&mut login(addr).await, &mut local, &leave, T0 + 60).await.unwrap();
+        }
+        let count = |at: i64| local.list("inbox", 500, 0).unwrap().iter().filter(|r| r.arrived == at).count();
+        assert_eq!((count(ALREADY_THERE), count(0)), (n, n));
     });
 }
 

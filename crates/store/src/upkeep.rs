@@ -47,6 +47,7 @@ pub(super) fn migrate(conn: &Connection) -> Result<()> {
         ("messages", "size", "INTEGER NOT NULL DEFAULT 0"),
         ("messages", "verb", "INTEGER NOT NULL DEFAULT 0"),
         ("messages", "sender_auth", "INTEGER NOT NULL DEFAULT 0"),
+        ("messages", "arrived", "INTEGER NOT NULL DEFAULT 0"),
         ("folders", "parent_id", "TEXT"),
         ("folders", "total", "INTEGER NOT NULL DEFAULT 0"),
         ("bodies", "html", "TEXT"),

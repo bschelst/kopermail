@@ -40,12 +40,25 @@ CREATE TABLE IF NOT EXISTS mails (
     raw BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS mails_folder ON mails(folder, received);
+CREATE TABLE IF NOT EXISTS old_uidls (
+    uidl TEXT PRIMARY KEY,
+    arrived INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS uidls (
     uidl TEXT PRIMARY KEY,
     fetched INTEGER NOT NULL,
     mail INTEGER
 );
 ";
+
+/// `arrived` of mail that was on the server before the account was here: known, and older
+/// then any time the rules start from. Not 0, its Date can be missing or in the future
+pub const ALREADY_THERE: i64 = 1;
+
+/// The order of the list. New mail is on top by the time it came in, with a old Date it
+/// would else stay under the page that is synced. The index has the same text, so sqlite
+/// does not read every mail for it
+const CAME_IN: &str = "CASE WHEN arrived > 1 THEN arrived ELSE received END";
 
 /// One mail row for the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +73,9 @@ pub struct Row {
     pub head: Vec<u8>,
     /// the categories, kept only here (pop has no flags on the server)
     pub categories: Vec<String>,
+    /// when it was fetched. ALREADY_THERE for mail from before the account was here, 0
+    /// when not known (then the Date counts)
+    pub arrived: i64,
 }
 
 /// A uidl we have, and when it came in.
@@ -157,6 +173,19 @@ impl Local {
         if has == 0 {
             conn.execute_batch("ALTER TABLE mails ADD COLUMN categories TEXT NOT NULL DEFAULT ''")?;
         }
+        let has: i64 = conn.query_row(
+            "SELECT count(*) FROM pragma_table_info('mails') WHERE name = 'arrived'",
+            [],
+            |r| r.get(0),
+        )?;
+        if has == 0 {
+            // a mailbox that is in use already had its first fetch. Before the column, so
+            // when this stops half way it is done again
+            let used: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM mails) OR EXISTS (SELECT 1 FROM uidls)", [], |r| r.get(0))?;
+            conn.pragma_update(None, "user_version", i64::from(used))?;
+            conn.execute_batch("ALTER TABLE mails ADD COLUMN arrived INTEGER NOT NULL DEFAULT 0")?;
+        }
+        conn.execute_batch(&format!("CREATE INDEX IF NOT EXISTS mails_came_in ON mails(folder, {CAME_IN})"))?;
         Ok(Self { conn })
     }
 
@@ -181,7 +210,29 @@ impl Local {
         Ok(self.conn.last_insert_rowid())
     }
 
-    /// A mail from the server and its uidl in one go: both or nothing.
+    /// Was the mail that is on the server at the start written down already?
+    pub fn started(&self) -> Result<bool> {
+        Ok(self.conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? > 0)
+    }
+
+    /// These mails are on the server now and are no new mail, `arrived` is what they get
+    /// when they are fetched. Kept in the file, a big mailbox takes many rounds and what
+    /// comes in between is new.
+    pub fn note_old(&mut self, uidls: &[(u32, String)], arrived: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut st = tx.prepare("INSERT OR REPLACE INTO old_uidls (uidl, arrived) VALUES (?1, ?2)")?;
+            for (_, u) in uidls {
+                st.execute(params![u, arrived])?;
+            }
+        }
+        tx.pragma_update(None, "user_version", 1)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A mail from the server and its uidl in one go: both or nothing. It came in
+    /// now, only what was noted as old did not.
     pub fn add_fetched(&mut self, uidl: &str, raw: &[u8], now: i64) -> Result<i64> {
         let received = mail_parser::MessageParser::default()
             .parse_headers(raw)
@@ -189,10 +240,21 @@ impl Local {
             .filter(|t| *t > 0 && *t <= now + 86_400)
             .unwrap_or(now);
         let tx = self.conn.transaction()?;
+        let old: Option<i64> = tx
+            .query_row("SELECT arrived FROM old_uidls WHERE uidl = ?1", params![uidl], |r| r.get(0))
+            .optional()?;
+        tx.execute("DELETE FROM old_uidls WHERE uidl = ?1", params![uidl])?;
         tx.execute(
-            "INSERT INTO mails (folder, received, size, seen, head, search, raw)
-             VALUES ('inbox', ?1, ?2, 0, ?3, ?4, ?5)",
-            params![received, raw.len() as i64, head_of(raw), search_of(raw), raw],
+            "INSERT INTO mails (folder, received, size, seen, head, search, raw, arrived)
+             VALUES ('inbox', ?1, ?2, 0, ?3, ?4, ?5, ?6)",
+            params![
+                received,
+                raw.len() as i64,
+                head_of(raw),
+                search_of(raw),
+                raw,
+                old.unwrap_or(now)
+            ],
         )?;
         let id = tx.last_insert_rowid();
         tx.execute(
@@ -258,15 +320,26 @@ impl Local {
             answered: r.get(6)?,
             head: r.get(7)?,
             categories: split_categories(&r.get::<_, String>(8)?),
+            arrived: r.get(9)?,
         })
     }
 
-    const COLS: &'static str = "id, folder, received, size, seen, flagged, answered, head, categories";
+    const COLS: &'static str = "id, folder, received, size, seen, flagged, answered, head, categories, arrived";
 
-    /// The newest mails of a folder, newest first.
+    /// The newest mails of a folder by the time they came in, newest first.
     pub fn list(&self, folder: &str, top: u32, skip: u32) -> Result<Vec<Row>> {
+        self.list_by(CAME_IN, folder, top, skip)
+    }
+
+    /// The same by Date, for a list that is cut on the date (older mail).
+    pub fn list_by_date(&self, folder: &str, top: u32, skip: u32) -> Result<Vec<Row>> {
+        self.list_by("received", folder, top, skip)
+    }
+
+    /// `order` is one of the fixed texts above, never input
+    fn list_by(&self, order: &'static str, folder: &str, top: u32, skip: u32) -> Result<Vec<Row>> {
         let mut st = self.conn.prepare(&format!(
-            "SELECT {} FROM mails WHERE folder = ?1 ORDER BY received DESC, id DESC LIMIT ?2 OFFSET ?3",
+            "SELECT {} FROM mails WHERE folder = ?1 ORDER BY {order} DESC, id DESC LIMIT ?2 OFFSET ?3",
             Self::COLS
         ))?;
         let rows = st.query_map(params![folder, top, skip], Self::row)?;
