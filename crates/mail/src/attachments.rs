@@ -362,8 +362,19 @@ pub async fn inline_files(
     message_id: &str,
     list: &[AttachmentInfo],
 ) -> Vec<InlineFile> {
+    inline_files_checked(api, message_id, list).await.0
+}
+
+/// The same, and if every picture came: false when a download failed (a timeout, too
+/// many requests), then it is worth to ask again.
+pub async fn inline_files_checked(
+    api: &impl MailApi,
+    message_id: &str,
+    list: &[AttachmentInfo],
+) -> (Vec<InlineFile>, bool) {
     const MAX_INLINE: usize = 30;
     let mut out = Vec::new();
+    let mut all = true;
     for a in list
         .iter()
         // a picture in the text comes in one go, a giant one stays a empty box
@@ -394,10 +405,13 @@ pub async fn inline_files(
                     bytes,
                 });
             }
-            Err(e) => tracing::debug!("inline picture: {e:#}"),
+            Err(e) => {
+                tracing::debug!("inline picture: {e:#}");
+                all = false;
+            }
         }
     }
-    out
+    (out, all)
 }
 
 /// The picture type from the first bytes, the content type of the mail lies often.

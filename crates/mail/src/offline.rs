@@ -109,13 +109,16 @@ pub fn cached_file(store: &Mutex<Store>, message_id: &str, att_id: &str) -> Opti
 }
 
 /// The kept pictures of the text as (cid, data url), None when the mail has no kept
-/// list (then they come from the server).
-pub fn cached_inline(store: &Mutex<Store>, message_id: &str) -> Option<Vec<(String, String)>> {
+/// list (then they come from the server). The bool: no picture of the list is missing,
+/// a fill that was stopped halfway has the list but not all files.
+pub fn cached_inline(store: &Mutex<Store>, message_id: &str) -> Option<(Vec<(String, String)>, bool)> {
     let list = cached_list(store, message_id)?;
     let st = store.lock().ok()?;
     let mut out = Vec::new();
+    let mut all = true;
     for a in list.iter().filter(|a| a.content_id.is_some()) {
         let Some(bytes) = st.att_file(message_id, &a.id).ok().flatten() else {
+            all = false;
             continue;
         };
         let (Some(cid), Some(ct)) = (a.content_id.clone(), attachments::image_type(&bytes)) else {
@@ -124,7 +127,7 @@ pub fn cached_inline(store: &Mutex<Store>, message_id: &str) -> Option<Vec<(Stri
         let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
         out.push((cid, format!("data:{ct};base64,{b64}")));
     }
-    Some(out)
+    Some((out, all))
 }
 
 /// One page of the mails of a folder, into the cache. Gives the ids and how many of
@@ -385,11 +388,18 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(cached_list(&store, "m1").unwrap().len(), 2);
-        let inline = cached_inline(&store, "m1").unwrap();
+        let (inline, all) = cached_inline(&store, "m1").unwrap();
+        assert!(all);
         assert_eq!(inline.len(), 1);
         assert_eq!(inline[0].0, "logo");
         assert!(inline[0].1.starts_with("data:image/png;base64,"));
         assert!(cached_inline(&store, "other").is_none());
+        // a fill stopped halfway: the list is there, the second picture not
+        let second = AttachmentInfo { id: "p2".into(), content_id: Some("two".into()), ..list[0].clone() };
+        let more = vec![list[0].clone(), second];
+        store.lock().unwrap().put_att_list("m1", &serde_json::to_string(&more).unwrap()).unwrap();
+        let (some, all) = cached_inline(&store, "m1").unwrap();
+        assert_eq!((some.len(), all), (1, false));
         assert!(cached_file(&store, "m1", "p1").is_some());
     }
 }

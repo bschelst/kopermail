@@ -44,9 +44,11 @@ pub(crate) async fn page_of(
     // an offline folder has the pictures in the cache, also without a session
     let kept = store
         .filter(|_| has_cid)
-        .and_then(|s| mail::offline::cached_inline(s, &body.id));
-    if let Some(kept) = kept {
-        inline = kept;
+        .and_then(|s| mail::offline::cached_inline(s, &body.id))
+        // some are missing there: the server has them all, when there is a session
+        .filter(|(_, all)| *all || handle.is_none());
+    if let Some((kept, all)) = kept {
+        (inline, whole) = (kept, all);
     } else if let (true, Some(api)) = (has_cid, handle) {
         // pictures in the text (cid:) come from the attachments of the mail
         let list = match mail::attachments::list(api, &body.id).await {
@@ -57,9 +59,10 @@ pub(crate) async fn page_of(
                 Vec::new()
             }
         };
-        let files = mail::attachments::inline_files(api, &body.id, &list).await;
+        let (files, all) = mail::attachments::inline_files_checked(api, &body.id, &list).await;
+        whole &= all;
         // a reply on this mail takes them from here, no second slow trip
-        if !list.is_empty() {
+        if !list.is_empty() && all {
             mail::attachments::remember_pictures(&body.id, &list, &files);
         }
         inline = mail::attachments::data_urls(&files);
