@@ -263,6 +263,9 @@ fn replace_ci(haystack: &str, needle: &str, with: &str) -> String {
 /// text a thousand times is a thousand copies of it, the ones over it stay empty.
 pub const MAX_WITH_PICTURES: usize = 64 * 1024 * 1024;
 
+/// No real content id is longer, a longer one is not looked up.
+const MAX_CID: usize = 1024;
+
 /// Every `cid:<id>` (any case) of which `data` knows the id (it gets it in lower case)
 /// becomes what that gives, only where the id ends there: `cid:a@x` must not hit
 /// `cid:a@x2`. One pass over the html for all pictures, at most `max` bytes come out.
@@ -271,17 +274,25 @@ pub fn replace_cids<'a>(html: &str, data: impl Fn(&str) -> Option<&'a str>, max:
     let mut out = String::with_capacity(html.len());
     let mut last = 0;
     let mut at = 0;
+    let mut stop = 0;
     while let Some(i) = lower[at..].find("cid:") {
         let from = at + i;
-        let id = &lower[from + 4..];
-        let id = &id[..id.find(|c: char| "\"'()<> \t\r\n".contains(c)).unwrap_or(id.len())];
+        // the end is searched once and good for every cid: before it, else a text of only
+        // `cid:` is read to its end again for each of them
+        if stop < from + 4 {
+            stop = lower[from + 4..]
+                .find(|c: char| "\"'()<> \t\r\n".contains(c))
+                .map_or(lower.len(), |n| from + 4 + n);
+        }
+        let id = &lower[from + 4..stop];
+        let whole = (id.len() <= MAX_CID).then_some(id.len());
         // an id can be before a &quot; or a ; too
         let ends = id
             .char_indices()
             .filter(|(_, c)| !c.is_ascii_alphanumeric() && !"@._-".contains(*c))
             .map(|(n, _)| n)
             .take(16);
-        let hit = std::iter::once(id.len()).chain(ends).find_map(|n| data(&id[..n]).map(|url| (n, url)));
+        let hit = whole.into_iter().chain(ends).find_map(|n| data(&id[..n]).map(|url| (n, url)));
         at = from + 4;
         if let Some((n, url)) = hit
             && out.len() + url.len() + (html.len() - last) <= max
@@ -514,6 +525,17 @@ mod tests {
         assert_eq!(one("<img src=CID:A@X><img src='cid:b'>"), "<img src=DATA><img src='cid:b'>");
         assert_eq!(one("cid:cid:a@x cid:"), "cid:DATA cid:");
         assert!(safe_link("https://x/\"onmouseover=1").is_none());
+    }
+
+    #[test]
+    fn a_text_of_only_cids_is_quick() {
+        let many = "cid:".repeat(500_000);
+        let at = std::time::Instant::now();
+        assert_eq!(replace_cids(&many, |_| None, MAX_WITH_PICTURES), many);
+        assert!(at.elapsed().as_secs() < 20);
+        // too long for an id, the part before the limit is not taken for one
+        let long = format!("cid:a{}", "b".repeat(MAX_CID * 2));
+        assert_eq!(replace_cids(&long, |_| Some("X"), 1 << 20), long);
     }
 
     #[test]
