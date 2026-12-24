@@ -16,7 +16,15 @@ use super::{CURSOR, Ctx, Expanded, MAX_DEPTH, Mode, Person, Priority};
 /// most bytes a filled in template may get (a {{KM_Template}} loop or a huge quote)
 const MAX_OUT: usize = 4 * 1024 * 1024;
 
+/// {{KM_If}} inside {{KM_If}}, deeper stays as text. Every level reads its rest again
+const MAX_NESTED_IF: u8 = 16;
+
+/// most bytes looked at for one template, all ifs and named templates together
+const MAX_WORK: usize = 64 * 1024 * 1024;
+
 pub(super) struct Engine<'a> {
+    nested: u8,
+    work: usize,
     ctx: &'a Ctx,
     mode: Mode,
     out: String,
@@ -46,6 +54,8 @@ fn domain(addr: &str) -> String {
 impl<'a> Engine<'a> {
     pub(super) fn new(ctx: &'a Ctx, mode: Mode) -> Self {
         Self {
+            nested: 0,
+            work: 0,
             ctx,
             mode,
             out: String::new(),
@@ -100,7 +110,11 @@ impl<'a> Engine<'a> {
     /// Run over `src`: copy the text, fill in what is known. `\{{` stays "{{".
     pub(super) fn run(&mut self, src: &str, depth: u8) {
         let mut rest = src;
+        self.work = self.work.saturating_add(src.len());
         while let Some(at) = rest.find("{{") {
+            if self.work > MAX_WORK {
+                break;
+            }
             if rest[..at].ends_with('\\') {
                 self.raw(&rest[..at - 1]);
                 self.raw("{{");
@@ -109,7 +123,20 @@ impl<'a> Engine<'a> {
             }
             self.raw(&rest[..at]);
             let here = &rest[at..];
-            match scan::parse(here) {
+            let var = scan::parse(here);
+            // one that does not close is searched to the end of the text
+            let read = match &var {
+                Some(v) => v.len,
+                None if scan::is_ours(here) => here.len(),
+                None => 0,
+            };
+            self.work = self.work.saturating_add(read);
+            match var {
+                // too deep: as text in one go, its inside is not tried again
+                Some(var) if var.name == "if" && self.nested >= MAX_NESTED_IF => {
+                    self.raw(&here[..var.len]);
+                    rest = &here[var.len..];
+                }
                 Some(var) if self.one(&var, depth) => rest = &here[var.len..],
                 // unknown, or not a variable: the text stays as it was
                 _ => {
@@ -145,13 +172,18 @@ impl<'a> Engine<'a> {
         }
         let cond = {
             let mut e = Engine::new(self.ctx, self.mode);
+            e.nested = self.nested + 1;
+            e.work = self.work;
             e.run(&parts[0], depth);
+            self.work = e.work;
             let c = e.finish();
             !strip_tags(&c.text).replace(CURSOR, "").trim().is_empty()
         };
         let pick = if cond { parts.get(1) } else { parts.get(2) };
         if let Some(p) = pick {
+            self.nested += 1;
             self.run(p, depth);
+            self.nested -= 1;
         }
         true
     }

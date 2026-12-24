@@ -249,6 +249,26 @@ fn locked(mut profile: AgentProfile) -> AgentProfile {
     profile
 }
 
+/// A command saved before with `{prompt}` in it, of the agent that reads stdin without
+/// it: out. The other agents that have it say nothing about stdin in their help, they stay.
+fn question_on_stdin(mut profile: AgentProfile) -> AgentProfile {
+    let tokens = crate::template::split_command(&profile.command);
+    let codex = tokens.windows(2).any(|w| {
+        let name = std::path::Path::new(&w[0]).file_stem().and_then(|s| s.to_str());
+        name.is_some_and(|n| n.eq_ignore_ascii_case("codex")) && w[1] == "exec"
+    });
+    if !codex || !tokens.iter().any(|t| t == "{prompt}") {
+        return profile;
+    }
+    profile.command = tokens
+        .iter()
+        .filter(|t| *t != "{prompt}")
+        .map(|t| quote_token(t))
+        .collect::<Vec<_>>()
+        .join(" ");
+    profile
+}
+
 /// Run one question with `profile` (its api key already filled in). `own` are the own
 /// instructions of the user, `stop` ends it early.
 pub async fn run(
@@ -328,7 +348,7 @@ async fn run_command_once(
     // our own action: no switches of one agent (--allowedTools is only for one of
     // them) and an empty folder to work in, there is nothing for it to read there
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let profile = with_model(locked(profile))?;
+    let profile = with_model(question_on_stdin(locked(profile)))?;
     let action = AgentAction {
         working_dir: dir.path().display().to_string(),
         extra_args: lean_args(&profile),
@@ -621,6 +641,20 @@ mod tests {
     }
 
     #[test]
+    fn an_old_codex_command_gets_the_question_on_stdin() {
+        let of = |c: &str| {
+            let mut p = AgentProfile::codex_host();
+            p.command = c.into();
+            question_on_stdin(p).command
+        };
+        assert_eq!(of("codex exec --skip-git-repo-check {prompt}"), "codex exec --skip-git-repo-check");
+        assert_eq!(of("npx -y /opt/x/codex exec {prompt} -m y"), "npx -y /opt/x/codex exec -m y");
+        // an own command or an other agent stays as it is
+        assert_eq!(of("agent -p {prompt}"), "agent -p {prompt}");
+        assert_eq!(of("codex exec --note={prompt}"), "codex exec --note={prompt}");
+    }
+
+    #[test]
     fn model_switch_goes_before_the_prompt() {
         let cmd = |mut p: AgentProfile, m: &str| {
             p.model = m.into();
@@ -629,7 +663,7 @@ mod tests {
         assert_eq!(cmd(AgentProfile::agy_host(), "x"), "agy --model x -p {prompt}");
         assert_eq!(
             cmd(AgentProfile::codex_host(), "gpt-5"),
-            "codex exec --skip-git-repo-check -m gpt-5 {prompt}"
+            "codex exec --skip-git-repo-check -m gpt-5"
         );
         assert_eq!(cmd(AgentProfile::cursor_host(), "y"), "agent -p --trust --model y {prompt}");
         assert!(cmd(AgentProfile::claude_host(), "opus").ends_with("--model opus"));

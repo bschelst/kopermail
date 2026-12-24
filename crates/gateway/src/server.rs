@@ -17,6 +17,7 @@ use tokio_rustls::TlsAcceptor;
 use tokio_rustls::server::TlsStream;
 
 use crate::config::{Config, Paths};
+use crate::downloads::Denial;
 use crate::lockout::{Locked, Lockout};
 use crate::logging::{pseudo, scrub};
 use crate::sign_in_turn::SignInTurn;
@@ -39,6 +40,9 @@ const TURN_WAIT: Duration = Duration::from_secs(12);
 /// a sign-in window kept open longer then this does not block the next one anymore.
 /// Long enough for a slow mfa, the window closes itself after sign-in anyway
 const TURN_STALE: Duration = Duration::from_secs(10 * 60);
+/// how long the browser gets to turn its downloads off before kopermail hears Ok. Fits in
+/// its reply time next to TURN_WAIT and TAKEOVER_WAIT, a slower one goes on in the relay
+const DENIAL_WAIT: Duration = Duration::from_secs(5);
 /// keepalive probes after this much quiet, then every interval (linux and android send
 /// 9 probes before they drop the connection)
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
@@ -83,6 +87,9 @@ pub trait WebViewHost: Send + Sync {
     fn open(&self, user: &str, label: &str, window: bool, start: &str, name: &str) -> Result<u32>;
     /// kopermail went away from this session, the WebView may go to rest.
     fn closed(&self, user: &str, label: &str);
+    /// Wipe the sign-in of `user`/`label`. Ok only when it is really gone, also when
+    /// there was none.
+    fn forget(&self, user: &str, label: &str) -> Result<()>;
 }
 
 impl Shared {
@@ -112,6 +119,10 @@ impl Shared {
             paused: std::sync::atomic::AtomicBool::new(false),
             sign_in_turn: Arc::new(SignInTurn::default()),
         })
+    }
+
+    pub(crate) fn webview_host(&self) -> Option<Arc<dyn WebViewHost>> {
+        self.webview_host.clone()
     }
 
     pub fn config(&self) -> Config {
@@ -372,7 +383,7 @@ async fn sign_in(
 
 /// A slot for this profile. The same account again (kopermail restarts its browser):
 /// the old one goes first, two browsers on one profile do not work.
-async fn claim_slot(
+pub(crate) async fn claim_slot(
     shared: &Shared,
     user: &str,
     label: &str,
@@ -450,6 +461,28 @@ async fn handle(
 
     // windows and macos ignore case in paths: one profile per label whatever the case
     let label = hello.label.to_ascii_lowercase();
+    if hello.forget {
+        let done = crate::forget::forget_sign_in(shared, &hello.user, &label, peer).await;
+        let r = match &done {
+            Ok(()) => Reply::Ok,
+            Err(e) => Reply::Failed {
+                reason: format!("{e:#}"),
+            },
+        };
+        reply(&mut tls, &r).await;
+        let who = pseudo(&label);
+        return match done {
+            Ok(()) => {
+                tracing::info!("{} / {who}: sign-in forgotten", hello.user);
+                Ok(())
+            }
+            Err(e) => Err(anyhow!(
+                "{} / {who}: sign-in not forgotten: {}",
+                hello.user,
+                scrub(&format!("{e:#}"), &label)
+            )),
+        };
+    }
     // a window is only asked for a sign-in: one at a time, the turn goes when it closes.
     // The same user+label may take it over, its old connection goes in claim_slot
     let owner = format!("{}\0{label}", hello.user);
@@ -509,7 +542,7 @@ async fn handle(
     }
 }
 
-fn profile_dir(paths: &Paths, user: &str, label: &str) -> PathBuf {
+pub(crate) fn profile_dir(paths: &Paths, user: &str, label: &str) -> PathBuf {
     // both checked by Hello::validate: plain names, no path parts
     paths.profiles().join(user).join(label)
 }
@@ -537,7 +570,7 @@ async fn run_browser(
         if cfg.disable_extensions {
             extra.push("--disable-extensions");
         }
-        match session::launch_session(&exe, &profile, hello.headless, &hello.start, &extra).await {
+        let mut launched = match session::launch_session(&exe, &profile, hello.headless, &hello.start, &extra).await {
             Err(e) if e.is::<session::HandedOff>() => {
                 // a left over browser on this profile took our start, end it and go once more
                 let n = session::end_browsers_on(&profile).await.unwrap_or_else(|err| {
@@ -556,10 +589,24 @@ async fn run_browser(
                     })
             }
             other => other,
+        }?;
+        // on a error the browser is dropped here, that kills it
+        let mut denial = Denial::ask(launched.take_pipes()?);
+        // a sign out or a newer connection may not wait on this one
+        let mut stopped = stop.clone();
+        let stopped = async {
+            let _ = stopped.wait_for(|s| *s).await;
+        };
+        tokio::select! {
+            done = denial.settled(DENIAL_WAIT) => {
+                done?;
+            }
+            _ = stopped => anyhow::bail!("stopped while the browser started"),
         }
+        anyhow::Ok((launched, denial))
     }
     .await;
-    let launched = match launched {
+    let (launched, denial) = match launched {
         Ok(l) => l,
         Err(e) => {
             let reason = format!("the browser did not start: {e:#}");
@@ -581,7 +628,7 @@ async fn run_browser(
         .traffic
         .set_name(id, &hello.display_name().unwrap_or_default());
     shared.tick_now.notify_one();
-    let ended = crate::relay::relay(tls, launched, stop, &meter, &shared.paused).await?;
+    let ended = crate::relay::relay(tls, launched, denial, stop, &meter, &shared.paused).await?;
     tracing::info!("{} / {} closed: {ended:?}", hello.user, pseudo(label));
     Ok(())
 }
@@ -808,6 +855,24 @@ mod tests {
         // the test button: only the sign-in, no browser
         probe(&target(PW, &fp)).await.unwrap();
         assert_eq!(shared.status.count(), 0);
+
+        // sign out: only the profile of this user and account goes, a big letter in the
+        // label is the same account
+        let profiles = dir.path().join("profiles");
+        for p in ["bart/primary", "bart/work", "anna/primary"] {
+            std::fs::create_dir_all(profiles.join(p)).unwrap();
+        }
+        session::remote::forget_on_gateway(&target(PW, &fp), "Primary")
+            .await
+            .unwrap();
+        assert!(!profiles.join("bart/primary").exists());
+        assert!(profiles.join("bart/work").exists());
+        assert!(profiles.join("anna/primary").exists());
+        assert!(
+            session::remote::forget_on_gateway(&target(PW, &fp), "../anna/primary")
+                .await
+                .is_err()
+        );
 
         // the statistics: read only, with the same sign-in
         let stats = session::remote::fetch_stats(&target(PW, &fp))

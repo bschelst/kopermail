@@ -4,6 +4,7 @@
 
 //! What kopermail may ask the browser. Only the devtools methods the session uses go
 //! through, navigation only to outlook and microsoft sign-in pages, downloads only off.
+//! On a desktop the gateway turns the downloads off itself first (downloads.rs).
 //! Without this a stolen gateway password gives the whole browser: any site, file://
 //! pages of the vm, downloads on its disk.
 //!

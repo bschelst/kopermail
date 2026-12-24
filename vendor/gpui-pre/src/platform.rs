@@ -3230,6 +3230,58 @@ pub(crate) fn decode_static_image_from_decoder(
     Ok(SmallVec::from_elem(Frame::new(data), 1))
 }
 
+/// Frames kept of one GIF, and the bytes of all of them together once decoded. A small file
+/// can hold thousands of frames of a big canvas, each one is a full RGBA picture.
+const MAX_GIF_FRAMES: usize = 1000;
+const MAX_GIF_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Decodes a GIF to BGRA frames. Past a limit the frames so far are kept, always at least
+/// one. A canvas that is over `max_bytes` on its own is refused before decoding.
+fn decode_gif(bytes: &[u8], max_frames: usize, max_bytes: u64) -> Result<SmallVec<[Frame; 1]>> {
+    use image::ImageDecoder as _;
+
+    let mut decoder = GifDecoder::new(Cursor::new(bytes))?;
+    let (width, height) = decoder.dimensions();
+    let frame_bytes = u64::from(width) * u64::from(height) * 4;
+    if frame_bytes == 0 || frame_bytes > max_bytes {
+        anyhow::bail!("GIF canvas of {width}x{height} is not supported");
+    }
+    // The decoder needs the canvas twice plus the frame, and a frame can say it is bigger
+    // than the canvas.
+    let mut limits = image::Limits::no_limits();
+    limits.max_alloc = Some(frame_bytes * 3 + 16 * 1024 * 1024);
+    decoder.set_limits(limits)?;
+
+    let mut frames: SmallVec<[Frame; 1]> = SmallVec::new();
+    let mut kept_bytes = 0u64;
+    // Broken frames count too, so a damaged file cannot keep this loop going.
+    for frame in decoder.into_frames().take(max_frames) {
+        match frame {
+            Ok(mut frame) => {
+                // Convert from RGBA to BGRA.
+                for pixel in frame.buffer_mut().chunks_exact_mut(4) {
+                    pixel.swap(0, 2);
+                }
+                frames.push(frame);
+                kept_bytes += frame_bytes;
+                if kept_bytes + frame_bytes > max_bytes {
+                    log::debug!("GIF is cut after {} frames", frames.len());
+                    break;
+                }
+            }
+            Err(err) => {
+                log::debug!("Skipping GIF frame due to decode error: {err}");
+            }
+        }
+    }
+
+    if frames.is_empty() {
+        anyhow::bail!("GIF could not be decoded: all frames failed");
+    }
+
+    Ok(frames)
+}
+
 impl Hash for Image {
     fn hash<H: Hasher>(&self, state: &mut H) {
         state.write_u64(self.id);
@@ -3299,31 +3351,7 @@ impl Image {
     /// Convert the clipboard image to an `ImageData` object.
     pub fn to_image_data(&self, svg_renderer: SvgRenderer) -> Result<Arc<RenderImage>> {
         let frames = match self.format {
-            ImageFormat::Gif => {
-                let decoder = GifDecoder::new(Cursor::new(&self.bytes))?;
-                let mut frames = SmallVec::new();
-
-                for frame in decoder.into_frames() {
-                    match frame {
-                        Ok(mut frame) => {
-                            // Convert from RGBA to BGRA.
-                            for pixel in frame.buffer_mut().chunks_exact_mut(4) {
-                                pixel.swap(0, 2);
-                            }
-                            frames.push(frame);
-                        }
-                        Err(err) => {
-                            log::debug!("Skipping GIF frame due to decode error: {err}");
-                        }
-                    }
-                }
-
-                if frames.is_empty() {
-                    anyhow::bail!("GIF could not be decoded: all frames failed");
-                }
-
-                frames
-            }
+            ImageFormat::Gif => decode_gif(&self.bytes, MAX_GIF_FRAMES, MAX_GIF_BYTES)?,
             ImageFormat::Png => decode_static_image(&self.bytes, image::ImageFormat::Png)?,
             ImageFormat::Jpeg => decode_static_image(&self.bytes, image::ImageFormat::Jpeg)?,
             ImageFormat::Webp => decode_static_image(&self.bytes, image::ImageFormat::WebP)?,
@@ -3452,6 +3480,44 @@ mod image_tests {
         for pixel in bytes.chunks_exact(4) {
             assert_eq!(pixel, &[0xF8, 0xBD, 0x38, 0xFF]);
         }
+    }
+}
+
+#[cfg(test)]
+mod gif_tests {
+    use super::*;
+
+    fn gif(width: u32, height: u32, count: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut out);
+        for _ in 0..count {
+            let red = RgbaImage::from_pixel(width, height, image::Rgba([255, 0, 0, 255]));
+            encoder.encode_frame(Frame::new(red)).unwrap();
+        }
+        drop(encoder);
+        out
+    }
+
+    #[test]
+    fn gif_keeps_the_frames_up_to_a_limit() {
+        // 10 x 10 x 4 is 400 bytes for each frame
+        let bytes = gif(10, 10, 6);
+        assert_eq!(decode_gif(&bytes, 100, 1 << 20).unwrap().len(), 6);
+        assert_eq!(decode_gif(&bytes, 4, 1 << 20).unwrap().len(), 4);
+        assert_eq!(decode_gif(&bytes, 100, 1300).unwrap().len(), 3);
+        let one = decode_gif(&bytes, 100, 400).unwrap();
+        assert_eq!(one.len(), 1);
+        let pixel = one[0].buffer().get_pixel(0, 0).0;
+        assert!(pixel[2] > 200 && pixel[0] < 50, "not BGRA: {pixel:?}");
+    }
+
+    #[test]
+    fn gif_with_a_too_big_canvas_is_refused() {
+        assert!(decode_gif(&gif(10, 10, 1), 100, 399).is_err());
+        let mut bytes = gif(10, 10, 1);
+        // the canvas size in the header, 65535 x 65535
+        bytes[6..10].copy_from_slice(&[0xff; 4]);
+        assert!(decode_gif(&bytes, MAX_GIF_FRAMES, MAX_GIF_BYTES).is_err());
     }
 }
 

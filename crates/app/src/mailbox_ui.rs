@@ -30,6 +30,8 @@ pub struct AutoForm {
     pub end: Entity<InputState>,
     pub loaded: bool,
     pub busy: bool,
+    /// the account these replies are of
+    pub account: String,
 }
 
 pub struct RulesForm {
@@ -280,7 +282,29 @@ fn line(
 }
 
 impl Shell {
+    /// An other account is open: the automatic replies and rules of the old one go, else
+    /// they could be saved in the wrong mailbox. The page that shows them loads again.
+    pub(crate) fn reset_mailbox_forms(&mut self, cx: &mut Context<Self>) {
+        use crate::settings::Section;
+        self.forms.auto = None;
+        self.forms.rules = None;
+        match self.view {
+            crate::state::View::Settings(Section::Rules) => self.open_rules(cx),
+            crate::state::View::Settings(Section::AutoReplies) => {
+                // the fields need the window, that is only free after this update
+                let (this, handle) = (cx.entity(), self.main_window);
+                cx.defer(move |cx| {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        this.update(cx, |s, cx| s.open_auto_replies(window, cx));
+                    });
+                });
+            }
+            _ => {}
+        }
+    }
+
     pub fn open_auto_replies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let account = self.active_id.clone();
         if self.forms.auto.is_none() {
             let area = |window: &mut Window, cx: &mut Context<Self>, ph: &'static str| {
                 cx.new(|cx| {
@@ -298,6 +322,7 @@ impl Shell {
                 end: line(window, cx, "2026-12-05 17:00", String::new()),
                 loaded: false,
                 busy: false,
+                account: account.clone(),
             });
         }
         if self.demo || self.forms.auto.as_ref().is_some_and(|f| f.loaded) {
@@ -306,13 +331,14 @@ impl Shell {
         self.server(
             "Loading automatic replies",
             |h| async move { mail::mailbox::auto_replies(&h).await },
-            |shell, a: AutoReplies, cx| shell.fill_auto_form(a, cx),
+            move |shell, a: AutoReplies, cx| shell.fill_auto_form(&account, a, cx),
             cx,
         );
     }
 
-    fn fill_auto_form(&mut self, a: AutoReplies, cx: &mut Context<Self>) {
-        let Some(f) = self.forms.auto.as_mut() else {
+    fn fill_auto_form(&mut self, account: &str, a: AutoReplies, cx: &mut Context<Self>) {
+        // a late answer of the account that was open before is not for this form
+        let Some(f) = self.forms.auto.as_mut().filter(|f| f.account == account) else {
             return;
         };
         f.status = a.status;
@@ -340,7 +366,17 @@ impl Shell {
     }
 
     pub fn save_auto_replies(&mut self, cx: &mut Context<Self>) {
-        let Some(f) = self.forms.auto.as_mut() else {
+        let demo = self.demo;
+        if !demo && self.forms.auto.as_ref().is_some_and(|f| !f.loaded) {
+            self.notice = Some("The automatic replies are not loaded yet, open this page again".into());
+            return;
+        }
+        let Some(f) = self
+            .forms
+            .auto
+            .as_mut()
+            .filter(|f| f.account == self.active_id && !f.busy && (f.loaded || demo))
+        else {
             return;
         };
         let read_area = |e: &Entity<TextareaState>| e.read(cx).value().to_string();
@@ -363,18 +399,30 @@ impl Shell {
             self.notice = Some("Demo mode: not saved on a server".into());
             return;
         }
+        if self.handle.is_none() {
+            self.notice = Some("Automatic replies are not saved, sign in first".into());
+            return;
+        }
         f.busy = true;
-        self.server(
+        let account = f.account.clone();
+        let account2 = account.clone();
+        self.server_or(
             "Saving automatic replies",
             move |h| async move { mail::mailbox::set_auto_replies(&h, &a).await },
-            |shell, _, _| {
-                if let Some(f) = shell.forms.auto.as_mut() {
-                    f.busy = false;
-                }
+            move |shell, _, _| {
+                shell.auto_form_saved(&account);
                 shell.notice = Some("Automatic replies saved".into());
             },
+            move |shell, _| shell.auto_form_saved(&account2),
             cx,
         );
+    }
+
+    /// The save is over, good or not: the button works again.
+    fn auto_form_saved(&mut self, account: &str) {
+        if let Some(f) = self.forms.auto.as_mut().filter(|f| f.account == account) {
+            f.busy = false;
+        }
     }
 
     pub fn open_rules(&mut self, cx: &mut Context<Self>) {
@@ -422,11 +470,13 @@ impl Shell {
             }
             return;
         }
+        let account = self.active_id.clone();
         self.server(
             "Loading rules",
             |h| async move { mail::mailbox::rules(&h).await },
-            |shell, list: Vec<Rule>, _| {
-                if let Some(f) = shell.forms.rules.as_mut() {
+            move |shell, list: Vec<Rule>, _| {
+                // not of the account that was open before
+                if let Some(f) = shell.forms.rules.as_mut().filter(|f| f.account == account) {
                     f.list = list;
                     f.loaded = true;
                 }
@@ -592,11 +642,12 @@ impl Shell {
             self.notice = Some("Demo mode: not saved on a server".into());
             return;
         }
+        let account = self.active_id.clone();
         self.server(
             "Saving the rule",
             move |h| async move { mail::mailbox::save_rule(&h, &rule).await },
-            |shell, _, cx| {
-                if let Some(f) = shell.forms.rules.as_mut() {
+            move |shell, _, cx| {
+                if let Some(f) = shell.forms.rules.as_mut().filter(|f| f.account == account) {
                     f.edit = None;
                 }
                 shell.notice = Some("Rule saved".into());

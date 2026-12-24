@@ -128,12 +128,13 @@ impl Shell {
     pub(super) fn ask_sign_out(&mut self, cx: &mut Context<Self>) {
         self.ask(
             "Sign out?",
-            "This forgets the sign-in of this computer. Signing in again can ask \
-             for your password and a second factor (code or app).",
+            "This forgets the sign-in on this computer, and on the gateway when the account \
+             runs there. Signing in again can ask for your password and a second factor \
+             (code or app).",
             "Sign out",
             true,
             |s, cx| {
-                s.sign_out_now();
+                s.sign_out_now(cx);
                 cx.notify();
             },
             cx,
@@ -141,13 +142,19 @@ impl Shell {
     }
 
     /// Forget the browser profile too, next start asks to sign in again.
-    fn sign_out_now(&mut self) {
+    fn sign_out_now(&mut self, cx: &mut Context<Self>) {
         self.stop_session();
-        if self.paths.profile.exists()
-            && let Err(e) = std::fs::remove_dir_all(&self.paths.profile)
-        {
-            self.notice = Some(format!("Could not remove browser profile: {e}"));
+        let id = self.active_id.clone();
+        let left = self.paths
+            .profile
+            .exists()
+            .then(|| std::fs::remove_dir_all(&self.paths.profile).err())
+            .flatten()
+            .map(|e| format!("Could not remove browser profile: {e}"));
+        if left.is_some() {
+            self.notice = left.clone();
         }
+        self.sign_out_on_gateway(&id, left, cx);
         self.endpoints.clear();
     }
 

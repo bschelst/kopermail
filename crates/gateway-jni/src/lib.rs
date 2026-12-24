@@ -4,7 +4,7 @@
 
 //! kopermail-gateway in the android app. The java class `org.kopermail.gateway.Native`
 //! calls these functions, the app gives a host object that keeps the WebViews (one
-//! process per session) and answers `open` and `closed`.
+//! process per session) and answers `open`, `closed` and `forget`.
 //!
 //! Every function gives a String back: empty or the answer when it went well,
 //! "error: ..." when not. A panic never crosses into java, it becomes a error too.
@@ -101,6 +101,20 @@ impl WebViewHost for JavaHost {
             tracing::warn!("the app did not get the close of a session: {e:#}");
         }
     }
+
+    fn forget(&self, user: &str, label: &str) -> Result<()> {
+        let answer = self.call(|env| {
+            let (u, l) = (env.new_string(user)?, env.new_string(label)?);
+            env.call_method(
+                self.host.as_obj(),
+                "forget",
+                "(Ljava/lang/String;Ljava/lang/String;)I",
+                &[JValue::Object(&u), JValue::Object(&l)],
+            )?
+            .i()
+        })?;
+        wiped_or_why(answer)
+    }
 }
 
 /// What SessionHost.open answers when the user disconnected the account on the phone.
@@ -116,6 +130,14 @@ fn pid_or_why(pid: i32) -> Result<u32> {
         .ok()
         .filter(|&p| p > 0)
         .ok_or_else(|| anyhow!("all {MAX_SESSIONS} sessions of the app are in use"))
+}
+
+/// 0 of SessionHost.forget: the sign-in is gone. All else means not (yet).
+fn wiped_or_why(answer: i32) -> Result<()> {
+    if answer != 0 {
+        bail!("the phone did not wipe the sign-in, try again in a minute");
+    }
+    Ok(())
 }
 
 fn running() -> std::sync::MutexGuard<'static, Option<Running>> {
@@ -421,6 +443,13 @@ mod tests {
         assert!(pid_or_why(BLOCKED).unwrap_err().to_string().contains("disconnected on the phone"));
         assert!(pid_or_why(-1).unwrap_err().to_string().contains("in use"));
         assert!(pid_or_why(0).is_err());
+    }
+
+    #[test]
+    fn only_a_zero_means_the_sign_in_is_gone() {
+        assert!(wiped_or_why(0).is_ok());
+        assert!(wiped_or_why(1).is_err());
+        assert!(wiped_or_why(-1).is_err());
     }
 
     #[test]

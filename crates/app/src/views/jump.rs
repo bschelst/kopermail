@@ -142,6 +142,19 @@ pub(crate) enum Target {
     Group(Option<String>),
 }
 
+impl Target {
+    /// Still good after account `id` is removed. A contact, address or event does not
+    /// say of which account it is, so those go too.
+    fn stays_without(&self, id: &str) -> bool {
+        match self {
+            Target::Folder { account, .. } | Target::Mail { account, .. } => account != id,
+            Target::Account(a) => a != id,
+            Target::Contact(_) | Target::Address(_) | Target::Event { .. } => false,
+            Target::Settings(_) | Target::Command(_) | Target::Group(_) => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Look {
     Avatar(String),
@@ -493,6 +506,11 @@ pub(crate) fn first(rows: &[Row]) -> usize {
     rows.iter().position(|r| r.pickable()).unwrap_or(0)
 }
 
+/// The recent picks without what was of the removed account `id`.
+pub(crate) fn without_account(recent: &[Item], id: &str) -> Vec<Item> {
+    recent.iter().filter(|r| r.target.stays_without(id)).cloned().collect()
+}
+
 /// A pick goes on top of the recent ones, once.
 pub(crate) fn remember(recent: &[Item], picked: &Item) -> Vec<Item> {
     let mut out = vec![picked.clone()];
@@ -627,6 +645,29 @@ mod tests {
         assert!(r[up].pickable());
         assert_eq!(step(&r, up, true), f);
         assert_eq!(step(&[], 0, true), 0);
+    }
+
+    #[test]
+    fn a_removed_account_leaves_the_recent_picks() {
+        let item = |target: Target| Item {
+            group: Group::Recent,
+            title: "x".into(),
+            sub: String::new(),
+            look: Look::Icon(IconName::Calendar),
+            target,
+        };
+        let mail = |a: &str| Target::Mail { account: a.into(), folder: "f".into(), id: "m".into() };
+        let all = [
+            mail("a"),
+            mail("b"),
+            Target::Account("a".into()),
+            Target::Folder { account: "a".into(), id: "f1".into() },
+            Target::Address("ivy@example.com".into()),
+            Target::Command(Cmd::Sync),
+        ]
+        .map(item);
+        let left: Vec<Target> = without_account(&all, "a").into_iter().map(|i| i.target).collect();
+        assert_eq!(left, [mail("b"), Target::Command(Cmd::Sync)]);
     }
 
     #[test]

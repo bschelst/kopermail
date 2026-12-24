@@ -8,7 +8,9 @@
 
 pub mod config;
 pub mod devtools_ws;
+pub mod downloads;
 pub mod files;
+mod forget;
 pub mod guard;
 pub mod lockout;
 pub mod logging;

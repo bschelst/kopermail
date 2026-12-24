@@ -62,10 +62,10 @@ fn main() -> Result<()> {
             orphans.len()
         );
         for f in folders.iter().filter(|f| f.parent_id.is_none()) {
-            println!("  top: {}", f.name);
+            println!("  top: {}", f.name.escape_debug());
         }
         for f in orphans.iter().take(20) {
-            println!("  orphan: {}", f.name);
+            println!("  orphan: {}", f.name.escape_debug());
         }
         return Ok(());
     }

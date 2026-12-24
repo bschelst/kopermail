@@ -87,6 +87,11 @@
             android:taskAffinity="org.kopermail.gateway.s5"
             android:excludeFromRecents="true"
             android:exported="false" />
+        <!-- the session processes ask the main one for a setting, only inside this app -->
+        <provider
+            android:name=".SettingsProvider"
+            android:authorities="org.kopermail.gateway.settings"
+            android:exported="false" />
         <!-- start after a reboot, only when the switch for it is on -->
         <receiver
             android:name=".BootStart"

@@ -508,6 +508,13 @@ pub fn free_path(dir: &Path, name: &str) -> PathBuf {
 
 /// Write without following an existing file, create_new fails when the name got taken.
 pub fn save_to(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    let path = save_new(dir, name, bytes)?;
+    mark_from_internet(&path);
+    Ok(path)
+}
+
+/// Same, for a file we made ourself (an export): no mark that it came from outside.
+pub fn save_new(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
     use std::io::Write;
     std::fs::create_dir_all(dir).with_context(|| format!("cannot make {}", dir.display()))?;
     let path = free_path(dir, name);
@@ -517,8 +524,6 @@ pub fn save_to(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
         .open(&path)
         .with_context(|| format!("cannot write {}", path.display()))?;
     f.write_all(bytes)?;
-    drop(f);
-    mark_from_internet(&path);
     Ok(path)
 }
 

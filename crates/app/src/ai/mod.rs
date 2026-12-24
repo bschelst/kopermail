@@ -121,6 +121,8 @@ pub struct AiState {
     pub instructions: Option<Entity<gpui_kit::component::input::TextareaState>>,
     /// assistants the user said yes to for this session
     consent: HashSet<String>,
+    /// only yes for the words of the search box, mail is asked apart
+    consent_words: HashSet<String>,
     /// a newer question drops the answer of an older one
     generation: u64,
     /// stops the running question
@@ -200,6 +202,15 @@ impl AiState {
 
     pub fn allow(&mut self, id: String) {
         self.consent.insert(id);
+    }
+
+    /// Words the user typed in the search box may go: a yes for mail is enough too.
+    pub fn words_allowed(&self, id: &str) -> bool {
+        self.consent_words.contains(id) || self.allowed(id)
+    }
+
+    pub fn allow_words(&mut self, id: String) {
+        self.consent_words.insert(id);
     }
 }
 
@@ -463,8 +474,36 @@ pub(crate) fn thinking(
 /// the answer stays a plain link: a mail could make the assistant write a tracker image
 /// and the view would fetch it.
 pub(crate) fn answer_view(id: &'static str, text: &str) -> gpui_kit::component::text::TextView {
-    let safe = text.replace("![", "[");
+    let safe = without_pictures(text);
     gpui_kit::component::text::TextView::markdown(id, safe).selectable(true)
+}
+
+/// No markdown picture and no html one either (the view reads html in markdown too, a
+/// data: svg can be as big as it likes there). The tag shows as text.
+fn without_pictures(text: &str) -> String {
+    const TAGS: [&str; 6] = ["img", "image", "svg", "picture", "source", "video"];
+    // every one: with only the last ! gone "!![" was a picture again
+    let mut plain = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c == '[' {
+            plain.truncate(plain.trim_end_matches('!').len());
+        }
+        plain.push(c);
+    }
+    let mut out = String::with_capacity(plain.len());
+    let mut rest = plain.as_str();
+    while let Some(at) = rest.find('<') {
+        let (before, tag) = rest.split_at(at);
+        out.push_str(before);
+        let name = &tag[1..];
+        let picture = TAGS
+            .iter()
+            .any(|t| name.get(..t.len()).is_some_and(|n| n.eq_ignore_ascii_case(t)));
+        out.push_str(if picture { "&lt;" } else { "<" });
+        rest = name;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Stop for a running question: a real button, outlined, with a stop sign.
@@ -509,6 +548,23 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_picture_of_any_kind_in_a_answer() {
+        assert_eq!(without_pictures("a ![x](http://y) b"), "a [x](http://y) b");
+        assert_eq!(without_pictures("!![x](http://y) !!!!["), "[x](http://y) [");
+        assert_eq!(without_pictures("<IMG src=x><svg/>"), "&lt;IMG src=x>&lt;svg/>");
+        assert_eq!(without_pictures("a < b <b>é</b> <é"), "a < b <b>é</b> <é");
+    }
+
+    #[test]
+    fn a_yes_for_search_words_is_no_yes_for_mail() {
+        let mut s = AiState::default();
+        s.allow_words("x".into());
+        assert!(s.words_allowed("x") && !s.allowed("x"));
+        s.allow("y".into());
+        assert!(s.words_allowed("y") && s.allowed("y"));
+    }
 
     #[test]
     fn ask_puts_the_question_in() {

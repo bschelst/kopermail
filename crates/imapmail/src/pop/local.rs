@@ -217,11 +217,11 @@ impl Local {
 
     /// These mails are on the server now and are no new mail, `arrived` is what they get
     /// when they are fetched. Kept in the file, a big mailbox takes many rounds and what
-    /// comes in between is new.
+    /// comes in between is new. One that was noted before keeps what it had.
     pub fn note_old(&mut self, uidls: &[(u32, String)], arrived: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
         {
-            let mut st = tx.prepare("INSERT OR REPLACE INTO old_uidls (uidl, arrived) VALUES (?1, ?2)")?;
+            let mut st = tx.prepare("INSERT OR IGNORE INTO old_uidls (uidl, arrived) VALUES (?1, ?2)")?;
             for (_, u) in uidls {
                 st.execute(params![u, arrived])?;
             }

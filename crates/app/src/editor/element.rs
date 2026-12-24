@@ -305,10 +305,9 @@ impl gpui::Element for EditorElement {
             ElementInputHandler::new(bounds, self.editor.clone()),
             cx,
         );
-        if !missing.is_empty() {
-            self.editor
-                .update(cx, |e, cx| e.bake_missing(missing, cx));
-        }
+        // also with nothing missing: then what is in sight is known again after a scroll
+        self.editor
+            .update(cx, |e, cx| e.bake_missing(missing, cx));
     }
 }
 
