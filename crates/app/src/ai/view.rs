@@ -757,7 +757,7 @@ impl Shell {
                 .vertical_scrollbar(&self.ai.scroll),
                 )
                 // the same edge as list and mail get when they have the keys
-                .when(self.key_pane == crate::views::key_pane::KeyPane::Ai, |d| {
+                .when(self.edge_on(crate::views::key_pane::KeyPane::Ai), |d| {
                     d.child(
                         div()
                             .absolute()

@@ -792,11 +792,16 @@ impl ComposeView {
         }
         // the focus in the panel (also a field in it): the same edge as the text gets
         // when you type there, so you see where the keys go
-        let focused = self
-            .ai
-            .focus
-            .as_ref()
-            .is_some_and(|f| f.contains_focused(window, cx));
+        let edge = self
+            .shell
+            .upgrade()
+            .is_some_and(|s| s.read(cx).settings.appearance.focus_edge);
+        let focused = edge
+            && self
+                .ai
+                .focus
+                .as_ref()
+                .is_some_and(|f| f.contains_focused(window, cx));
         // a long answer goes under the edge, the bar shows there is more
         Some(
             div()

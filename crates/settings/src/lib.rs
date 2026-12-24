@@ -306,6 +306,13 @@ mod tests {
     }
 
     #[test]
+    fn the_focus_edge_is_off_until_you_ask_for_it() {
+        // a settings file of before has no such key
+        let old: Settings = serde_json::from_str(r#"{"appearance": {"compact": true}}"#).unwrap();
+        assert!(old.appearance.compact && !old.appearance.focus_edge);
+    }
+
+    #[test]
     fn broken_json_gives_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE_NAME);

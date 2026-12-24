@@ -69,6 +69,11 @@ impl Shell {
         self.key_pane = key_pane(ai, free, self.keys_on_list, self.body.is_some());
     }
 
+    /// Does this pane get the edge now: only with the setting on (Settings > Appearance)
+    pub(crate) fn edge_on(&self, which: KeyPane) -> bool {
+        self.settings.appearance.focus_edge && self.key_pane == which
+    }
+
     /// `pane` with the focus edge when it has the keys. A click in it while the AI
     /// panel had them gives the keys back to list and mail
     pub(crate) fn with_focus_edge(
@@ -90,7 +95,7 @@ impl Shell {
                 }),
             )
             .child(pane)
-            .children(focus_edge(self.key_pane == which, p))
+            .children(focus_edge(self.edge_on(which), p))
     }
 }
 

@@ -176,6 +176,8 @@ pub struct Appearance {
     /// the title bar of the desktop instead of our own top bar as title bar, the
     /// fallback for a desktop where the own one does not work well
     pub system_title_bar: bool,
+    /// a thin edge in the theme colour around the pane that has the keys
+    pub focus_edge: bool,
     pub emoji: crate::EmojiLook,
 }
 
@@ -206,6 +208,7 @@ impl Default for Appearance {
             folder_pane: true,
             title: None,
             system_title_bar: false,
+            focus_edge: false,
             emoji: crate::EmojiLook::default(),
         }
     }
