@@ -163,11 +163,7 @@ impl Shell {
         p.name = name;
         // a key over plain http to another machine can be read on the way
         // (by host, the old prefix check let http://127.0.0.1.evil.com through)
-        let url_ok = |u: &str| {
-            let low = u.to_ascii_lowercase();
-            low.starts_with("https://")
-                || (low.starts_with("http://") && !agents::is_plain_http_remote(u))
-        };
+        let url_ok = |u: &str| agents::usable_url(u).is_ok();
         match &mut p.backend {
             AgentBackend::OpenAi {
                 base_url, model: m, ..
@@ -217,6 +213,12 @@ impl Shell {
                 while taken(&id) {
                     id = format!("{}-{n}", p.id);
                     n += 1;
+                }
+                // the key of a deleted one can still be in the keyring under this id, the new
+                // one would get it. Asked once, a locked keyring can't tell: then the time,
+                // no older one had that
+                if !p.is_command() && !vault::secret_absent(&super::key_name(&id)) {
+                    id = format!("{}-{}", p.id, chrono::Utc::now().timestamp_millis());
                 }
                 id
             }
@@ -527,7 +529,9 @@ impl Shell {
                             .danger().outline()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = del_id.clone();
-                                vault::secret_delete(&super::key_name(&id));
+                                if !vault::secret_remove(&super::key_name(&id)) {
+                                    this.notice = Some("Its key is still in the system keyring, that could not be opened. Remove it there".into());
+                                }
                                 this.update_settings(
                                     move |s| {
                                         s.agents.profiles.retain(|q| q.id != id);

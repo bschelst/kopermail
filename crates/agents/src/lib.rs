@@ -22,7 +22,7 @@ pub use action::AgentAction;
 pub use catalog::{CliHit, already_installed, scan_clis};
 pub use cli_models::{can_list_models, cli_uses_api_ids, list_cli_models};
 pub use chat::{
-    complete_text, is_plain_http_remote, list_models, list_models_and_families, probe_backend,
+    complete_text, is_plain_http_remote, list_models, list_models_and_families, probe_backend, usable_url,
 };
 pub use invocation::{
     Invocation, InvocationError, RunPlan, build_invocation, version_check_invocation,

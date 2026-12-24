@@ -123,7 +123,7 @@ impl Shell {
             created: chrono::Utc::now().timestamp(),
             token: token.clone(),
         });
-        if let Err(e) = mcp::save_tokens(&self.mcp_tokens_path(), &self.mcp_tokens) {
+        if let Err(e) = mcp::save_tokens(&self.mcp_tokens_path(), &self.valid_mcp_tokens()) {
             self.notice = Some(format!("MCP token not saved: {e:#}"));
         }
         self.sync_token_set();
@@ -140,12 +140,23 @@ impl Shell {
         else {
             return;
         };
-        let gone = self.mcp_tokens.remove(index);
-        if let Err(e) = mcp::save_tokens(&self.mcp_tokens_path(), &self.mcp_tokens) {
-            self.notice = Some(format!("MCP token list not saved: {e:#}"));
-        }
+        let gone = self.mcp_tokens[index].clone();
+        // stays on this list, also a restart of the server reads the old file again
+        self.mcp_revoked.push(gone.token.clone());
+        let valid = self.valid_mcp_tokens();
+        let saved = mcp::save_tokens(&self.mcp_tokens_path(), &valid);
         self.sync_token_set();
-        self.notice = Some(format!("Token \"{}\" deleted", gone.name));
+        self.notice = Some(match saved {
+            Ok(()) => {
+                self.mcp_tokens = valid;
+                format!("Token \"{}\" deleted", gone.name)
+            }
+            // it stays in the list, so it can be deleted again
+            Err(e) => {
+                tracing::warn!("mcp token list not saved: {e:#}");
+                "The token is refused now, but the list could not be saved: it works again after a restart. Try to delete it again".into()
+            }
+        });
         cx.notify();
     }
 

@@ -232,9 +232,25 @@ pub fn secret_get(name: &str) -> Option<String> {
         .ok()
 }
 
+/// True only when the keyring says it has nothing under this name, not when it is locked
+pub fn secret_absent(name: &str) -> bool {
+    let got = keyring::Entry::new(SECRET_SERVICE, name).and_then(|e| e.get_password());
+    matches!(got, Err(keyring::Error::NoEntry))
+}
+
 pub fn secret_delete(name: &str) {
-    if let Ok(e) = keyring::Entry::new(SECRET_SERVICE, name) {
-        let _ = e.delete_credential();
+    secret_remove(name);
+}
+
+/// Like `secret_delete`. False: it can still be there, the keyring did not take it
+pub fn secret_remove(name: &str) -> bool {
+    let gone = keyring::Entry::new(SECRET_SERVICE, name).and_then(|e| e.delete_credential());
+    match gone {
+        Ok(()) | Err(keyring::Error::NoEntry) => true,
+        Err(e) => {
+            tracing::warn!("a secret could not be removed from the keyring: {e}");
+            false
+        }
     }
 }
 

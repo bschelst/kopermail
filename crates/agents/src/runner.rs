@@ -52,8 +52,13 @@ pub struct RunOutcome {
 }
 
 fn resolved(invocation: &Invocation) -> PathBuf {
-    crate::catalog::resolve_program(&invocation.program)
-        .unwrap_or_else(|| PathBuf::from(&invocation.program))
+    let raw = &invocation.program;
+    crate::catalog::resolve_program(raw).unwrap_or_else(|| {
+        // not found: a path stays the one from here, not one in the folder of the child
+        let is_path = raw.contains('/') || raw.contains('\\');
+        let here = is_path.then(|| std::path::absolute(raw).ok()).flatten();
+        here.unwrap_or_else(|| PathBuf::from(raw))
+    })
 }
 
 fn command_for(invocation: &Invocation) -> Command {
