@@ -85,7 +85,8 @@ pub(crate) fn mail_date(raw: &[u8]) -> Option<i64> {
     MessageParser::default().parse_headers(raw)?.date().map(|d| d.to_timestamp()).filter(|t| *t > 0)
 }
 
-/// One row of the list. `raw` is the header (and maybe the start of the text).
+/// One row of the list. `raw` is the header (and maybe the start of the text),
+/// `fallback_ts` when the server got it (0 not known).
 pub fn summary(
     id: &str,
     folder_id: &str,
@@ -96,7 +97,7 @@ pub fn summary(
 ) -> Value {
     let parsed = MessageParser::default().parse(raw);
     let Some(m) = parsed.as_ref() else {
-        return json!({"Id": id, "ParentFolderId": folder_id, "ReceivedDateTime": iso(fallback_ts),
+        return json!({"Id": id, "ParentFolderId": folder_id, "ReceivedDateTime": iso(fallback_ts), "ArrivedAt": fallback_ts,
                       "IsRead": flags.seen, "Subject": "(could not be read)"});
     };
     let from = m.from().and_then(|f| f.first());
@@ -142,6 +143,8 @@ pub fn summary(
         "InferenceClassification": if bulk(m, from.and_then(|f| f.address()).unwrap_or_default()) { "other" } else { "focused" },
         "Categories": flags.categories,
         "SenderAuth": sender_auth(m),
+        // the Date is from the sender, the rules need a time he can not choose
+        "ArrivedAt": fallback_ts,
     })
 }
 
@@ -391,10 +394,14 @@ Shall we go   to the\r\nnew place?\r\n";
             ..Flags::default()
         };
         let flags = Flags { categories: vec!["Red".into(), "To Do".into()], ..flags };
-        let v = summary("m.1", "f.1", MAIL, &flags, 0, Some(1234));
+        let v = summary("m.1", "f.1", MAIL, &flags, 1_800_000_000, Some(1234));
+        // the Date of the mail is shown, the time of the server goes along
+        assert_eq!(v["ArrivedAt"], 1_800_000_000);
         assert_eq!(v["Categories"], json!(["Red", "To Do"]));
         let list = mail::parse_messages(&json!({"value": [v]}), "f.1").unwrap();
         let s = &list[0];
+        assert_eq!(s.arrived, 1_800_000_000);
+        assert_ne!(s.received, s.arrived);
         assert_eq!(s.subject, "Lunch?");
         assert_eq!(s.from, "Ann Smîth");
         assert_eq!(s.from_address, "ann@example.com");

@@ -145,7 +145,10 @@ fn row_json(r: &Row) -> Value {
         forwarded: false,
         categories: r.categories.clone(),
     };
-    convert::summary(&mail_id(r.id), &ids::folder_id(&r.folder), &r.head, &fl, r.received, Some(r.size))
+    let mut v = convert::summary(&mail_id(r.id), &ids::folder_id(&r.folder), &r.head, &fl, r.received, Some(r.size));
+    // `received` is the Date here, no good for the rules
+    v["ArrivedAt"] = r.arrived.into();
+    v
 }
 
 /// A page of the mails that fit a filter.
@@ -155,7 +158,7 @@ fn filtered(local: &Local, role: &str, f: &ListFilter, top: u32, skip: u32) -> R
     let mut fit = Vec::new();
     let mut from = 0;
     while fit.len() < want {
-        let rows = local.list(role, AT_ONCE, from)?;
+        let rows = local.list_by_date(role, AT_ONCE, from)?;
         fit.extend(rows.iter().map(row_json).filter(|m| f.matches(m)));
         if rows.len() < AT_ONCE as usize {
             break;

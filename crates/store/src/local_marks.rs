@@ -18,6 +18,15 @@ CREATE TABLE IF NOT EXISTS local_marks (
     ruled INTEGER NOT NULL DEFAULT 0
 );";
 
+/// When a mail came in, for the rules: what the own server says, the Date of the sender
+/// only when that is not known. Else a mail with a old Date goes past every rule
+const CAME_IN: &str = "CASE WHEN m.arrived > 0 THEN m.arrived ELSE m.received END";
+
+/// More mails than this that came in within a hour of each other, all with a Date from
+/// before the rules started: a mailbox that was moved or put back, that is no new mail
+const MAX_LATE: usize = 20;
+const LATE_WINDOW_SECS: i64 = 3600;
+
 /// a pass looks at this many mails at most, a big first sync does the rest next time
 pub const MAX_LOCAL_PASS: u32 = 500;
 /// sent mails read for "people I wrote to"
@@ -47,35 +56,75 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Mails of a folder received from `since` on that have a mark but the rules did
-    /// not run on them yet. Older mail is never new mail, whatever its mark says.
+    /// Mails of a folder that came in from `since` on that have a mark but the rules did
+    /// not run on them yet. Older mail is never new mail, whatever its mark says. One
+    /// with a Date from before `since` waits till LATE_WINDOW_SECS after it came in, only
+    /// then it is sure there is no group of them (see rule_old_marks).
     pub fn unruled_in(
         &self,
         folder_id: &str,
         since: i64,
+        now: i64,
         limit: u32,
     ) -> Result<Vec<outlook_core::MessageSummary>> {
         let mut st = self.conn.prepare(&format!(
             "{SELECT} JOIN local_marks k ON k.id = m.id
-             WHERE m.folder_id = ?1 AND k.ruled = 0 AND m.received >= ?2
-             ORDER BY m.received ASC LIMIT ?3"
+             WHERE m.folder_id = ?1 AND k.ruled = 0 AND {CAME_IN} >= ?2
+               AND (m.received >= ?2 OR m.arrived < ?3)
+             ORDER BY m.received ASC LIMIT ?4"
         ))?;
         let rows = st.query_map(
-            params![folder_id, since, limit.min(MAX_LOCAL_PASS)],
+            params![
+                folder_id,
+                since,
+                now.saturating_sub(LATE_WINDOW_SECS),
+                limit.min(MAX_LOCAL_PASS)
+            ],
             row_to_message,
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The marked mails of a folder received before `since` count as done for the
+    /// The marked mails of a folder that came in before `since` count as done for the
     /// rules, all in one go. Unmarked ones get their focus first, they follow later.
+    /// A big group of old mail that came in together counts as old too.
     pub fn rule_old_marks(&mut self, folder_id: &str, since: i64) -> Result<usize> {
-        Ok(self.conn.execute(
-            "UPDATE local_marks SET ruled = 1
-             WHERE ruled = 0 AND id IN
-               (SELECT id FROM messages WHERE folder_id = ?1 AND received < ?2)",
+        let group = self.late_group(folder_id, since)?;
+        let tx = self.conn.transaction()?;
+        let mut done = tx.execute(
+            &format!(
+                "UPDATE local_marks SET ruled = 1
+                 WHERE ruled = 0 AND id IN
+                   (SELECT m.id FROM messages m WHERE m.folder_id = ?1 AND {CAME_IN} < ?2)"
+            ),
             params![folder_id, since],
-        )?)
+        )?;
+        {
+            let mut st = tx.prepare("UPDATE local_marks SET ruled = 1 WHERE ruled = 0 AND id = ?1")?;
+            for id in &group {
+                done += st.execute([id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(done)
+    }
+
+    /// The mails that came in from `since` on with a Date before it, when there are more
+    /// than MAX_LATE of them around the same time. Only a few: that is new mail.
+    fn late_group(&self, folder_id: &str, since: i64) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, arrived FROM messages
+             WHERE folder_id = ?1 AND arrived >= ?2 AND received < ?2 ORDER BY arrived",
+        )?;
+        let late = st
+            .query_map(params![folder_id, since], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
+        let around = |at: i64| {
+            let from = late.partition_point(|(_, t)| *t < at.saturating_sub(LATE_WINDOW_SECS));
+            let to = late.partition_point(|(_, t)| *t <= at.saturating_add(LATE_WINDOW_SECS));
+            to - from
+        };
+        Ok(late.iter().filter(|(_, t)| around(*t) > MAX_LATE).map(|(id, _)| id.clone()).collect())
     }
 
     /// A mark for these mails (focus decided), `ruled` when the rules are done too.
@@ -158,6 +207,8 @@ mod tests {
     use super::*;
     use outlook_core::MessageSummary;
 
+    const NOW: i64 = 1_800_000_000;
+
     fn mail(id: &str, focused: bool, cats: &[&str]) -> MessageSummary {
         MessageSummary {
             id: id.into(),
@@ -212,7 +263,7 @@ mod tests {
         s.mark_local(&["1".into()], true, 1).unwrap();
         assert!(s.has_local_marks().unwrap());
         let ids: Vec<_> = s
-            .unruled_in("inbox", 0, 50)
+            .unruled_in("inbox", 0, NOW, 50)
             .unwrap()
             .into_iter()
             .map(|m| m.id)
@@ -220,7 +271,7 @@ mod tests {
         assert_eq!(ids, ["2"]);
         // marking it again not ruled does not undo it
         s.mark_local(&["1".into()], false, 1).unwrap();
-        assert_eq!(s.unruled_in("inbox", 0, 50).unwrap().len(), 1);
+        assert_eq!(s.unruled_in("inbox", 0, NOW, 50).unwrap().len(), 1);
     }
 
     #[test]
@@ -235,7 +286,7 @@ mod tests {
         s.mark_local(&["old".into(), "new".into()], false, 1).unwrap();
         // since 100: the old one is not handed out, even with its mark not ruled
         let ids = |s: &Store| -> Vec<String> {
-            s.unruled_in("inbox", 100, 50)
+            s.unruled_in("inbox", 100, NOW, 50)
                 .unwrap()
                 .into_iter()
                 .map(|m| m.id)
@@ -247,10 +298,54 @@ mod tests {
         assert_eq!(s.unmarked_in("inbox", 50).unwrap().len(), 1);
         // with an earlier start the old one stays done
         assert_eq!(
-            s.unruled_in("inbox", 0, 50).unwrap().len(),
+            s.unruled_in("inbox", 0, NOW, 50).unwrap().len(),
             1,
             "only new left"
         );
+    }
+
+    #[test]
+    fn the_date_of_the_sender_does_not_decide_what_is_new() {
+        let mut s = Store::open_in_memory().unwrap();
+        let at = |id: &str, received: i64, arrived: i64| MessageSummary {
+            received,
+            arrived,
+            ..mail(id, true, &[])
+        };
+        s.upsert_messages(&[at("faked", 5, 150), at("future", 900, 50), at("no", 5, 0)])
+            .unwrap();
+        s.mark_local(&["faked".into(), "future".into(), "no".into()], false, 1).unwrap();
+        // done: old mail with a Date in the future, and old mail without a known time
+        assert_eq!(s.rule_old_marks("inbox", 100).unwrap(), 2);
+        let new = s.unruled_in("inbox", 100, NOW, 50).unwrap();
+        assert_eq!(new.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["faked"]);
+        // a row without the time does not take it away
+        s.upsert_messages(&[at("faked", 5, 0)]).unwrap();
+        assert_eq!(s.message("faked").unwrap().unwrap().arrived, 150);
+    }
+
+    #[test]
+    fn a_moved_mailbox_is_not_new_mail() {
+        let mut s = Store::open_in_memory().unwrap();
+        let late = |i: usize, arrived: i64| MessageSummary {
+            received: 5,
+            arrived,
+            ..mail(&format!("m{arrived}-{i}"), true, &[])
+        };
+        let hour = LATE_WINDOW_SECS;
+        // all copied at the same moment, and much later one mail with a old Date
+        let moved: Vec<_> = (0..=MAX_LATE).map(|i| late(i, 1000)).collect();
+        s.upsert_messages(&moved).unwrap();
+        s.upsert_messages(&[late(0, 1000 + 5 * hour)]).unwrap();
+        let ids: Vec<String> = s.unmarked_in("inbox", 50).unwrap().into_iter().map(|m| m.id).collect();
+        s.mark_local(&ids, false, 1).unwrap();
+        assert_eq!(s.rule_old_marks("inbox", 100).unwrap(), MAX_LATE + 1);
+        // the last one could still be the first of a group
+        let came = 1000 + 5 * hour;
+        assert!(s.unruled_in("inbox", 100, came + hour, 50).unwrap().is_empty());
+        let new = s.unruled_in("inbox", 100, came + hour + 1, 50).unwrap();
+        assert_eq!(new.len(), 1);
+        assert_eq!(new[0].arrived, 1000 + 5 * hour);
     }
 
     #[test]

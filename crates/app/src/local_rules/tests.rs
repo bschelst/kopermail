@@ -243,7 +243,7 @@ fn only_a_full_run_marks_mail_done() {
         flag: true,
         ..Rule::default()
     }];
-    let unruled = |st: &Mutex<Store>| st.lock().unwrap().unruled_in("inbox", 0, 50).unwrap();
+    let unruled = |st: &Mutex<Store>| st.lock().unwrap().unruled_in("inbox", 0, i64::MAX, 50).unwrap();
     // one rule by hand: the other rules still have to run on it
     let out = rules_pass(&store, &one, std::slice::from_ref(&m), &[], false);
     assert_eq!(out.hit, 1);

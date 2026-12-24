@@ -77,6 +77,10 @@ pub struct MessageSummary {
     /// sender check of the receiving server, see `sender_auth`: 0 not known, 1 passed, 2 failed
     #[serde(default)]
     pub sender_auth: u8,
+    /// when the own server (or this pc, for pop) got the mail, unix seconds. 0 not known.
+    /// `received` can be the Date the sender wrote himself, this one is not from him
+    #[serde(default)]
+    pub arrived: i64,
 }
 
 fn yes() -> bool {
@@ -109,6 +113,7 @@ impl Default for MessageSummary {
             size: 0,
             verb: 0,
             sender_auth: 0,
+            arrived: 0,
         }
     }
 }

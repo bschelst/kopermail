@@ -376,10 +376,13 @@ async fn newest_page(
     let top = top.clamp(1, store::MAX_PAGE);
     let known = lock(store)?.newest(folder_id)?;
     let msgs = parse_messages(&list_json(api, &messages_path(folder_id, top)).await?, folder_id)?;
-    let hole = known > 0
-        && top < store::MAX_PAGE
-        && msgs.len() >= top as usize
-        && msgs.iter().all(|m| m.received > known);
+    let full = known > 0 && top < store::MAX_PAGE && msgs.len() >= top as usize;
+    let hole = full && {
+        let st = lock(store)?;
+        // a new mail with a old Date is new too, else one of those hides the hole
+        msgs.iter()
+            .all(|m| m.received > known || (m.arrived > known && matches!(st.message(&m.id), Ok(None))))
+    };
     if !hole {
         return Ok(msgs);
     }
@@ -882,6 +885,16 @@ mod tests {
         let paths = api.paths();
         assert_eq!(paths.len(), 4, "{paths:?}");
         assert!(paths[3].contains(&format!("$top={}", store::MAX_PAGE)), "{paths:?}");
+        // one of them with a old Date does not hide the hole
+        let late = json!({"value": [
+            {"Id": "c", "ReceivedDateTime": "2026-11-27T12:00:00Z"},
+            {"Id": "d", "ReceivedDateTime": "2001-01-01T11:00:00Z", "ArrivedAt": 1_800_000_000}
+        ]});
+        let api = crate::testkit::Routes::new(vec![("/api/beta/me/", Ok(late))]);
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        lock(&store).unwrap().upsert_messages(&old).unwrap();
+        block_on(fetch_older(&api, &store, "f", 0, 2)).unwrap();
+        assert_eq!(api.paths().len(), 2);
     }
 
     #[test]

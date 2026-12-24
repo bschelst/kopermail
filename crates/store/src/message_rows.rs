@@ -51,8 +51,8 @@ impl Store {
             let mut st = tx.prepare(
                 "INSERT INTO messages (id, folder_id, subject, sender, preview, received, is_read, flagged,
                    has_attachments, from_address, conversation_id, categories, focused, is_draft,
-                   high_importance, mentioned, recipients, invite, size, verb, sender_auth)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
+                   high_importance, mentioned, recipients, invite, size, verb, sender_auth, arrived)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
                  ON CONFLICT(id) DO UPDATE SET folder_id = excluded.folder_id, subject = excluded.subject,
                    sender = excluded.sender, preview = excluded.preview, received = excluded.received,
                    is_read = excluded.is_read, flagged = excluded.flagged,
@@ -67,7 +67,8 @@ impl Store {
                    recipients = excluded.recipients, invite = excluded.invite,
                    size = CASE WHEN excluded.size > 0 THEN excluded.size ELSE messages.size END,
                    verb = excluded.verb,
-                   sender_auth = CASE WHEN excluded.sender_auth > 0 THEN excluded.sender_auth ELSE messages.sender_auth END",
+                   sender_auth = CASE WHEN excluded.sender_auth > 0 THEN excluded.sender_auth ELSE messages.sender_auth END,
+                   arrived = CASE WHEN excluded.arrived > 0 THEN excluded.arrived ELSE messages.arrived END",
             )?;
             for m in messages {
                 st.execute(params![
@@ -91,7 +92,8 @@ impl Store {
                     m.invite,
                     m.size.min(i64::MAX as u64) as i64,
                     m.verb,
-                    m.sender_auth
+                    m.sender_auth,
+                    m.arrived
                 ])?;
             }
         }
