@@ -56,9 +56,11 @@ fn to_remove(
 }
 
 /// No entry of `gone` could be deleted, and this staying file stands for one of them:
-/// in the list it would hide that one, the mail then goes out with a file you do not see
+/// in the list it would hide that one, the mail then goes out with a file you do not see.
+/// Only a copy of a attached mail, the server has that one for sure. A own file stays in
+/// the list, it can be not on the server yet and would be lost
 fn hides_a_copy(uploaded: &[mail::UploadedAttachment], gone: &Local, stays: &Local) -> bool {
-    uploaded.iter().any(|u| stands_for_local(u, gone) && stands_for_local(u, stays))
+    stays.3 && uploaded.iter().any(|u| stands_for_local(u, gone) && stands_for_local(u, stays))
 }
 
 /// How many of `entries` can get a local file each, no file used for two. Counting the
@@ -386,6 +388,9 @@ mod tests {
         ];
         let gone = local("Budget.eml", 400, 1, true);
         assert!(to_remove(&got, &gone, &staying).is_empty());
+        // only the copy leaves the list, of the own ones one is not on the server yet
+        let hides: Vec<bool> = staying.iter().map(|l| hides_a_copy(&got, &gone, l)).collect();
+        assert_eq!(hides, [true, false, false]);
         // three entries: every one has its own file, also when the copy came first
         assert_eq!(ids(to_remove(&got[..3], &gone, &staying)), ["a", "b", "c"]);
     }

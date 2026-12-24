@@ -17,6 +17,10 @@ pub(crate) fn clean_file_name(name: &str) -> String {
     }
 }
 
+/// a local file as it is matched: name, size and content key
+type NameSizeKey = (String, u64, u64);
+type Fits<'a> = &'a dyn Fn(&UploadedAttachment, &NameSizeKey) -> bool;
+
 /// The names of the files that are only on the server draft: no local file or link of
 /// `draft` is behind them. A mail made from the local files alone goes without these.
 /// One local file counts for one entry, the entries on the remove list do not count.
@@ -27,19 +31,22 @@ pub fn only_on_server(draft: &Draft, r: &DraftRef) -> Vec<String> {
     let items = ItemCopies::of(draft);
     let mut left: Vec<&UploadedAttachment> =
         r.uploaded.iter().filter(|u| !r.remove.contains(&u.id)).collect();
-    let mut local: Vec<(String, u64, u64)> = draft
+    let mut local: Vec<NameSizeKey> = draft
         .attachments
         .iter()
         .map(|a| (clean_file_name(&a.name), a.bytes.len() as u64, a.content_key()))
         .collect();
     // the sure pairs first, else a file takes the entry of a other one: by content, then
-    // by name and size, a copy of a attached mail by its name last
-    let sure = |u: &UploadedAttachment, (_, _, key): &(String, u64, u64)| u.hash == Some(*key);
-    let same = |u: &UploadedAttachment, (name, size, key): &(String, u64, u64)| u.stands_for(name, *size, *key, false);
-    let copy = |u: &UploadedAttachment, (name, size, key): &(String, u64, u64)| {
+    // by name and size (own files before copies), a copy of a attached mail by its name last
+    let sure = |u: &UploadedAttachment, (_, _, key): &NameSizeKey| u.hash == Some(*key);
+    let own = |u: &UploadedAttachment, (name, size, key): &NameSizeKey| {
+        !items.has(*key) && u.stands_for(name, *size, *key, false)
+    };
+    let same = |u: &UploadedAttachment, (name, size, key): &NameSizeKey| u.stands_for(name, *size, *key, false);
+    let copy = |u: &UploadedAttachment, (name, size, key): &NameSizeKey| {
         u.stands_for(name, *size, *key, items.has(*key))
     };
-    let rules: [&dyn Fn(&UploadedAttachment, &(String, u64, u64)) -> bool; 3] = [&sure, &same, &copy];
+    let rules: [Fits; 4] = [&sure, &own, &same, &copy];
     for fits in rules {
         local.retain(|l| match left.iter().position(|u| fits(u, l)) {
             Some(i) => {

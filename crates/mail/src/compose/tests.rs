@@ -564,6 +564,13 @@ fn a_file_only_on_the_server_is_known_by_name() {
     let d = Draft { item_copies: vec![copy.content_key()], attachments: vec![copy, own], ..draft() };
     let r = DraftRef { uploaded: vec![sized("a", 200, None), sized("b", 9000, None)], ..DraftRef::default() };
     assert!(only_on_server(&d, &r).is_empty());
+    // also when the own file has the same name and size as the copy
+    let (copy, mut own) = (file("Budget.eml", 200), file("Budget.eml", 200));
+    own.bytes[0] ^= 1;
+    let d = Draft { item_copies: vec![copy.content_key()], attachments: vec![copy, own], ..draft() };
+    let exact = UploadedAttachment { name: "Budget.eml".into(), ..sized("a", 200, None) };
+    let r = DraftRef { uploaded: vec![exact, sized("b", 9000, None)], ..DraftRef::default() };
+    assert!(only_on_server(&d, &r).is_empty());
     // a picture has its own entry, the file with the same name and size is still missed
     let pic = file("Budget", 200);
     let mine = sized("p", 200, Some(pic.content_key()));
