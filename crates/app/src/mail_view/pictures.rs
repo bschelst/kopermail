@@ -62,8 +62,9 @@ pub(crate) async fn page_of(
         let (files, all) = mail::attachments::inline_files_checked(api, &body.id, &list).await;
         whole &= all;
         // a reply on this mail takes them from here, no second slow trip
-        if !list.is_empty() && all {
-            mail::attachments::remember_pictures(&body.id, &list, &files);
+        let owner = store.and_then(|s| s.lock().ok()?.owner());
+        if let (false, true, Some(owner)) = (list.is_empty(), all, owner) {
+            mail::attachments::remember_pictures(&owner, &body.id, &list, &files);
         }
         inline = with_kept(mail::attachments::data_urls(&files), kept);
     } else if has_cid {

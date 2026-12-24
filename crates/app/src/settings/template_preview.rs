@@ -11,6 +11,7 @@ use gpui::{
     Context, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use settings::{Template, TemplateKind};
@@ -240,7 +241,8 @@ impl Shell {
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(head)
             .child(scroll)
-            .child(footer);
+            .child(footer)
+            .focus_trap("tpl-preview-trap", &self.modal.preview);
         Some(
             div()
                 .id("tpl-preview-layer")

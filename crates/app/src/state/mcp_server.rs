@@ -10,8 +10,8 @@ use super::*;
 /// out of memory (only the last few mails, gone with a lock or a account removed).
 /// The server checks the folder is allowed before it asks
 fn mcp_pictures() -> mcp::PictureSource {
-    std::sync::Arc::new(|id: &str| {
-        let (list, pics) = mail::attachments::recall_pictures(id)?;
+    std::sync::Arc::new(|owner: Option<&str>, id: &str| {
+        let (list, pics) = mail::attachments::recall_pictures(owner?, id)?;
         let bare = |c: &str| c.trim().trim_start_matches('<').trim_end_matches('>').to_owned();
         Some(
             pics.into_iter()

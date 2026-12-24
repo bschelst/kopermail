@@ -278,6 +278,12 @@ impl Store {
         Ok((Self::init(conn, Some(reader))?, replaced_plain))
     }
 
+    /// Whose cache this is: its file, every account has an own one. A mail id is only
+    /// unique in there, two pop accounts both have a mail 1. None for one in memory.
+    pub fn owner(&self) -> Option<String> {
+        self.conn.path().filter(|p| !p.is_empty()).map(str::to_owned)
+    }
+
     pub fn open_in_memory() -> Result<Self> {
         Self::init(Connection::open_in_memory()?, None)
     }

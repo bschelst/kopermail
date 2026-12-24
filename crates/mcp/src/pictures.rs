@@ -21,7 +21,7 @@ pub struct MemPicture {
 }
 
 /// The pictures in memory of one mail id, None when the app has none for it.
-pub type PictureSource = Arc<dyn Fn(&str) -> Option<Vec<MemPicture>> + Send + Sync>;
+pub type PictureSource = Arc<dyn Fn(Option<&str>, &str) -> Option<Vec<MemPicture>> + Send + Sync>;
 
 fn bare(cid: &str) -> &str {
     cid.trim().trim_start_matches('<').trim_end_matches('>')
@@ -73,8 +73,8 @@ fn cid_of(r: &Row) -> Option<String> {
 }
 
 /// The pictures of the mail in memory, as listed.
-fn mem_list(mem: Option<&PictureSource>, message_id: &str) -> Option<Vec<PictureOut>> {
-    let pics = mem?(message_id)?;
+fn mem_list(store: &Store, mem: Option<&PictureSource>, message_id: &str) -> Option<Vec<PictureOut>> {
+    let pics = mem?(store.owner().as_deref(), message_id)?;
     Some(
         pics.iter()
             .filter(|p| !bare(&p.content_id).is_empty())
@@ -97,7 +97,7 @@ pub(crate) fn list(
     mem: Option<&PictureSource>,
 ) -> Result<Option<Vec<PictureOut>>, store::StoreError> {
     let Some(rows) = rows(store, message_id)? else {
-        return Ok(mem_list(mem, message_id));
+        return Ok(mem_list(store, mem, message_id));
     };
     let mut out = Vec::new();
     for r in &rows {
@@ -173,7 +173,7 @@ pub(crate) fn get(
     }
     let want = bare(content_id);
     let found = mem
-        .and_then(|m| m(message_id))
+        .and_then(|m| m(store.owner().as_deref(), message_id))
         .and_then(|pics| pics.into_iter().find(|p| bare(&p.content_id) == want));
     Ok(match found {
         Some(p) => checked(&p.bytes),
@@ -241,7 +241,7 @@ mod tests {
     }
 
     fn memory() -> PictureSource {
-        Arc::new(|id: &str| {
+        Arc::new(|_, id: &str| {
             (id == "open").then(|| {
                 vec![
                     MemPicture { content_id: "<sig@x>".into(), name: "sig.png".into(), content_type: "image/png".into(), bytes: PNG.to_vec() },
@@ -265,7 +265,7 @@ mod tests {
         assert!(list(&s, "closed", Some(&mem)).unwrap().is_none());
         // the kept list wins over memory
         let kept = store_with_pictures();
-        let mem_m1: PictureSource = Arc::new(|_| Some(Vec::new()));
+        let mem_m1: PictureSource = Arc::new(|_, _| Some(Vec::new()));
         assert_eq!(list(&kept, "m1", Some(&mem_m1)).unwrap().unwrap().len(), 3);
     }
 }
