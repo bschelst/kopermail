@@ -159,6 +159,14 @@ impl Shell {
         self.endpoints.clear();
     }
 
+    /// The minimized browser window looked like something that was forgotten.
+    pub(crate) fn tell_window_stays(&mut self, id: &str) {
+        self.notice = Some(format!(
+            "{}: leave the minimized browser window open, it keeps you signed in",
+            self.account_name(id)
+        ));
+    }
+
     pub(crate) fn on_session_event_pub(&mut self, ev: SessionEvent, cx: &mut Context<Self>) {
         self.on_session_event(ev, cx);
     }
@@ -213,6 +221,7 @@ impl Shell {
                     self.endpoints.insert(ep);
                 }
             }
+            SessionEvent::WindowStays => self.tell_window_stays(&self.active_id.clone()),
         }
     }
 }

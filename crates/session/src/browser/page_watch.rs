@@ -146,6 +146,10 @@ pub(super) async fn watch_page(
                 tracing::info!("the sign-in window stays for this session, minimized");
                 minimize(page).await;
                 to_minimize = false;
+                // a user that wants the window always knows it already
+                if !page.own_window {
+                    let _ = events.send(SessionEvent::WindowStays);
+                }
             }
             continue;
         }

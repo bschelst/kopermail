@@ -143,6 +143,8 @@ impl Browser {
 pub enum SessionEvent {
     State(SessionState),
     Endpoint(ObservedEndpoint),
+    /// the sign-in window stays open, minimized: hidden the sign-in did not hold
+    WindowStays,
 }
 
 const COMMAND_QUEUE: usize = 32;
@@ -465,6 +467,43 @@ const MAX_RESTARTS: u32 = 3;
 /// a hidden restart that needs a sign-in again this soon after one means the cookies
 /// did not stay (no "stay signed in"): then the window stays, minimized
 const RESIGN_WINDOW: Duration = Duration::from_secs(180);
+/// how long the browser may take to quit by itself before it is killed
+const QUIT_WAIT: Duration = Duration::from_secs(8);
+/// same, right after a sign-in: its cookies are maybe not on the disk yet, a kill loses
+/// them. A slow windows pc needs more than the 8 s
+const QUIT_WAIT_SIGNED_IN: Duration = Duration::from_secs(20);
+/// the app itself stops, it can not wait that long
+const QUIT_WAIT_STOP: Duration = Duration::from_secs(3);
+/// a browser that hangs gives no answer, then it goes on without
+const QUIT_ANSWER: Duration = Duration::from_secs(5);
+/// same for keeping the sign-in, that are two calls
+const KEEP_ANSWER: Duration = Duration::from_secs(10);
+
+/// Keep the sign-in and ask the browser to quit. It may hang, so both have a limit.
+/// False when it says no: the WebView of a android gateway stays with its app, waiting
+/// for the end of it is of no use.
+async fn ask_to_quit(cdp: &Cdp, session: &str) -> bool {
+    if tokio::time::timeout(KEEP_ANSWER, keep_msal_cache_key(cdp, session))
+        .await
+        .is_err()
+    {
+        tracing::warn!("outlook cache key not kept: the browser gives no answer");
+    }
+    if let Err(e) = cdp
+        .call_with_timeout("Browser.close", json!({}), None, QUIT_ANSWER)
+        .await
+    {
+        // normal when it is gone already, or quits before the answer
+        tracing::debug!("browser did not answer the quit: {e:#}");
+        return !refused(&e);
+    }
+    true
+}
+
+/// The browser gave a answer, but an error.
+fn refused(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.to_string().starts_with("devtools: "))
+}
 
 async fn run_inner(
     cfg: &SessionConfig,
@@ -552,7 +591,12 @@ async fn run_inner(
             &page,
         )
         .await;
-        match outcome? {
+        let outcome = outcome?;
+        let quit_wait = match outcome {
+            Watch::SignedIn => QUIT_WAIT_SIGNED_IN,
+            _ => QUIT_WAIT,
+        };
+        match outcome {
             Watch::NeedsWindow => {
                 // the user closed the window before, no new one pops up by itself
                 if window_closed {
@@ -579,10 +623,9 @@ async fn run_inner(
             }
             Watch::Closed => {
                 pump.abort();
-                keep_msal_cache_key(&cdp, &session).await;
-                let _ = cdp.call("Browser.close", json!({}), None).await;
+                ask_to_quit(&cdp, &session).await;
                 // let it quit by itself, a kill leaves a crashed profile behind
-                launched.wait_exit(Duration::from_secs(3)).await;
+                launched.wait_exit(QUIT_WAIT_STOP).await;
                 return Ok(());
             }
             Watch::Died => {
@@ -619,11 +662,13 @@ async fn run_inner(
             tracing::info!("keeping the sign-in window, it is minimized after the sign-in");
         }
         pump.abort();
-        keep_msal_cache_key(&cdp, &session).await;
-        let _ = cdp.call("Browser.close", json!({}), None).await;
+        let quit_wait = if ask_to_quit(&cdp, &session).await { quit_wait } else { Duration::ZERO };
         // wait till it is really gone: a new one on the same profile while the old one
         // still runs hands over to it and quits, that looked like a closed window
-        let killed = launched.wait_exit(Duration::from_secs(8)).await;
+        let killed = launched.wait_exit(quit_wait).await;
+        if killed {
+            tracing::info!("browser did not quit in {} s, killed", quit_wait.as_secs());
+        }
         // a killed edge leaves its helpers on the profile for a while, the next start
         // (the sign-in window) then went away twice before one held. Only after a kill:
         // a browser that quit by itself is gone, and the tui may use the same profile
