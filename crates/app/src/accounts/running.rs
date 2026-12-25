@@ -156,8 +156,8 @@ impl Shell {
         let Some(i) = self.others.iter().position(|o| o.id == id) else {
             return;
         };
-        if matches!(ev, SessionEvent::WindowStays) {
-            self.tell_window_stays(id);
+        if let SessionEvent::WindowStays { minimized } = ev {
+            self.tell_window_stays(id, minimized);
             return;
         }
         if let SessionEvent::State(s) = ev {
