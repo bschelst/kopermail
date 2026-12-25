@@ -56,6 +56,7 @@ impl Shell {
     pub(super) fn status_bar(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let (label, color) = match &self.session {
             _ if self.demo => ("Demo mode, made-up data".to_string(), p.muted),
+            SessionState::Idle if self.no_account() => ("No account yet".to_string(), p.muted),
             SessionState::Idle => (
                 "Not signed in, showing the local cache".to_string(),
                 p.muted,
@@ -205,7 +206,9 @@ impl Shell {
         }
         // no button on the empty first account: there is nothing to sign in to, the
         // welcome popup asks wich account to add
-        if !self.demo && !self.hidden_account(&self.active_id) {
+        // after a first sign-in that failed or was closed there is something to try again
+        let retry = !self.removing_first && matches!(self.session, SessionState::Failed(_));
+        if !self.demo && (retry || !self.hidden_account(&self.active_id)) {
             // an imap or pop account connects to its server, it has no sign-in page
             let offline = if self.kind_of(&self.active_id).is_mail_server() {
                 "Connect"

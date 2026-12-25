@@ -125,7 +125,7 @@ impl Render for FallbackPromptRenderer {
                     .justify_around()
                     .text_sm()
                     .mb_2()
-                    .child(div().child(detail))
+                    .child(div().w_full().min_w_0().text_center().child(detail))
             }))
             .children(self.actions.iter().enumerate().map(|(ix, action)| {
                 div()

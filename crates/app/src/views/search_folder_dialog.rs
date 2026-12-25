@@ -201,6 +201,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.needs_account("New search folder", cx) {
+            return;
+        }
         let kind = SearchKind::Unread;
         self.search_folders.dialog = Some(NewSearchFolder {
             kind,

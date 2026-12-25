@@ -26,6 +26,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.needs_account("New folder", cx) {
+            return;
+        }
         // the box for a new folder stands under its parent, so that one must be open
         if let FolderEditTarget::New { parent: Some(id) } = &target
             && !self.settings.mail.open_folders.contains(id)

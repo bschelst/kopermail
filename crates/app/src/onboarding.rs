@@ -12,7 +12,9 @@ use gpui::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex};
+use outlook_core::SessionState;
 
 use crate::state::Shell;
 use crate::theme::Palette;
@@ -61,31 +63,40 @@ impl Choice {
 }
 
 impl Shell {
-    /// The first account was never used: no browser profile and no address saved.
+    /// The first account was never used: no address saved, no folders and no session that
+    /// is busy. The browser profile says nothing, a sign-in that failed leaves one too.
     pub(crate) fn primary_unused(&self) -> bool {
         let never = || {
-            !self.primary_profile().exists()
-                && self
-                    .settings
-                    .general
-                    .account
-                    .as_deref()
-                    .is_none_or(str::is_empty)
+            let address = self.settings.general.account.as_deref();
+            address.is_none_or(str::is_empty) && !self.primary_in_use()
         };
         !self.demo && (self.removing_first || never())
     }
 
-    /// The browser profile of the first account. paths.profile is the one of the open
-    /// account, with an other one open it pointed at that profile and the first
-    /// account was seen as used (or unused) by mistake.
-    fn primary_profile(&self) -> &std::path::Path {
+    /// The first account has folders, or a session that signs in or runs. On a gateway its
+    /// address is only known after the sign-in, till then the session tells it.
+    fn primary_in_use(&self) -> bool {
+        let busy = |session: &SessionState, handle: bool| {
+            handle && !matches!(session, SessionState::Failed(_))
+        };
         if self.active_id == crate::accounts::PRIMARY {
-            return &self.paths.profile;
+            return !self.folders.is_empty() || busy(&self.session, self.handle.is_some());
         }
         self.others
             .iter()
             .find(|o| o.id == crate::accounts::PRIMARY)
-            .map_or(self.paths.profile.as_path(), |o| o.profile.as_path())
+            .is_some_and(|o| !o.folders.is_empty() || busy(&o.session, o.handle.is_some()))
+    }
+
+    /// `what` needs an account and there is none: says so and asks for one.
+    pub(crate) fn needs_account(&mut self, what: &str, cx: &mut Context<Self>) -> bool {
+        if !self.no_account() {
+            return false;
+        }
+        self.notice = Some(format!("{what}: add an account first"));
+        self.onboarding = true;
+        cx.notify();
+        true
     }
 
     /// An unused first account stays out of the lists once another account is there,
@@ -183,6 +194,7 @@ impl Shell {
                 list.child(choice_row(*c, p, cx))
             });
         let footer = h_flex()
+            .flex_none()
             .px_10()
             .py_3()
             .justify_end()
@@ -202,6 +214,7 @@ impl Shell {
         let card = v_flex()
             .id("onboard-card")
             .w(crate::theme::spx(CARD_W))
+            .max_h_full()
             .overflow_hidden()
             .bg(p.surface)
             .border_1()
@@ -209,16 +222,33 @@ impl Shell {
             .rounded_lg()
             .shadow_xl()
             .on_click(|_, _, cx| cx.stop_propagation())
-            .child(head)
-            .child(choices)
-            .child(div().px_10().child(self.new_account_ahead_row(p, cx)))
-            .child(div().px_10().pt_3().pb_6().child(self.new_account_gateway_row(p, cx)))
+            // in a small window this part scrolls, Later stays on screen
+            .child(
+                v_flex()
+                    .relative()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("onboard-body")
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.modal.welcome_scroll)
+                            .child(head)
+                            .child(choices)
+                            .child(div().px_10().child(self.new_account_ahead_row(p, cx)))
+                            .child(
+                                div().px_10().pt_3().pb_6().child(self.new_account_gateway_row(p, cx)),
+                            ),
+                    )
+                    .vertical_scrollbar(&self.modal.welcome_scroll),
+            )
             .child(footer);
         // no close on a click next to it: the first start needs a real answer or Later
         let layer = div()
             .id("onboard-layer")
             .absolute()
             .inset_0()
+            .py_4()
             .bg(gpui::hsla(0., 0., 0., 0.45))
             .flex()
             .items_center()

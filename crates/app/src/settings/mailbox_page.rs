@@ -115,6 +115,11 @@ impl Shell {
     }
 
     pub(super) fn page_mailbox_storage(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        if self.no_account() {
+            return v_flex()
+                .child(ui::heading("Mailbox on the server", p))
+                .child(div().pt_4().text_sm().text_color(p.muted).child("No account yet. Add one in Settings > Accounts."));
+        }
         let account = self.storage_account();
         let refresh = Button::new("mailbox-storage-refresh")
             .label("Refresh")

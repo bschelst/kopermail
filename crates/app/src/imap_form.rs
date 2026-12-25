@@ -582,7 +582,7 @@ impl Shell {
             .rounded_md()
             .text_sm();
         if !self.google_ready() {
-            return Some(box_.child(div().text_color(p.muted).child(
+            return Some(box_.child(div().flex_1().min_w_0().text_color(p.muted).child(
                 "Sign in with Google needs your own Google client id (Settings > Accounts > \
                  Google sign-in). Without it Gmail works with an app password below.",
             )));

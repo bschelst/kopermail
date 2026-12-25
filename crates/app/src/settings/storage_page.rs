@@ -5,6 +5,7 @@
 //! The Storage group of the settings: Disk usage, Kept offline and Clean up, each page
 //! in small blocks with a title and one line that says what the block is for.
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{Context, Div, FontWeight, ParentElement, SharedString, Styled, div, px, relative};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
@@ -221,17 +222,19 @@ impl Shell {
             .flex()
             .flex_col()
             .child(ui::heading("Disk usage", p))
-            .child(block(
-                "Per account",
-                "What each account keeps on this computer, the biggest first.",
-                p,
-            ).pt_2())
-            .child(self.account_sizes_list(p, cx))
-            .child(block(
-                "Cache of this account",
-                "The local mail cache of the open account and where it is.",
-                p,
-            ))
+            .when(!self.no_account(), |d| {
+                d.child(block(
+                    "Per account",
+                    "What each account keeps on this computer, the biggest first.",
+                    p,
+                ).pt_2())
+                .child(self.account_sizes_list(p, cx))
+            })
+            .child(if self.no_account() {
+                block("Mail cache", "Where the mail of your accounts is kept. Empty, there is no account yet.", p)
+            } else {
+                block("Cache of this account", "The local mail cache of the open account and where it is.", p)
+            })
             .child(ui::row("Mail cache", None, protection, p))
             .child(ui::row(
                 "In use",

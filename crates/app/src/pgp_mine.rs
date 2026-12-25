@@ -264,6 +264,9 @@ impl Shell {
             .flex_col()
             .gap_2()
             .children(self.account_menu("pgp-account", &ids, &id, pick, p, cx).map(|b| div().flex().child(b)));
+        if self.no_account() {
+            return out.child(crate::ui::caption("Add an account first, a key belongs to an account.", p));
+        }
         let own = self.settings.pgp.key_of(&id).map(str::to_owned);
         let via_owner = self
             .pgp_key_account(&id)

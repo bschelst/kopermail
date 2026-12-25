@@ -54,7 +54,11 @@ impl Shell {
         let Some(handle) = handle else {
             // these calls are not queued (only mail changes go trough pending.rs), so
             // nothing of this reaches the server later
-            self.notice = Some(format!("{what} is not done on the server, sign in first"));
+            self.notice = Some(if self.no_account() {
+                format!("{what}: add an account first")
+            } else {
+                format!("{what} is not done on the server, sign in first")
+            });
             cx.notify();
             return;
         };

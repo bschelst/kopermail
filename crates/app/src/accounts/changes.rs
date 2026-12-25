@@ -376,7 +376,10 @@ impl Shell {
     /// must be stopped before. The browser needs a moment to let go of its files, so this
     /// runs beside the window and the account can not start till it is done.
     pub(crate) fn forget_sign_in(&mut self, id: &str, profile: PathBuf, cx: &mut Context<Self>) {
-        self.signing_out.insert(id.to_owned());
+        // a second Sign out while the first one runs: that one does it
+        if !self.signing_out.insert(id.to_owned()) {
+            return;
+        }
         self.notice = Some("Signing out...".into());
         let job = self.rt.spawn(async move { session::remove_profile(&profile).await });
         let id = id.to_owned();

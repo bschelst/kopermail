@@ -201,6 +201,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.settings.dav.is_empty() && self.needs_account("New event", cx) {
+            return;
+        }
         let r = &self.settings.regional;
         let (fmt, style) = (r.time_format, r.date_style);
         let first = match r.week_start {

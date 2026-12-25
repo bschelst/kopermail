@@ -91,6 +91,34 @@ impl Shell {
         self.open_compose_full(kind, None, Some(html), None, cx);
     }
 
+    /// The address of an account and its other From addresses.
+    pub(super) fn from_choices(&self, from: &str) -> (String, Vec<String>) {
+        let me = if from == self.active_id {
+            // the main account also before its session is there (offline, demo)
+            let saved = (from == crate::accounts::PRIMARY)
+                .then(|| self.settings.general.account.clone())
+                .flatten();
+            self.account
+                .as_ref()
+                .map(|(_, a)| a.clone())
+                .or(saved)
+                .unwrap_or_default()
+        } else {
+            self.others
+                .iter()
+                .find(|o| o.id == from)
+                .map(|o| o.address.clone())
+                .unwrap_or_default()
+        };
+        // only over smtp (imap, pop3, Gmail): outlook sends from the mailbox itself
+        let senders = if self.is_local_account(from) {
+            self.settings.mail.send_from.get(from).cloned().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        (me, senders)
+    }
+
     fn open_compose_full(
         &mut self,
         kind: ComposeKind,
@@ -176,23 +204,7 @@ impl Shell {
             .default_signature(&from, reply)
             .map(|s| s.text.clone());
         let editing = prefill.as_ref().is_some_and(|(_, r)| r.is_some());
-        let me = if from == self.active_id {
-            // the main account also before its session is there (offline, demo)
-            let saved = (from == crate::accounts::PRIMARY)
-                .then(|| self.settings.general.account.clone())
-                .flatten();
-            self.account
-                .as_ref()
-                .map(|(_, a)| a.clone())
-                .or(saved)
-                .unwrap_or_default()
-        } else {
-            self.others
-                .iter()
-                .find(|o| o.id == from)
-                .map(|o| o.address.clone())
-                .unwrap_or_default()
-        };
+        let (me, senders) = self.from_choices(&from);
         let original = original.map(|m| (m, quoted_body));
         // the default template of the account, not for a draft or a text that came along
         let template = if prefill.is_none() && intro.is_none() {
@@ -243,16 +255,7 @@ impl Shell {
             demo: self.demo,
             shell: cx.entity().downgrade(),
             me,
-            // only over smtp (imap, pop3, Gmail): outlook sends from the mailbox itself
-            senders: if self.is_local_account(&from) {
-                mail_settings
-                    .send_from
-                    .get(&from)
-                    .cloned()
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            },
+            senders,
             auto_copies: if auto {
                 auto_copies::copies_for(&mail_settings.auto_copies, &from)
             } else {

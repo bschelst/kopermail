@@ -107,6 +107,11 @@ impl Shell {
             self.cal.error = None;
             return;
         }
+        // not marked as loaded: after the first sign-in it loads for real
+        if self.no_account() && self.settings.dav.is_empty() {
+            self.cal.error = Some("No account yet. Add one in Settings > Accounts to see your calendar".into());
+            return;
+        }
         // an imap or pop account: no calendar of its own, only caldav and the other
         // accounts. Without those it says where a calendar comes from
         let mail_server = self.kind_of(&self.active_id).is_mail_server();

@@ -555,7 +555,7 @@ impl Shell {
                         p,
                     )),
             );
-        } else if can_load_more && !busy {
+        } else if can_load_more && !busy && !self.no_account() {
             let days = self
                 .selected_folder
                 .as_deref()

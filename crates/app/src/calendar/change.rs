@@ -89,6 +89,9 @@ impl Shell {
     /// Switch one calendar on or off in "My calendars".
     /// A new calendar of your own: its name, then made on the server.
     pub fn ask_new_calendar(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        if self.needs_account("New calendar", cx) {
+            return;
+        }
         self.ask_text(
             "New calendar",
             "It shows under My calendars, also in Outlook on the web.",
@@ -170,6 +173,7 @@ impl Shell {
     pub(crate) fn no_event_session(&mut self, calendar_id: &str, what: &str) {
         self.notice = Some(match foreign_account(calendar_id) {
             Some(acct) => format!("Sign in to {} first", self.account_name(acct)),
+            None if self.no_account() => format!("{what}: add an account first"),
             None => format!("{what}: not sent to the server, sign in first"),
         });
     }

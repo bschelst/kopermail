@@ -129,13 +129,12 @@ impl Shell {
             .iter()
             .find(|a| a.id == id)
             .map(|a| {
-                if a.address.is_empty() {
-                    a.name.clone()
-                } else {
-                    a.address.clone()
-                }
+                // both come with the first sign-in, before it the id was shown
+                [&a.address, &a.name]
+                    .into_iter()
+                    .find(|s| !s.is_empty())
+                    .map_or_else(|| "New account".to_owned(), Clone::clone)
             })
-            .filter(|s| !s.is_empty())
             .or_else(|| self.primary_fallback(id))
             .unwrap_or_else(|| id.to_owned())
     }

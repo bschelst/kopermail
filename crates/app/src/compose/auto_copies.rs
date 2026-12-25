@@ -47,6 +47,11 @@ pub(super) fn add_copies(r: &mut Recipients, cc: &[String], bcc: &[String]) -> V
     put
 }
 
+/// This address was put in as a automatic copy, not by the user.
+pub(super) fn is_auto(address: &str, auto: &[String]) -> bool {
+    auto.contains(&key_of(address))
+}
+
 /// The reply people came in after the copies: a copy that is now also in To (or in Cc
 /// for a Bcc one) goes out of its own line, the person gets the mail one time.
 pub(super) fn drop_doubles(r: &mut Recipients, auto: &[String]) {
@@ -68,6 +73,14 @@ mod tests {
 
     fn s(l: &[&str]) -> Vec<String> {
         l.iter().map(|x| (*x).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_typed_copy_is_not_automatic() {
+        let mut r = Recipients::default();
+        let auto = add_copies(&mut r, &s(&["Team <team@example.com>"]), &[]);
+        assert!(is_auto("team@example.com", &auto));
+        assert!(!is_auto("list@example.com", &auto));
     }
 
     #[test]
