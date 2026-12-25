@@ -19,11 +19,13 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 /// a screenshot of a long mail is the biggest message, far below this
 const MAX_PIPE_MESSAGE: usize = 96 * 1024 * 1024;
 
-/// One message from the browser to its waiting call or the event channel. False when
-/// nobody listens to events anymore.
-fn dispatch(text: &str, waiting: &Pending, ev_tx: &mpsc::UnboundedSender<CdpEvent>) -> bool {
+/// One message from the browser to its waiting call or the event channel. Nobody listens
+/// to events anymore: they are dropped, but the answers still have to come. The reader
+/// stopped there before, so the "keep the sign-in" and "quit" after it never reached the
+/// browser: it was killed, and a sign-in of some seconds old was gone with it.
+fn dispatch(text: &str, waiting: &Pending, ev_tx: &mpsc::UnboundedSender<CdpEvent>) {
     let Ok(value) = serde_json::from_str::<Value>(text) else {
-        return true;
+        return;
     };
     match classify(value) {
         Incoming::Response(id, result) => {
@@ -34,10 +36,11 @@ fn dispatch(text: &str, waiting: &Pending, ev_tx: &mpsc::UnboundedSender<CdpEven
             if let Some(tx) = tx {
                 let _ = tx.send(result);
             }
-            true
         }
-        Incoming::Event(ev) => ev_tx.send(ev).is_ok(),
-        Incoming::Other => true,
+        Incoming::Event(ev) => {
+            let _ = ev_tx.send(ev);
+        }
+        Incoming::Other => {}
     }
 }
 
@@ -107,9 +110,7 @@ impl Cdp {
                 let Ok(text) = std::str::from_utf8(&buf) else {
                     continue;
                 };
-                if !dispatch(text, &waiting, &ev_tx) {
-                    break;
-                }
+                dispatch(text, &waiting, &ev_tx);
             }
             gone.store(true, Ordering::SeqCst);
             waiting.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -186,9 +187,7 @@ impl Cdp {
                 let Ok(text) = std::str::from_utf8(&buf) else {
                     continue;
                 };
-                if !dispatch(text, &waiting, &ev_tx) {
-                    break;
-                }
+                dispatch(text, &waiting, &ev_tx);
             }
             gone.store(true, Ordering::SeqCst);
             waiting.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -379,5 +378,43 @@ mod tests {
             .unwrap_err();
         assert!(format!("{err:#}").contains("connection closed"), "{err:#}");
         assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    /// The app stops its event pump before it asks the browser to quit. The page still
+    /// loads then, so events keep coming.
+    #[tokio::test]
+    async fn calls_still_work_when_nobody_listens_to_events() {
+        use std::io::Write as _;
+        let (from_browser, mut browser) = std::io::pipe().unwrap();
+        let (cdp, events) = Cdp::over_pipe(from_browser, std::io::sink());
+        drop(events);
+        let event = b"{\"method\":\"Network.requestWillBeSent\",\"params\":{}}\0";
+        browser.write_all(event).unwrap();
+        // the reader gets its moment for the event
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!cdp.is_closed());
+        let answer = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            browser.write_all(b"{\"id\":1,\"result\":{}}\0").unwrap();
+        };
+        let (closed, ()) = tokio::join!(cdp.call("Browser.close", json!({}), None), answer);
+        closed.unwrap();
+    }
+
+    #[tokio::test]
+    async fn calls_over_a_gateway_work_too_when_nobody_listens() {
+        use tokio::io::AsyncWriteExt as _;
+        let (ours, mut gateway) = tokio::io::duplex(4096);
+        let (cdp, events, _tasks) = Cdp::over_stream(ours);
+        drop(events);
+        gateway.write_all(b"{\"method\":\"Page.loadEventFired\"}\0").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!cdp.is_closed());
+        let answer = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            gateway.write_all(b"{\"id\":1,\"result\":{}}\0").await.unwrap();
+        };
+        let (closed, ()) = tokio::join!(cdp.call("Browser.close", json!({}), None), answer);
+        closed.unwrap();
     }
 }

@@ -152,6 +152,57 @@ async fn app_window_attaches_and_loads() {
     assert!(state.starts_with("complete https://login."), "{state}");
 }
 
+#[test]
+fn a_browser_that_says_no_is_not_waited_for() {
+    assert!(refused(&anyhow!("devtools: 'Browser.close' wasn't found").context("Browser.close failed")));
+    assert!(!refused(&anyhow!("Browser.close timed out")));
+    assert!(!refused(&anyhow!("browser connection closed during Browser.close")));
+}
+
+/// By hand only: a cookie of just now is still there after the browser quit and started
+/// again, also with a page that stays busy and nobody that listens to its events. No
+/// network, own scratch profile in KOPERMAIL_CHECK_PROFILE.
+#[tokio::test]
+#[ignore = "starts the real browser"]
+async fn a_fresh_cookie_survives_the_restart() {
+    let profile = std::env::var("KOPERMAIL_CHECK_PROFILE").expect("set KOPERMAIL_CHECK_PROFILE to a scratch folder");
+    let profile = std::path::Path::new(&profile);
+    let exe = find_browser(None).expect("no browser found");
+    let mut launched = launch(&exe, profile, true, "about:blank").await.unwrap();
+    let (cdp, events) = launched.connect().unwrap();
+    let (session, _) = attach_page(&cdp).await.unwrap();
+    // new requests all the time, like outlook that still loads
+    let busy = "setInterval(() => fetch('data:text/plain,x').catch(() => {}), 5)";
+    cdp.call("Runtime.evaluate", json!({ "expression": busy }), Some(&session))
+        .await
+        .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    // other each run, a old one in the profile does not count
+    let value = now.as_nanos().to_string();
+    let expires = now.as_secs() + 86_400;
+    let cookie = json!({ "name": "fresh", "value": value, "url": "https://example.com/", "expires": expires });
+    cdp.call("Storage.setCookies", json!({ "cookies": [cookie] }), None)
+        .await
+        .unwrap();
+    drop(events);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    ask_to_quit(&cdp, &session).await;
+    let asked = Instant::now();
+    assert!(!launched.wait_exit(QUIT_WAIT_SIGNED_IN).await, "the browser had to be killed");
+    println!("quit after {} ms", asked.elapsed().as_millis());
+
+    let mut launched = launch(&exe, profile, true, "about:blank").await.unwrap();
+    let (cdp, _events) = launched.connect().unwrap();
+    attach_page(&cdp).await.unwrap();
+    let cookies = cdp.call("Storage.getCookies", json!({}), None).await.unwrap();
+    let _ = cdp.call("Browser.close", json!({}), None).await;
+    launched.wait_exit(QUIT_WAIT).await;
+    let all = cookies["cookies"].as_array().unwrap();
+    assert!(all.iter().any(|c| c["name"] == "fresh" && c["value"] == value.as_str()), "the cookie is gone");
+}
+
 /// Answers every request, but the ones with `held` in the path stay open.
 async fn serve(mut rx: CommandReceiver, held: &'static str) {
     let mut open = Vec::new();

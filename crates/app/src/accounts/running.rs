@@ -156,6 +156,10 @@ impl Shell {
         let Some(i) = self.others.iter().position(|o| o.id == id) else {
             return;
         };
+        if matches!(ev, SessionEvent::WindowStays) {
+            self.tell_window_stays(id);
+            return;
+        }
         if let SessionEvent::State(s) = ev {
             let ready = matches!(s, SessionState::Ready { .. });
             self.others[i].session = s;

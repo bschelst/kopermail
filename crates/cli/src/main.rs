@@ -148,6 +148,7 @@ async fn probe(store: Option<Arc<Mutex<Store>>>) -> Result<()> {
                         sync_task = Some(tokio::spawn(sync_with_retry(handle.clone(), store)));
                     }
                 }
+                Some(SessionEvent::WindowStays) => eprintln!("-- the sign-in window stays open, minimized"),
                 None => break,
             },
         }
