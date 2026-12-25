@@ -31,7 +31,7 @@ pub(crate) const SHOW_FOR: std::time::Duration = std::time::Duration::from_secs(
 pub(crate) struct Line {
     /// unix seconds
     at: i64,
-    /// the account that was open when it came
+    /// the account it is about, for a notice the one that was open when it came
     account: String,
     text: String,
     problem: bool,
@@ -58,6 +58,8 @@ pub(crate) struct StatusLog {
     /// while and not in an other module
     shown_at: Option<std::time::Instant>,
     shown_view: Option<View>,
+    /// `say` was used since the last frame, the bar shows its line (again)
+    said: bool,
     /// the list of the accounts, see status_accounts.rs
     pub(crate) accounts_open: bool,
 }
@@ -67,6 +69,17 @@ impl StatusLog {
     /// plain notice, the list shows this under it. Call it before setting the notice.
     pub(crate) fn detail(&mut self, detail: impl Into<String>) {
         self.detail_next = Some(detail.into());
+    }
+
+    /// A line about one account, also when that is not the open one. The same text again
+    /// comes back in the bar, a notice does not do that.
+    pub(crate) fn say(&mut self, account: String, text: String) {
+        tracing::debug!("shown to the user: {text}");
+        self.push(account, text.clone(), false, None);
+        if let Some(l) = self.lines.back_mut().filter(|l| l.text == text) {
+            l.at = chrono::Utc::now().timestamp();
+        }
+        self.said = true;
     }
 
     fn push(&mut self, account: String, text: String, problem: bool, detail: Option<String>) {
@@ -182,7 +195,8 @@ impl Shell {
             }
             log.last_session = session_error;
         }
-        let fresh = log.lines.back().map(|l| (l.at, l.text.clone())) != before;
+        let said = std::mem::take(&mut log.said);
+        let fresh = said || log.lines.back().map(|l| (l.at, l.text.clone())) != before;
         if fresh {
             log.shown_at = Some(std::time::Instant::now());
             log.shown_view = Some(view);
@@ -431,6 +445,20 @@ mod tests {
             sync_line(&SyncStatus::Failed("x".into())).map(|s| s.1),
             Some(true)
         );
+    }
+
+    #[test]
+    fn a_line_about_one_account_comes_back_with_the_same_text() {
+        let mut log = StatusLog::default();
+        log.say("B".into(), "leave it open".into());
+        assert!(std::mem::take(&mut log.said));
+        assert_eq!(log.lines.back().map(|l| l.account.as_str()), Some("B"));
+        // some hours later the same again
+        log.lines.back_mut().unwrap().at = 0;
+        log.say("B".into(), "leave it open".into());
+        assert!(log.said, "the bar shows it again");
+        assert_eq!(log.lines.len(), 1);
+        assert!(log.lines.back().unwrap().at > 0, "with the time of now");
     }
 
     #[test]

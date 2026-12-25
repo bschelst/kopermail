@@ -6,6 +6,12 @@
 
 use super::*;
 
+/// What the bar says about the sign-in window that stays open.
+fn window_stays_text(name: &str, minimized: bool) -> String {
+    let which = if minimized { "minimized browser window" } else { "browser window of the sign-in" };
+    format!("{name}: leave the {which} open, it keeps you signed in")
+}
+
 impl Shell {
     pub fn start_session(&mut self, cx: &mut Context<Self>) {
         self.start_session_with(false, cx);
@@ -159,12 +165,11 @@ impl Shell {
         self.endpoints.clear();
     }
 
-    /// The minimized browser window looked like something that was forgotten.
-    pub(crate) fn tell_window_stays(&mut self, id: &str) {
-        self.notice = Some(format!(
-            "{}: leave the minimized browser window open, it keeps you signed in",
-            self.account_name(id)
-        ));
+    /// The browser window that stays looked like something that was forgotten.
+    pub(crate) fn tell_window_stays(&mut self, id: &str, minimized: bool) {
+        let name = self.account_name(id);
+        let text = window_stays_text(&name, minimized);
+        self.status_log.say(name, text);
     }
 
     pub(crate) fn on_session_event_pub(&mut self, ev: SessionEvent, cx: &mut Context<Self>) {
@@ -221,7 +226,21 @@ impl Shell {
                     self.endpoints.insert(ep);
                 }
             }
-            SessionEvent::WindowStays => self.tell_window_stays(&self.active_id.clone()),
+            SessionEvent::WindowStays { minimized } => {
+                self.tell_window_stays(&self.active_id.clone(), minimized);
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_is_only_called_minimized_when_it_is() {
+        assert!(window_stays_text("Work", true).contains("minimized"));
+        let open = window_stays_text("Work", false);
+        assert!(!open.contains("minimized") && open.starts_with("Work: "), "{open}");
     }
 }

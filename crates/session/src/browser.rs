@@ -143,8 +143,9 @@ impl Browser {
 pub enum SessionEvent {
     State(SessionState),
     Endpoint(ObservedEndpoint),
-    /// the sign-in window stays open, minimized: hidden the sign-in did not hold
-    WindowStays,
+    /// the sign-in window stays open, hidden the sign-in did not hold. `minimized` is false
+    /// when the window did not want to go down
+    WindowStays { minimized: bool },
 }
 
 const COMMAND_QUEUE: usize = 32;

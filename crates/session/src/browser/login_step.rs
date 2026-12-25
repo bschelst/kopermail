@@ -117,8 +117,8 @@ const MINIMIZE_TRIES: u32 = 3;
 
 /// Minimize the browser window, used when it has to stay for the session. The answer
 /// was thrown away before and the window stayed on the screen without a word in the log,
-/// now it checks the state after and asks again
-pub(super) async fn minimize(page: &PageCtx) {
+/// now it checks the state after and asks again. True when it is minimized for sure
+pub(super) async fn minimize(page: &PageCtx) -> bool {
     let id = match page
         .cdp
         .call("Browser.getWindowForTarget", json!({}), Some(&page.session))
@@ -128,12 +128,12 @@ pub(super) async fn minimize(page: &PageCtx) {
             Some(id) => id,
             None => {
                 tracing::warn!("minimize: browser gave no window id");
-                return;
+                return false;
             }
         },
         Err(e) => {
             tracing::warn!("minimize: no window for the page: {e:#}");
-            return;
+            return false;
         }
     };
     let mut state = String::new();
@@ -147,10 +147,11 @@ pub(super) async fn minimize(page: &PageCtx) {
         state = window_state(page, id).await;
         if state == "minimized" {
             tracing::info!("minimize: sign-in window is minimized");
-            return;
+            return true;
         }
     }
     tracing::warn!("minimize: sign-in window did not go away, state is {state:?}");
+    false
 }
 
 async fn set_window_state(page: &PageCtx, id: i64, state: &str) {

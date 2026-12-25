@@ -143,12 +143,12 @@ pub(super) async fn watch_page(
                 .take()
                 .is_some_and(|t| !page.own_window || t.elapsed() > REAL_SIGN_IN);
             if to_minimize && outlook_ready {
-                tracing::info!("the sign-in window stays for this session, minimized");
-                minimize(page).await;
+                tracing::info!("the sign-in window stays for this session");
+                let minimized = minimize(page).await;
                 to_minimize = false;
                 // a user that wants the window always knows it already
                 if !page.own_window {
-                    let _ = events.send(SessionEvent::WindowStays);
+                    let _ = events.send(SessionEvent::WindowStays { minimized });
                 }
             }
             continue;
