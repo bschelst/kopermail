@@ -232,6 +232,12 @@ pub(crate) async fn send(
     Ok(())
 }
 
+/// Send a mail that is built here (PGP, S/MIME) as it is.
+pub(crate) async fn send_mime(api: &impl MailApi, mime: &[u8]) -> Result<()> {
+    call(api, "CreateItem", owa::send_mime(mime)).await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::error_code_of;

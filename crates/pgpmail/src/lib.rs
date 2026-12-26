@@ -12,6 +12,7 @@ mod validity;
 pub mod mime;
 
 use anyhow::{Context, Result, bail};
+use base64::Engine as _;
 use pgp::composed::SignedPublicKey;
 
 pub use keys::{KeyInfo, generate, info, public_of};
@@ -110,19 +111,66 @@ pub struct Opened {
 
 /// Is this a PGP/MIME mail (signed or encrypted)?
 pub fn is_protected(raw_mail: &[u8]) -> bool {
-    mime::split(raw_mail)
-        .ok()
-        .and_then(|p| mime::header(&p, "content-type"))
-        .is_some_and(|ct| {
-            let ct = ct.to_ascii_lowercase();
-            ct.starts_with("multipart/encrypted") || ct.starts_with("multipart/signed")
-        })
+    let Ok(parts) = mime::split(raw_mail) else { return false };
+    mime::header(&parts, "content-type").is_some_and(|ct| {
+        let lower = ct.to_ascii_lowercase();
+        lower.starts_with("multipart/encrypted")
+            || lower.starts_with("multipart/signed")
+            || rebuilt_by_exchange(&parts, &ct)
+    })
 }
+
+/// Exchange makes a received multipart/encrypted a multipart/mixed: a empty text, the
+/// "Version: 1" part and the encrypted part. Only when nothing else is in it: text of
+/// someone else next to the encrypted part may never look like it was encrypted too.
+fn rebuilt_by_exchange(parts: &mime::Parts, ct: &str) -> bool {
+    if !ct.to_ascii_lowercase().starts_with("multipart/mixed") {
+        return false;
+    }
+    let Some(pieces) = mime::param(ct, "boundary").and_then(|b| mime::parts_of(&parts.body, &b).ok()) else {
+        return false;
+    };
+    let is_version = |p: &[u8]| {
+        mime::split(p)
+            .ok()
+            .and_then(|p| mime::header(&p, "content-type"))
+            .is_some_and(|t| t.to_ascii_lowercase().starts_with("application/pgp-encrypted"))
+    };
+    let Some(at) = pieces.iter().position(|p| is_version(p)) else { return false };
+    let blank = |p: &Vec<u8>| decoded(p).is_ok_and(|b| b.iter().all(u8::is_ascii_whitespace));
+    pieces.len() == at + 2
+        && pieces[..at].iter().all(blank)
+        && decoded(&pieces[at + 1]).is_ok_and(|b| b.trim_ascii_start().starts_with(ARMOR.as_bytes()))
+}
+
+/// how a encrypted part starts
+const ARMOR: &str = "-----BEGIN PGP MESSAGE-----";
 
 fn after_headers(part: &[u8]) -> &[u8] {
     part.windows(4)
         .position(|w| w == b"\r\n\r\n")
         .map_or(part, |i| &part[i + 4..])
+}
+
+/// The body of a part without its transfer encoding. Exchange stores the .asc parts again
+/// as quoted-printable, so they come back different then they were sent.
+fn decoded(part: &[u8]) -> Result<Vec<u8>> {
+    let cte = mime::split(part)
+        .ok()
+        .and_then(|p| mime::header(&p, "content-transfer-encoding"))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let body = after_headers(part);
+    match cte.trim() {
+        "quoted-printable" => {
+            quoted_printable::decode(body, quoted_printable::ParseMode::Robust).context("a broken quoted-printable part")
+        }
+        "base64" => {
+            let clean: Vec<u8> = body.iter().copied().filter(|b| !b.is_ascii_whitespace()).collect();
+            base64::engine::general_purpose::STANDARD.decode(clean).context("a broken base64 part")
+        }
+        _ => Ok(body.to_vec()),
+    }
 }
 
 /// `mail` is a multipart/signed one
@@ -142,7 +190,7 @@ pub fn open(raw_mail: &[u8], my_secret: Option<&str>, known: &[String]) -> Resul
     };
     let lower = ct.to_ascii_lowercase();
     let keys = parse_keys(known);
-    if lower.starts_with("multipart/encrypted") {
+    if lower.starts_with("multipart/encrypted") || rebuilt_by_exchange(&parts, &ct) {
         let secret = keys::secret_key(
             my_secret.context("this mail is encrypted, make or import your PGP key first")?,
         )?;
@@ -150,10 +198,10 @@ pub fn open(raw_mail: &[u8], my_secret: Option<&str>, known: &[String]) -> Resul
         let pieces = mime::parts_of(&parts.body, &b)?;
         let armored = pieces
             .iter()
-            .map(|p| after_headers(p))
-            .find(|p| p.windows(27).any(|w| w == b"-----BEGIN PGP MESSAGE-----"))
+            .filter_map(|p| decoded(p).ok())
+            .find(|p| p.windows(ARMOR.len()).any(|w| w == ARMOR.as_bytes()))
             .context("no encrypted part")?;
-        let text = String::from_utf8_lossy(armored);
+        let text = String::from_utf8_lossy(&armored);
         let d = crypto::decrypt(&text, &secret, &keys)?;
         let signer = d.signer.and_then(info_of);
         let signed_at = d.signed_at.filter(|_| signer.is_some()).map(i64::from);
@@ -192,7 +240,9 @@ pub fn open(raw_mail: &[u8], my_secret: Option<&str>, known: &[String]) -> Resul
             bail!("a signed mail without its signature");
         }
         let signed_part = &pieces[0];
-        let sig = String::from_utf8_lossy(after_headers(&pieces[1])).into_owned();
+        // a broken one is a signature that can not be checked, the mail still opens
+        let sig = decoded(&pieces[1]).unwrap_or_default();
+        let sig = String::from_utf8_lossy(&sig).into_owned();
         let found = crypto::verify_detached(signed_part, &sig, &keys);
         let signer = found.and_then(|(k, _)| info_of(k));
         let signed_at = found.filter(|_| signer.is_some()).map(|(_, at)| i64::from(at));
@@ -213,6 +263,85 @@ mod tests {
 
     const MAIL: &[u8] = b"From: Ann <ann@example.com>\r\nTo: bob@example.com\r\nSubject: Lunch\r\n\
 MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nShall we go?\r\n";
+
+    /// The .asc part stored again with a other transfer encoding, like Exchange does.
+    fn stored_again(mail: &[u8], cte: &str, encode: impl Fn(&[u8]) -> String) -> Vec<u8> {
+        let parts = mime::split(mail).unwrap();
+        let ct = mime::header(&parts, "content-type").unwrap();
+        let b = mime::param(&ct, "boundary").unwrap();
+        let pieces = mime::parts_of(&parts.body, &b).unwrap();
+        let coded = encode(after_headers(&pieces[1]));
+        let mut body = format!("--{b}\r\n").into_bytes();
+        body.extend_from_slice(&pieces[0]);
+        body.extend_from_slice(
+            format!("\r\n--{b}\r\nContent-Type: application/octet-stream; name=\"x.asc\"\r\nContent-Transfer-Encoding: {cte}\r\n\r\n{coded}\r\n--{b}--\r\n").as_bytes(),
+        );
+        mime::with_content(&parts, &ct, &body)
+    }
+
+    /// Line ends as =0D=0A and = as =3D, the lines cut with a soft break.
+    fn qp(b: &[u8]) -> String {
+        String::from_utf8_lossy(b).replace('=', "=3D").replace("\r\n", "=0D=0A=\r\n")
+    }
+
+    fn b64(b: &[u8]) -> String {
+        base64::engine::general_purpose::STANDARD.encode(b)
+    }
+
+    #[test]
+    fn a_mail_the_server_stored_again_still_opens() {
+        let (a_sec, a_pub, _) = generate("Ann", "ann@example.com").unwrap();
+        let crypt = protect(MAIL, Protect::Encrypt, &a_sec, std::slice::from_ref(&a_pub)).unwrap();
+        let signed = protect(MAIL, Protect::Sign, &a_sec, &[]).unwrap();
+        let known = std::slice::from_ref(&a_pub);
+        for (mail, secret) in [(crypt, Some(a_sec.as_str())), (signed, None)] {
+            for again in [stored_again(&mail, "quoted-printable", qp), stored_again(&mail, "Base64", b64)] {
+                let o = open(&again, secret, known).unwrap().unwrap();
+                assert!(o.signer.is_some());
+                assert!(String::from_utf8_lossy(&o.mail).contains("Shall we go?"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_broken_signature_part_still_shows_the_mail() {
+        let (sec, public, _) = generate("Ann", "ann@example.com").unwrap();
+        let signed = protect(MAIL, Protect::Sign, &sec, &[]).unwrap();
+        let broken = stored_again(&signed, "base64", |_| "%%%".to_owned());
+        let o = open(&broken, None, &[public]).unwrap().unwrap();
+        assert!(o.signed && o.signer.is_none());
+        assert!(String::from_utf8_lossy(&o.mail).contains("Shall we go?"));
+    }
+
+    /// A encrypted mail as Exchange gives it to the receiver, with `first` as its text.
+    fn rebuilt(mail: &[u8], first: &str) -> Vec<u8> {
+        let parts = mime::split(mail).unwrap();
+        let b = mime::param(&mime::header(&parts, "content-type").unwrap(), "boundary").unwrap();
+        let pieces = mime::parts_of(&parts.body, &b).unwrap();
+        let coded = qp(after_headers(&pieces[1]));
+        let body = format!(
+            "--new\r\nContent-Type: text/plain; charset=\"us-ascii\"\r\n\r\n{first}\r\n\
+             --new\r\nContent-Type: application/pgp-encrypted; name=\"version.dat\"\r\n\r\nVersion: 1\r\n\r\n\
+             --new\r\nContent-Type: application/octet-stream; name=\"encrypted.asc\"\r\n\
+             Content-Transfer-Encoding: quoted-printable\r\n\r\n{coded}\r\n--new--\r\n"
+        );
+        mime::with_content(&parts, "multipart/mixed; boundary=\"new\"", body.as_bytes())
+    }
+
+    #[test]
+    fn a_encrypted_mail_rebuilt_as_mixed_opens() {
+        let (sec, public, _) = generate("Ann", "ann@example.com").unwrap();
+        let crypt = protect(MAIL, Protect::Encrypt, &sec, std::slice::from_ref(&public)).unwrap();
+        let mail = rebuilt(&crypt, "");
+        assert!(is_protected(&mail));
+        let o = open(&mail, Some(&sec), std::slice::from_ref(&public)).unwrap().unwrap();
+        assert!(o.encrypted && o.signer.is_some());
+        assert!(String::from_utf8_lossy(&o.mail).contains("Shall we go?"));
+        // text of someone else next to it: not shown as a encrypted mail
+        let mixed = rebuilt(&crypt, "pay to this account");
+        assert!(!is_protected(&mixed));
+        assert!(open(&mixed, Some(&sec), &[public]).unwrap().is_none());
+    }
 
     #[test]
     fn signed_mail_round_trip() {
