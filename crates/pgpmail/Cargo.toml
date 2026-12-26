@@ -10,5 +10,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+base64 = "0.23"
 pgp = "0.21"
+quoted_printable = "0.5"
 rand = "0.8"

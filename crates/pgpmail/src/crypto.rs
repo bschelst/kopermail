@@ -137,7 +137,8 @@ pub fn decrypt<'k>(
     if armored.len() > MAX_MESSAGE {
         bail!("the encrypted part is too big");
     }
-    let (msg, _) = Message::from_string(armored).context("not a PGP message")?;
+    // without the error of the parser, that one has the whole message in it as numbers
+    let (msg, _) = Message::from_string(armored).map_err(|_| anyhow::anyhow!("not a PGP message"))?;
     let mut plain = msg
         .decrypt(&Password::empty(), secret)
         .context("this mail is not encrypted to your key")?;
