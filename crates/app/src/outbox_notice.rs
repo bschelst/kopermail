@@ -37,6 +37,8 @@ impl Shell {
         let mut n = 0;
         for q in list.iter_mut().filter(|q| q.account == account && q.refused.is_some()) {
             q.refused = None;
+            // the user saw that it may have gone out and wants it sent
+            q.draft.maybe_sent = None;
             q.tries = 0;
             n += 1;
         }

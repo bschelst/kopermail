@@ -526,7 +526,8 @@ pub(in crate::views) fn row_frame(
                 // "Open in new tab" of the menu puts this one back in the open tab
                 this.mail_tabs.before_menu = this.selected_message.clone();
                 // right click on a mail outside the picked ones works on that one mail
-                if !this.selection.contains(&menu_id) {
+                // (also when it is the only tick: then it is about that one, so it opens)
+                if !this.selection.contains(&menu_id) || this.bulk() && this.selection.len() == 1 {
                     this.selection.clear();
                     this.click_message(menu_id.clone(), false, false, cx);
                 }

@@ -354,7 +354,7 @@ impl Shell {
         });
         // the hits of the typed words are not for this line, it did not run yet
         self.search_ticket.next();
-        self.search_results = None;
+        self.show_results(None);
         self.server_search = false;
         self.search_ai.pending = Some(line);
         cx.notify();

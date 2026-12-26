@@ -31,7 +31,10 @@ const PANEL_MAX_H: f32 = 420.;
 pub(crate) fn status_text(q: &Queued) -> String {
     let later = q.draft.send_at.filter(|&at| at > chrono::Utc::now().timestamp());
     match (&q.refused, q.tries) {
+        (Some(why), _) if crate::outbox::maybe_out(why) => format!("Waits for you: {why}"),
         (Some(why), _) => format!("Not sent: {why}"),
+        // before the tries: this one tells why it does not just go again
+        (None, _) if q.check => "May have gone out already, Sent is checked before it goes again".to_owned(),
         (None, _) if later.is_some() => format!(
             "Scheduled for {}",
             crate::mailbox_ui::format_local(later.unwrap_or_default())
@@ -91,6 +94,10 @@ impl Shell {
     fn outbox_open(&mut self, account: String, row: Option<i64>, subject: String, cx: &mut Context<Self>) {
         if let Some(q) = self.outbox_take_keep_row(&account, row, &subject) {
             self.outbox_panel = false;
+            let q = q.taken_back();
+            if q.draft.maybe_sent.is_some() {
+                self.notice = Some("This mail may have gone out already, Sent is checked first when you send it".into());
+            }
             self.reopen_from_outbox(q.account, q.row, (q.kind, q.draft, q.dref), cx);
         }
         cx.notify();
@@ -101,7 +108,12 @@ impl Shell {
     fn outbox_cancel_send(&mut self, account: String, row: Option<i64>, subject: String, cx: &mut Context<Self>) {
         if let Some(q) = self.outbox_take_keep_row(&account, row, &subject) {
             self.outbox_panel = false;
-            self.notice = Some("Send cancelled, the mail is a draft again".into());
+            let q = q.taken_back();
+            self.notice = Some(if q.draft.maybe_sent.is_some() {
+                "The mail is a draft again, but an earlier try may have gone out already".into()
+            } else {
+                "Send cancelled, the mail is a draft again".into()
+            });
             self.reopen_from_outbox(q.account, q.row, (q.kind, unscheduled(q.draft), q.dref), cx);
         }
         cx.notify();
@@ -116,8 +128,9 @@ impl Shell {
             "Delete",
             true,
             move |s, cx| {
-                if s.outbox_take(&account, row, &subject).is_some() {
+                if let Some(q) = s.outbox_take(&account, row, &subject) {
                     s.notice = Some("Mail deleted from the Local outbox".into());
+                    s.erase_leaving(&account, q.draft.leaving, cx);
                     if s.outbox.is_empty() {
                         s.outbox_panel = false;
                     }
@@ -394,7 +407,10 @@ impl Shell {
         for a in &accounts {
             self.upload_local_drafts_for(a, cx);
         }
-        self.notice = Some(if offline.is_empty() {
+        let all_encrypted = self.local.list.iter().all(|d| d.draft.encrypts());
+        self.notice = Some(if all_encrypted {
+            "Mails with Encrypt on stay on this computer until you send them".into()
+        } else if offline.is_empty() {
             "Saving the local drafts to Drafts on the server".into()
         } else {
             format!("Saving what can go; not online yet: {}", offline.join(", "))
@@ -553,6 +569,9 @@ mod tests {
         // its time passed (offline then): the normal text again
         later.draft.send_at = Some(chrono::Utc::now().timestamp() - 60);
         assert_eq!(status_text(&later), "Waits until the account is online");
+        let mut unsure = q(&[], 1, None);
+        unsure.check = true;
+        assert!(status_text(&unsure).starts_with("May have gone out already"));
         assert_eq!(to_text(&q(&[], 0, None)), "(no recipients)");
         assert_eq!(to_text(&q(&["x@example.com"], 0, None)), "x@example.com");
         assert_eq!(to_text(&q(&["x@example.com", "y@example.com"], 0, None)), "x@example.com +1 more");

@@ -13,6 +13,7 @@ async fn check_sent(
     mark: &str,
     scheduled: bool,
     dref: Option<&DraftRef>,
+    encrypted: bool,
 ) -> anyhow::Result<Option<usize>> {
     let res = mail::find_sent(h, mark, scheduled).await;
     let (done, remove) = match after_check(&res, dref.map(|r| r.id.as_str())) {
@@ -22,7 +23,7 @@ async fn check_sent(
     };
     let mut gone = 0;
     for id in &remove {
-        match mail::discard(h, id).await {
+        match drop_draft(h, id, encrypted).await {
             Ok(()) => gone += 1,
             Err(e) => tracing::debug!("outbox: leftover draft not removed: {e:#}"),
         }
@@ -33,9 +34,26 @@ async fn check_sent(
     Ok(done.then_some(gone))
 }
 
+/// The server draft of a mail that went out. Of an encrypted one no readable copy may
+/// stay behind in Deleted Items.
+async fn drop_draft(h: &session::SessionHandle, id: &str, encrypted: bool) -> anyhow::Result<()> {
+    if encrypted {
+        mail::discard_for_good(h, id).await
+    } else {
+        mail::discard(h, id).await
+    }
+}
+
 /// A mail that was never in the outbox yet. It gets its mark here, before the first
 /// try, so the server draft has it when a send breaks half way.
 pub(super) fn fresh(account: String, kind: ComposeKind, mut draft: Draft, dref: Option<DraftRef>) -> Queued {
+    // taken back from the outbox after a try that may have worked: the same mark again,
+    // and look for that one first
+    let before = draft.maybe_sent.clone().filter(|m| mail::valid_mark(m));
+    let check = before.is_some();
+    if check {
+        draft.outbox_id = before;
+    }
     ensure_mark(&mut draft);
     Queued {
         account,
@@ -44,7 +62,7 @@ pub(super) fn fresh(account: String, kind: ComposeKind, mut draft: Draft, dref: 
         dref,
         row: None,
         tries: 0,
-        check: false,
+        check,
         refused: None,
     }
 }
@@ -55,6 +73,7 @@ pub(super) async fn send_pgp(
     kind: &ComposeKind,
     mime: Vec<u8>,
     dref: Option<DraftRef>,
+    encrypted: bool,
 ) -> anyhow::Result<()> {
     // an answer gets In-Reply-To and References of the original, else it stands
     // alone in the conversation (the headers are outside the signed part, so ok)
@@ -73,9 +92,9 @@ pub(super) async fn send_pgp(
     };
     mail::send_mime(h, &mime).await?;
     if let Some(r) = dref
-        && let Err(e) = mail::discard(h, &r.id).await
+        && let Err(e) = drop_draft(h, &r.id, encrypted).await
     {
-        tracing::debug!("the draft of a PGP mail stays: {e:#}");
+        tracing::warn!("the draft of a PGP mail stays: {e:#}");
     }
     Ok(())
 }
@@ -129,7 +148,7 @@ impl Shell {
         let Queued {
             account,
             kind,
-            draft,
+            mut draft,
             dref,
             row,
             tries,
@@ -143,11 +162,16 @@ impl Shell {
         // files of the original that never go along (too big, a item): told after the send
         let left = Arc::new(Mutex::new(Vec::<String>::new()));
         let left_here = left.clone();
+        // the copy in Sent is made by the app there, after the send. Not in Sent says
+        // nothing then: it can be out already
+        let sent_can_tell = !self.is_local_account(&account);
+        let encrypted = draft.encrypts();
         let task = self.rt.spawn(async move {
             let step = match mark {
-                Some(m) => match check_sent(&h, &m, scheduled, dref.as_ref()).await {
+                Some(m) => match check_sent(&h, &m, scheduled, dref.as_ref(), encrypted).await {
                     Ok(Some(gone)) => Some(Step::WentBefore(gone)),
-                    Ok(None) => None,
+                    Ok(None) if sent_can_tell => None,
+                    Ok(None) => Some(Step::NotKnown),
                     Err(e) => Some(Step::CheckFailed(e)),
                 },
                 None => None,
@@ -155,7 +179,7 @@ impl Shell {
             let step = match step {
                 Some(s) => s,
                 None => Step::Sent(match mime {
-                    Some(m) => send_pgp(&h, &kind, m, dref.clone()).await,
+                    Some(m) => send_pgp(&h, &kind, m, dref.clone(), encrypted).await,
                     None => match with_originals(store.as_deref(), &h, &draft, &left).await {
                         // the draft in the outbox stays without them, a retry gets them again
                         Ok(d) => mail::send(&h, &kind, &d, dref.clone()).await,
@@ -163,6 +187,10 @@ impl Shell {
                     },
                 }),
             };
+            if matches!(step, Step::Sent(Ok(())) | Step::WentBefore(_)) {
+                // readable drafts of before Encrypt went on, the row that knows them goes now
+                draft.leaving = mail::discard_all(&h, std::mem::take(&mut draft.leaving)).await;
+            }
             (step, kind, draft, dref)
         });
         cx.spawn(async move |this, cx| {
@@ -172,6 +200,24 @@ impl Shell {
                     shell.sending_rows.remove(&(account.clone(), r));
                 }
                 match outcome {
+                    // it was changed after that try, so this is not the mail that went:
+                    // never drop it, the user says if it has to go too
+                    Ok((Step::WentBefore(_), kind, mut draft, dref)) if draft.maybe_sent.is_some() => {
+                        // files that were only on the server draft went with it
+                        let whole = dref.is_none_or(|r| mail::can_leave_server(&draft, &r));
+                        let why = if whole { WENT_BEFORE } else { WENT_BEFORE_FILES };
+                        draft.maybe_sent = None;
+                        draft.outbox_id = None;
+                        // the server draft of the first try is gone, a new one is made
+                        let q = Queued { row, ..fresh(account, kind, draft, None) };
+                        shell.refused(q, why.to_owned(), cx);
+                    }
+                    Ok((Step::NotKnown, kind, mut draft, dref)) => {
+                        draft.maybe_sent = None;
+                        draft.outbox_id = None;
+                        let q = Queued { row, tries, ..fresh(account, kind, draft, dref) };
+                        shell.refused(q, imapmail::MAYBE_SENT.to_owned(), cx);
+                    }
                     Ok((Step::WentBefore(gone), kind, draft, _)) => {
                         shell.add_reply_reminder(&account, &kind, &draft);
                         tracing::info!(
@@ -265,6 +311,10 @@ impl Shell {
                 );
                 false
             }
+            CheckFailure::GoBlind if self.is_local_account(&q.account) => {
+                self.refused(q, imapmail::MAYBE_SENT.to_owned(), cx);
+                return;
+            }
             CheckFailure::GoBlind => true,
         };
         if blind {
@@ -302,6 +352,10 @@ impl Shell {
                 }
                 self.park(q, Some(format!("Sending failed ({e:#})")), cx);
             }
+            Failure::Rejected if unconfirmed(&e) => {
+                q.check = true;
+                self.refused(q, imapmail::MAYBE_SENT.to_owned(), cx);
+            }
             Failure::Rejected => self.refused(q, format!("{e:#}"), cx),
         }
     }
@@ -317,6 +371,8 @@ impl Shell {
         // also of the open account it stays in the Outbox: no compose pops up by itself,
         // the notice has Open again and Retry
         q.refused = Some(why.clone());
+        // opened to change it, the next send has to know about this try
+        q.keep_mark();
         q.check = false;
         if let Err(e) = self.save_row(&mut q) {
             tracing::warn!("outbox: refused mail kept in memory only: {e:#}");
@@ -351,6 +407,7 @@ impl Shell {
         let mut last = None;
         for q in mine {
             last = q.refused.clone();
+            let q = q.taken_back();
             self.reopen_from_outbox(q.account, q.row, (q.kind, q.draft, q.dref), cx);
         }
         if let Some(why) = last {

@@ -27,6 +27,36 @@ impl Store {
         )?)
     }
 
+    /// All mails of a folder that are in the cache.
+    pub fn message_ids(&self, folder_id: &str) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare_cached("SELECT id FROM messages WHERE folder_id = ?1")?;
+        let rows = st.query_map([folder_id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Mails that are not on the server any more (deleted or moved on an other device).
+    /// Only out of this folder, only when newer than `newer_than`, and never one that has
+    /// a change waiting: that one goes to the server first.
+    pub fn drop_gone(&mut self, folder_id: &str, ids: &[String], newer_than: Option<i64>) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut row = tx.prepare_cached(
+                "DELETE FROM messages WHERE id = ?1 AND folder_id = ?2 AND received > ?3
+                 AND NOT EXISTS (SELECT 1 FROM pending_ops p WHERE p.target = ?1)",
+            )?;
+            let mut body = tx.prepare_cached("DELETE FROM bodies WHERE id = ?1")?;
+            for id in ids {
+                if row.execute(params![id, folder_id, newer_than.unwrap_or(i64::MIN)])? > 0 {
+                    body.execute([id])?;
+                    n += 1;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
     /// Unread messages newer than `since`, for the new mail notification.
     pub fn unread_since(
         &self,

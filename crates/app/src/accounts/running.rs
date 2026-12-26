@@ -236,6 +236,12 @@ impl Shell {
         }
         cx.spawn(async move |this, cx| {
             let Ok((who, report)) = job.await else {
+                let _ = this.update(cx, |s, cx| {
+                    if s.active_id == id {
+                        s.sync = SyncStatus::Failed("sync crashed".into());
+                    }
+                    s.end_background_sync(&id, since, false, false, cx);
+                });
                 return;
             };
             let _ = this.update(cx, |s, cx| {
@@ -247,9 +253,6 @@ impl Shell {
                     return;
                 }
                 if let Some(o) = s.others.iter_mut().find(|o| o.id == id) {
-                    o.syncing = false;
-                    o.unread_count = o.unread();
-                    o.refresh_folders(&s.settings.general.folder_labels, &mut s.folder_real);
                     if let Some((name, addr)) = who {
                         o.name = name.clone();
                         o.address = addr.to_ascii_lowercase();
@@ -273,31 +276,59 @@ impl Shell {
                         );
                     }
                 }
-                match report {
-                    Err(e) => {
-                        tracing::warn!("background account sync: {e:#}");
-                        s.explain_shared_error(&id, &format!("{e:#}"));
-                    }
-                    Ok(r) => {
-                        // reply reminders due before now may be judged, only when no folder failed
-                        if r.failed_folders == 0 {
-                            s.synced_this_run
-                                .insert(id.clone(), chrono::Utc::now().timestamp());
-                        }
-                        s.after_local_sync(&id, cx);
-                        s.announce_other(&id, since, cx);
-                        s.fill_offline_folders(&id, cx);
-                    }
+                // opened while it was syncing: the status on screen is the one of this sync
+                if s.active_id == id {
+                    s.sync = match &report {
+                        Ok(r) => SyncStatus::Done(format!("{} folders checked", r.folders)),
+                        Err(e) => SyncStatus::Failed(format!("{e:#}")),
+                    };
                 }
-                if s.selected_folder.as_deref() == Some(ALL_INBOXES) {
-                    s.reload_from_store();
+                if let Err(e) = &report {
+                    tracing::warn!("background account sync: {e:#}");
+                    s.explain_shared_error(&id, &format!("{e:#}"));
                 }
-                // a push ping that came during the sync
-                s.push_followup(&id, cx);
-                cx.notify();
+                let clean = matches!(&report, Ok(r) if r.failed_folders == 0);
+                s.end_background_sync(&id, since, report.is_ok(), clean, cx);
             });
         })
         .detach();
+    }
+
+    /// The end of a sync that did not start or not end as the open account. `done`: it
+    /// went well, `clean`: also for every folder.
+    pub(crate) fn end_background_sync(
+        &mut self,
+        id: &str,
+        since: i64,
+        done: bool,
+        clean: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(o) = self.others.iter_mut().find(|o| o.id == id) {
+            o.syncing = false;
+            o.unread_count = o.unread();
+            o.refresh_folders(&self.settings.general.folder_labels, &mut self.folder_real);
+        }
+        let open = self.active_id == id;
+        if open || self.selected_folder.as_deref() == Some(ALL_INBOXES) {
+            self.reload_from_store();
+        }
+        if done {
+            // reply reminders due before now may be judged, only when no folder failed
+            if clean {
+                self.synced_this_run.insert(id.to_owned(), chrono::Utc::now().timestamp());
+            }
+            self.after_local_sync(id, cx);
+            if open {
+                self.notify_new_mail(since, cx);
+            } else {
+                self.announce_other(id, since, cx);
+            }
+            self.fill_offline_folders(id, cx);
+        }
+        // a push ping that came during the sync
+        self.push_followup(id, cx);
+        cx.notify();
     }
 
     /// New mail of a background account into the bell and notifications.

@@ -378,6 +378,18 @@ impl MailWindow {
                         self.shell.upgrade().map(|s| crate::hover_card::known_of(s.read(cx), a)).unwrap_or_default()
                     }, self.shell.clone(), self.scale, &p, cx))
             });
+        let warnings = match self.shell.upgrade() {
+            Some(shell) => {
+                let s = shell.read(cx);
+                if s.active_id == self.account && s.invites.contains_key(&m.id) {
+                    self.sender_failed = s.sender_warned(&m.id, &m.from_address);
+                }
+                // the address field, else the address in "Name <address>"
+                let who = if m.from_address.is_empty() { &m.from } else { &m.from_address };
+                s.window_warnings(&self.account, who, self.sender_failed, &p)
+            }
+            None => Vec::new(),
+        };
         let files = self.file_cards(&p, cx);
         let blocked = !self.remote
             && !self.load_remote
@@ -409,6 +421,7 @@ impl MailWindow {
                 .h(px(0.)),
             )
             .child(header)
+            .children(warnings)
             .child(files)
             .when(blocked, |d| {
                 d.child(

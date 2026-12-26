@@ -192,8 +192,8 @@ impl ComposeView {
 impl Shell {
     /// Write a file of a mail being written to the cache and open it with its program.
     pub(crate) fn open_held_file(&mut self, name: String, bytes: Result<Vec<u8>, String>, cx: &mut Context<Self>) {
-        match (bytes, settings::project_dirs()) {
-            (Ok(b), Ok(d)) => self.save_kept(d.cache_dir().join("attachments"), name, b, None, cx),
+        match (bytes, crate::open_files::dir()) {
+            (Ok(b), Ok(d)) => self.save_kept(d, name, b, None, cx),
             (Err(e), _) => self.notice = Some(format!("{name} could not be opened: {e}")),
             (_, Err(e)) => self.notice = Some(format!("Cannot open: {e}")),
         }

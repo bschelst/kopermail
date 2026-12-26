@@ -6,7 +6,7 @@
 //! the local day, run on the cache, and the server search for it. Plain words keep the
 //! search they always had.
 
-use chrono::{Datelike as _, Offset as _};
+use chrono::Datelike as _;
 use gpui::{Context, Window};
 use outlook_core::MessageSummary;
 use outlook_core::search_query::{Day, Query};
@@ -28,9 +28,10 @@ pub(crate) fn today() -> Day {
     Day::new(now.year(), m, d).unwrap_or(fallback)
 }
 
-/// seconds east of utc, now
-pub(crate) fn utc_offset() -> i64 {
-    i64::from(chrono::Local::now().offset().fix().local_minus_utc())
+/// The start of that day here, with the clock of that day (summer or winter time).
+fn day_start(d: Day) -> i64 {
+    chrono::NaiveDate::from_ymd_opt(d.year, u32::from(d.month), u32::from(d.day))
+        .map_or_else(|| d.start_unix(0), crate::calendar::local_midnight)
 }
 
 pub(crate) fn parse(text: &str) -> Query {
@@ -46,7 +47,7 @@ pub(crate) fn run_local(
 ) -> store::Result<Vec<MessageSummary>> {
     let q = parse(text);
     if q.has_operators() {
-        store.search_query_in(&q, utc_offset(), folder, store::MAX_PAGE)
+        store.search_query_in(&q, &day_start, folder, store::MAX_PAGE)
     } else {
         store.search_in(text, folder, store::MAX_PAGE)
     }
@@ -135,7 +136,7 @@ impl Shell {
                 let new = hits.iter().filter(|m| !before.contains(&m.id)).count();
                 shell.server_search_end(&asked, Ok((hits.len(), new)));
                 shell.notice = Some(format!("{} found on the server", hits.len()));
-                shell.search_results = Some(hits);
+                shell.show_results(Some(hits));
                 shell.server_search = true;
             },
             move |shell, e| shell.server_search_end(&failed, Err(e)),
@@ -243,6 +244,15 @@ mod tests {
     #[test]
     fn today_is_valid() {
         assert!(today().year >= 2024);
-        assert!(utc_offset().abs() <= 14 * 3600);
+    }
+
+    #[test]
+    fn a_day_starts_on_its_own_midnight() {
+        use chrono::{Local, TimeZone as _, Timelike as _};
+        // winter and summer, one of the two is not on the clock of now
+        for (m, d) in [(1, 15), (7, 15)] {
+            let at = Local.timestamp_opt(day_start(Day::new(2026, m, d).unwrap()), 0).unwrap();
+            assert_eq!((at.day(), at.hour()), (u32::from(d), 0));
+        }
     }
 }

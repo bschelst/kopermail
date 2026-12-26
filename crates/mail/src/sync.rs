@@ -4,6 +4,7 @@
 
 //! Pull folders and the newest messages into the local cache.
 
+use std::collections::HashSet;
 use std::sync::Mutex;
 
 use anyhow::{Context, Result, anyhow};
@@ -203,6 +204,12 @@ const FOLDER_FIELDS: &str =
 /// The server gives a list in pages, even with a big $top: Sent Items and the rest
 /// of the top level were on the second page. Follows the next links, a few at most.
 pub(crate) async fn all_pages(api: &impl MailApi, first: &str) -> Result<serde_json::Value> {
+    Ok(whole_list(api, first).await?.0)
+}
+
+/// Like all_pages, the bool is false when there was more than what is read: a next link
+/// to an unknown place or too many pages. Then nothing may be dropped from the cache.
+async fn whole_list(api: &impl MailApi, first: &str) -> Result<(serde_json::Value, bool)> {
     const MAX_PAGES: usize = 20;
     let mut all = Vec::new();
     let mut path = first.to_owned();
@@ -224,11 +231,16 @@ pub(crate) async fn all_pages(api: &impl MailApi, first: &str) -> Result<serde_j
         );
         match next {
             Some(n) => path = n,
-            None => return Ok(serde_json::json!({ "value": all })),
+            None => {
+                if raw_next.is_some() {
+                    tracing::warn!("the next page of a list is on an unknown place, the rest is left out");
+                }
+                return Ok((serde_json::json!({ "value": all }), raw_next.is_none()));
+            }
         }
     }
     tracing::warn!("list still had more pages after {MAX_PAGES}, the rest is left out");
-    Ok(serde_json::json!({ "value": all }))
+    Ok((serde_json::json!({ "value": all }), false))
 }
 
 /// Like all_pages but with a Prefer header (the calendar wants its times in utc) and a
@@ -290,13 +302,20 @@ fn next_path(link: &str) -> Option<String> {
     (host_ok && path.starts_with(API)).then(|| path.to_owned())
 }
 
-/// All folders breadth first, children right after the walk reaches them. The bool is
-/// false when some child list failed, then nothing may be dropped from the cache.
+struct Tree {
+    folders: Vec<outlook_core::Folder>,
+    /// false when some child list failed, then nothing may be dropped from the cache
+    complete: bool,
+    /// the same for the top level alone
+    top_complete: bool,
+}
+
+/// All folders breadth first, children right after the walk reaches them.
 async fn folder_tree(
     api: &impl MailApi,
     limits: SyncLimits,
-) -> Result<(Vec<outlook_core::Folder>, bool)> {
-    let top = all_pages(api, &format!("{API}/mailfolders?{FOLDER_FIELDS}"))
+) -> Result<Tree> {
+    let (top, top_complete) = whole_list(api, &format!("{API}/mailfolders?{FOLDER_FIELDS}"))
         .await
         .context("cannot list mail folders")?;
     let mut queue: std::collections::VecDeque<(outlook_core::Folder, u32, u32)> =
@@ -305,7 +324,7 @@ async fn folder_tree(
             .map(|(f, n)| (f, n, 0))
             .collect();
     let mut out = Vec::new();
-    let mut complete = true;
+    let mut complete = top_complete;
     while let Some((folder, children, level)) = queue.pop_front() {
         if out.len() >= limits.folders {
             complete = false;
@@ -316,11 +335,14 @@ async fn folder_tree(
                 "{API}/mailfolders/{}/childfolders?{FOLDER_FIELDS}",
                 encode_segment(&folder.id)
             );
-            match all_pages(api, &path)
+            match whole_list(api, &path)
                 .await
-                .and_then(|b| parse_folder_tree(&b, Some(&folder.id)))
+                .and_then(|(b, whole)| Ok((parse_folder_tree(&b, Some(&folder.id))?, whole)))
             {
-                Ok(kids) => queue.extend(kids.into_iter().map(|(f, n)| (f, n, level + 1))),
+                Ok((kids, whole)) => {
+                    complete &= whole;
+                    queue.extend(kids.into_iter().map(|(f, n)| (f, n, level + 1)));
+                }
                 Err(e) => {
                     tracing::debug!("child folders failed: {e:#}");
                     complete = false;
@@ -331,7 +353,7 @@ async fn folder_tree(
         }
         out.push(folder);
     }
-    Ok((out, complete))
+    Ok(Tree { folders: out, complete, top_complete })
 }
 
 /// Older mail of one folder from the server: the page before `before` (unix seconds,
@@ -344,7 +366,7 @@ pub async fn fetch_older(
     top: u32,
 ) -> Result<usize> {
     if before <= 0 {
-        let msgs = newest_page(api, store, folder_id, top).await?;
+        let msgs = newest_page(api, store, folder_id, top).await?.msgs;
         lock(store)?.upsert_messages(&msgs)?;
         return Ok(msgs.len());
     }
@@ -365,6 +387,87 @@ pub async fn fetch_older(
     Ok(msgs.len())
 }
 
+/// What a page of the newest mails says about the mails that are not in it.
+#[derive(Debug, PartialEq, Eq)]
+enum Cover {
+    /// these are all mails of the folder (imap and pop send the list along)
+    Ids(HashSet<String>),
+    /// the page has every mail newer than this
+    NewerThan(i64),
+    /// the page is the whole folder
+    Whole,
+    Unknown,
+}
+
+fn cover_of(body: &serde_json::Value, msgs: &[outlook_core::MessageSummary], top: u32) -> Cover {
+    // the name is ALL_IDS in imapmail/src/ids.rs. Null: not known, and that list goes by
+    // arrival, so its dates say nothing
+    match body.get("@kopermail.ids") {
+        Some(serde_json::Value::Array(ids)) => {
+            return Cover::Ids(ids.iter().filter_map(|i| i.as_str()).map(str::to_owned).collect());
+        }
+        Some(_) => return Cover::Unknown,
+        None => {}
+    }
+    let more = crate::parse::field(body, "@odata.nextLink").is_some();
+    // a row that could not be read is missing in msgs, but it is on the server
+    let rows = crate::parse::field(body, "value").and_then(|v| v.as_array()).map_or(0, Vec::len);
+    if rows != msgs.len() {
+        return Cover::Unknown;
+    }
+    if !more && rows < top as usize {
+        return Cover::Whole;
+    }
+    match msgs.iter().map(|m| m.received).min() {
+        Some(t) if t > 0 => Cover::NewerThan(t),
+        _ => Cover::Unknown,
+    }
+}
+
+/// The cached mails that are gone from the server. `before` is what the cache had before
+/// the page was asked: a mail that came in the meantime is not in the page and stays.
+fn drop_gone(
+    store: &Mutex<Store>,
+    folder: &outlook_core::Folder,
+    before: Vec<String>,
+    page: &Page,
+) -> Result<()> {
+    let newer_than = match &page.cover {
+        Cover::Unknown => return Ok(()),
+        // an empty answer while the server counts mails there: not believed
+        Cover::Whole if page.msgs.is_empty() && folder.total > 0 => return Ok(()),
+        Cover::NewerThan(t) => Some(*t),
+        Cover::Whole | Cover::Ids(_) => None,
+    };
+    let there: HashSet<&str> = page.msgs.iter().map(|m| m.id.as_str()).collect();
+    let gone: Vec<String> = before
+        .into_iter()
+        .filter(|id| !there.contains(id.as_str()))
+        .filter(|id| !matches!(&page.cover, Cover::Ids(all) if all.contains(id)))
+        .collect();
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let n = lock(store)?.drop_gone(&folder.id, &gone, newer_than)?;
+    if n > 0 {
+        tracing::info!("{n} cached mails are not on the server any more, dropped");
+    }
+    Ok(())
+}
+
+struct Page {
+    msgs: Vec<outlook_core::MessageSummary>,
+    cover: Cover,
+}
+
+impl Page {
+    fn read(body: &serde_json::Value, folder_id: &str, top: u32) -> Result<Self> {
+        let msgs = parse_messages(body, folder_id)?;
+        let cover = cover_of(body, &msgs, top);
+        Ok(Self { msgs, cover })
+    }
+}
+
 /// The newest mails of a folder. When more then `top` came in since the cache was filled
 /// there would stay a hole that "load older" never fills, so then a big page is asked.
 async fn newest_page(
@@ -372,10 +475,11 @@ async fn newest_page(
     store: &Mutex<Store>,
     folder_id: &str,
     top: u32,
-) -> Result<Vec<outlook_core::MessageSummary>> {
+) -> Result<Page> {
     let top = top.clamp(1, store::MAX_PAGE);
     let known = lock(store)?.newest(folder_id)?;
-    let msgs = parse_messages(&list_json(api, &messages_path(folder_id, top)).await?, folder_id)?;
+    let page = Page::read(&list_json(api, &messages_path(folder_id, top)).await?, folder_id, top)?;
+    let msgs = &page.msgs;
     let full = known > 0 && top < store::MAX_PAGE && msgs.len() >= top as usize;
     let hole = full && {
         let st = lock(store)?;
@@ -384,10 +488,10 @@ async fn newest_page(
             .all(|m| m.received > known || (m.arrived > known && matches!(st.message(&m.id), Ok(None))))
     };
     if !hole {
-        return Ok(msgs);
+        return Ok(page);
     }
     let path = messages_path(folder_id, store::MAX_PAGE);
-    parse_messages(&list_json(api, &path).await?, folder_id)
+    Page::read(&list_json(api, &path).await?, folder_id, store::MAX_PAGE)
 }
 
 /// Older mail of one folder by time: all mail of `days` days before `before` (unix
@@ -597,7 +701,7 @@ pub async fn sync(
         let folders = lock(store)?.folders()?;
         return sync_messages(api, store, limits, folders).await;
     }
-    let (folders, complete) = folder_tree(api, limits).await?;
+    let Tree { folders, complete, top_complete } = folder_tree(api, limits).await?;
     if !complete {
         tracing::warn!("folder tree not complete, {} folders read", folders.len());
     }
@@ -620,14 +724,16 @@ pub async fn sync(
         return sync_messages(api, store, limits, cached).await;
     }
     lock(store)?.upsert_folders(&folders)?;
-    // the top level list is always whole: a "top level" row it does not have is left
-    // over from an older sync (before parents were kept) and goes
+    // a "top level" row that a whole top level does not have is left over from an older
+    // sync (before parents were kept) and goes
     let top: Vec<String> = folders
         .iter()
         .filter(|f| f.parent_id.is_none())
         .map(|f| f.id.clone())
         .collect();
-    lock(store)?.drop_stale_top_level(&top)?;
+    if top_complete {
+        lock(store)?.drop_stale_top_level(&top)?;
+    }
     if complete {
         let ids: Vec<String> = folders.iter().map(|f| f.id.clone()).collect();
         lock(store)?.retain_folders(&ids)?;
@@ -671,19 +777,21 @@ async fn sync_messages(
             top
         };
         let sent = limits.sent_reactions && rank_of(&folder.id) == SENT_RANK;
+        let before = lock(store)?.message_ids(&folder.id)?;
         let parsed = if sent {
             let listed = list_json(api, &sent_messages_path(&folder.id, top)).await;
             if let Ok(b) = &listed {
                 report.sent_reactions = Some(sent_counts(b));
             }
-            listed.and_then(|b| parse_messages(&b, &folder.id))
+            listed.and_then(|b| Page::read(&b, &folder.id, top))
         } else {
             newest_page(api, store, &folder.id, top).await
         };
         match parsed {
-            Ok(msgs) => {
-                lock(store)?.upsert_messages(&msgs)?;
-                report.messages += msgs.len();
+            Ok(page) => {
+                lock(store)?.upsert_messages(&page.msgs)?;
+                drop_gone(store, folder, before, &page)?;
+                report.messages += page.msgs.len();
             }
             Err(e) => {
                 // no session means every next folder fails the same, stop here
@@ -756,6 +864,64 @@ mod tests {
                 return v;
             }
         }
+    }
+
+    fn mail_at(id: &str, received: i64) -> outlook_core::MessageSummary {
+        outlook_core::MessageSummary { id: id.into(), folder_id: "f".into(), received, ..Default::default() }
+    }
+
+    /// The cache after a sync whose page is `body`.
+    fn left_after(body: Value, cached: &[(&str, i64)], total: u32, top: u32) -> Vec<String> {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let rows: Vec<_> = cached.iter().map(|(id, t)| mail_at(id, *t)).collect();
+        store.lock().unwrap().upsert_messages(&rows).unwrap();
+        let folder = outlook_core::Folder { id: "f".into(), total, ..Default::default() };
+        let before = store.lock().unwrap().message_ids("f").unwrap();
+        let page = Page::read(&body, "f", top).unwrap();
+        // came in while the page was on its way
+        store.lock().unwrap().upsert_messages(&[mail_at("late", i64::MAX / 4)]).unwrap();
+        drop_gone(&store, &folder, before, &page).unwrap();
+        let mut left = store.lock().unwrap().message_ids("f").unwrap();
+        left.sort();
+        left
+    }
+
+    fn row(id: &str, day: u32) -> Value {
+        json!({"Id": id, "Subject": id, "ReceivedDateTime": format!("2026-12-{day:02}T10:00:00Z")})
+    }
+
+    #[test]
+    fn a_mail_deleted_on_an_other_device_goes_out_of_the_list() {
+        let day = |d: i64| 1_796_083_200 + (d - 1) * 86_400;
+        let cached = [("new", day(20)), ("gone", day(15)), ("last", day(10)), ("old", day(2))];
+        // a full page: only what is newer than its oldest mail can be missing
+        let full = json!({"value": [row("new", 20), row("last", 10)]});
+        assert_eq!(left_after(full, &cached, 3, 2), ["last", "late", "new", "old"]);
+        // a short page is the whole folder
+        let short = json!({"value": [row("new", 20), row("last", 10)]});
+        assert_eq!(left_after(short, &cached, 2, 50), ["last", "late", "new"]);
+        // the folder is empty now, but not when the server still counts mails
+        assert_eq!(left_after(json!({"value": []}), &cached, 0, 50), ["late"]);
+        assert_eq!(left_after(json!({"value": []}), &cached, 4, 50).len(), 5);
+    }
+
+    #[test]
+    fn imap_goes_by_the_list_of_all_ids_and_not_by_date() {
+        let cached = [("a", 900), ("b", 800), ("gone", 700)];
+        // an old mail that was just moved in: b is newer but not in the page
+        let page = json!({"value": [row("a", 20)], "@kopermail.ids": ["a", "b"]});
+        assert_eq!(left_after(page, &cached, 2, 1), ["a", "b", "late"]);
+        let unknown = json!({"value": [row("a", 20)], "@kopermail.ids": null});
+        assert_eq!(left_after(unknown, &cached, 2, 50).len(), 4);
+    }
+
+    #[test]
+    fn a_next_page_on_an_unknown_place_is_not_the_whole_list() {
+        let cut = json!({"value": [], "@odata.nextLink": "https://other.example/api/beta/x"});
+        let api = crate::testkit::Routes::new(vec![("/api/beta/me/x", Ok(cut))]);
+        assert!(!block_on(whole_list(&api, "/api/beta/me/x")).unwrap().1);
+        let whole = crate::testkit::Routes::new(vec![("/api/beta/me/x", Ok(json!({"value": []})))]);
+        assert!(block_on(whole_list(&whole, "/api/beta/me/x")).unwrap().1);
     }
 
     #[test]

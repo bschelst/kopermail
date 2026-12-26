@@ -61,7 +61,7 @@ pub use api::MailApi;
 pub use compose::{
     Attachment, ComposeKind, CopyKind, Draft, DraftRef, Importance, ItemCopies, LinkAttachment, LocalFile, MAX_ATTACHMENT_BYTES, MissingFile, OriginalFiles,
     MAX_TOTAL_ATTACHMENT_BYTES, PgpMode, Sensitivity, SmimeMode, UploadedAttachment, bare_address, create,
-    discard, draft_fields, img_cid, load_draft, only_on_server, pairs, text_has_cid, reply_recipients, save, send, send_draft, send_mime,
+    can_leave_server, let_go_of_server, discard, discard_all, discard_for_good, draft_fields, img_cid, load_draft, only_on_server, pairs, text_has_cid, reply_recipients, save, send, send_draft, send_mime,
     split_addresses, update,
 };
 pub use parse::{parse_body, parse_folders, parse_messages};

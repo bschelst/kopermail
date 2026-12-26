@@ -289,6 +289,18 @@ impl Store {
             .optional()?)
     }
 
+    /// The oldest one after row `after`, for a round that leaves some behind.
+    pub fn pending_after(&self, account: &str, after: i64) -> Result<Option<PendingRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("{ROW} WHERE account = ?1 AND id > ?2 ORDER BY id LIMIT 1"),
+                params![account, after],
+                to_row,
+            )
+            .optional()?)
+    }
+
     pub fn pending_count(&self, account: &str) -> Result<usize> {
         let n: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM pending_ops WHERE account = ?1",

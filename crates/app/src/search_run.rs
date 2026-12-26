@@ -240,7 +240,7 @@ impl Shell {
                     let new = rows.iter().filter(|m| !known.contains(&m.id)).count();
                     shell.other_server_answer(ticket, &asked, Some((rows.len(), new)));
                     let own = shell.search_results.take().unwrap_or_default();
-                    shell.search_results = Some(merge_hits(own, rows));
+                    shell.show_results(Some(merge_hits(own, rows)));
                     shell.server_search = true;
                     cx.notify();
                 },
@@ -346,7 +346,7 @@ impl Shell {
             self.selected_folder = Some(crate::accounts::ALL_INBOXES.to_owned());
             self.reload_from_store();
         }
-        self.search_results = results.map(|r| rows_after_switch(r, &was, &self.active_id));
+        self.show_results(results.map(|r| rows_after_switch(r, &was, &self.active_id)));
         self.server_search = server;
         self.open_message_here(real_id(id).to_owned(), cx);
         true
@@ -356,7 +356,7 @@ impl Shell {
     /// line and the found mails of the AI panel go.
     pub(crate) fn leave_search_state(&mut self) {
         self.search_ticket.next();
-        self.search_results = None;
+        self.show_results(None);
         self.server_search = false;
         self.server_searching = None;
         self.server_outcome = None;
@@ -458,7 +458,7 @@ impl Shell {
                 if s.search_ticket.is_current(ticket) && !s.server_search && same {
                     // an other account can be open by now
                     let hits = rows_after_switch(hits, &account, &s.active_id);
-                    s.search_results = Some(hits);
+                    s.show_results(Some(hits));
                     cx.notify();
                 }
             });

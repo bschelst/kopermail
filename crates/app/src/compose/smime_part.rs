@@ -137,6 +137,7 @@ impl ComposeView {
                     }
                     v.smime_warn = None;
                     v.smime_refresh(cx);
+                    v.encrypt_changed(cx);
                     cx.notify();
                 }))
                 .into_any_element()

@@ -152,6 +152,27 @@ impl Shell {
         }
     }
 
+    /// The mail is open in a compose but could not be saved as a draft. Its row is the only
+    /// copy on disk then, so it stays, marked: the next start shows it and does not send.
+    pub(crate) fn hold_row(
+        &mut self,
+        account: &str,
+        row: Option<i64>,
+        (kind, draft, dref): (ComposeKind, Draft, Option<DraftRef>),
+    ) {
+        if row.is_none() {
+            return;
+        }
+        let mut q = Queued {
+            row,
+            refused: Some("it was open to change it when Kopermail stopped".into()),
+            ..fresh(account.to_owned(), kind, draft, dref)
+        };
+        if let Err(e) = self.save_row(&mut q) {
+            tracing::warn!("outbox: row of the opened mail not marked, it can go out at the next start: {e:#}");
+        }
+    }
+
     /// At start: the mails that waited in the cache of `account` come back.
     pub(crate) fn load_outbox(&mut self, account: &str, cx: &mut Context<Self>) {
         if self.demo {
@@ -225,6 +246,8 @@ impl Shell {
     pub(crate) fn drop_outbox_of(&mut self, account: &str) -> usize {
         let before = self.outbox.len();
         self.outbox.retain(|q| q.account != account);
-        before - self.outbox.len()
+        // the one in its undo seconds too, else it still went out after the account was gone
+        let undo = self.pending_send.take_if(|p| p.q.account == account).is_some();
+        before - self.outbox.len() + usize::from(undo)
     }
 }

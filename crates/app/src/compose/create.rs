@@ -408,6 +408,7 @@ impl ComposeView {
             originals_missing: draft.missing_files.iter().map(orig_plan::Missing::from_note).collect(),
             missing_ask: false,
             missing_ok: false,
+            maybe_sent: draft.maybe_sent.clone(),
             item_copies: draft.item_copies.clone(),
             file_copies: draft.file_copies.clone(),
             taken_off: draft.taken_off.clone(),
@@ -428,10 +429,20 @@ impl ComposeView {
             fixes: Default::default(),
             strip_scroll: Default::default(),
             local_row: init.local_row,
+            leaving: draft.leaving.clone(),
+            retracting: false,
             viewers: att_open::Viewers::default(),
             name_stores: init.name_stores.clone(),
         };
         view.register_local_row(cx);
+        // the shell keeps what is typed when the app quits
+        let (shell, me) = (view.shell.clone(), cx.weak_entity());
+        cx.defer(move |cx| {
+            let _ = shell.update(cx, |s, _| {
+                s.local.views.retain(|v| v.upgrade().is_some());
+                s.local.views.push(me);
+            });
+        });
         if let Some(t) = &init.template {
             if let Some(p) = t.priority {
                 view.take_priority(Some(p));

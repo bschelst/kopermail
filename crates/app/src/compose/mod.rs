@@ -35,6 +35,7 @@ mod closing;
 pub(crate) mod emoji_part;
 mod from_outside;
 mod local_keep;
+pub(crate) use local_keep::stays_here;
 pub(crate) mod orig_files;
 pub(crate) mod orig_plan;
 mod remind_part;
@@ -266,6 +267,8 @@ pub struct ComposeView {
     missing_ask: bool,
     /// the user said to send without them
     missing_ok: bool,
+    /// taken back from the outbox after a try that may have worked, see Draft::maybe_sent
+    maybe_sent: Option<String>,
     /// content keys of the .eml and .ics files made of attached mails and events of the
     /// original, see `mail::Draft::item_copies`
     item_copies: Vec<u64>,
@@ -273,7 +276,7 @@ pub struct ComposeView {
     file_copies: Option<Vec<u64>>,
     /// files of the original the user took off, see `mail::Draft::taken_off`
     taken_off: Vec<mail::LocalFile>,
-    account: String,
+    pub(crate) account: String,
     rt: Arc<Runtime>,
     demo: bool,
     shell: WeakEntity<Shell>,
@@ -294,6 +297,10 @@ pub struct ComposeView {
     spell_touched: bool,
     /// kept on this computer (the server could not take it), see local_keep.rs
     local_row: Option<i64>,
+    /// readable drafts that have to go off the server, see `mail::Draft::leaving`
+    leaving: Vec<String>,
+    /// that is running now
+    retracting: bool,
     /// an open file of this mail, see att_open.rs
     viewers: att_open::Viewers,
 }
@@ -397,6 +404,9 @@ fn fingerprint(d: &Draft) -> u64 {
     for l in &d.links {
         (&l.name, &l.url).hash(&mut h);
     }
+    // Encrypt, Sign and the reminder: without these a click on only one of them was no
+    // change, and it was not saved
+    format!("{:?} {:?} {:?}", d.pgp, d.smime, d.remind_at).hash(&mut h);
     d.taken_off.len().hash(&mut h);
     h.finish()
 }
@@ -530,5 +540,13 @@ mod tests {
         };
         assert_ne!(fingerprint(&a), fingerprint(&b));
         assert_eq!(fingerprint(&a), fingerprint(&Draft::default()));
+        let smime = mail::SmimeMode { sign: false, encrypt: true };
+        for only in [
+            Draft { pgp: Some(mail::PgpMode::Sign), ..Draft::default() },
+            Draft { smime: Some(smime), ..Draft::default() },
+            Draft { remind_at: Some(1_900_000_000), ..Draft::default() },
+        ] {
+            assert_ne!(fingerprint(&a), fingerprint(&only));
+        }
     }
 }

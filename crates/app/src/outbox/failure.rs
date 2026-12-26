@@ -77,9 +77,22 @@ pub(crate) fn classify(e: &anyhow::Error) -> Failure {
     }
 }
 
+/// the start of the code in every error the imap and pop worker gives
+const IMAP_ANSWER: &str = "\"code\":\"imap";
+
+/// The smtp server had the mail and then the line broke. Sent has no copy to look at on
+/// these accounts (the app makes it itself, after the send), so only the user can tell.
+pub(super) fn unconfirmed(e: &anyhow::Error) -> bool {
+    format!("{e:#}").contains(imapmail::UNCONFIRMED)
+}
+
 /// After these the server may have the mail already, a retry can send it twice.
 pub(super) fn ambiguous(e: &anyhow::Error) -> bool {
     let lower = format!("{e:#}").to_ascii_lowercase();
+    // the imap worker answered: it knows if the mail went, and says so (see unconfirmed)
+    if lower.contains(IMAP_ANSWER) {
+        return false;
+    }
     // the files of the original did not come: it stopped before the send
     if lower.starts_with(crate::compose::orig_files::ORIGINALS_NOT_IN) {
         return false;
@@ -139,6 +152,7 @@ pub(crate) fn check_failure(e: &anyhow::Error, tries: u32) -> CheckFailure {
 /// self goes to the detail line (see refused_text)
 pub(crate) fn refused_title(why: &str) -> String {
     match plain_reason(why) {
+        _ if maybe_out(why) => "1 mail may have gone out, look before you send it again".to_owned(),
         Some(plain) => format!("1 mail not sent: {plain}"),
         None => format!("1 mail not sent: {}", short_why(why)),
     }
@@ -151,6 +165,18 @@ pub(crate) fn refused_text(from: &str, why: &str) -> String {
         Some(_) => format!("From {from}, it waits in the Local outbox. Server: {}", short_why(why)),
         None => format!("From {from}, it waits in the Local outbox"),
     }
+}
+
+/// The reason of a mail that waits because an earlier try went, or may have went, out.
+pub(crate) const WENT_BEFORE: &str =
+    "an earlier version of this mail went out already, it is in Sent. Send again only when this one has to go too";
+
+/// The same, and the draft that went had something this mail does not have by itself.
+pub(crate) const WENT_BEFORE_FILES: &str =
+    "an earlier version of this mail went out already, it is in Sent. Files or the quoted mail of it are not in this one any more: open it and add them before you send it again";
+
+pub(crate) fn maybe_out(why: &str) -> bool {
+    why == imapmail::MAYBE_SENT || why == WENT_BEFORE || why == WENT_BEFORE_FILES
 }
 
 fn short_why(why: &str) -> String {

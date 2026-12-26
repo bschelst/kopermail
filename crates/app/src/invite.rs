@@ -64,6 +64,11 @@ impl Shell {
     /// Look up the meeting of the open mail, quietly: an ordinary mail is no error.
     pub(crate) fn load_invite(&mut self, id: &str, cx: &mut Context<Self>) {
         self.propose_forget(Some(id));
+        self.look_up_invite(id, cx);
+    }
+
+    /// The lookup only, for a mail in its own window (a form in the main one stays).
+    pub(crate) fn look_up_invite(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.demo || self.invites.get(id).is_some_and(|x| !x.ask_again) {
             return;
         }

@@ -104,6 +104,11 @@ pub struct DraggedContacts {
     pub label: String,
 }
 
+/// A folder that is loaded from the server when it is picked.
+fn on_server(f: &PeopleFilter) -> bool {
+    matches!(f, PeopleFilter::Folder(id) if !crate::caldav::is_dav(id))
+}
+
 /// A change to a contact folder, done on the server.
 enum FolderOp {
     Create(String),
@@ -143,14 +148,22 @@ impl Shell {
             && !crate::caldav::is_dav(id)
         {
             let id = id.clone();
+            let (asked, shown) = (f.clone(), self.people.shown.clone());
             self.people.folder_list.clear();
             self.people.loading = true;
             self.people_server(
                 "Loading the contact folder",
                 move |h| async move { mail::contacts::contacts(&h, Some(&id)).await },
-                |shell, list, _| {
-                    shell.people.folder_list = sorted(list);
-                    shell.people.loading = false;
+                move |shell, list, _| {
+                    // an other account, or an other folder that has its own answer to come
+                    let p = &mut shell.people;
+                    if p.shown != shown || (p.filter != asked && on_server(&p.filter)) {
+                        return;
+                    }
+                    p.loading = false;
+                    if p.filter == asked {
+                        p.folder_list = sorted(list);
+                    }
                 },
                 cx,
             );
@@ -162,7 +175,7 @@ impl Shell {
 
     /// The folders under Contacts, for the left column. A failure only hides them.
     fn load_contact_folders(&mut self, cx: &mut Context<Self>) {
-        let Some((_, h)) = self.people_handle() else {
+        let Some((acct, h)) = self.people_handle() else {
             return;
         };
         let task = self
@@ -171,6 +184,10 @@ impl Shell {
         cx.spawn(async move |this, cx| match task.await {
             Ok(Ok(list)) => {
                 let _ = this.update(cx, |s, cx| {
+                    // picked an other account while this one was loading
+                    if s.people.shown.as_deref() != Some(acct.as_str()) {
+                        return;
+                    }
                     s.people.folders = list;
                     cx.notify();
                 });

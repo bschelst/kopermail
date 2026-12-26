@@ -42,6 +42,10 @@ impl Shell {
             msg.subject.clone().into()
         };
         let store = self.store.clone();
+        // the check of the sender, a double click does not always go by the reading pane
+        if preset.is_none() {
+            self.look_up_invite(&msg.id, cx);
+        }
         // from the archive, a .pst or the outbox: the mail can not change from there
         let read_only = crate::eml_open::is_eml(&msg.id)
             || msg.id.starts_with(pstmail::FOLDER_PREFIX)
@@ -63,6 +67,7 @@ impl Shell {
             _redraw: None,
             shell: cx.entity().downgrade(),
             account: self.active_id.clone(),
+            sender_failed: false,
             handle: self.handle.clone(),
             rt: self.rt.clone(),
             renderer: self.renderer.clone(),

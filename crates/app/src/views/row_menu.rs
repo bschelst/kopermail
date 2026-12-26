@@ -46,7 +46,10 @@ pub(super) fn row_menu(
     };
     let (many, unread, flagged, pinned, folders, cats, chosen, tab_ok) = {
         let s = shell.read(cx);
-        let m = s.selected();
+        // the mail the actions go by, the open one can be an other than the ticked one
+        let m = s.lead();
+        let many = s.bulk();
+        let unread = if many { s.any_unread_picked() } else { m.is_some_and(|m| !m.is_read) };
         // without tabs and with this mail open before the right click a new tab gives
         // nothing: one tab alone is no tab, so the item is not there
         let tab_ok = s.selected_message.as_deref().is_some_and(|id| {
@@ -62,8 +65,8 @@ pub(super) fn row_menu(
             .map(|f| (f.id.clone(), f.name.clone()))
             .collect();
         (
-            s.selection.len() > 1,
-            m.is_some_and(|m| !m.is_read),
+            many,
+            unread,
             m.is_some_and(|m| m.flagged),
             m.is_some_and(|m| m.pinned),
             folders,
@@ -145,7 +148,7 @@ pub(super) fn row_menu(
                 "Mark as unread"
             },
             Some(IconName::MailOpen),
-            |s, cx| s.toggle_read(cx),
+            |s, cx| s.toggle_read_targets(cx),
         ))
         .item(item(
             this,
@@ -162,7 +165,7 @@ pub(super) fn row_menu(
             this,
             if flagged { "Clear flag" } else { "Flag" },
             Some(IconName::Flag),
-            |s, cx| s.toggle_flag(cx),
+            |s, cx| s.toggle_flag_targets(cx),
         ))
         .separator()
         .item(item(
@@ -170,15 +173,15 @@ pub(super) fn row_menu(
             "Report junk",
             Some(IconName::ShieldAlert),
             |s, cx| s.move_targets(MoveTarget::Junk, cx),
-        ))
-        .item(item(
+        ));
+    // block, ignore and sweep work on one mail, with more picked it is not clear which one
+    if !many {
+        menu = menu.item(item(
             this,
             "Move all from this sender to Junk",
             Some(IconName::ShieldBan),
             |s, cx| s.sweep(BulkAction::Move(MoveTarget::Junk), cx),
         ));
-    // block and ignore work on one mail, with more picked it is not clear which one
-    if !many {
         menu = menu.item(item(
             this,
             "Block sender…",

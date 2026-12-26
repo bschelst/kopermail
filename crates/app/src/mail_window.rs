@@ -48,6 +48,9 @@ pub struct MailWindow {
     pub(crate) msg: MessageSummary,
     /// the account of the mail, not always the one open in the main window
     account: String,
+    /// the server could not confirm the sender. Kept here, the main window forgets it when
+    /// an other account opens
+    sender_failed: bool,
     body: Option<MessageBody>,
     drawn: Option<(Arc<Image>, RenderedMail)>,
     attachments: Vec<AttachmentInfo>,

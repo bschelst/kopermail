@@ -299,6 +299,19 @@ impl Shell {
         Some((acct, h))
     }
 
+    /// The session of the account the lists on screen are of. A change goes there, also
+    /// when an other account was opened and its lists are not loaded yet.
+    fn todo_shown_handle(&self) -> Option<(String, session::SessionHandle)> {
+        let acct = self.todo.shown.clone()?;
+        let h = self.handle_for(&acct)?;
+        Some((acct, h))
+    }
+
+    /// Are the lists on screen still the ones of this account?
+    fn todo_shows(&self, acct: &str) -> bool {
+        self.todo.shown.as_deref() == Some(acct)
+    }
+
     /// The lists and the tasks of all of them (for the counts and the views).
     pub(crate) fn load_todo(&mut self, cx: &mut Context<Self>) {
         self.load_todo_try(false, cx);
@@ -355,6 +368,10 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let out = task.await;
             let _ = this.update(cx, |s, cx| {
+                // an other account is shown by now, that one has its own answer to come
+                if !s.todo_shows(&acct) {
+                    return;
+                }
                 s.todo.loading = false;
                 match out {
                     Ok(Ok((lists, route, tasks))) => {
@@ -443,7 +460,7 @@ impl Shell {
                 .map(|l| l.id.clone()),
         };
         let star = self.todo.sel == Some(TodoSel::Important);
-        let (Some(list), Some((_, h))) = (list, self.todo_handle()) else {
+        let (Some(list), Some((acct, h))) = (list, self.todo_shown_handle()) else {
             self.notice = Some("Sign in to that account first".into());
             return;
         };
@@ -471,6 +488,8 @@ impl Shell {
             let out = task.await;
             let _ = this.update(cx, |s, cx| {
                 match out {
+                    // added, but an other account is shown now
+                    Ok(Ok(_)) if !s.todo_shows(&acct) => {}
                     Ok(Ok(list)) => {
                         s.todo.tasks.insert(into, list);
                         s.save_todo_cache();
@@ -499,7 +518,7 @@ impl Shell {
         due: Option<Option<chrono::NaiveDate>>,
         cx: &mut Context<Self>,
     ) {
-        let (Some(list), Some((_, h))) = (self.todo.list_of(&id), self.todo_handle()) else {
+        let (Some(list), Some((acct, h))) = (self.todo.list_of(&id), self.todo_shown_handle()) else {
             return;
         };
         let route = self.todo.route;
@@ -543,11 +562,12 @@ impl Shell {
                     Ok(Err(e)) => Some(format!("{e:#}")),
                     Err(e) => Some(e.to_string()),
                 };
-                if failed.is_none() {
+                if failed.is_none() && s.todo_shows(&acct) {
                     s.save_todo_cache();
                 }
                 if let Some(e) = failed {
-                    if let Some(t) = s
+                    if s.todo_shows(&acct)
+                        && let Some(t) = s
                         .todo
                         .tasks
                         .get_mut(&back)
@@ -589,7 +609,7 @@ impl Shell {
     }
 
     pub(crate) fn delete_todo(&mut self, id: String, cx: &mut Context<Self>) {
-        let (Some(list), Some((_, h))) = (self.todo.list_of(&id), self.todo_handle()) else {
+        let (Some(list), Some((acct, h))) = (self.todo.list_of(&id), self.todo_shown_handle()) else {
             return;
         };
         let route = self.todo.route;
@@ -608,14 +628,16 @@ impl Shell {
                     Ok(Err(e)) => Some(format!("{e:#}")),
                     Err(e) => Some(e.to_string()),
                 };
-                if failed.is_none() {
+                if failed.is_none() && s.todo_shows(&acct) {
                     s.save_todo_cache();
                 }
                 // not removed after all: everything again from the server
                 if let Some(e) = failed {
                     tracing::warn!("to do: task not deleted: {e}");
                     s.notice = Some(format!("Task not deleted: {e}"));
-                    s.load_todo(cx);
+                    if s.todo_shows(&acct) {
+                        s.load_todo(cx);
+                    }
                 }
                 cx.notify();
             });
@@ -631,7 +653,7 @@ impl Shell {
             "Name",
             "Create",
             |s, name, cx| {
-                let Some((_, h)) = s.todo_handle() else {
+                let Some((acct, h)) = s.todo_shown_handle() else {
                     return;
                 };
                 let route = s.todo.route;
@@ -641,6 +663,8 @@ impl Shell {
                     let out = task.await;
                     let _ = this.update(cx, |s, cx| {
                         match out {
+                            // made, but an other account is shown now
+                            Ok(Ok(_)) if !s.todo_shows(&acct) => {}
                             Ok(Ok(l)) => {
                                 s.todo.sel = Some(TodoSel::List(l.id.clone()));
                                 s.todo.tasks.insert(l.id.clone(), Vec::new());

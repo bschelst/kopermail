@@ -130,6 +130,7 @@ mod row_owner;
 mod twins;
 mod mailbox_ui;
 mod org;
+mod open_files;
 mod outbox;
 mod outbox_panel;
 mod local_drafts;
@@ -521,6 +522,9 @@ fn main() -> Result<()> {
     if !demo && let Err(e) = ::settings::migrate_old_dirs() {
         start_failed(&e);
         anyhow::bail!(e);
+    }
+    if !demo {
+        open_files::clean();
     }
     let paths = paths()?;
     // one window app per user, the lock lives till the end of main

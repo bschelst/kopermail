@@ -240,7 +240,7 @@ impl Shell {
         self.attachments.clear();
         self.thread.clear();
         self.outside = None;
-        self.search_results = None;
+        self.show_results(None);
         self.server_search = false;
         self.folder_edit = None;
         self.messages.clear();

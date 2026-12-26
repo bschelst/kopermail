@@ -37,7 +37,16 @@ pub(crate) fn open_window_for(
             title.into(),
             system_bar,
         );
-        gpui_kit::open_window(options, cx, build).map(|_| ())
+        let (handle, view) = gpui_kit::open_window(options, cx, build)?;
+        // the x of the system, alt+f4: save what was typed, like the x of a tab
+        handle.update(cx, |_, window, cx| {
+            window.on_window_should_close(cx, move |window, cx| {
+                view.update(cx, |v, cx| v.close_request(window, cx));
+                // close_request closes it, or asks first
+                false
+            });
+        })?;
+        Ok(())
     }
 }
 

@@ -8,10 +8,14 @@
 //! whose body is in the cache (opened once), the preview counts for all.
 
 use outlook_core::MessageSummary;
-use outlook_core::search_query::{Filter, Query, Term};
+use outlook_core::search_query::{Day, Filter, Query, Term};
 use rusqlite::types::Value;
 
 use super::{MAX_PAGE, Result, SELECT, SEP, Store, like_escape, row_to_message};
+
+/// The unix second a day starts, in the zone of the user. A function and not one offset:
+/// a day in the other half of the year has an other one (summer time).
+pub type DayStart<'a> = &'a dyn Fn(Day) -> i64;
 
 /// cc and bcc part of bodies.recipients ("to \x1f cc \x1f bcc")
 const CC_PART: &str = "substr(COALESCE(b.recipients, ''), instr(COALESCE(b.recipients, ''), char(31)) + 1)";
@@ -26,7 +30,7 @@ fn likes(v: &str, n: usize) -> Vec<Value> {
 }
 
 /// The sql of one filter (not yet turned around) and its values.
-fn condition(f: &Filter, offset: i64) -> (String, Vec<Value>) {
+fn condition(f: &Filter, day_start: DayStart) -> (String, Vec<Value>) {
     const L: &str = "LIKE ? ESCAPE '\\'";
     match f {
         Filter::Text(w) => (
@@ -67,17 +71,19 @@ fn condition(f: &Filter, offset: i64) -> (String, Vec<Value>) {
         ),
         Filter::Before(d) => (
             "m.received < ?".into(),
-            vec![Value::Integer(d.start_unix(offset))],
+            vec![Value::Integer(day_start(*d))],
         ),
         Filter::After(d) => (
             "m.received >= ?".into(),
-            vec![Value::Integer(d.start_unix(offset))],
+            vec![Value::Integer(day_start(*d))],
         ),
         Filter::On(d) => {
-            let start = d.start_unix(offset);
+            let start = day_start(*d);
+            // the start of the next day, a day can have 23 or 25 hours
+            let end = d.plus_days(1).map_or(start + 86_400, day_start);
             (
                 "(m.received >= ? AND m.received < ?)".into(),
-                vec![Value::Integer(start), Value::Integer(start + 86_400)],
+                vec![Value::Integer(start), Value::Integer(end)],
             )
         }
         // a mail of unknown size (0) is in neither
@@ -92,8 +98,8 @@ fn condition(f: &Filter, offset: i64) -> (String, Vec<Value>) {
     }
 }
 
-fn term_sql(t: &Term, offset: i64) -> (String, Vec<Value>) {
-    let (sql, values) = condition(&t.filter, offset);
+fn term_sql(t: &Term, day_start: DayStart) -> (String, Vec<Value>) {
+    let (sql, values) = condition(&t.filter, day_start);
     if t.negated {
         // the joined columns are COALESCEd, so NOT never meets a NULL
         (format!("NOT {sql}"), values)
@@ -112,7 +118,7 @@ fn needs_body(q: &Query) -> bool {
 }
 
 impl Store {
-    /// Search the cache with a parsed query, newest first. `offset` is the local zone in
+    /// Search the cache with a parsed query, newest first. `offset` is a fixed zone in
     /// seconds east of utc, for the day bounds of before:/after:/on:.
     pub fn search_query(
         &self,
@@ -120,14 +126,14 @@ impl Store {
         offset: i64,
         limit: u32,
     ) -> Result<Vec<MessageSummary>> {
-        self.search_query_in(q, offset, None, limit)
+        self.search_query_in(q, &|d| d.start_unix(offset), None, limit)
     }
 
     /// The same, only in one folder when `folder` is given.
     pub fn search_query_in(
         &self,
         q: &Query,
-        offset: i64,
+        day_start: DayStart,
         folder: Option<&str>,
         limit: u32,
     ) -> Result<Vec<MessageSummary>> {
@@ -142,7 +148,7 @@ impl Store {
             joins.push_str(" LEFT JOIN folders f ON f.id = m.folder_id");
         }
         let (parts, values): (Vec<String>, Vec<Vec<Value>>) =
-            q.terms.iter().map(|t| term_sql(t, offset)).unzip();
+            q.terms.iter().map(|t| term_sql(t, day_start)).unzip();
         let mut parts = parts;
         let mut values: Vec<Value> = values.into_iter().flatten().collect();
         if let Some(f) = folder {

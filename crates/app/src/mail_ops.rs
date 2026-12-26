@@ -201,7 +201,7 @@ impl Shell {
             return;
         }
         let on = self.picked();
-        let pin = !self.selected().is_some_and(|m| m.pinned);
+        let pin = !self.lead().is_some_and(|m| m.pinned);
         self.local_each(&on, |s, id| s.set_pinned(id, pin));
         self.refresh_lists(cx);
         self.notice = Some(
@@ -248,7 +248,7 @@ impl Shell {
         }
         let on = self.picked();
         let has = self
-            .selected()
+            .lead()
             .is_some_and(|m| m.categories.contains(&name));
         let mut changes = Vec::with_capacity(on.len());
         for t in &on {
@@ -278,7 +278,7 @@ impl Shell {
             return;
         }
         let on = self.picked();
-        let sender = self.selected().map(|m| m.from_address.clone());
+        let sender = self.lead().map(|m| m.from_address.clone());
         self.local_each(&on, |s, id| s.set_focused(id, focused));
         self.keep_local_choice(&on);
         self.selection.clear();
@@ -365,7 +365,7 @@ impl Shell {
                 };
                 shell.server_search_end(&asked, Ok((found, new)));
                 shell.notice = Some(format!("{found} found on the server"));
-                shell.search_results = Some(hits);
+                shell.show_results(Some(hits));
                 shell.server_search = true;
             },
             move |shell, e| shell.server_search_end(&failed, Err(e)),

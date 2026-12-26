@@ -293,7 +293,7 @@ impl Shell {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = rm.clone();
                                 // waiting mail goes with its cache, the question says so
-                                let text = this.remove_account_question(&id);
+                                let text = this.remove_account_question(&id, cx);
                                 this.ask(
                                     format!("Remove {label}?"),
                                     text,

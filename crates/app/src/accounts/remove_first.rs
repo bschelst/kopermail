@@ -55,6 +55,7 @@ impl Shell {
         self.sync = crate::sync::SyncStatus::Idle;
         let (store, profile) = self.stop_first();
         self.forget_first_in_memory();
+        crate::open_files::clear();
         // asked before the settings forget on which gateway it runs
         let gateway = self.gateway_forget_job(self.gateway_target(PRIMARY), PRIMARY);
         // a change of the file from outside comes in first, else it looks like our own save
@@ -161,11 +162,6 @@ impl Shell {
         self.synced_this_run.remove(PRIMARY);
         self.sign_in_hidden.remove(PRIMARY);
         self.push_forget(PRIMARY);
-        // a mail in its undo time goes too, else it was sent from the next account
-        if self.pending_send.as_ref().is_some_and(|p| p.q.account == PRIMARY) {
-            self.pending_send = None;
-            tracing::warn!("account removed with a mail still in its undo time");
-        }
         let lost = self.drop_outbox_of(PRIMARY);
         if lost > 0 {
             tracing::warn!("account removed with {lost} mail(s) still in its outbox");

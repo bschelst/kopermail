@@ -363,6 +363,7 @@ impl Shell {
     fn clear_cache(&mut self, cx: &mut Context<Self>) {
         self.body = None;
         self.selected_message = None;
+        crate::open_files::clear();
         self.storage_job(Job::Clear, "Cache cleared, sync to fill it again", cx);
     }
 

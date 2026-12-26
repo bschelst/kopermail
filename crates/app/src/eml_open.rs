@@ -280,8 +280,8 @@ impl Shell {
             return;
         }
         let dir = if open {
-            match settings::project_dirs() {
-                Ok(d) => d.cache_dir().join("attachments"),
+            match crate::open_files::dir() {
+                Ok(d) => d,
                 Err(e) => {
                     self.notice = Some(format!("Cannot open: {e}"));
                     cx.notify();
