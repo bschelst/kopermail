@@ -96,10 +96,15 @@ pub(crate) fn shown_domain(text: &str) -> Option<String> {
     host_of(&format!("https://{host}"))
 }
 
-/// Characters without a width, or that only turn the text.
+/// Characters nobody sees, or that only turn the text: all that unicode calls
+/// Default_Ignorable_Code_Point (DerivedCoreProperties.txt).
 fn unseen(c: char) -> bool {
-    mail::attachments::turns_text(c)
-        || matches!(c, '\u{00ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}'..='\u{2064}' | '\u{feff}')
+    matches!(c,
+        '\u{00ad}' | '\u{034f}' | '\u{061c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}'
+        | '\u{fff0}'..='\u{fff8}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+        | '\u{e0000}'..='\u{e0fff}')
 }
 
 fn host_of(url: &str) -> Option<String> {
@@ -362,6 +367,10 @@ mod tests {
     fn a_name_with_hidden_or_foreign_letters_is_still_a_name() {
         assert_eq!(shown_domain("paypal\u{200b}.com").as_deref(), Some("paypal.com"));
         assert!(misleading("paypal\u{200b}.com", "https://evil.example/").is_some());
+        for c in ['\u{034f}', '\u{fe0f}', '\u{3164}', '\u{e0100}', '\u{180e}', '\u{202e}'] {
+            let text = format!("pay{c}pal.com");
+            assert!(misleading(&text, "https://evil.example/").is_some(), "{:x}", c as u32);
+        }
         // the first a is a cyrillic one
         assert!(misleading("p\u{430}ypal.com", "https://evil.example/").is_some());
         // a real name with an accent, and its own link
