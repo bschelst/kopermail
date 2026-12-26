@@ -126,6 +126,11 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                     std::sync::atomic::Ordering::Relaxed,
                 );
                 parker.thaw_if_due(&cdp, &session).await;
+                // waited to long for the page and the asker gave up: not anymore then, a
+                // send that failed for the user must not go out later on its own
+                if cmd.reply.is_closed() {
+                    bail!("nobody waits for this request anymore");
+                }
                 let (ready_in, sent) = (asked.elapsed(), Instant::now());
                 let resp = match fetch_in_page(
                     &cdp,

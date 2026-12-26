@@ -91,6 +91,23 @@ fn encrypt_and_decrypt_round_trip() {
 }
 
 #[test]
+fn a_broken_signature_inside_the_encryption_is_told() {
+    let w = world();
+    let signed = text(&protect(MAIL, Protect::Sign, &w.ann, &[]).unwrap());
+    // the signature part cut off after its first bytes
+    let at = signed.rfind("application/pkcs7-signature").unwrap();
+    let body = at + signed[at..].find("\r\n\r\n").unwrap() + 4;
+    let end = body + signed[body..].find("\r\n--").unwrap();
+    let broken = format!("{}{}", &signed[..body + 40], &signed[end..]);
+    let enc = protect(broken.as_bytes(), Protect::Encrypt, &w.ann, std::slice::from_ref(&w.bob.cert)).unwrap();
+    let o = open(&enc, Some(&w.bob), NOW).unwrap().unwrap();
+    assert!(o.encrypted && text(&o.mail).contains("Shall we go?"));
+    let s = o.signature.expect("a warning, not a mail that was never signed");
+    assert!(!s.valid);
+    assert!(s.problem.unwrap().contains("could not be read"));
+}
+
+#[test]
 fn someone_else_can_not_decrypt() {
     let w = world();
     let enc = protect(MAIL, Protect::Encrypt, &w.ann, std::slice::from_ref(&w.ann.cert)).unwrap();

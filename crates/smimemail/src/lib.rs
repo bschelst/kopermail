@@ -211,6 +211,17 @@ fn checked(c: sign::Checked, now: i64) -> Signature {
     }
 }
 
+/// A signature that is there but can not be read (cut off, changed on the way).
+fn unreadable(why: &anyhow::Error) -> Signature {
+    Signature {
+        valid: false,
+        signer: None,
+        signer_der: None,
+        untrusted: Some("not checked".into()),
+        problem: Some(format!("the signature could not be read: {why:#}")),
+    }
+}
+
 /// Open an S/MIME mail: decrypt with my identity, check the signature. `now` in unix
 /// seconds (for the certificate dates). None for a mail that is no S/MIME.
 pub fn open(raw_mail: &[u8], me: Option<&Identity>, now: i64) -> Result<Option<Opened>> {
@@ -259,10 +270,14 @@ fn open_at(raw_mail: &[u8], me: Option<&Identity>, now: i64, depth: usize) -> Re
             let inner = envelope::decrypt(&data, me)?;
             let mail = mime::with_entity(&parts, &inner);
             // signed inside the encryption (the normal case)
-            if let Ok(Some(deeper)) = open_at(&mail, Some(me), now, depth + 1) {
-                return Ok(Some(Opened { encrypted: true, ..deeper }));
-            }
-            Ok(Some(Opened { mail, encrypted: true, signature: None }))
+            let signature = match open_at(&mail, Some(me), now, depth + 1) {
+                Ok(Some(deeper)) => return Ok(Some(Opened { encrypted: true, ..deeper })),
+                // there is a signature but it is broken: that is a warning, not a mail that
+                // was never signed
+                Err(e) if is_protected(&mail) => Some(unreadable(&e)),
+                _ => None,
+            };
+            Ok(Some(Opened { mail, encrypted: true, signature }))
         }
         None => Ok(None),
     }

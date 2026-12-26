@@ -331,3 +331,21 @@ fn a_window_from_sign_in_button_is_only_for_the_sign_in() {
     // the user wants a window all the time: closing it is the end, not a sign-in
     assert!(!sign_in_only_window(&cfg_with(false, false)));
 }
+
+/// A request whose asker stopped waiting may not run later: a send went out twice.
+#[tokio::test]
+async fn a_request_nobody_waits_for_is_skipped() {
+    let (h, mut rx) = handle();
+    let command = |path: &str| {
+        let (reply, answer) = oneshot::channel();
+        let req = FetchRequest::get(path);
+        (Command { req, reply, personal: Arc::default() }, answer)
+    };
+    let (late, gone) = command("late");
+    let (good, _waits) = command("good");
+    drop(gone);
+    h.tx.send(late).await.unwrap();
+    h.tx.send(good).await.unwrap();
+    let (req, _) = rx.next().await.unwrap();
+    assert_eq!(req.path, "good");
+}

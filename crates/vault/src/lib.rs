@@ -202,6 +202,21 @@ fn from_file(path: &Path) -> Result<CacheKey, VaultError> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
+    // first whole in a file next to it, then under its name: a crash half way left a key
+    // file nobody could read
+    let tmp = path.with_extension(format!("new{}", std::process::id()));
+    let _ = fs::remove_file(&tmp);
+    let placed = write_new(&tmp, &key).and_then(|()| place(&tmp, path));
+    let _ = fs::remove_file(&tmp);
+    match placed {
+        Ok(()) => Ok(key),
+        // an other start of the app was first, its key is the one
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => CacheKey::parse(&fs::read_to_string(path)?),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn write_new(path: &Path, key: &CacheKey) -> std::io::Result<()> {
     let mut opts = fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -211,8 +226,24 @@ fn from_file(path: &Path) -> Result<CacheKey, VaultError> {
     }
     let mut f = opts.open(path)?;
     f.write_all(key.hex().as_bytes())?;
-    f.sync_all()?;
-    Ok(key)
+    f.sync_all()
+}
+
+/// Give the finished file its name, never over a key that is there already.
+fn place(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    match fs::hard_link(tmp, path) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(e),
+        // a disk without hard links
+        Err(_) if !path.exists() => fs::rename(tmp, path)?,
+        Err(e) => return Err(e),
+        Ok(()) => {}
+    }
+    // the name has to be on the disk too before the cache is written with this key
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        let _ = fs::File::open(dir).and_then(|d| d.sync_all());
+    }
+    Ok(())
 }
 
 /// keyring service for the other secrets of the app (api keys of AI assistants)
