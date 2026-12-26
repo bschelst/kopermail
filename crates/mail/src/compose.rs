@@ -341,6 +341,12 @@ pub fn draft_fields(d: &Draft, r: &DraftRef) -> Result<Value> {
 
 /// Send a whole mime mail as it is (a PGP mail is signed or encrypted over its mime).
 pub async fn send_mime(api: &impl MailApi, mime: &[u8]) -> Result<()> {
+    // a personal account gets a 403 on every change over the rest api, this one too
+    if api.personal() {
+        return crate::owa_calls::send_mime(api, mime)
+            .await
+            .context("the server did not take the mail as mime");
+    }
     let req = FetchRequest {
         method: Method::Post,
         path: format!("{API}/sendMail"),

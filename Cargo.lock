@@ -8192,7 +8192,9 @@ name = "pgpmail"
 version = "0.5.59"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "pgp",
+ "quoted_printable",
  "rand 0.8.8",
 ]
 

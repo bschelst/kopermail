@@ -308,7 +308,7 @@ impl MailWindow {
         icon: IconName,
         label: &'static str,
         cx: &mut Context<Self>,
-        f: fn(&mut Shell, String, &mut Context<Shell>),
+        f: fn(&mut Shell, String, gpui::AnyWindowHandle, &mut Context<Shell>),
         close: bool,
     ) -> gpui::AnyElement {
         let mid = self.msg.id.clone();
@@ -321,10 +321,11 @@ impl MailWindow {
             .on_click(cx.listener(move |w, _, window, cx| {
                 let mid = mid.clone();
                 let account = w.account.clone();
+                let reader = window.window_handle();
                 let done = w.shell.update(cx, |s, cx| {
                     let ok = s.back_to_account(&account, cx);
                     if ok {
-                        f(s, mid, cx);
+                        f(s, mid, reader, cx);
                     }
                     cx.notify();
                     ok

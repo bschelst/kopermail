@@ -4,6 +4,8 @@
 
 //! Archive, move and delete, one mail or many.
 
+use gpui::AnyWindowHandle;
+
 use super::*;
 use crate::row_owner::Target;
 
@@ -30,6 +32,27 @@ pub(super) fn delete_question(n: usize, permanent: bool) -> (String, &'static st
         ),
         (_, false) => (format!("Delete {n} messages?"), "They go to Deleted Items."),
     }
+}
+
+/// the place of Deleted Items in the well-known folders
+const DELETED_RANK: u32 = 3;
+
+/// Is this mail in Deleted Items, says the cache of its own account.
+fn in_deleted_items(store: &store::Store, id: &str) -> bool {
+    let Ok(Some(mail)) = store.message(id) else {
+        return false;
+    };
+    store
+        .folder_ranks()
+        .is_ok_and(|ranks| ranks.iter().any(|(f, rank)| *rank == DELETED_RANK && *f == mail.folder_id))
+}
+
+/// Not at once: the click that asks for it can still be busy with that window.
+fn close_later(window: AnyWindowHandle, cx: &mut Context<Shell>) {
+    cx.defer(move |cx| {
+        // closed by hand in the mean time is fine too
+        let _ = window.update(cx, |_, window, _| window.remove_window());
+    });
 }
 
 impl Shell {
@@ -133,10 +156,12 @@ impl Shell {
         if self.archive_read_only() {
             return;
         }
-        let n = self.targets().len();
+        let on = self.picked();
+        let n = on.len();
         if n == 0 {
             return;
         }
+        let permanent = permanent || self.all_in_deleted_items(&on);
         // for good can not be undone: always ask, also for one mail
         if !needs_delete_question(n, permanent) {
             if self.bulk() {
@@ -149,7 +174,6 @@ impl Shell {
         let (title, text) = delete_question(n, permanent);
         // the ones that were asked about go, also when a sync dropped the ticks or an other
         // mail is open by the time of the yes
-        let on = self.picked();
         self.ask(
             title,
             text,
@@ -211,6 +235,72 @@ impl Shell {
         }
     }
 
+    /// A normal delete is a move to Deleted Items. For a mail that is there already that did
+    /// nothing, it came back with the next sync. So there a delete is for good.
+    fn all_in_deleted_items(&self, on: &[Target]) -> bool {
+        !on.is_empty()
+            && on.iter().all(|t| {
+                self.store_for(&t.account)
+                    .is_some_and(|s| s.lock().is_ok_and(|s| in_deleted_items(&s, &t.id)))
+            })
+    }
+
+    /// The question for one mail by id, the main window comes to the front for it (made
+    /// again when it was closed to the tray). `reader` is the own window of the mail, that
+    /// one closes on the yes and stays on a no.
+    fn ask_delete_for_good(
+        &mut self,
+        on: Target,
+        reader: Option<AnyWindowHandle>,
+        cx: &mut Context<Self>,
+    ) {
+        let (title, text) = delete_question(1, true);
+        self.ask(
+            title,
+            text,
+            "Delete permanently",
+            true,
+            move |s, cx| {
+                let open = s.selected_message.as_ref().map(|id| s.target_of(id));
+                if open.as_ref() == Some(&on) {
+                    s.delete_selected(true, cx)
+                } else {
+                    s.remove_one(on, "Deleting", PendingOp::Delete { permanent: true }, cx)
+                }
+                if let Some(reader) = reader {
+                    close_later(reader, cx);
+                }
+            },
+            cx,
+        );
+        let shell = cx.entity();
+        cx.defer(move |cx| crate::show_main_window(&shell, cx));
+    }
+
+    /// Delete from the own window of a mail.
+    pub(crate) fn delete_from_window(
+        &mut self,
+        id: String,
+        reader: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
+        let on = self.target_of(&id);
+        if !self.archive_read_only() && self.all_in_deleted_items(std::slice::from_ref(&on)) {
+            self.ask_delete_for_good(on, Some(reader), cx);
+            return;
+        }
+        self.remove_message_id(id, None, cx);
+        close_later(reader, cx);
+    }
+
+    /// One mail out of the list and the change to its server, the open mail stays open.
+    fn remove_one(&mut self, on: Target, what: &'static str, op: PendingOp, cx: &mut Context<Self>) {
+        let on = [on];
+        self.local_each(&on, |s, id| s.remove_message(id));
+        self.refresh_lists(cx);
+        self.send_changes(what, changes_for(&on, &op), |_, _, _| {}, cx);
+    }
+
     /// Delete or move one message by id (from a mail window), the main list follows.
     pub fn remove_message_id(
         &mut self,
@@ -221,6 +311,11 @@ impl Shell {
         if self.archive_read_only() {
             return;
         }
+        let on = self.target_of(&id);
+        if target.is_none() && self.all_in_deleted_items(std::slice::from_ref(&on)) {
+            self.ask_delete_for_good(on, None, cx);
+            return;
+        }
         if self.selected_message.as_deref() == Some(id.as_str()) {
             match target {
                 Some(t) => self.move_selected(t, cx),
@@ -228,14 +323,11 @@ impl Shell {
             }
             return;
         }
-        let on = [self.target_of(&id)];
-        self.local_each(&on, |s, id| s.remove_message(id));
-        self.refresh_lists(cx);
         let (what, op) = match &target {
             Some(t) => ("Moving", PendingOp::Move(crate::pending::place_of(t))),
             None => ("Deleting", PendingOp::Delete { permanent: false }),
         };
-        self.send_changes(what, changes_for(&on, &op), |_, _, _| {}, cx);
+        self.remove_one(on, what, op, cx);
     }
 }
 
@@ -266,5 +358,24 @@ mod tests {
         assert!(delete_question(1, true).0.contains("this message for good"));
         assert!(delete_question(4, true).0.starts_with("Delete 4"));
         assert_eq!(delete_question(2, false).1, "They go to Deleted Items.");
+    }
+
+    #[test]
+    fn a_mail_in_deleted_items_is_known() {
+        let mut s = store::Store::open_in_memory().unwrap();
+        let folder =
+            |id: &str| outlook_core::Folder { id: id.into(), name: id.into(), ..Default::default() };
+        s.upsert_folders(&[folder("in"), folder("bin"), folder("own")]).unwrap();
+        s.set_folder_ranks(&[("in".into(), 0), ("bin".into(), 3)]).unwrap();
+        let mail = |id: &str, folder: &str| outlook_core::MessageSummary {
+            id: id.into(),
+            folder_id: folder.into(),
+            ..Default::default()
+        };
+        s.upsert_messages(&[mail("a", "in"), mail("b", "bin"), mail("c", "own")]).unwrap();
+        assert!(in_deleted_items(&s, "b"));
+        for id in ["a", "c", "not-there"] {
+            assert!(!in_deleted_items(&s, id), "{id}");
+        }
     }
 }
