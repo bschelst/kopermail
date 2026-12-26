@@ -41,8 +41,11 @@ const MAX_KNOWN: usize = 256;
 /// a bigger lockout.json is not ours, it is ignored
 const MAX_FILE: u64 = 1024 * 1024;
 
-/// The client address as counted: v6 per /64, one machine gets a whole /64 easy.
-fn net_of(ip: IpAddr) -> IpAddr {
+/// The client address as counted: v6 per /64, one machine gets a whole /64 easy. On a
+/// `[::]` socket a v4 client comes in as ::ffff:a.b.c.d, all of those are in the same /64:
+/// back to v4 first, else one of them locks out everybody.
+pub(crate) fn net_of(ip: IpAddr) -> IpAddr {
+    let ip = ip.to_canonical();
     match ip {
         IpAddr::V4(_) => ip,
         IpAddr::V6(v6) => {
@@ -289,6 +292,12 @@ impl Lockout {
             .is_some_and(|at| since(now, *at) < KNOWN_FOR)
     }
 
+    /// Somebody signed in from this address before.
+    pub fn knows_address(&self, ip: IpAddr, now: SystemTime) -> bool {
+        let net = net_of(ip);
+        self.known.iter().any(|((of, _), at)| *of == net && since(now, *at) < KNOWN_FOR)
+    }
+
     /// Some(time left) when this address may not try this user now.
     pub fn locked(&mut self, ip: IpAddr, user: &str, now: SystemTime) -> Option<Duration> {
         let key = Self::key(ip, user);
@@ -488,6 +497,24 @@ mod tests {
         let c: IpAddr = "fd00:1:2:4::10".parse().unwrap();
         assert_eq!(net_of(a), net_of(b));
         assert_ne!(net_of(a), net_of(c));
+    }
+
+    #[test]
+    fn v4_on_a_v6_socket_counts_per_address() {
+        let a: IpAddr = "::ffff:192.0.2.1".parse().unwrap();
+        let b: IpAddr = "::ffff:192.0.2.2".parse().unwrap();
+        assert_ne!(net_of(a), net_of(b));
+        assert_eq!(net_of(a), "192.0.2.1".parse::<IpAddr>().unwrap());
+    }
+
+    #[test]
+    fn an_address_that_signed_in_is_known() {
+        let mut l = Lockout::default();
+        let t = SystemTime::now();
+        assert!(!l.knows_address(ip(1), t));
+        l.success(ip(1), "bart", t);
+        assert!(l.knows_address(ip(1), t) && !l.knows_address(ip(2), t));
+        assert!(!l.knows_address(ip(1), t + KNOWN_FOR + Duration::from_secs(1)));
     }
 
     #[test]

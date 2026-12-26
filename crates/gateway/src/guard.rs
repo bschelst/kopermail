@@ -10,8 +10,11 @@
 //!
 //! Be honest about the limit: Runtime.evaluate and the cookie methods stay, the session
 //! needs them. So a stolen gateway password still means the mail session of that user
-//! (its cookies, a page script can go to other sites). The guard keeps the browser and
-//! its machine closed, the password and the lockout keep the session closed.
+//! (its cookies). A page script can also open an other address and read it, one in the
+//! network of the gateway or on the machine itself too. That is not blocked: a company
+//! sign-in page (ADFS) is often on such an address. So who has a gateway password can reach
+//! what the gateway reaches: put it where that is fine. The guard keeps files, downloads and
+//! the rest of devtools closed, the password and the lockout keep the session closed.
 
 use serde::Deserialize;
 use serde_json::json;

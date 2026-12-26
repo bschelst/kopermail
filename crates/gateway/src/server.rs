@@ -31,6 +31,9 @@ const MAX_HANDSHAKES: usize = 4;
 const MAX_PENDING: usize = 32;
 /// and this many of one address, else one of them keeps the whole gateway busy
 const MAX_PENDING_PER_IP: usize = 8;
+/// the last places are only for an address that signed in before, strangers can not keep
+/// the own devices out
+const KEPT_FOR_KNOWN: usize = 8;
 /// refused connections give one line in the log per this time, not one each
 const REFUSED_LOG_EVERY: Duration = Duration::from_secs(60);
 /// a wrong password always waits this long before the answer
@@ -197,7 +200,8 @@ struct IpPlace {
 
 impl PerIp {
     fn enter(this: &Arc<Self>, ip: std::net::IpAddr) -> Option<IpPlace> {
-        let ip = ip.to_canonical();
+        // v6 per /64 like the lockout, one machine has as many addresses there as it wants
+        let ip = crate::lockout::net_of(ip);
         let mut map = this.0.lock().unwrap_or_else(|e| e.into_inner());
         let n = map.entry(ip).or_default();
         if *n >= MAX_PENDING_PER_IP {
@@ -266,6 +270,12 @@ pub async fn serve(shared: Arc<Shared>, mut shutdown: watch::Receiver<bool>) -> 
                         continue;
                     }
                 };
+                if pending.available_permits() <= KEPT_FOR_KNOWN
+                    && !shared.lockout().knows_address(peer.ip(), SystemTime::now())
+                {
+                    refused.add(peer);
+                    continue;
+                }
                 let Ok(permit) = pending.clone().try_acquire_owned() else {
                     refused.add(peer);
                     continue;
