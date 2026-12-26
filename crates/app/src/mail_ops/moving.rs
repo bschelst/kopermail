@@ -4,6 +4,8 @@
 
 //! Archive, move and delete, one mail or many.
 
+use gpui::AnyWindowHandle;
+
 use super::*;
 use crate::row_owner::Target;
 
@@ -43,6 +45,14 @@ fn in_deleted_items(store: &store::Store, id: &str) -> bool {
     store
         .folder_ranks()
         .is_ok_and(|ranks| ranks.iter().any(|(f, rank)| *rank == DELETED_RANK && *f == mail.folder_id))
+}
+
+/// Not at once: the click that asks for it can still be busy with that window.
+fn close_later(window: AnyWindowHandle, cx: &mut Context<Shell>) {
+    cx.defer(move |cx| {
+        // closed by hand in the mean time is fine too
+        let _ = window.update(cx, |_, window, _| window.remove_window());
+    });
 }
 
 impl Shell {
@@ -235,8 +245,15 @@ impl Shell {
             })
     }
 
-    /// The question for one mail by id, the main window comes to the front for it.
-    fn ask_delete_for_good(&mut self, on: Target, cx: &mut Context<Self>) {
+    /// The question for one mail by id, the main window comes to the front for it (made
+    /// again when it was closed to the tray). `reader` is the own window of the mail, that
+    /// one closes on the yes and stays on a no.
+    fn ask_delete_for_good(
+        &mut self,
+        on: Target,
+        reader: Option<AnyWindowHandle>,
+        cx: &mut Context<Self>,
+    ) {
         let (title, text) = delete_question(1, true);
         self.ask(
             title,
@@ -250,13 +267,30 @@ impl Shell {
                 } else {
                     s.remove_one(on, "Deleting", PendingOp::Delete { permanent: true }, cx)
                 }
+                if let Some(reader) = reader {
+                    close_later(reader, cx);
+                }
             },
             cx,
         );
-        let main = self.main_window;
-        cx.defer(move |cx| {
-            let _ = main.update(cx, |_, window, _| window.activate_window());
-        });
+        let shell = cx.entity();
+        cx.defer(move |cx| crate::show_main_window(&shell, cx));
+    }
+
+    /// Delete from the own window of a mail.
+    pub(crate) fn delete_from_window(
+        &mut self,
+        id: String,
+        reader: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
+        let on = self.target_of(&id);
+        if !self.archive_read_only() && self.all_in_deleted_items(std::slice::from_ref(&on)) {
+            self.ask_delete_for_good(on, Some(reader), cx);
+            return;
+        }
+        self.remove_message_id(id, None, cx);
+        close_later(reader, cx);
     }
 
     /// One mail out of the list and the change to its server, the open mail stays open.
@@ -279,7 +313,7 @@ impl Shell {
         }
         let on = self.target_of(&id);
         if target.is_none() && self.all_in_deleted_items(std::slice::from_ref(&on)) {
-            self.ask_delete_for_good(on, cx);
+            self.ask_delete_for_good(on, None, cx);
             return;
         }
         if self.selected_message.as_deref() == Some(id.as_str()) {
