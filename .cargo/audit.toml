@@ -5,7 +5,8 @@
 # pins these versions, check again on every new pgp release.
 [advisories]
 ignore = [
-    # rsa 0.9 Marvin timing attack, needs many timed decryptions, kopermail decrypts only locally
+    # rsa 0.9 Marvin timing attack, needs many timed decryptions, kopermail decrypts only locally.
+    # crates/smimemail uses rsa 0.9 directly too: when pgp goes to 0.10, change it there as well
     "RUSTSEC-2023-0071",
     # curve25519-dalek 4 AVX-512 bug, only built with a nightly compiler, we use stable
     "RUSTSEC-2026-0620",

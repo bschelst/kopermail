@@ -25,6 +25,14 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # the same tests as on a push, a release does not go out before they are green
+  tests:
+    name: Tests
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
   linux:
     name: Linux
     # The oldest supported Ubuntu LTS: the binary needs the glibc it was built
@@ -459,10 +467,11 @@ jobs:
 
   release:
     name: Release
-    needs: [linux, windows, windows-arm, macos, android]
+    needs: [tests, linux, windows, windows-arm, macos, android]
     # A failed platform must not hide the artifacts the other jobs already uploaded.
     # The job stays red afterwards when an expected asset is missing.
-    if: always() && !cancelled() && startsWith(github.ref, 'refs/tags/v')
+    # A failed test does stop it.
+    if: always() && !cancelled() && needs.tests.result == 'success' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -675,19 +684,23 @@ jobs:
   aur:
     name: AUR
     needs: [release]
-    # also when the release missed a other platform, the arch package is enough
-    if: always() && !cancelled() && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    # also when the release missed a other platform, the arch package is enough. Skipped is
+    # not enough: then the tests failed and there is no release
+    if: always() && !cancelled() && needs.release.result != 'skipped' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    # pinned, base-devel of 2026-12-26. pacman below brings it up to date
+    container: archlinux:base-devel@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
     permissions:
       contents: read
     env:
       TAG: ${{ github.ref_name }}
       REPO: ${{ github.repository }}
-      AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+      # only if there is a key, the key itself goes to the push step alone
+      HAS_AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY != '' }}
     steps:
       - name: Tools
-        run: pacman -Syu --noconfirm --needed git openssh
+        # the keyring first, the one of an older image does not know the newest packagers
+        run: pacman -Sy --noconfirm --needed archlinux-keyring && pacman -Su --noconfirm --needed git openssh
 
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -718,12 +731,14 @@ jobs:
           include-hidden-files: true
 
       - name: No AUR key
-        if: env.AUR_KEY == ''
+        if: env.HAS_AUR_KEY != 'true'
         run: echo "::notice::AUR_SSH_PRIVATE_KEY is not set, the PKGBUILD is only an artifact"
 
       # the host key pinned, the fingerprint is the one on aur.archlinux.org
       - name: Push to the AUR
-        if: env.AUR_KEY != ''
+        if: env.HAS_AUR_KEY == 'true'
+        env:
+          AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           ver="${TAG#v}"
