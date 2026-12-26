@@ -20,6 +20,9 @@ pub struct NewEvent {
     pub keep_body: bool,
     /// "Name <addr>" or a bare address
     pub attendees: Vec<String>,
+    /// who of them is not required, by address. The form does not show it, a change of the
+    /// event may not lose it
+    pub kinds: Vec<(String, AttendeeKind)>,
     /// a teams meeting
     pub online_meeting: bool,
     pub reminder_minutes: Option<u32>,
@@ -36,7 +39,7 @@ pub struct NewEvent {
     pub recurrence: Option<crate::recurrence::Recurrence>,
 }
 
-fn attendee_json(raw: &str) -> Result<Value> {
+fn attendee_json(raw: &str, kinds: &[(String, AttendeeKind)]) -> Result<Value> {
     let Some(addr) = bare_address(raw) else {
         bail!("not a valid address: {}", clean(raw, 100));
     };
@@ -44,9 +47,13 @@ fn attendee_json(raw: &str) -> Result<Value> {
         Some(i) => clean(raw.trim()[..i].trim().trim_matches('"').trim(), MAX_TEXT),
         None => String::new(),
     };
+    let kind = kinds
+        .iter()
+        .find(|(a, _)| a.eq_ignore_ascii_case(addr))
+        .map_or(AttendeeKind::Required, |(_, k)| *k);
     Ok(json!({
         "EmailAddress": {"Address": addr, "Name": if name.is_empty() { addr } else { name.as_str() }},
-        "Type": "Required"
+        "Type": kind.as_str()
     }))
 }
 
@@ -93,7 +100,7 @@ fn event_json_in(e: &NewEvent, local: bool) -> Result<Value> {
         .attendees
         .iter()
         .filter(|a| !a.trim().is_empty())
-        .map(|a| attendee_json(a))
+        .map(|a| attendee_json(a, &e.kinds))
         .collect::<Result<Vec<_>>>()?;
     let categories: Vec<String> = e
         .categories
@@ -213,12 +220,10 @@ pub async fn move_event(api: &impl MailApi, id: &str, start: i64, end: i64) -> R
     Ok(())
 }
 
-/// A whole series moves `delta` seconds: the master gets a new start and end, the
-/// server moves all events of it. The times of the master are asked first, in utc.
-pub async fn move_series(api: &impl MailApi, master_id: &str, delta: i64) -> Result<()> {
-    if delta == 0 {
-        return Ok(());
-    }
+/// A whole series moves: the master gets a new start and end, the server moves all
+/// events of it. The times of the master are asked first, in utc. `shift` gives the new
+/// start for the old one, the caller knows the clock of the user (summer time).
+pub async fn move_series(api: &impl MailApi, master_id: &str, shift: impl Fn(i64) -> i64) -> Result<()> {
     let mut get = req(
         Method::Get,
         format!("{}?$select=Start,End", event_path(master_id)?),
@@ -231,10 +236,11 @@ pub async fn move_series(api: &impl MailApi, master_id: &str, delta: i64) -> Res
         .context("the series came back empty")?;
     let start = time_of(&v, "Start").context("the series has no start")?;
     let end = time_of(&v, "End").unwrap_or(start).max(start);
-    let (s, e) = (
-        start.checked_add(delta).context("time out of range")?,
-        end.checked_add(delta).context("time out of range")?,
-    );
+    let s = shift(start);
+    if s == start {
+        return Ok(());
+    }
+    let e = s.checked_add(end - start).context("time out of range")?;
     move_event(api, master_id, s, e).await
 }
 

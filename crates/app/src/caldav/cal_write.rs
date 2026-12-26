@@ -7,7 +7,7 @@
 //! server copy changed in the mean time we fetch it again and tell the user.
 
 use dav::client::Cond;
-use dav::ical_write::{EventDraft, add_exdate, master_times, new_event, update_event};
+use dav::ical_write::{EventDraft, add_exdate, add_wall, master_times, new_event, update_event, wall_between};
 use gpui::Context;
 use mail::calendar::{NewEvent, Scope, ShowAs};
 use mail::recurrence::{Recurrence, Repeat};
@@ -69,6 +69,7 @@ fn draft_of(ev: &NewEvent, uid: String, old_description: String, organizer: &str
         rrule: ev.recurrence.as_ref().map(|r| rrule_of(r, ev.all_day)),
         organizer: (!attendees.is_empty() && organizer.contains('@')).then(|| organizer.to_owned()),
         attendees,
+        set_people: true,
         transparent: ev.show_as == ShowAs::Free,
     }
 }
@@ -123,7 +124,9 @@ impl Shell {
         // a series: the form shows one of it, the master moves as much as that one did
         let shift = match (master.recurring, parse_event_id(id).and_then(|(_, s)| s)) {
             (true, Some(occ_start)) => master_times(&item.data, local_tz()).map(|(ms, _)| {
-                let s = ms + (ev.start - occ_start);
+                // all day times are utc midnights, no summer time in those
+                let tz = if ev.all_day { chrono_tz::UTC } else { local_tz() };
+                let s = add_wall(ms, wall_between(occ_start, ev.start, &tz), &tz);
                 (s, s + (ev.end - ev.start))
             }),
             _ => None,
@@ -172,14 +175,16 @@ impl Shell {
         cx.notify();
     }
 
-    /// A repeating event dragged: the whole series moves `delta` seconds, trough its master.
+    /// A repeating event dragged: the whole series moves `delta` seconds on the clock,
+    /// trough its master.
     pub(crate) fn dav_move_series(&mut self, id: String, delta: i64, cx: &mut Context<Self>) {
         let made = (|| {
             let (r, item) = self.dav_item_of(&id).ok_or("That event is not here any more")?;
             self.dav_writable(&r)?;
             let m = dav::ical::master(&item.data).ok_or("The event can not be read")?;
             let (ms, me) = master_times(&item.data, local_tz()).ok_or("The event can not be read")?;
-            let (start, end) = (ms + delta, me + delta);
+            let start = add_wall(ms, delta, &local_tz());
+            let end = start + (me - ms);
             let draft = EventDraft {
                 uid: m.uid,
                 summary: m.summary,

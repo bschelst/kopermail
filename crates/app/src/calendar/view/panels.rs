@@ -15,10 +15,13 @@ impl Shell {
     ) -> gpui::AnyElement {
         // the day on one line, the hours under it: in one line it broke at a random place
         let (when, hours) = if e.all_day {
-            let day = chrono::DateTime::from_timestamp(e.start, 0)
-                .map(|t| t.format("%A %-d %B %Y").to_string())
-                .unwrap_or_default();
-            (day, "All day".to_owned())
+            let (first, last) = super::super::days::all_day_dates(e);
+            let hours = if last > first {
+                format!("All day, until {}", last.format("%a %-d %b"))
+            } else {
+                "All day".to_owned()
+            };
+            (first.format("%A %-d %B %Y").to_string(), hours)
         } else {
             let local = |ts: i64| chrono::DateTime::from_timestamp(ts, 0).map(|t| t.with_timezone(&Local));
             let day = local(e.start)
@@ -327,8 +330,12 @@ impl Shell {
             ))
             .children(self.cal_teams_toggle(p, cx))
             .child(Input::new(&f.subject).small())
-            .child(label("Day"))
-            .child(DatePicker::new(&f.day).small())
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(v_flex().flex_1().child(label("Day")).child(DatePicker::new(&f.day).small()))
+                    .child(v_flex().flex_1().child(label("Last day")).child(DatePicker::new(&f.last).small())),
+            )
             .when(!f.all_day, |d| {
                 d.child(
                     h_flex()
