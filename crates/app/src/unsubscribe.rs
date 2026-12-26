@@ -165,7 +165,7 @@ impl Shell {
 }
 
 /// the text of the mail shown in the question at most this long
-const SHOWN_BODY: usize = 300;
+const SHOWN_BODY: usize = mail::unsubscribe::MAX_BODY;
 
 /// The question before an unsubscribe: what happens, and for a mail what goes out
 /// and to whom, with a plain word when that is not the domain of the sender.

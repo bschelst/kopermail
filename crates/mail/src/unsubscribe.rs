@@ -15,7 +15,8 @@ const MAX_URL: usize = 2048;
 /// entries looked at, a header with more is junk
 const MAX_ENTRIES: usize = 8;
 const MAX_SUBJECT: usize = 200;
-const MAX_BODY: usize = 2000;
+/// the question before it goes out shows all of this. More was sent then what was shown
+pub const MAX_BODY: usize = 300;
 /// the whole header, more is cut before it is read
 const MAX_HEADER: usize = 8000;
 

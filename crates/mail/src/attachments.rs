@@ -455,13 +455,18 @@ fn shorten(name: &str, max: usize) -> String {
     format!("{}{ext}", &name[..cut])
 }
 
+/// Characters that turn the text around: "invoice<202e>fdp.exe" shows as a pdf.
+pub fn turns_text(c: char) -> bool {
+    matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 /// A name that is safe on linux and windows: no path, no reserved characters or names.
 pub fn safe_file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let mut out: String = base
         .chars()
         .map(|c| {
-            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+            if c.is_control() || turns_text(c) || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
                 '_'
             } else {
                 c
@@ -969,6 +974,7 @@ mod tests {
         assert_eq!(safe_file_name("../../etc/passwd"), "passwd");
         assert_eq!(safe_file_name("a:b?.txt"), "a_b_.txt");
         assert_eq!(safe_file_name("CON.txt"), "_CON.txt");
+        assert_eq!(safe_file_name("invoice\u{202e}fdp.exe"), "invoice_fdp.exe");
         assert_eq!(safe_file_name("com1"), "_com1");
         assert_eq!(safe_file_name(".."), "attachment");
         assert_eq!(safe_file_name("x. "), "x");

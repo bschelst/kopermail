@@ -27,6 +27,11 @@ pub use native::{Item, Page, Picture, Rgba, TextRun, layout};
 
 /// a bigger mail goes to the browser renderer, like it is cut there too
 const MAX_HTML: usize = 4 * 1024 * 1024;
+/// tags inside each other: the layout calls itself for each level, too deep is a full stack
+/// and that ends the whole app
+const MAX_NESTED: usize = 200;
+/// the mail with its pictures in it. The same picture a thousand times was gigabytes
+const MAX_FILLED: usize = 64 * 1024 * 1024;
 /// one picture inside the mail
 const MAX_DATA_URL: usize = 8 * 1024 * 1024;
 /// device pixels of one picture, the same bound as the browser renderer (~160 MB rgba)
@@ -81,6 +86,9 @@ fn open(html: &str, width: u32, scale: f32) -> Result<HtmlDocument> {
     if !(0.5..=4.0).contains(&scale) || !(200..=4000).contains(&width) {
         bail!("width or scale out of range");
     }
+    if nested_deep(html) {
+        bail!("mail too deep for the new drawing");
+    }
     let html = with_font_fallbacks(html);
     let config = DocumentConfig {
         viewport: Some(viewport(width, 800, scale)),
@@ -96,6 +104,36 @@ fn open(html: &str, width: u32, scale: f32) -> Result<HtmlDocument> {
     doc.handle_messages();
     doc.resolve(0.0);
     Ok(doc)
+}
+
+/// More then MAX_NESTED tags open at the same time. Counted on the text, a tag that closes
+/// itself (or is forgotten often, like p and li) does not count.
+fn nested_deep(html: &str) -> bool {
+    const FLAT: [&str; 24] = [
+        "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track",
+        "wbr", "p", "li", "td", "th", "tr", "option", "dt", "dd", "tbody", "thead",
+    ];
+    let mut depth = 0usize;
+    for part in html.split('<').skip(1) {
+        let (closes, rest) = match part.strip_prefix('/') {
+            Some(r) => (true, r),
+            None => (false, part),
+        };
+        let end = rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len());
+        let name = &rest[..end];
+        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) || FLAT.iter().any(|f| f.eq_ignore_ascii_case(name)) {
+            continue;
+        }
+        if closes {
+            depth = depth.saturating_sub(1);
+        } else {
+            depth += 1;
+            if depth > MAX_NESTED {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The right edge of the widest box, at least `width`, at most the widest the drawing
@@ -379,7 +417,12 @@ pub fn with_pictures(html: &str, pictures: &[(String, String, Vec<u8>)]) -> Stri
         // the url as it stands in the html: with & written as &amp; too
         for form in [url.clone(), url.replace('&', "&amp;")] {
             for q in ['"', '\''] {
-                out = out.replace(&format!("{q}{form}{q}"), &format!("{q}{data}{q}"));
+                let from = format!("{q}{form}{q}");
+                let grows = out.matches(&from).count().saturating_mul(data.len());
+                if grows == 0 || out.len().saturating_add(grows) > MAX_FILLED {
+                    continue;
+                }
+                out = out.replace(&from, &format!("{q}{data}{q}"));
             }
         }
     }
@@ -454,6 +497,31 @@ mod tests {
         // already there: not twice
         let again = with_font_fallbacks(&out);
         assert_eq!(again.matches("Carlito").count(), 1);
+    }
+
+    #[test]
+    fn a_picture_a_thousand_times_does_not_fill_the_memory() {
+        let html = "<img src=\"https://x.example/a\">".repeat(1000);
+        let pics = vec![("https://x.example/a".to_owned(), "image/png".to_owned(), vec![1; 1024 * 1024])];
+        assert_eq!(with_pictures(&html, &pics), html);
+        let one = "<img src=\"https://x.example/a\">";
+        assert!(with_pictures(one, &pics).len() > 1024 * 1024);
+    }
+
+    #[test]
+    fn deep_html_goes_to_the_browser() {
+        let deep = |n: usize| format!("{}x{}", "<div>".repeat(n), "</div>".repeat(n));
+        assert!(draw(&deep(5000), 600, 1.).is_err());
+        // the deepest that is drawn, on a stack as small as the one of the app
+        std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(move || assert!(draw(&deep(MAX_NESTED - 5), 600, 1.).is_ok()))
+            .unwrap()
+            .join()
+            .unwrap();
+        // many next to each other is not deep, nor a p or li that nobody closed
+        assert!(!nested_deep(&"<div><b>x</b></div>".repeat(5000)));
+        assert!(!nested_deep(&"<p>x<br><li>y".repeat(5000)));
     }
 
     #[test]
