@@ -175,6 +175,11 @@ impl Shared {
         self.users.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// Is the password still the one of `checked`? No for a removed user.
+    fn same_password(&self, user: &str, checked: &str) -> bool {
+        self.current_users().hash_of(user) == Some(checked)
+    }
+
     /// gateway.toml again, after the setup wizard wrote it while running.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn reload_config(&self) -> Result<()> {
@@ -397,14 +402,20 @@ async fn reply(tls: &mut TlsStream<TcpStream>, r: &Reply) {
     let _ = proto::write_json(tls, r).await;
 }
 
-/// TLS, the hello and the password check, all within the handshake time.
+async fn password_changed(tls: &mut TlsStream<TcpStream>, user: &str) -> Result<()> {
+    reply(tls, &Reply::Denied).await;
+    anyhow::bail!("the password of \"{user}\" changed during the sign-in")
+}
+
+/// TLS, the hello and the password check, all within the handshake time. Also gives the
+/// hash that was checked, for `same_password` after the wait for a slot.
 async fn sign_in(
     shared: &Shared,
     acceptor: &TlsAcceptor,
     tcp: TcpStream,
     peer: SocketAddr,
     checks: &Semaphore,
-) -> Result<(TlsStream<TcpStream>, Hello)> {
+) -> Result<(TlsStream<TcpStream>, Hello, String)> {
     let mut tls = acceptor.accept(tcp).await.context("TLS handshake")?;
     let hello: Hello = match proto::read_json(&mut tls).await {
         Ok(h) => h,
@@ -429,6 +440,7 @@ async fn sign_in(
         anyhow::bail!("locked out, {retry_secs}s left");
     }
     let users = shared.current_users();
+    let checked = users.hash_of(&hello.user).unwrap_or_default().to_owned();
     let (user, pass) = (hello.user.clone(), hello.pass.clone());
     let ok = {
         // only the check itself holds a slot, not the wait below
@@ -458,7 +470,7 @@ async fn sign_in(
     shared
         .lockout()
         .success(peer.ip(), &hello.user, SystemTime::now());
-    Ok((tls, hello))
+    Ok((tls, hello, checked))
 }
 
 /// A slot for this profile. The same account again (kopermail restarts its browser):
@@ -523,7 +535,7 @@ async fn handle(
     .await
     .context("handshake timed out")?;
     drop(pending);
-    let (mut tls, hello) = signed_in?;
+    let (mut tls, hello, checked) = signed_in?;
 
     if hello.stats {
         // read only: no browser, no slot, nothing changes on the gateway
@@ -542,6 +554,9 @@ async fn handle(
     // windows and macos ignore case in paths: one profile per label whatever the case
     let label = hello.label.to_ascii_lowercase();
     if hello.forget {
+        if !shared.same_password(&hello.user, &checked) {
+            return password_changed(&mut tls, &hello.user).await;
+        }
         let done = crate::forget::forget_sign_in(shared, &hello.user, &label, peer).await;
         let r = match &done {
             Ok(()) => Reply::Ok,
@@ -597,6 +612,12 @@ async fn handle(
             anyhow::bail!(reason);
         }
     };
+    // changed during the sign-in: this one was not in the list yet when the open ones were
+    // closed. From here it is in the list
+    if !shared.same_password(&hello.user, &checked) {
+        shared.status.remove(id);
+        return password_changed(&mut tls, &hello.user).await;
+    }
     // only for the tray and the statistics, the logs keep the pseudonym
     shared
         .status
@@ -888,6 +909,28 @@ mod tests {
         shared.current_users();
         assert!(*bart.borrow(), "the old password is not good any more");
         assert!(!*anna.borrow(), "nothing changed for this one");
+    }
+
+    #[test]
+    fn a_password_that_changed_during_the_sign_in_is_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths { root: dir.path().to_path_buf() };
+        let file = paths.users();
+        let mut users = Users::default();
+        users.set("bart", PW).unwrap();
+        users.save(&file).unwrap();
+        let shared = Shared::new(paths, Config::default(), users.clone());
+        let checked = shared.current_users().hash_of("bart").unwrap().to_owned();
+        assert!(shared.same_password("bart", &checked));
+        std::thread::sleep(Duration::from_millis(20));
+        users.set("bart", "an other long pass phrase").unwrap();
+        users.save(&file).unwrap();
+        assert!(!shared.same_password("bart", &checked));
+        std::thread::sleep(Duration::from_millis(20));
+        users.remove("bart");
+        users.save(&file).unwrap();
+        assert!(!shared.same_password("bart", &checked));
+        assert!(!shared.same_password("nobody", ""));
     }
 
     #[test]
