@@ -68,6 +68,27 @@ impl Shell {
     }
 }
 
+/// How a mail came in that only we could read. The answer goes out the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Seal {
+    Pgp,
+    Smime,
+}
+
+/// The start of an answer to a mail that was encrypted: Encrypt is on, whatever the default
+/// of the account is.
+pub(super) fn sealed_start(
+    seal: Option<Seal>,
+    pgp: Option<mail::PgpMode>,
+    smime: Option<mail::SmimeMode>,
+) -> (Option<mail::PgpMode>, Option<mail::SmimeMode>) {
+    match seal {
+        None => (pgp, smime),
+        Some(Seal::Pgp) => (Some(mail::PgpMode::Encrypt), None),
+        Some(Seal::Smime) => (None, Some(mail::SmimeMode { encrypt: true, ..smime.unwrap_or_default() })),
+    }
+}
+
 fn start_mode(want: mail::SmimeMode, has_cert: bool) -> Option<mail::SmimeMode> {
     want.some().filter(|m| has_cert || m.encrypt)
 }
@@ -118,7 +139,7 @@ impl ComposeView {
         let no_cert = !self.smime_book.has_cert;
         let b = |id: &'static str, icon: IconName, label: &'static str, on: bool, tip: &'static str, encrypt: bool| {
             ribbon::sized(id, icon, label, true)
-                .when(on, |b| b.outline())
+                .when(on, |b| b.primary())
                 .tooltip(if no_cert {
                     "Import your S/MIME certificate first (Settings > Encryption)"
                 } else {
@@ -137,6 +158,7 @@ impl ComposeView {
                     }
                     v.smime_warn = None;
                     v.smime_refresh(cx);
+                    v.encrypt_changed(cx);
                     cx.notify();
                 }))
                 .into_any_element()
@@ -293,6 +315,7 @@ impl ComposeView {
                                 .text_color(p.muted)
                                 .child(who.join(", ")),
                         )
+                        .when(self.sealed_quote, |d| d.child(super::checks::QUOTE_READABLE))
                         .child(div().text_xs().text_color(p.muted).child(
                             "A signed mail from them brings their certificate. Or remove them, or send without encryption.",
                         )),
@@ -322,6 +345,15 @@ impl ComposeView {
 mod tests {
     use super::*;
     use smimemail::RecipientState as R;
+
+    #[test]
+    fn an_answer_to_an_encrypted_mail_is_encrypted() {
+        let sign = Some(mail::SmimeMode { sign: true, encrypt: false });
+        let both = Some(mail::SmimeMode { sign: true, encrypt: true });
+        assert_eq!(sealed_start(None, None, sign), (None, sign));
+        assert_eq!(sealed_start(Some(Seal::Smime), Some(mail::PgpMode::Sign), sign), (None, both));
+        assert_eq!(sealed_start(Some(Seal::Pgp), None, both), (Some(mail::PgpMode::Encrypt), None));
+    }
 
     #[test]
     fn encrypt_stays_on_without_a_certificate() {

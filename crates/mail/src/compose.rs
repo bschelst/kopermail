@@ -18,7 +18,7 @@ use recipients::{final_recipients, recipient_list};
 pub use uploads::only_on_server;
 use uploads::{check_attachments, clean_file_name, upload, upload_link, with_link_list};
 pub(crate) use uploads::not_uploaded;
-pub use server::{create, discard, load_draft, save, send, send_draft, update};
+pub use server::{create, discard, discard_all, discard_for_good, load_draft, save, send, send_draft, update};
 use server::{id_of, post};
 pub(crate) use server::patch_json;
 
@@ -201,6 +201,18 @@ pub struct Draft {
     /// the mark of a mail in the outbox, set once when it first goes out. It goes on
     /// the server draft (and in the Message-ID) so a retry can see it was sent already
     pub outbox_id: Option<String>,
+    /// the mark of an earlier try that may have gone out, on a mail taken back from the
+    /// outbox to change it. The next send looks for that one first. Never sent
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maybe_sent: Option<String>,
+    /// drafts on the server that have to go for good: Encrypt went on after they were
+    /// saved. Never written to again, so they can go at any moment. Never sent
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub leaving: Vec<String>,
+    /// the quote is of a mail that came in encrypted. The draft stays on this computer, and
+    /// Send asks when it would go out readable. Never sent
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sealed_quote: bool,
     /// an other From address of the account (alias, send as), None is the account itself
     pub from: Option<String>,
     /// "Remind me if no reply": unix seconds, kept on this computer only, never sent
@@ -292,6 +304,35 @@ impl SmimeMode {
     }
 }
 
+impl Draft {
+    /// Only the recipients may read it (PGP or S/MIME encrypt), so the server may not have
+    /// its text as a draft.
+    pub fn encrypts(&self) -> bool {
+        self.pgp == Some(PgpMode::Encrypt) || self.smime.is_some_and(|m| m.encrypt)
+    }
+}
+
+/// Can the draft on the server go without losing something? Not when a file or the
+/// quoted mail is only there.
+pub fn can_leave_server(draft: &Draft, r: &DraftRef) -> bool {
+    only_on_server(draft, r).is_empty() && (draft.own_quote || r.quoted_html.trim().is_empty())
+}
+
+/// With Encrypt on: the server draft is let go and its ids are in `leaving`, when nothing
+/// is only there. True when it was let go.
+pub fn let_go_of_server(draft: &mut Draft, dref: &mut Option<DraftRef>) -> bool {
+    if !draft.encrypts() || !dref.as_ref().is_some_and(|r| can_leave_server(draft, r)) {
+        return false;
+    }
+    let Some(r) = dref.take() else { return false };
+    for id in std::iter::once(r.id).chain(r.opened_from) {
+        if !id.is_empty() && !draft.leaving.contains(&id) {
+            draft.leaving.push(id);
+        }
+    }
+    true
+}
+
 /// The fields of a draft in the outlook shape (subject, people, body as html...), for a
 /// mail that is built here (PGP) instead of by the server.
 pub fn draft_fields(d: &Draft, r: &DraftRef) -> Result<Value> {
@@ -361,6 +402,10 @@ pub struct DraftRef {
     /// it a other id, it is found back on name and size and still deleted
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<UploadedAttachment>,
+    /// the mail in Drafts this one was opened from, when the server gave it a new id
+    /// (imap): it is there till the first save
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opened_from: Option<String>,
 }
 
 impl DraftRef {

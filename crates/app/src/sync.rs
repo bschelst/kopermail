@@ -91,6 +91,16 @@ impl Shell {
                 if shell.first_life != life && synced_id == crate::accounts::PRIMARY {
                     return;
                 }
+                // an other account was opened meanwhile: this answer is not for the screen,
+                // it goes the way of a background sync
+                if shell.active_id != synced_id {
+                    if let Ok(Err(e)) = &outcome {
+                        tracing::warn!("sync of the account that was open: {e:#}");
+                    }
+                    let done = matches!(&outcome, Ok(Ok(_)));
+                    shell.end_background_sync(&synced_id, since, done, clean, cx);
+                    return;
+                }
                 shell.sync = match outcome {
                     Ok(Ok(r)) if r.failed_folders == 0 => {
                         // the newest mails of the busiest folders are checked, a folder that is opened

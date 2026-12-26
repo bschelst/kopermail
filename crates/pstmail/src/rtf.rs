@@ -107,6 +107,32 @@ struct Group {
     tag: bool,
     /// \htmlrtf on: rtf only, not part of the html
     rtf_only: bool,
+    /// \ucN: how many fallback characters come after a \uN, None is the normal 1
+    fallback: Option<usize>,
+}
+
+/// the windows code page when the rtf does not say one
+const DEFAULT_CODEPAGE: u32 = 1252;
+
+/// The bytes in the code page of the rtf up to here, as text. All together: in the asian
+/// code pages one character can be two bytes.
+fn flush(run: &mut Vec<u8>, codepage: u32, out: &mut Vec<u8>) {
+    if !run.is_empty() {
+        out.extend_from_slice(pst::decode_string8(run, codepage).as_bytes());
+        run.clear();
+    }
+}
+
+/// Past the fallback characters after a \uN, each is a plain one or a \'hh.
+fn skip_fallback(b: &[u8], mut at: usize, count: usize) -> usize {
+    for _ in 0..count {
+        match b.get(at) {
+            Some(b'\\') if b.get(at + 1) == Some(&b'\'') => at = (at + 4).min(b.len()),
+            None | Some(b'\\' | b'{' | b'}') => break,
+            Some(_) => at += 1,
+        }
+    }
+    at
 }
 
 const SKIPPED: [&str; 9] = ["fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "listtable"];
@@ -115,6 +141,8 @@ const SKIPPED: [&str; 9] = ["fonttbl", "colortbl", "stylesheet", "info", "pict",
 pub(crate) fn convert(b: &[u8]) -> Converted {
     let from_html = b.windows(10).take(4096).any(|w| w == b"\\fromhtml1");
     let mut out: Vec<u8> = Vec::new();
+    let mut run: Vec<u8> = Vec::new();
+    let mut codepage = DEFAULT_CODEPAGE;
     let mut stack = vec![Group::default()];
     let mut at = 0;
     let mut star = false;
@@ -123,12 +151,14 @@ pub(crate) fn convert(b: &[u8]) -> Converted {
         let keep = !cur.skip && (!from_html || cur.tag || !cur.rtf_only);
         match b[at] {
             b'{' => {
+                flush(&mut run, codepage, &mut out);
                 if stack.len() < MAX_NESTING {
                     stack.push(cur);
                 }
                 at += 1;
             }
             b'}' => {
+                flush(&mut run, codepage, &mut out);
                 if stack.len() > 1 {
                     stack.pop();
                 }
@@ -139,9 +169,7 @@ pub(crate) fn convert(b: &[u8]) -> Converted {
                 if next == b'\'' {
                     let hex = b.get(at + 2..at + 4).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
                     if let (Some(c), true) = (hex, keep) {
-                        // windows-1252 like, latin-1 is close enough here
-                        let mut buf = [0u8; 4];
-                        out.extend_from_slice(char::from(c).encode_utf8(&mut buf).as_bytes());
+                        run.push(c);
                     }
                     at += 4;
                     continue;
@@ -150,11 +178,12 @@ pub(crate) fn convert(b: &[u8]) -> Converted {
                     if next == b'*' {
                         star = true;
                     } else if keep && matches!(next, b'\\' | b'{' | b'}') {
-                        out.push(next);
+                        run.push(next);
                     }
                     at += 2;
                     continue;
                 }
+                flush(&mut run, codepage, &mut out);
                 let (word, num, end) = control_word(b, at + 1);
                 at = end;
                 let g = stack.last_mut();
@@ -164,6 +193,12 @@ pub(crate) fn convert(b: &[u8]) -> Converted {
                         g.skip = false;
                     }
                     ("htmlrtf", Some(g)) => g.rtf_only = num != Some(0),
+                    ("ansicpg", _) => {
+                        if let Some(cp) = num.and_then(|n| u32::try_from(n).ok()).filter(|n| *n != 0) {
+                            codepage = cp;
+                        }
+                    }
+                    ("uc", Some(g)) => g.fallback = num.and_then(|n| usize::try_from(n).ok()),
                     (w, Some(g)) if SKIPPED.contains(&w) || star => g.skip = true,
                     ("par" | "line", _) if keep && !from_html => out.push(b'\n'),
                     ("tab", _) if keep && !from_html => out.push(b'\t'),
@@ -172,10 +207,7 @@ pub(crate) fn convert(b: &[u8]) -> Converted {
                             let mut buf = [0u8; 4];
                             out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
                         }
-                        // the fallback character after \uN
-                        if b.get(at).is_some_and(|c| *c != b'\\' && *c != b'{' && *c != b'}') {
-                            at += 1;
-                        }
+                        at = skip_fallback(b, at, cur.fallback.unwrap_or(1));
                     }
                     _ => {}
                 }
@@ -184,12 +216,13 @@ pub(crate) fn convert(b: &[u8]) -> Converted {
             b'\r' | b'\n' => at += 1,
             c => {
                 if keep {
-                    out.push(c);
+                    run.push(c);
                 }
                 at += 1;
             }
         }
     }
+    flush(&mut run, codepage, &mut out);
     let s = String::from_utf8_lossy(&out).into_owned();
     if from_html { Converted::Html(s) } else { Converted::Text(s.trim().to_owned()) }
 }
@@ -219,6 +252,25 @@ mod tests {
     fn plain_rtf_becomes_text() {
         let Converted::Text(t) = convert(b"{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\pard Hello\\par W\\'e9reld\\u8364?}") else { panic!() };
         assert_eq!(t, "Hello\nWéreld€");
+    }
+
+    #[test]
+    fn the_code_page_of_the_header_is_used() {
+        let text = |rtf: &[u8]| match convert(rtf) {
+            Converted::Text(t) => t,
+            Converted::Html(_) => panic!("no html in there"),
+        };
+        // no code page: windows-1252, where 80 is the euro and not a control character
+        assert_eq!(text(b"{\\rtf1\\ansi 5 \\'80}"), "5 €");
+        assert_eq!(text(b"{\\rtf1\\ansi\\ansicpg1251 \\'cf\\'f0\\'e8}"), "При");
+        // two bytes for one character
+        assert_eq!(text(b"{\\rtf1\\ansi\\ansicpg932 \\'93\\'fa}"), "日");
+    }
+
+    #[test]
+    fn the_fallback_after_a_unicode_character_goes() {
+        let Converted::Text(t) = convert(b"{\\rtf1\\ansi a\\u8364\\'80b{\\uc0 \\u8364 c}\\uc2\\u8364 ??d}") else { panic!() };
+        assert_eq!(t, "a€b€c€d");
     }
 
     #[test]

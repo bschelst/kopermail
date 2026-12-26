@@ -414,3 +414,41 @@ fn one_empty_answer_does_not_fetch_everything_again() {
         assert_eq!(r.fetched, 0, "the kept mail is not downloaded a second time");
     });
 }
+
+/// A compose that throws its draft away (a move) and one where Encrypt went on (a delete):
+/// both know only the id of the draft here, not the one of the mail in Drafts.
+#[test]
+fn a_draft_goes_out_of_drafts_by_its_own_id() {
+    use crate::route::Op;
+    rt().block_on(async {
+        let mut pop = super::Pop {
+            account: crate::conn::Account {
+                address: "me@example.com".into(),
+                name: "Me".into(),
+                imap_host: "pop.example.com".into(),
+                imap_port: 995,
+                smtp_host: "smtp.example.com".into(),
+                smtp_port: 465,
+                username: "me@example.com".into(),
+            },
+            auth: crate::auth::Auth::Password("x".into()),
+            leave: Leave::default(),
+            local: Local::in_memory().unwrap(),
+            events: None,
+            last_fetch: None,
+            failing: false,
+        };
+        let mut drafts = crate::draft::Drafts::default();
+        for erase in [true, false] {
+            let made = crate::answer(&mut pop, &mut drafts, Op::NewDraft).await.unwrap().unwrap();
+            let id = made["Id"].as_str().unwrap().to_owned();
+            let text = serde_json::json!({"Subject": "secret"});
+            crate::answer(&mut pop, &mut drafts, Op::Patch(id.clone(), text)).await.unwrap();
+            assert_eq!(pop.local.counts("drafts").unwrap().1, 1);
+            let op = if erase { Op::Delete(id.clone()) } else { Op::Move(id.clone(), "deleteditems".into()) };
+            crate::answer(&mut pop, &mut drafts, op).await.unwrap();
+            assert_eq!(pop.local.counts("drafts").unwrap().1, 0, "erase: {erase}");
+            assert!(drafts.draft(&id).is_none());
+        }
+    });
+}

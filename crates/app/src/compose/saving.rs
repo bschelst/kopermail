@@ -38,6 +38,9 @@ impl ComposeView {
             smime: self.smime.and_then(|m| m.some()),
             // the outbox gives a new mark when it goes out, this mail was not sent yet
             outbox_id: None,
+            maybe_sent: self.maybe_sent.clone(),
+            leaving: self.leaving.clone(),
+            sealed_quote: self.sealed_quote,
             // with other addresses the account itself is written out too: a draft saved
             // with an alias before goes back to the account then, the server and the
             // imap draft keep a From that is left out
@@ -159,7 +162,9 @@ impl ComposeView {
                     let empty = v.nothing_written(&d, cx);
                     let changed = v.saved_print != Some(fingerprint(&d));
                     // only here on this computer: try the server again when it is there
-                    let to_server = v.local_row.is_some() && {
+                    // (one that stays here: only to get the old draft off it)
+                    let again = v.local_row.is_some() && (!stays_here(&d) || !d.leaving.is_empty());
+                    let to_server = again && {
                         v.refresh_handle(cx);
                         v.handle.is_some()
                     };
@@ -196,7 +201,7 @@ impl ComposeView {
     /// An untouched new mail. Its body can still have html without a letter in it, that one
     /// was kept as a empty draft. A draft that is saved already is never untouched: made
     /// empty it has to be saved empty.
-    fn nothing_written(&self, d: &Draft, cx: &gpui::App) -> bool {
+    pub(super) fn nothing_written(&self, d: &Draft, cx: &gpui::App) -> bool {
         if self.dref.is_some() || self.local_row.is_some() {
             return false;
         }
@@ -270,6 +275,20 @@ impl ComposeView {
             cx.notify();
             return;
         }
+        if stays_here(&self.draft(cx)) {
+            match self.keep_here(cx) {
+                Ok(()) if close => self.close_view(window, cx),
+                Ok(()) => {}
+                Err(e) => {
+                    self.error = Some(format!("Not saved on this computer: {e}"));
+                    if close {
+                        self.ask_close_unsaved(format!("Not saved on this computer: {e}"), window, cx);
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
         let Some(handle) = self.handle.clone() else {
             // no session: kept on this computer, it goes to Drafts later
             self.save_failed("not signed in".into(), close, window, cx);
@@ -336,6 +355,14 @@ impl ComposeView {
                             cx.notify();
                             return;
                         }
+                        // drafts of when Encrypt was on
+                        v.retract(cx);
+                        if v.draft(cx).encrypts() {
+                            // Encrypt went on during this save, the server has the text now
+                            v.encrypt_changed(cx);
+                            cx.notify();
+                            return;
+                        }
                         // typed on during the save: keep the window, that text is not saved yet
                         let changed = fingerprint(&v.draft(cx)) != print;
                         if close && !changed {
@@ -385,7 +412,8 @@ impl ComposeView {
         if self.smime_missing_before_send(&draft, cx) {
             return;
         }
-        let warn = checks::send_warnings(&draft.subject, &own_text, has_files);
+        let mut warn = checks::send_warnings(&draft.subject, &own_text, has_files);
+        warn.extend(checks::seal_warnings(&draft));
         if !warn.is_empty() {
             self.send_warn = Some(warn);
             cx.notify();
@@ -609,8 +637,23 @@ impl ComposeView {
             return;
         }
         self._autosave = None;
+        // readable ones of a encrypted mail: the shell keeps on trying, this view is gone
+        let mut leaving = std::mem::take(&mut self.leaving);
+        let mut dref = self.dref.clone();
+        if self.draft(cx).encrypts()
+            && let Some(r) = dref.take()
+        {
+            leaving.push(r.id);
+        }
+        if !leaving.is_empty() {
+            let (account, shell) = (self.account.clone(), self.shell.clone());
+            // later, like drop_local_row, and before it: the row knows them till then
+            cx.defer(move |cx| {
+                let _ = shell.update(cx, |s, cx| s.erase_leaving(&account, leaving, cx));
+            });
+        }
         self.drop_local_row(cx);
-        if let (Some(r), Some(h), false) = (self.dref.clone(), self.handle.clone(), self.demo) {
+        if let (Some(r), Some(h), false) = (dref, self.handle.clone(), self.demo) {
             let task = self.rt.spawn(async move { mail::discard(&h, &r.id).await });
             let shell = self.shell.clone();
             cx.spawn(async move |_, cx| {

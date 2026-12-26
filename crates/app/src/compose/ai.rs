@@ -104,6 +104,9 @@ pub struct ComposeAi {
     pub answer: Option<String>,
     pub error: Option<String>,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
+    /// goes up with every question: an answer of an older one is dropped, `target` is not
+    /// about that text any more
+    round: u64,
     /// the selected part the answer is for (from, to, the text then), None: all text
     target: Option<(richtext::Pos, richtext::Pos, String)>,
     /// the target is the own text above the quote, not a selection (for the button text)
@@ -264,6 +267,8 @@ impl ComposeView {
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         self.ai.stop = Some(stop_tx);
         self.ai.busy = true;
+        self.ai.round += 1;
+        let round = self.ai.round;
         self.ai.started = Some(std::time::Instant::now());
         self.ai.answer = None;
         self.ai.error = None;
@@ -276,6 +281,9 @@ impl ComposeView {
         cx.spawn(async move |this, cx| {
             let out = job.await;
             let _ = this.update(cx, |v, cx| {
+                if v.ai.round != round {
+                    return;
+                }
                 v.ai.busy = false;
                 v.ai.stop = None;
                 match out {
@@ -321,6 +329,8 @@ impl ComposeView {
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         self.ai.stop = Some(stop_tx);
         self.ai.busy = true;
+        self.ai.round += 1;
+        let round = self.ai.round;
         self.ai.started = Some(std::time::Instant::now());
         self.ai.answer = None;
         self.ai.error = None;
@@ -333,6 +343,9 @@ impl ComposeView {
         cx.spawn(async move |this, cx| {
             let out = job.await;
             let _ = this.update(cx, |v, cx| {
+                if v.ai.round != round {
+                    return;
+                }
                 v.ai.busy = false;
                 v.ai.stop = None;
                 match out {
@@ -394,6 +407,8 @@ impl ComposeView {
             result: None,
         });
         self.ai.busy = true;
+        self.ai.round += 1;
+        let round = self.ai.round;
         self.ai.started = Some(std::time::Instant::now());
         self.ai.error = None;
         let Some(profile) = profile else {
@@ -403,7 +418,9 @@ impl ComposeView {
                     .timer(std::time::Duration::from_millis(800))
                     .await;
                 let _ = this.update(cx, |v, cx| {
-                    v.layout_done(Ok(super::layout::DEMO_ANSWER.to_owned()), cx)
+                    if v.ai.round == round {
+                        v.layout_done(Ok(super::layout::DEMO_ANSWER.to_owned()), cx);
+                    }
                 });
             })
             .detach();
@@ -420,7 +437,11 @@ impl ComposeView {
         let job = self.rt.spawn(crate::ai::ask(profile, prompt, own, stop_rx));
         cx.spawn(async move |this, cx| {
             let out = job.await.map_err(|e| e.to_string()).and_then(|r| r);
-            let _ = this.update(cx, |v, cx| v.layout_done(out, cx));
+            let _ = this.update(cx, |v, cx| {
+                if v.ai.round == round {
+                    v.layout_done(out, cx);
+                }
+            });
         })
         .detach();
         cx.notify();
@@ -554,7 +575,7 @@ impl ComposeView {
         let Some(answer) = self.ai.answer.clone() else {
             return;
         };
-        // only the part that was selected when asking, else all text; ctrl+z undoes it
+        // only the part that was selected when asking, else the own text; ctrl+z undoes it
         if let Some((a, b, was)) = self.ai.target.clone() {
             let answer = fit_spacing(&answer, &was);
             let done = self
@@ -569,8 +590,10 @@ impl ComposeView {
                 return;
             }
         } else {
-            let doc = richtext::from_html(&mail::format::text_to_html(&answer));
-            self.editor.update(cx, |e, cx| e.replace_doc(doc, cx));
+            // never all of the mail, the quoted one under it would go too
+            self.ai.error = Some("The text changed meanwhile, use Insert to put the answer at the cursor".into());
+            cx.notify();
+            return;
         }
         self.ai.answer = None;
         self.ai.target = None;
@@ -679,8 +702,9 @@ impl ComposeView {
             Some((prof, false)) => {
                 panel = panel
                     .child(div().text_sm().child(format!(
-                        "Your text goes to {}. That is asked once for this session.",
-                        prof.name
+                        "Your text goes to {}. That is asked once for this session.{}",
+                        prof.name,
+                        prof.risk_text()
                     )))
                     .child(
                         Button::new("cai-allow")

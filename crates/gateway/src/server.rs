@@ -29,6 +29,13 @@ use crate::users::Users;
 const MAX_HANDSHAKES: usize = 4;
 /// connections not signed in yet; more are dropped at once, not queued
 const MAX_PENDING: usize = 32;
+/// and this many of one address, else one of them keeps the whole gateway busy
+const MAX_PENDING_PER_IP: usize = 8;
+/// the last places are only for an address that signed in before, strangers can not keep
+/// the own devices out
+const KEPT_FOR_KNOWN: usize = 8;
+/// refused connections give one line in the log per this time, not one each
+const REFUSED_LOG_EVERY: Duration = Duration::from_secs(60);
 /// a wrong password always waits this long before the answer
 const FAIL_DELAY: Duration = Duration::from_secs(1);
 /// a new connection for a profile that is still open waits this long for the old one
@@ -150,15 +157,27 @@ impl Shared {
         if mtime != *seen {
             match Users::load(&path) {
                 Ok(u) => {
-                    self.status
-                        .keep_users(|name| u.list.iter().any(|x| x.name == name));
-                    *self.users.write().unwrap_or_else(|e| e.into_inner()) = u;
+                    let mut users = self.users.write().unwrap_or_else(|e| e.into_inner());
+                    // a new password closes what is open with the old one: it is changed
+                    // because somebody else knows it, mostly
+                    let same = |name: &str| {
+                        let now = u.list.iter().find(|x| x.name == name);
+                        let before = users.list.iter().find(|x| x.name == name);
+                        now.is_some_and(|n| before.is_none_or(|b| b.hash == n.hash))
+                    };
+                    self.status.keep_users(same);
+                    *users = u;
                     *seen = mtime;
                 }
                 Err(e) => tracing::warn!("{e:#}, keeping the users loaded before"),
             }
         }
         self.users.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Is the password still the one of `checked`? No for a removed user.
+    fn same_password(&self, user: &str, checked: &str) -> bool {
+        self.current_users().hash_of(user) == Some(checked)
     }
 
     /// gateway.toml again, after the setup wizard wrote it while running.
@@ -174,6 +193,60 @@ impl Shared {
     }
 }
 
+/// The connections of every address that did not sign in yet.
+#[derive(Default)]
+struct PerIp(Mutex<std::collections::HashMap<std::net::IpAddr, usize>>);
+
+/// One of them, it gives its place back when dropped.
+struct IpPlace {
+    of: Arc<PerIp>,
+    ip: std::net::IpAddr,
+}
+
+impl PerIp {
+    fn enter(this: &Arc<Self>, ip: std::net::IpAddr) -> Option<IpPlace> {
+        // v6 per /64 like the lockout, one machine has as many addresses there as it wants
+        let ip = crate::lockout::net_of(ip);
+        let mut map = this.0.lock().unwrap_or_else(|e| e.into_inner());
+        let n = map.entry(ip).or_default();
+        if *n >= MAX_PENDING_PER_IP {
+            return None;
+        }
+        *n += 1;
+        Some(IpPlace { of: this.clone(), ip })
+    }
+}
+
+impl Drop for IpPlace {
+    fn drop(&mut self) {
+        let mut map = self.of.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = map.get_mut(&self.ip) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                map.remove(&self.ip);
+            }
+        }
+    }
+}
+
+/// Counts what was refused and says it once in a while.
+#[derive(Default)]
+struct Refused {
+    count: u32,
+    said: Option<Instant>,
+}
+
+impl Refused {
+    fn add(&mut self, peer: SocketAddr) {
+        self.count = self.count.saturating_add(1);
+        if self.said.is_none_or(|t| t.elapsed() >= REFUSED_LOG_EVERY) {
+            tracing::warn!("{} connection(s) refused, too many without a sign-in, the last from {}", self.count, peer.ip());
+            self.count = 0;
+            self.said = Some(Instant::now());
+        }
+    }
+}
+
 /// Listen until `shutdown` turns true, then close every browser.
 pub async fn serve(shared: Arc<Shared>, mut shutdown: watch::Receiver<bool>) -> Result<()> {
     let (listener, acceptor) = match listen(&shared).await {
@@ -184,6 +257,8 @@ pub async fn serve(shared: Arc<Shared>, mut shutdown: watch::Receiver<bool>) -> 
         }
     };
     let pending = Arc::new(Semaphore::new(MAX_PENDING));
+    let per_ip = Arc::new(PerIp::default());
+    let mut refused = Refused::default();
     let checks = Arc::new(Semaphore::new(MAX_HANDSHAKES));
     let mut users_tick = tokio::time::interval(USERS_CHECK);
     users_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -200,15 +275,25 @@ pub async fn serve(shared: Arc<Shared>, mut shutdown: watch::Receiver<bool>) -> 
                         continue;
                     }
                 };
+                if pending.available_permits() <= KEPT_FOR_KNOWN
+                    && !shared.lockout().knows_address(peer.ip(), SystemTime::now())
+                {
+                    refused.add(peer);
+                    continue;
+                }
                 let Ok(permit) = pending.clone().try_acquire_owned() else {
-                    tracing::debug!("{peer}: too many sign-ins at once, dropped");
+                    refused.add(peer);
+                    continue;
+                };
+                let Some(place) = PerIp::enter(&per_ip, peer.ip()) else {
+                    refused.add(peer);
                     continue;
                 };
                 let shared = shared.clone();
                 let acceptor = acceptor.clone();
                 let checks = checks.clone();
                 tokio::spawn(async move {
-                    if let Err(e) = handle(&shared, acceptor, tcp, peer, permit, &checks).await {
+                    if let Err(e) = handle(&shared, acceptor, tcp, peer, (permit, place), &checks).await {
                         tracing::info!("connection from {peer}: {e:#}");
                     }
                 });
@@ -317,14 +402,20 @@ async fn reply(tls: &mut TlsStream<TcpStream>, r: &Reply) {
     let _ = proto::write_json(tls, r).await;
 }
 
-/// TLS, the hello and the password check, all within the handshake time.
+async fn password_changed(tls: &mut TlsStream<TcpStream>, user: &str) -> Result<()> {
+    reply(tls, &Reply::Denied).await;
+    anyhow::bail!("the password of \"{user}\" changed during the sign-in")
+}
+
+/// TLS, the hello and the password check, all within the handshake time. Also gives the
+/// hash that was checked, for `same_password` after the wait for a slot.
 async fn sign_in(
     shared: &Shared,
     acceptor: &TlsAcceptor,
     tcp: TcpStream,
     peer: SocketAddr,
     checks: &Semaphore,
-) -> Result<(TlsStream<TcpStream>, Hello)> {
+) -> Result<(TlsStream<TcpStream>, Hello, String)> {
     let mut tls = acceptor.accept(tcp).await.context("TLS handshake")?;
     let hello: Hello = match proto::read_json(&mut tls).await {
         Ok(h) => h,
@@ -349,6 +440,7 @@ async fn sign_in(
         anyhow::bail!("locked out, {retry_secs}s left");
     }
     let users = shared.current_users();
+    let checked = users.hash_of(&hello.user).unwrap_or_default().to_owned();
     let (user, pass) = (hello.user.clone(), hello.pass.clone());
     let ok = {
         // only the check itself holds a slot, not the wait below
@@ -378,7 +470,7 @@ async fn sign_in(
     shared
         .lockout()
         .success(peer.ip(), &hello.user, SystemTime::now());
-    Ok((tls, hello))
+    Ok((tls, hello, checked))
 }
 
 /// A slot for this profile. The same account again (kopermail restarts its browser):
@@ -423,7 +515,7 @@ async fn handle(
     acceptor: TlsAcceptor,
     tcp: TcpStream,
     peer: SocketAddr,
-    pending: OwnedSemaphorePermit,
+    pending: (OwnedSemaphorePermit, IpPlace),
     checks: &Semaphore,
 ) -> Result<()> {
     let _ = tcp.set_nodelay(true);
@@ -443,7 +535,7 @@ async fn handle(
     .await
     .context("handshake timed out")?;
     drop(pending);
-    let (mut tls, hello) = signed_in?;
+    let (mut tls, hello, checked) = signed_in?;
 
     if hello.stats {
         // read only: no browser, no slot, nothing changes on the gateway
@@ -462,6 +554,9 @@ async fn handle(
     // windows and macos ignore case in paths: one profile per label whatever the case
     let label = hello.label.to_ascii_lowercase();
     if hello.forget {
+        if !shared.same_password(&hello.user, &checked) {
+            return password_changed(&mut tls, &hello.user).await;
+        }
         let done = crate::forget::forget_sign_in(shared, &hello.user, &label, peer).await;
         let r = match &done {
             Ok(()) => Reply::Ok,
@@ -517,6 +612,12 @@ async fn handle(
             anyhow::bail!(reason);
         }
     };
+    // changed during the sign-in: this one was not in the list yet when the open ones were
+    // closed. From here it is in the list
+    if !shared.same_password(&hello.user, &checked) {
+        shared.status.remove(id);
+        return password_changed(&mut tls, &hello.user).await;
+    }
     // only for the tray and the statistics, the logs keep the pseudonym
     shared
         .status
@@ -783,6 +884,69 @@ mod tests {
     }
 
     const PW: &str = "correct horse battery";
+
+    #[test]
+    fn a_new_password_closes_what_is_open_with_the_old_one() {
+        use crate::status::Claim;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths { root: dir.path().to_path_buf() };
+        let file = paths.users();
+        let mut users = Users::default();
+        users.set("bart", PW).unwrap();
+        users.set("anna", PW).unwrap();
+        users.save(&file).unwrap();
+        let shared = Shared::new(paths, Config::default(), users.clone());
+        shared.current_users();
+        let open = |name: &str| match shared.status.claim(name, "primary", "10.0.0.1:5000".parse().unwrap(), 8) {
+            Claim::Added(_, stop) => stop,
+            other => panic!("not added: {other:?}"),
+        };
+        let (bart, anna) = (open("bart"), open("anna"));
+        // a clock of the disk that is a bit coarse still sees two times
+        std::thread::sleep(Duration::from_millis(20));
+        users.set("bart", "an other long pass phrase").unwrap();
+        users.save(&file).unwrap();
+        shared.current_users();
+        assert!(*bart.borrow(), "the old password is not good any more");
+        assert!(!*anna.borrow(), "nothing changed for this one");
+    }
+
+    #[test]
+    fn a_password_that_changed_during_the_sign_in_is_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths { root: dir.path().to_path_buf() };
+        let file = paths.users();
+        let mut users = Users::default();
+        users.set("bart", PW).unwrap();
+        users.save(&file).unwrap();
+        let shared = Shared::new(paths, Config::default(), users.clone());
+        let checked = shared.current_users().hash_of("bart").unwrap().to_owned();
+        assert!(shared.same_password("bart", &checked));
+        std::thread::sleep(Duration::from_millis(20));
+        users.set("bart", "an other long pass phrase").unwrap();
+        users.save(&file).unwrap();
+        assert!(!shared.same_password("bart", &checked));
+        std::thread::sleep(Duration::from_millis(20));
+        users.remove("bart");
+        users.save(&file).unwrap();
+        assert!(!shared.same_password("bart", &checked));
+        assert!(!shared.same_password("nobody", ""));
+    }
+
+    #[test]
+    fn one_address_can_not_take_every_place() {
+        let all = Arc::new(PerIp::default());
+        let (a, b) = ("10.0.0.1".parse().unwrap(), "10.0.0.2".parse().unwrap());
+        let mut places: Vec<_> = (0..MAX_PENDING_PER_IP).map(|_| PerIp::enter(&all, a).unwrap()).collect();
+        assert!(PerIp::enter(&all, a).is_none());
+        // the same address written as ipv6
+        assert!(PerIp::enter(&all, "::ffff:10.0.0.1".parse().unwrap()).is_none());
+        assert!(PerIp::enter(&all, b).is_some());
+        places.pop();
+        assert!(PerIp::enter(&all, a).is_some());
+        drop(places);
+        assert!(all.0.lock().unwrap().is_empty());
+    }
 
     /// kopermail's client against this server over real TLS on localhost. No browser:
     /// the configured one does not exist, so a good sign-in ends in Failed.

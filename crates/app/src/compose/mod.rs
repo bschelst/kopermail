@@ -35,11 +35,13 @@ mod closing;
 pub(crate) mod emoji_part;
 mod from_outside;
 mod local_keep;
+pub(crate) use local_keep::stays_here;
 pub(crate) mod orig_files;
 pub(crate) mod orig_plan;
 mod remind_part;
 mod send_bar;
 mod smime_part;
+pub(crate) use smime_part::Seal;
 mod spell_lang;
 mod tpl_part;
 pub(crate) use send_bar::{dark_page, set_dark_page};
@@ -266,6 +268,8 @@ pub struct ComposeView {
     missing_ask: bool,
     /// the user said to send without them
     missing_ok: bool,
+    /// taken back from the outbox after a try that may have worked, see Draft::maybe_sent
+    maybe_sent: Option<String>,
     /// content keys of the .eml and .ics files made of attached mails and events of the
     /// original, see `mail::Draft::item_copies`
     item_copies: Vec<u64>,
@@ -273,7 +277,7 @@ pub struct ComposeView {
     file_copies: Option<Vec<u64>>,
     /// files of the original the user took off, see `mail::Draft::taken_off`
     taken_off: Vec<mail::LocalFile>,
-    account: String,
+    pub(crate) account: String,
     rt: Arc<Runtime>,
     demo: bool,
     shell: WeakEntity<Shell>,
@@ -294,6 +298,12 @@ pub struct ComposeView {
     spell_touched: bool,
     /// kept on this computer (the server could not take it), see local_keep.rs
     local_row: Option<i64>,
+    /// readable drafts that have to go off the server, see `mail::Draft::leaving`
+    leaving: Vec<String>,
+    /// the quote came in encrypted, see `mail::Draft::sealed_quote`
+    pub(super) sealed_quote: bool,
+    /// that is running now
+    retracting: bool,
     /// an open file of this mail, see att_open.rs
     viewers: att_open::Viewers,
 }
@@ -308,6 +318,8 @@ pub struct ComposeInit {
     /// S/MIME on by default (Settings > S/MIME), when the account has a certificate
     pub smime_default: Option<mail::SmimeMode>,
     pub smime_book: std::sync::Arc<smime_part::SmimeBook>,
+    /// the original came in encrypted
+    pub sealed: bool,
     pub kind: ComposeKind,
     /// the original mail for a reply or forward, it goes below the text in the editor
     pub original: Option<(MessageSummary, Option<outlook_core::MessageBody>)>,
@@ -397,6 +409,9 @@ fn fingerprint(d: &Draft) -> u64 {
     for l in &d.links {
         (&l.name, &l.url).hash(&mut h);
     }
+    // Encrypt, Sign and the reminder: without these a click on only one of them was no
+    // change, and it was not saved
+    format!("{:?} {:?} {:?}", d.pgp, d.smime, d.remind_at).hash(&mut h);
     d.taken_off.len().hash(&mut h);
     h.finish()
 }
@@ -530,5 +545,13 @@ mod tests {
         };
         assert_ne!(fingerprint(&a), fingerprint(&b));
         assert_eq!(fingerprint(&a), fingerprint(&Draft::default()));
+        let smime = mail::SmimeMode { sign: false, encrypt: true };
+        for only in [
+            Draft { pgp: Some(mail::PgpMode::Sign), ..Draft::default() },
+            Draft { smime: Some(smime), ..Draft::default() },
+            Draft { remind_at: Some(1_900_000_000), ..Draft::default() },
+        ] {
+            assert_ne!(fingerprint(&a), fingerprint(&only));
+        }
     }
 }

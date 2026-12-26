@@ -120,13 +120,8 @@ impl Shell {
                 });
                 if let Some(v) = imapmail::message_json(id, &o.mail) {
                     let body = mail::parse_body(&v, id);
-                    self.rich = body
-                        .html
-                        .as_deref()
-                        .map(mail::format::html_to_rich)
-                        .unwrap_or_default();
-                    self.body = Some(body);
-                    self.render_mail(false, cx);
+                    let seal = o.encrypted.then_some(crate::compose::Seal::Smime);
+                    self.show_opened(id, body, seal, cx);
                 }
             }
             Ok(None) => self.smime.view = None,
@@ -198,7 +193,7 @@ fn smime_bar_text(v: &SmimeView, p: &Palette) -> (IconName, gpui::Hsla, String) 
     let mut color = p.success;
     let mut icon = IconName::ShieldCheck;
     match &s.untrusted {
-        None => parts.push(format!("signed by {who} (checked)")),
+        None => parts.push(format!("signed by {who} (checked, but not if the certificate was revoked)")),
         Some(why) => {
             parts.push(format!("signed by {who}, certificate not verified against a trusted root ({why})"));
             color = p.warning;

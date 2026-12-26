@@ -35,6 +35,30 @@ pub fn local_midnight(d: NaiveDate) -> i64 {
         .map_or_else(|| naive.and_utc().timestamp(), |t| t.timestamp())
 }
 
+/// First and last day of an all day event. Its times are utc midnights; some servers give
+/// the midnight of an other zone, half a day further is the right day for both.
+pub fn all_day_dates(e: &Event) -> (NaiveDate, NaiveDate) {
+    const HALF: i64 = 12 * 3600;
+    let date = |unix: i64| {
+        chrono::DateTime::from_timestamp(unix, 0)
+            .unwrap_or_default()
+            .date_naive()
+    };
+    let first = date(e.start + HALF);
+    // the end is the midnight after the last day
+    (first, date(e.end - HALF).max(first))
+}
+
+/// The event is on this day. An all day event has dates and no moments: with moments it
+/// was on two days in every zone that is not utc.
+pub fn on_day(e: &Event, day: NaiveDate) -> bool {
+    if e.all_day {
+        let (first, last) = all_day_dates(e);
+        return (first..=last).contains(&day);
+    }
+    e.start < local_midnight(day + Days::days(1)) && e.end > local_midnight(day)
+}
+
 /// The preview of an invite as plain text: the long ____ lines of teams invites go,
 /// runs of spaces become one.
 pub fn clean_preview(text: &str) -> String {
@@ -88,15 +112,28 @@ fn place_where(
     width: f32,
     keep: impl Fn(&Event) -> bool,
 ) -> layout::DayLayout {
-    let day_end = day_start + 24 * 3600;
+    // the clock and not the seconds: the day summer time starts has 23 hours, the day it
+    // ends 25, everything after the change was drawn an hour off
+    let clock = |unix: i64| {
+        chrono::DateTime::from_timestamp(unix, 0)
+            .unwrap_or_default()
+            .with_timezone(&Local)
+            .naive_local()
+    };
+    let first = clock(day_start);
+    let day_end = Local
+        .from_local_datetime(&(first + Days::days(1)))
+        .earliest()
+        .map_or(day_start + 24 * 3600, |t| t.timestamp());
+    let minute = |unix: i64| (clock(unix) - first).num_seconds() as f32 / 60.;
     let spans: Vec<layout::Span> = events
         .iter()
         .enumerate()
         .filter(|(_, e)| keep(e) && !e.all_day && e.start < day_end && e.end > day_start)
         .map(|(i, e)| {
-            let s = (e.start.max(day_start) - day_start) as f32 / 60.;
+            let s = minute(e.start.max(day_start));
             // a zero minute event still gets a line to click
-            let end = (e.end.min(day_end) - day_start) as f32 / 60.;
+            let end = minute(e.end.min(day_end));
             layout::Span {
                 id: i,
                 start: s,
@@ -108,12 +145,11 @@ fn place_where(
 }
 
 /// All day events (and the ones longer than a day) that touch this day.
-pub fn all_day_on(events: &[Event], day_start: i64) -> Vec<usize> {
-    let day_end = day_start + 24 * 3600;
+pub fn all_day_on(events: &[Event], day: NaiveDate) -> Vec<usize> {
     events
         .iter()
         .enumerate()
-        .filter(|(_, e)| e.all_day && e.start < day_end && e.end > day_start)
+        .filter(|(_, e)| e.all_day && on_day(e, day))
         .map(|(i, _)| i)
         .collect()
 }

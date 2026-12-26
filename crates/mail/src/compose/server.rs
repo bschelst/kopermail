@@ -47,6 +47,7 @@ pub async fn create(api: &impl MailApi, kind: &ComposeKind) -> Result<DraftRef> 
         uploaded,
         remove: Vec::new(),
         removed: Vec::new(),
+        opened_from: None,
     })
 }
 
@@ -435,6 +436,31 @@ pub async fn discard(api: &impl MailApi, draft_id: &str) -> Result<()> {
     crate::actions::delete(api, draft_id, false).await
 }
 
+/// The readable draft of a mail that goes out encrypted: gone for good, not to Deleted
+/// Items where it can still be read. Not there any more is fine too.
+pub async fn discard_for_good(api: &impl MailApi, draft_id: &str) -> Result<()> {
+    // the owa calls answer 200 with this code in it in stead of a 404
+    let gone = |e: &anyhow::Error| {
+        crate::api::http_status(e) == Some(404) || format!("{e:#}").contains("owa refused it: ErrorItemNotFound")
+    };
+    match crate::actions::delete(api, draft_id, true).await {
+        Err(e) if !gone(&e) => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// `discard_for_good` for more drafts. Gives the ones that are still there.
+pub async fn discard_all(api: &impl MailApi, ids: Vec<String>) -> Vec<String> {
+    let mut left = Vec::new();
+    for id in ids {
+        if let Err(e) = discard_for_good(api, &id).await {
+            tracing::warn!("a readable draft of an encrypted mail stays on the server: {e:#}");
+            left.push(id);
+        }
+    }
+    left
+}
+
 /// Open a draft from the Drafts folder again. The html body comes back as plain text
 /// to edit, formatting is lost then.
 pub async fn load_draft(api: &impl MailApi, id: &str) -> Result<(Draft, DraftRef)> {
@@ -486,11 +512,16 @@ pub async fn load_draft(api: &impl MailApi, id: &str) -> Result<(Draft, DraftRef
     };
     // the id it answers with: the same on outlook, on imap a draft made from the
     // copy in Drafts (that one is written on from here)
+    let asked = id;
     let id = field(&v, "Id")
         .and_then(Value::as_str)
         .filter(|i| !i.is_empty() && i.len() <= 1000 && !i.chars().any(char::is_control))
         .unwrap_or(id);
-    let list = crate::attachments::list(api, id).await.unwrap_or_default();
+    // without the list nobody knows the draft has files: with Encrypt on it was taken off
+    // the server then, with the only copy of them
+    let list = crate::attachments::list(api, id)
+        .await
+        .context("the files of the draft could not be read")?;
     // the pictures in the text (a drawing, a pasted one) come back with their bytes,
     // without them the editor dropped the <img> and the mail went without
     let pictures = crate::attachments::inline_files(api, id, &list).await;
@@ -498,6 +529,7 @@ pub async fn load_draft(api: &impl MailApi, id: &str) -> Result<(Draft, DraftRef
     let r = DraftRef {
         id: id.to_owned(),
         uploaded,
+        opened_from: (id != asked).then(|| asked.to_owned()),
         ..DraftRef::default()
     };
     Ok((draft, r))

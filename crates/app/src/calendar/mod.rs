@@ -323,7 +323,29 @@ mod tests {
         let mut e = ev(0, 24 * 60);
         e.all_day = true;
         assert!(place_day(std::slice::from_ref(&e), 0, 1000.).blocks.is_empty());
-        assert_eq!(all_day_on(&[e], 0), vec![0]);
+        let day = NaiveDate::from_ymd_opt(1970, 1, 1).unwrap();
+        assert_eq!(all_day_on(&[e], day), vec![0]);
+    }
+
+    #[test]
+    fn an_all_day_event_is_on_its_own_days_only() {
+        let day = |d| NaiveDate::from_ymd_opt(2026, 7, d).unwrap();
+        let utc = |d| day(d).and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
+        let mut e = ev(0, 0);
+        e.all_day = true;
+        (e.start, e.end) = (utc(14), utc(15));
+        // two hours earlier: the midnight of brussels, that some servers give
+        for shift in [0, -2 * 3600] {
+            let mut e = e.clone();
+            e.start += shift;
+            e.end += shift;
+            let on: Vec<u32> = (12..18).filter(|d| days::on_day(&e, day(*d))).collect();
+            assert_eq!(on, [14]);
+        }
+        e.end = utc(17);
+        let on: Vec<u32> = (12..19).filter(|d| days::on_day(&e, day(*d))).collect();
+        assert_eq!(on, [14, 15, 16]);
+        assert_eq!(days::all_day_dates(&e), (day(14), day(16)));
     }
 }
 

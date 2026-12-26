@@ -21,16 +21,22 @@ fn new_state(current: &[bool]) -> bool {
 impl Shell {
     /// Ctrl+Q and the Read button: the whole selection, or the open mail.
     pub fn toggle_read_targets(&mut self, cx: &mut Context<Self>) {
-        if self.selection.len() > 1 {
+        if self.bulk() {
             self.mark_many(Mark::Read, cx)
         } else {
             self.toggle_read(cx)
         }
     }
 
+    /// Is one of the picked mails unread? Then the button marks them all as read.
+    pub(crate) fn any_unread_picked(&self) -> bool {
+        let ids = self.targets();
+        self.visible_messages().iter().any(|m| !m.is_read && ids.contains(&m.id))
+    }
+
     /// Ctrl+U, like outlook: unread, also when it is unread already (no toggle).
     pub fn mark_unread_targets(&mut self, cx: &mut Context<Self>) {
-        if self.selection.len() > 1 {
+        if self.bulk() {
             self.mark_many_to(Mark::Read, Some(false), cx)
         } else if let Some(id) = self.selected().filter(|m| m.is_read).map(|m| m.id.clone()) {
             // the same way as Ctrl+Q on one mail, so the open mail stays unread
@@ -40,7 +46,7 @@ impl Shell {
 
     /// Insert and the Flag button: the whole selection, or the open mail.
     pub fn toggle_flag_targets(&mut self, cx: &mut Context<Self>) {
-        if self.selection.len() > 1 {
+        if self.bulk() {
             self.mark_many(Mark::Flag, cx)
         } else {
             self.toggle_flag(cx)

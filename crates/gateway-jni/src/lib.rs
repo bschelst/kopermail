@@ -29,11 +29,17 @@ use tokio::sync::watch;
 pub const MAX_SESSIONS: usize = 5;
 /// how long the sessions get to close when the app stops the gateway
 const STOP_WAIT: Duration = Duration::from_secs(10);
+/// a listener is there in a moment, longer means that something is wrong
+const START_WAIT: Duration = Duration::from_secs(10);
+/// what still runs after the server stopped gets this long, then it is cut off
+const RUNTIME_WAIT: Duration = Duration::from_secs(1);
 
 struct Running {
     rt: tokio::runtime::Runtime,
     shutdown: watch::Sender<bool>,
     shared: Arc<Shared>,
+    /// the serve task, finished when the gateway ended by itself
+    server: tokio::task::JoinHandle<()>,
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
@@ -153,6 +159,12 @@ fn paths(dir: &str) -> Result<Paths> {
 
 fn start(dir: &str, listen: &str, host: Arc<dyn WebViewHost>) -> Result<String> {
     let mut slot = running();
+    // the server can have ended by itself: then this start is a real one
+    if slot.as_ref().is_some_and(|r| r.server.is_finished())
+        && let Some(old) = slot.take()
+    {
+        old.rt.shutdown_background();
+    }
     if slot.is_some() {
         return Ok(String::new());
     }
@@ -191,13 +203,37 @@ fn start(dir: &str, listen: &str, host: Arc<dyn WebViewHost>) -> Result<String> 
         .build()?;
     let (shutdown, shutdown_rx) = watch::channel(false);
     let server = shared.clone();
-    rt.spawn(async move {
+    let server = rt.spawn(async move {
         if let Err(e) = gateway::server::serve(server, shutdown_rx).await {
             tracing::error!("gateway stopped: {e:#}");
         }
     });
-    *slot = Some(Running { rt, shutdown, shared });
+    // only running when it listens. Before, a port that was taken gave "running" too, and
+    // a second start did nothing
+    if let Err(e) = rt.block_on(listening(&shared.status)) {
+        rt.shutdown_background();
+        return Err(e);
+    }
+    *slot = Some(Running { rt, shutdown, shared, server });
     Ok(String::new())
+}
+
+/// Wait till the server listens, or the reason why it does not.
+async fn listening(status: &gateway::status::Status) -> Result<()> {
+    let mut changes = status.subscribe();
+    let wait = async {
+        loop {
+            changes.borrow_and_update();
+            match status.snapshot().health {
+                Health::Listening(_) => return Ok(()),
+                Health::Error(e) => bail!("{e}"),
+                Health::Starting => changes.changed().await?,
+            }
+        }
+    };
+    tokio::time::timeout(START_WAIT, wait)
+        .await
+        .map_err(|_| anyhow!("the gateway did not start in time"))?
 }
 
 fn stop() -> Result<String> {
@@ -205,8 +241,13 @@ fn stop() -> Result<String> {
         return Ok(String::new());
     };
     let _ = r.shutdown.send(true);
-    // serve closes every session itself, give it the time
-    r.rt.shutdown_timeout(STOP_WAIT);
+    // serve closes every session itself and saves the traffic after that, so wait for it.
+    // The runtime goes only then: shutting it down first cut that off half way
+    let done = r.rt.block_on(async { tokio::time::timeout(STOP_WAIT, r.server).await });
+    if done.is_err() {
+        tracing::warn!("the gateway did not stop in {} s, cut off", STOP_WAIT.as_secs());
+    }
+    r.rt.shutdown_timeout(RUNTIME_WAIT);
     Ok(String::new())
 }
 
@@ -452,8 +493,43 @@ mod tests {
         assert!(wiped_or_why(-1).is_err());
     }
 
+    struct NoApp;
+
+    impl WebViewHost for NoApp {
+        fn open(&self, _: &str, _: &str, _: bool, _: &str, _: &str) -> Result<u32> {
+            bail!("no app here")
+        }
+        fn closed(&self, _: &str, _: &str) {}
+        fn forget(&self, _: &str, _: &str) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_port_that_is_taken_is_an_error_and_a_later_start_works() {
+        let _alone = ONE_GATEWAY.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().to_str().unwrap();
+        set_user(d, "phone", "a long enough pass phrase 1").unwrap();
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listen = taken.local_addr().unwrap().to_string();
+        assert!(start(d, &listen, Arc::new(NoApp)).is_err());
+        assert!(running().is_none(), "a failed start may not count as running");
+        drop(taken);
+        start(d, &listen, Arc::new(NoApp)).unwrap();
+        assert!(stats().unwrap().contains("listening on"));
+        stop().unwrap();
+        assert!(running().is_none());
+        // the port is free again right after the stop
+        assert!(std::net::TcpListener::bind(&listen).is_ok());
+    }
+
+    /// for the tests that look at the one gateway of the process
+    static ONE_GATEWAY: Mutex<()> = Mutex::new(());
+
     #[test]
     fn stats_when_not_running() {
+        let _alone = ONE_GATEWAY.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(stats().unwrap(), r#"{"running":false}"#);
         // a pause without a gateway is no error, the app gives it again after the start
         assert_eq!(pause(true).unwrap(), "");
@@ -461,6 +537,7 @@ mod tests {
 
     #[test]
     fn a_session_is_asked_with_its_pseudonym_only() {
+        let _alone = ONE_GATEWAY.lock().unwrap_or_else(|e| e.into_inner());
         assert!(is_pseudo("acct-0ef61614"));
         for bad in ["", "acct-", "acct-0ef6161", "acct-0ef616145", "acct-0EF61614", "work", "acct-0ef6161g"] {
             assert!(!is_pseudo(bad), "{bad}");

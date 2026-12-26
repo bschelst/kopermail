@@ -162,6 +162,14 @@ impl AttendeeKind {
             _ => Self::Required,
         }
     }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Required => "Required",
+            Self::Optional => "Optional",
+            Self::Resource => "Resource",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -171,6 +179,15 @@ pub struct Attendee {
     pub address: String,
     pub kind: AttendeeKind,
     pub response: Response,
+}
+
+/// The people that are not just required, for [`NewEvent::kinds`].
+pub fn kinds_of(people: &[Attendee]) -> Vec<(String, AttendeeKind)> {
+    people
+        .iter()
+        .filter(|a| a.kind != AttendeeKind::Required && !a.address.is_empty())
+        .map(|a| (a.address.clone(), a.kind))
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]

@@ -5,8 +5,15 @@
 //! Archive, move and delete, one mail or many.
 
 use super::*;
+use crate::row_owner::Target;
 
 /// More than one mail, or gone for good: ask first. One mail to Deleted Items not.
+/// The question was about the mail that is open now, that one goes the way of the Delete key
+/// (the next mail opens).
+fn only_the_open_one(asked: &[Target], open: Option<&Target>) -> bool {
+    matches!(asked, [one] if Some(one) == open)
+}
+
 pub(super) fn needs_delete_question(n: usize, permanent: bool) -> bool {
     permanent || n > 1
 }
@@ -37,8 +44,13 @@ impl Shell {
         if self.archive_read_only() || !self.fits_folder(&self.targets(), &target) {
             return;
         }
-        if self.selection.len() > 1 {
-            let n = self.selection.len();
+        let n = self.selection.len();
+        // one ticked mail goes at once, like the open one
+        if n == 1 && self.bulk() {
+            self.move_many(self.picked(), target, cx);
+        } else if n > 1 {
+            // the ones that were asked about: a sync can drop ticks while the question is open
+            let on = self.picked();
             let (what, yes) = match &target {
                 MoveTarget::Archive => ("Archive", "Archive"),
                 _ => ("Move", "Move"),
@@ -48,7 +60,7 @@ impl Shell {
                 "All selected messages go, not only the one that is open.",
                 yes,
                 false,
-                move |s, cx| s.move_many(target, cx),
+                move |s, cx| s.move_many(on, target, cx),
                 cx,
             );
         } else if matches!(target, MoveTarget::Archive) {
@@ -95,13 +107,12 @@ impl Shell {
         self.offer_undo(text, action, cx);
     }
 
-    fn move_many(&mut self, target: MoveTarget, cx: &mut Context<Self>) {
+    fn move_many(&mut self, on: Vec<Target>, target: MoveTarget, cx: &mut Context<Self>) {
         if matches!(target, MoveTarget::Archive) {
-            self.archive_many(cx);
+            self.archive_many(on, cx);
             return;
         }
         {
-            let on = self.picked();
             self.selection.clear();
             self.local_each(&on, |s, id| s.remove_message(id));
             self.selected_message = None;
@@ -128,10 +139,17 @@ impl Shell {
         }
         // for good can not be undone: always ask, also for one mail
         if !needs_delete_question(n, permanent) {
-            self.delete_selected(false, cx);
+            if self.bulk() {
+                self.delete_many(self.picked(), false, cx);
+            } else {
+                self.delete_selected(false, cx);
+            }
             return;
         }
         let (title, text) = delete_question(n, permanent);
+        // the ones that were asked about go, also when a sync dropped the ticks or an other
+        // mail is open by the time of the yes
+        let on = self.picked();
         self.ask(
             title,
             text,
@@ -142,21 +160,21 @@ impl Shell {
             },
             true,
             move |s, cx| {
-                if n > 1 {
-                    s.delete_many(permanent, cx)
-                } else {
+                let open = s.selected_message.as_ref().map(|id| s.target_of(id));
+                if only_the_open_one(&on, open.as_ref()) {
                     s.delete_selected(permanent, cx)
+                } else {
+                    s.delete_many(on, permanent, cx)
                 }
             },
             cx,
         );
     }
 
-    fn archive_many(&mut self, cx: &mut Context<Self>) {
+    fn archive_many(&mut self, on: Vec<Target>, cx: &mut Context<Self>) {
         let Some(folder) = self.selected_folder.clone() else {
             return;
         };
-        let on = self.picked();
         let n = on.len();
         let account = self.active_id.clone();
         self.selection.clear();
@@ -176,9 +194,8 @@ impl Shell {
         self.recount_later(folder, cx);
     }
 
-    fn delete_many(&mut self, permanent: bool, cx: &mut Context<Self>) {
+    fn delete_many(&mut self, on: Vec<Target>, permanent: bool, cx: &mut Context<Self>) {
         {
-            let on = self.picked();
             self.selection.clear();
             self.local_each(&on, |s, id| s.remove_message(id));
             self.selected_message = None;
@@ -232,6 +249,16 @@ mod tests {
         assert!(needs_delete_question(3, true));
         assert!(needs_delete_question(2, false));
         assert!(!needs_delete_question(1, false));
+    }
+
+    #[test]
+    fn the_yes_is_for_the_mails_of_the_question() {
+        let t = |id: &str| Target { account: "a".into(), id: id.into() };
+        assert!(only_the_open_one(&[t("x")], Some(&t("x"))));
+        // an other mail is open by now, or the ticks went: never that one
+        assert!(!only_the_open_one(&[t("x")], Some(&t("y"))));
+        assert!(!only_the_open_one(&[t("x"), t("y")], Some(&t("x"))));
+        assert!(!only_the_open_one(&[t("x")], None));
     }
 
     #[test]

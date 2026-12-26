@@ -69,7 +69,9 @@ pub(crate) fn site(host: &str) -> String {
 /// The domain a link text shows, when the text is one: "www.bank.be", "https://bank.be/x".
 /// A sentence or a name is no domain.
 pub(crate) fn shown_domain(text: &str) -> Option<String> {
-    let t = text.trim().to_ascii_lowercase();
+    // what nobody sees is not part of the name: "paypal<200b>.com" looks like paypal.com
+    let t: String = text.chars().filter(|c| !unseen(*c)).collect();
+    let t = t.trim().to_lowercase();
     if t.is_empty() || t.contains(char::is_whitespace) {
         return None;
     }
@@ -79,11 +81,30 @@ pub(crate) fn shown_domain(text: &str) -> Option<String> {
     let labels: Vec<&str> = host.split('.').collect();
     let tld = labels.last()?;
     let ok = labels.len() >= 2
-        && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'))
         && tld.len() >= 2
         && tld.chars().all(|c| c.is_ascii_alphabetic())
         && !FILE_ENDS.contains(tld);
-    ok.then(|| host.to_owned())
+    if !ok {
+        return None;
+    }
+    if host.is_ascii() {
+        return Some(host.to_owned());
+    }
+    // letters of an other alphabet: the xn-- name is the real one, a cyrillic a is no a.
+    // A real name with an accent is the same as its link this way
+    host_of(&format!("https://{host}"))
+}
+
+/// Characters nobody sees, or that only turn the text: all that unicode calls
+/// Default_Ignorable_Code_Point (DerivedCoreProperties.txt).
+fn unseen(c: char) -> bool {
+    matches!(c,
+        '\u{00ad}' | '\u{034f}' | '\u{061c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}'
+        | '\u{fff0}'..='\u{fff8}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+        | '\u{e0000}'..='\u{e0fff}')
 }
 
 fn host_of(url: &str) -> Option<String> {
@@ -206,11 +227,11 @@ fn domain_of(address: &str) -> Option<String> {
 }
 
 impl Shell {
-    fn own_domains(&self) -> Vec<String> {
+    fn own_domains(&self, account: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
-        let mut all = self.own_addresses(&self.active_id);
+        let mut all = self.own_addresses(account);
         // the main account also before its session is there (offline, demo)
-        if self.active_id == crate::accounts::PRIMARY
+        if account == crate::accounts::PRIMARY
             && let Some(a) = &self.settings.general.account
         {
             all.push(a.clone());
@@ -263,11 +284,34 @@ impl Shell {
 
     /// The look-alike and external bars above a mail, in that order.
     pub(crate) fn sender_safety_bars(&self, from: &str, p: &Palette) -> Vec<Div> {
+        self.safety_bars_for(&self.active_id, from, p)
+    }
+
+    /// The warnings of a mail in its own window. `failed`: the server could not confirm
+    /// the sender. No buttons, those are in the toolbar of that window.
+    pub(crate) fn window_warnings(&self, account: &str, from: &str, failed: bool, p: &Palette) -> Vec<Div> {
+        let mut out = Vec::new();
+        if failed {
+            out.push(bar(
+                IconName::TriangleAlert,
+                "Unverified sender",
+                "The mail server could not confirm this mail comes from who it says. Be careful \
+                 with links, attachments and requests for money or passwords."
+                    .to_owned(),
+                p.danger,
+                p,
+            ));
+        }
+        out.extend(self.safety_bars_for(account, from, p));
+        out
+    }
+
+    fn safety_bars_for(&self, account: &str, from: &str, p: &Palette) -> Vec<Div> {
         let v = self.settings.privacy;
         let Some(domain) = domain_of(from) else {
             return Vec::new();
         };
-        let own = self.own_domains();
+        let own = self.own_domains(account);
         let mut out = Vec::new();
         let look = v.warn_lookalike.then(|| lookalike(&domain, &own)).flatten();
         if let Some(l) = &look {
@@ -318,6 +362,21 @@ fn bar(icon: IconName, title: &str, text: String, edge: gpui::Hsla, p: &Palette)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_with_hidden_or_foreign_letters_is_still_a_name() {
+        assert_eq!(shown_domain("paypal\u{200b}.com").as_deref(), Some("paypal.com"));
+        assert!(misleading("paypal\u{200b}.com", "https://evil.example/").is_some());
+        for c in ['\u{034f}', '\u{fe0f}', '\u{3164}', '\u{e0100}', '\u{180e}', '\u{202e}'] {
+            let text = format!("pay{c}pal.com");
+            assert!(misleading(&text, "https://evil.example/").is_some(), "{:x}", c as u32);
+        }
+        // the first a is a cyrillic one
+        assert!(misleading("p\u{430}ypal.com", "https://evil.example/").is_some());
+        // a real name with an accent, and its own link
+        assert_eq!(misleading("münchen.de", "https://xn--mnchen-3ya.de/"), None);
+        assert_eq!(shown_domain("één zin. En nog een"), None);
+    }
 
     #[test]
     fn the_site_of_a_host() {

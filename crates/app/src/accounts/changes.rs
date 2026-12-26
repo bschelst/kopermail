@@ -90,6 +90,10 @@ impl Shell {
         // a mail in the undo send window keeps waiting: it knows its own account and
         // goes out trough that one, also after the switch
         let mut next = self.others.remove(i);
+        // a sync that runs goes along with its account, else the end of the old one says
+        // "done" for the new one
+        let was_syncing = self.sync == SyncStatus::Running;
+        self.sync = if next.syncing { SyncStatus::Running } else { SyncStatus::Idle };
         // the kind of the open account, asked before active_id changes below (after it
         // the new account was found and the old one got its kind: the wrong badge)
         let current_kind = self
@@ -120,7 +124,7 @@ impl Shell {
             database: std::mem::replace(&mut self.paths.database, next.database.clone()),
             task: std::mem::replace(&mut self.session_task, next.task.take()),
             pump: std::mem::replace(&mut self.pump, next.pump.take()),
-            syncing: false,
+            syncing: was_syncing,
             // goes along with its account, else every switch reads the whole tree again
             last_full_tree: std::mem::replace(&mut self.last_full_tree, next.last_full_tree),
             photo: std::mem::replace(&mut self.account_photo, next.photo.take()),
@@ -207,7 +211,7 @@ impl Shell {
         self.body = None;
         // the conversation too, ids can be the same in an other account
         self.thread.clear();
-        self.search_results = None;
+        self.show_results(None);
         self.filled.clear();
         self.refreshed.clear();
         self.cal = Default::default();
@@ -251,6 +255,9 @@ impl Shell {
             self.drop_local_drafts_of(&id);
             // the pictures a reader kept in memory go too
             mail::attachments::forget_pictures();
+            // and the attachments that were opened in an other program. It is not known of
+            // which account a file is, so all of them
+            crate::open_files::clear();
             if lost > 0 {
                 tracing::warn!("account removed with {lost} mail(s) still in its outbox");
             }
@@ -305,7 +312,7 @@ impl Shell {
             .filter(|a| !a.is_empty())
             .unwrap_or_else(|| "this account".into());
         tracing::info!("asking to remove account {id}");
-        let text = self.remove_account_question(&id);
+        let text = self.remove_account_question(&id, cx);
         self.ask(
             format!("Remove {who}?"),
             text,

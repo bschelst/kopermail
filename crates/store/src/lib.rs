@@ -31,6 +31,7 @@ pub use local_marks::MAX_LOCAL_PASS;
 pub use offline::{MAX_OFFLINE_FILE, OfflineCount};
 pub use outbox::MAX_OUTBOX_BYTES;
 pub use photos::{CachedPhoto, KEEP_PHOTO_SECS, MAX_PHOTO_ADDRESS, MAX_PHOTO_BYTES};
+pub use query_search::DayStart;
 pub use pending::{Added, MAX_PENDING, PendingOp, PendingRow, Place};
 pub use search_filter::LocalFilter;
 pub use stats::{BUCKET_SECS, FolderUsage, MAX_SENDERS, SenderCount};

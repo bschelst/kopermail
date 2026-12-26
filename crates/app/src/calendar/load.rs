@@ -136,6 +136,7 @@ impl Shell {
             matches!(self.session, outlook_core::SessionState::Ready { .. }) && !mail_server;
         self.cal.loading = true;
         self.cal.error = None;
+        let generation = self.account_gen;
         self.server(
             "Loading the calendar",
             move |h| async move {
@@ -200,6 +201,10 @@ impl Shell {
                 Ok((all, failed, missing))
             },
             move |shell, (mut events, failed, missing), cx| {
+                // an other account is open now: its page and its cache are not for these events
+                if shell.account_gen != generation {
+                    return;
+                }
                 // a newer range was asked in the mean time, this answer is old
                 let (f, l) = shell.cal.days();
                 if (local_midnight(f), local_midnight(l + Days::days(1))) != (start, end) {

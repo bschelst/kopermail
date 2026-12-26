@@ -182,7 +182,7 @@ impl Shell {
             self.selected_message = None;
             self.messages.clear();
             self.body = None;
-            self.search_results = None;
+            self.show_results(None);
         }
         if self.pst.dialog.as_ref().is_some_and(|d| d.kind == DialogKind::Import { slot }) {
             self.pst.dialog = None;
@@ -222,7 +222,7 @@ impl Shell {
         self.attachments.clear();
         self.thread.clear();
         self.outside = None;
-        self.search_results = None;
+        self.show_results(None);
         self.server_search = false;
         self.folder_edit = None;
         self.messages.clear();
@@ -321,8 +321,8 @@ impl Shell {
         let Some((slot, nid)) = slot_of(&mid) else { return };
         let Some(path) = self.pst.path(slot) else { return };
         let dir = if open {
-            match settings::project_dirs() {
-                Ok(d) => d.cache_dir().join("attachments"),
+            match crate::open_files::dir() {
+                Ok(d) => d,
                 Err(e) => {
                     self.notice = Some(format!("Cannot open: {e}"));
                     return;
@@ -372,7 +372,7 @@ impl Shell {
                     return;
                 }
                 match out {
-                    Ok(hits) => s.search_results = Some(hits),
+                    Ok(hits) => s.show_results(Some(hits)),
                     Err(e) => s.notice = Some(format!("Search in the data file failed: {e:#}")),
                 }
             },

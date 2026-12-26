@@ -201,8 +201,11 @@ impl Shell {
                 if s.local_draft_is_open(&account, row, cx) {
                     s.notice = Some("This draft is open, close or discard it there".into());
                 } else {
+                    let old = s.local.list.iter().find(|d| d.account == account && d.row == row);
+                    let old = old.map(|d| d.draft.leaving.clone()).unwrap_or_default();
                     s.drop_local_draft(&account, row, cx);
                     s.notice = Some("Local draft deleted".into());
+                    s.erase_leaving(&account, old, cx);
                 }
                 cx.notify();
             },

@@ -133,8 +133,8 @@ impl Shell {
         let Some((store, handle)) = self.file_parts(account, &mid) else {
             return self.file_not_ours(cx);
         };
-        let dir = match settings::project_dirs() {
-            Ok(d) => d.cache_dir().join("attachments"),
+        let dir = match crate::open_files::dir() {
+            Ok(d) => d,
             Err(e) => {
                 self.notice = Some(format!("Cannot open: {e}"));
                 return;

@@ -1253,3 +1253,34 @@ fn a_inline_file_the_quote_does_not_show_is_listed_on_a_forward() {
     let got = super::server::copies_of(list, r#"<img src="cid:c12">"#);
     assert_eq!(got.iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), ["p1"]);
 }
+
+#[test]
+fn only_the_drafts_the_server_still_has_stay_on_the_list() {
+    let api = crate::testkit::Routes::new(vec![
+        ("/api/beta/me/messages/ok", Ok(Value::Null)),
+        ("/api/beta/me/messages/gone", Err(404)),
+        ("/api/beta/me/messages/busy", Err(500)),
+    ]);
+    let ids = ["ok", "gone", "busy"].map(str::to_owned).to_vec();
+    assert_eq!(block_on(crate::discard_all(&api, ids)), ["busy"]);
+    assert!(api.calls.lock().unwrap().iter().all(|c| c.method == Method::Delete), "for good, no move");
+}
+
+#[test]
+fn a_draft_whose_files_can_not_be_listed_does_not_open_without_them() {
+    let api = crate::testkit::Routes::new(vec![
+        ("/api/beta/me/messages/d1/attachments", Err(500)),
+        ("/api/beta/me/messages/d1", Ok(json!({"Id": "d1", "Subject": "x"}))),
+    ]);
+    assert!(block_on(load_draft(&api, "d1")).is_err());
+}
+
+#[test]
+fn a_draft_with_a_new_id_remembers_the_mail_it_came_from() {
+    let api = crate::testkit::Routes::new(vec![
+        ("/api/beta/me/messages/new/attachments", Ok(json!({"value": []}))),
+        ("/api/beta/me/messages/old", Ok(json!({"Id": "new", "Subject": "x"}))),
+    ]);
+    let (_, r) = block_on(load_draft(&api, "old")).unwrap();
+    assert_eq!((r.id.as_str(), r.opened_from.as_deref()), ("new", Some("old")));
+}

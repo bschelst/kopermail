@@ -332,6 +332,13 @@ impl Local {
     }
 
     /// The same by Date, for a list that is cut on the date (older mail).
+    /// Every mail of a folder.
+    pub fn ids(&self, folder: &str) -> Result<Vec<i64>> {
+        let mut st = self.conn.prepare("SELECT id FROM mails WHERE folder = ?1")?;
+        let rows = st.query_map([folder], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn list_by_date(&self, folder: &str, top: u32, skip: u32) -> Result<Vec<Row>> {
         self.list_by("received", folder, top, skip)
     }

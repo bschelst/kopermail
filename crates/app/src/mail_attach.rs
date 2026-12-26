@@ -74,7 +74,7 @@ impl Shell {
                         anyhow::bail!("the mail is too big to attach");
                     }
                     tokio::task::spawn_blocking(move || {
-                        make_private(&dir)?;
+                        crate::open_files::make_private(&dir)?;
                         mail::attachments::save_to(&dir, &name, text.as_bytes())
                     })
                     .await?
@@ -113,7 +113,7 @@ impl Shell {
         let text = crate::demo::body_for(&m).text;
         let raw = format!("From: {}\r\nSubject: {}\r\n\r\n{text}", m.from, m.subject);
         let name = crate::compose::eml_file_name(&m.subject);
-        let saved = make_private(&dir).and_then(|()| mail::attachments::save_to(&dir, &name, raw.as_bytes()));
+        let saved = crate::open_files::make_private(&dir).and_then(|()| mail::attachments::save_to(&dir, &name, raw.as_bytes()));
         match saved {
             Ok(path) => Self::give_mail(path, to, cx),
             Err(e) => self.notice = Some(format!("Attaching mail: {e:#}")),
@@ -128,18 +128,6 @@ fn drop_dir() -> Option<PathBuf> {
     forget_old(&base);
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
     Some(base.join(format!("{}-{}", now.as_millis(), std::process::id())))
-}
-
-/// Only for this user: mails sit here as plain files for a while.
-fn make_private(dir: &Path) -> anyhow::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt as _;
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
-    }
-    #[cfg(not(unix))]
-    std::fs::create_dir_all(dir)?;
-    Ok(())
 }
 
 fn forget_old(base: &Path) {

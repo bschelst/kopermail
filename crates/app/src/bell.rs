@@ -358,7 +358,7 @@ impl Shell {
                             store::Focus::Other
                         };
                     }
-                    self.search_results = None;
+                    self.show_results(None);
                     self.reload_from_store();
                 }
                 self.open_message(id, cx);

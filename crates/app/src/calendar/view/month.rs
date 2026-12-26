@@ -81,8 +81,6 @@ impl Shell {
                 .border_color(p.border);
             for d in 0..7 {
                 let day = first + Days::days(w * 7 + d);
-                let start = local_midnight(day);
-                let end = start + 24 * 3600;
                 let mut cell = v_flex()
                     .id(SharedString::from(format!("month-{day}")))
                     .flex_1()
@@ -114,7 +112,7 @@ impl Shell {
                 let mut shown = 0;
                 let mut more = 0;
                 for (i, e) in self.cal.events.iter().enumerate() {
-                    if e.start < end && e.end > start {
+                    if super::super::days::on_day(e, day) {
                         if shown < 3 {
                             cell = cell.child(self.cal_chip(i, e, p, cx));
                             shown += 1;

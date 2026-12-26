@@ -97,9 +97,14 @@ fn bind(sec: &SignedSecretKey, public: &mut SignedPublicKey, i: usize, typ: Sign
 
 /// `DATA` signed by the signing subkey, armored
 fn signed_by_subkey(sec: &SignedSecretKey) -> String {
+    signed_by(&sec.secret_subkeys[0].key)
+}
+
+/// `DATA` signed by exactly this key, also one that may not
+fn signed_by(key: &dyn pgp::types::SigningKey) -> String {
     DetachedSignature::sign_binary_data(
         rand::thread_rng(),
-        &sec.secret_subkeys[0].key,
+        &Box::new(key),
         &Password::empty(),
         HashAlgorithm::Sha256,
         DATA,
@@ -130,7 +135,7 @@ fn a_new_key_and_its_subkeys_are_good() {
 #[test]
 fn a_revoked_primary_counts_not_also_through_its_subkey() {
     let (sec, mut public) = make();
-    let by_primary = sign_detached(DATA, &sec).unwrap();
+    let by_primary = signed_by(&sec.primary_key);
     let by_subkey = signed_by_subkey(&sec);
     revoke_primary(&sec, &mut public);
     let now = now_secs();
@@ -254,8 +259,13 @@ fn a_binding_without_flags_falls_back_to_the_algorithm() {
 fn a_certify_only_primary_signs_no_mail_but_its_subkey_does() {
     let (sec, public) = make_with(false);
     let keys = [public];
-    assert!(verify_detached(DATA, &sign_detached(DATA, &sec).unwrap(), &keys).is_none());
+    assert!(verify_detached(DATA, &signed_by(&sec.primary_key), &keys).is_none());
     assert!(verify_detached(DATA, &signed_by_subkey(&sec), &keys).is_some());
+    // what we send is signed with the key that may, so the other side can check it
+    assert!(verify_detached(DATA, &sign_detached(DATA, &sec).unwrap(), &keys).is_some());
+    let sent = encrypt(DATA, &keys, Some(&sec)).unwrap();
+    let got = decrypt(&sent, &sec, &keys).unwrap();
+    assert!(got.signed && got.signer.is_some());
 }
 
 #[test]

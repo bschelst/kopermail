@@ -9,34 +9,26 @@ use super::*;
 impl Imap {
     /// The copies of a draft in Drafts, found by its own header (no UIDPLUS needed).
     async fn draft_copies(&mut self, token: &str) -> Result<Option<(String, Vec<u32>)>> {
-        // the token goes in a search command: only the chars an id of ours has, a quote
-        // or a line end would end the string and add own commands
-        if token.is_empty()
-            || token.len() > 200
-            || !token.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-        {
-            anyhow::bail!("not a draft of this app");
-        }
         let Ok(name) = self.mailbox("drafts").await else {
             return Ok(None);
         };
+        let found = self.copies_in(&name, token).await?;
+        Ok(Some((name, found)))
+    }
+
+    /// The copies of a draft in one folder, that folder is the open one after this.
+    async fn copies_in(&mut self, name: &str, token: &str) -> Result<Vec<u32>> {
+        let search = copies_search(token)?;
         let s = self.session().await?;
-        s.select(&name).await?;
-        let found = s
-            .uid_search(format!("HEADER {DRAFT_HEADER} \"{token}\""))
-            .await?;
-        Ok(Some((name, found.into_iter().collect())))
+        s.select(name).await?;
+        Ok(s.uid_search(search).await?.into_iter().collect())
     }
 
     async fn remove_uids(&mut self, from: &str, uids: &[u32]) -> Result<()> {
         if uids.is_empty() {
             return Ok(());
         }
-        let set = uids
-            .iter()
-            .map(u32::to_string)
-            .collect::<Vec<_>>()
-            .join(",");
+        let set = uid_set(uids);
         if self.is_gmail().await
             && let Ok(trash) = self.mailbox("deleteditems").await
             && trash != from
@@ -96,5 +88,60 @@ impl Imap {
             self.remove_uids(&name, &old).await?;
         }
         Ok(())
+    }
+
+    /// Every copy of a draft gone, so nobody reads it any more (Encrypt went on). A copy
+    /// that stays is an error here, the caller tries again. On gmail the ones that earlier
+    /// saves put in the trash go too.
+    pub async fn erase_draft(&mut self, token: &str) -> Result<()> {
+        let uidplus = self.has("UIDPLUS").await;
+        let trash = if self.is_gmail().await {
+            Some(self.mailbox("deleteditems").await?)
+        } else {
+            None
+        };
+        if let Some((name, uids)) = self.draft_copies(token).await?
+            && !uids.is_empty()
+        {
+            let s = self.session().await?;
+            match &trash {
+                Some(t) if *t != name => s.uid_mv(uid_set(&uids), t).await?,
+                _ => mark_and_expunge(s, &uids, uidplus).await?,
+            }
+        }
+        if let Some(t) = trash {
+            let left = self.copies_in(&t, token).await?;
+            let s = self.session().await?;
+            mark_and_expunge(s, &left, uidplus).await?;
+        }
+        Ok(())
+    }
+}
+
+/// The search for the copies of a draft. The token goes in a command: only the chars an id
+/// of ours has, a quote or a line end would end the string and add own commands.
+fn copies_search(token: &str) -> Result<String> {
+    let ours = !token.is_empty()
+        && token.len() <= 200
+        && token.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+    anyhow::ensure!(ours, "not a draft of this app");
+    Ok(format!("HEADER {DRAFT_HEADER} \"{token}\""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_id_of_ours_goes_in_the_search() {
+        assert!(copies_search("draft-1.a_b").unwrap().ends_with("\"draft-1.a_b\""));
+        for bad in ["", "a\" ALL", "a\r\nx LOGOUT", "a b"] {
+            assert!(copies_search(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn more_uids_are_one_set() {
+        assert_eq!(uid_set(&[4, 7, 9]), "4,7,9");
     }
 }

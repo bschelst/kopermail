@@ -10,7 +10,7 @@ use chrono::{
 };
 use gpui::{AppContext as _, Context, Entity, Subscription, Task, Window};
 use gpui_kit::component::calendar::Date;
-use gpui_kit::component::date_picker::DatePickerState;
+use gpui_kit::component::date_picker::{DatePickerEvent, DatePickerState};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use mail::calendar::NewEvent;
@@ -24,6 +24,12 @@ pub type TimeSelect = Entity<SelectState<Vec<String>>>;
 pub struct EventForm {
     pub subject: Entity<InputState>,
     pub day: Entity<DatePickerState>,
+    /// the last day, the same as `day` for most
+    pub last: Entity<DatePickerState>,
+    /// days from `day` to `last`, kept when the day is changed
+    pub(super) span: i64,
+    /// optional people and rooms of the event being changed, see NewEvent::kinds
+    pub(super) kinds: Vec<(String, mail::calendar::AttendeeKind)>,
     pub from: TimeSelect,
     pub to: TimeSelect,
     pub people: Entity<InputState>,
@@ -219,6 +225,13 @@ impl Shell {
             s.set_date(day, window, cx);
             s
         });
+        let last_pick = cx.new(|cx| {
+            let mut s = DatePickerState::new(window, cx)
+                .date_format(style.pattern())
+                .first_day_of_week(first);
+            s.set_date(day, window, cx);
+            s
+        });
         let extra = [start, end];
         let from = time_select(window, cx, fmt, start, &extra);
         let to = time_select(window, cx, fmt, end, &extra);
@@ -257,6 +270,26 @@ impl Shell {
                 f.to.clone()
                     .update(cx, |s, cx| s.set_selected_value(&end, window, cx));
             }),
+            // an other day moves the last day along
+            cx.subscribe_in(&day_pick, window, |this, _, _: &DatePickerEvent, window, cx| {
+                let Some(f) = this.cal.form.as_ref() else {
+                    return;
+                };
+                if let Date::Single(Some(d)) = f.day.read(cx).date() {
+                    let to = d + Days::days(f.span);
+                    f.last.clone().update(cx, |s, cx| s.set_date(to, window, cx));
+                }
+            }),
+            cx.subscribe_in(&last_pick, window, |this, _, _: &DatePickerEvent, _, cx| {
+                let Some(f) = this.cal.form.as_mut() else {
+                    return;
+                };
+                if let (Date::Single(Some(a)), Date::Single(Some(b))) =
+                    (f.day.read(cx).date(), f.last.read(cx).date())
+                {
+                    f.span = (b - a).num_days().max(0);
+                }
+            }),
             cx.subscribe_in(&to, window, |this, _, ev, _, cx| {
                 if let SelectEvent::Confirm(Some(_)) = ev {
                     this.cal_form_length(cx);
@@ -276,6 +309,9 @@ impl Shell {
         self.cal.form = Some(EventForm {
             subject,
             day: day_pick,
+            last: last_pick,
+            span: 0,
+            kinds: Vec::new(),
             from,
             to,
             people,
@@ -380,7 +416,14 @@ impl Shell {
         let (Some(start), Some(end)) = (local(e.start), local(e.end)) else {
             return;
         };
-        self.open_event_form(start.date_naive(), start.time(), end.time(), window, cx);
+        let (day, last) = form_days(e, start.naive_local(), end.naive_local());
+        if e.all_day {
+            // its times say nothing, 9:00 for when All day goes off
+            let nine = NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default();
+            self.open_event_form(day, nine, nine + Days::minutes(30), window, cx);
+        } else {
+            self.open_event_form(day, start.time(), end.time(), window, cx);
+        }
         let people: Vec<String> = e
             .attendees
             .iter()
@@ -391,6 +434,9 @@ impl Shell {
         let doc = richtext::from_html(&super::teams::plain_to_html(&seed));
         if let Some(f) = self.cal.form.as_mut() {
             f.all_day = e.all_day;
+            f.span = (last - day).num_days();
+            f.last.clone().update(cx, |s, cx| s.set_date(last, window, cx));
+            f.kinds = mail::calendar::kinds_of(&e.attendees);
             f.teams = e.online_meeting_url.is_some();
             f.description.update(cx, |d, cx| d.set_doc(doc, cx));
             f.desc_start = f.description.read(cx).text().trim().to_owned();
@@ -412,20 +458,24 @@ impl Shell {
         let Date::Single(Some(day)) = f.day.read(cx).date() else {
             return Err("Pick a day".into());
         };
+        let last = match f.last.read(cx).date() {
+            Date::Single(Some(d)) => d,
+            _ => day,
+        };
+        if last < day {
+            return Err("The last day is before the first day".into());
+        }
         let (start, end) = if f.all_day {
-            // all day: midnight utc of the day and of the next one, outlook wants it so
-            let s = day
-                .and_hms_opt(0, 0, 0)
-                .unwrap_or_default()
-                .and_utc()
-                .timestamp();
-            (s, s + 24 * 3600)
+            // all day: midnight utc of the day and of the one after the last, outlook
+            // wants it so
+            let utc = |d: NaiveDate| d.and_time(NaiveTime::MIN).and_utc().timestamp();
+            (utc(day), utc(last + Days::days(1)))
         } else {
             let from = picked_time(&f.from, cx).ok_or("Pick a start time")?;
             let to = picked_time(&f.to, cx).ok_or("Pick an end time")?;
             let s = local_unix(day, from).ok_or("That start time does not exist that day")?;
             // an end before the start goes to the next day, like a night shift
-            let end_day = if to <= from { day + Days::days(1) } else { day };
+            let end_day = if last == day && to <= from { day + Days::days(1) } else { last };
             let e = local_unix(end_day, to).ok_or("That end time does not exist that day")?;
             (s, e)
         };
@@ -443,7 +493,7 @@ impl Shell {
             // west of greenwich
             let (local_start, local_end) = if f.all_day {
                 let first = day.and_hms_opt(0, 0, 0).unwrap_or_default();
-                (first, first + Days::days(1))
+                (first, first + (last - day) + Days::days(1))
             } else {
                 (local(start), local(end))
             };
@@ -482,6 +532,7 @@ impl Shell {
             all_day: f.all_day,
             location: read(&f.place).trim().to_owned(),
             attendees,
+            kinds: f.kinds.clone(),
             online_meeting: f.teams && self.teams_allowed(&f.editing_cal),
             reminder_minutes: Some(15),
             // the form does not show these, a change may not wipe them
@@ -661,6 +712,22 @@ fn saved_notice(changed: bool, invites: bool) -> &'static str {
     }
 }
 
+/// The first and last day the form shows. An event of less than a day over midnight keeps
+/// one day, the end time before the start says the rest (a night shift).
+fn form_days(
+    e: &mail::calendar::Event,
+    start: chrono::NaiveDateTime,
+    end: chrono::NaiveDateTime,
+) -> (NaiveDate, NaiveDate) {
+    if e.all_day {
+        super::days::all_day_dates(e)
+    } else if end - start < Days::days(1) {
+        (start.date(), start.date())
+    } else {
+        (start.date(), end.date())
+    }
+}
+
 impl Shell {
     /// Reply with meeting: a new event with the subject of the open mail and its people
     /// (sender, To and Cc, without me) as invitees, like outlook.
@@ -718,6 +785,23 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_form_keeps_the_days_of_an_event() {
+        let at = |d, h| NaiveDate::from_ymd_opt(2026, 7, d).unwrap().and_hms_opt(h, 0, 0).unwrap();
+        let day = |d| at(d, 0).date();
+        let e = mail::calendar::Event::default();
+        assert_eq!(form_days(&e, at(1, 9), at(1, 10)), (day(1), day(1)));
+        assert_eq!(form_days(&e, at(1, 22), at(2, 6)), (day(1), day(1)));
+        assert_eq!(form_days(&e, at(1, 9), at(3, 17)), (day(1), day(3)));
+        let all = mail::calendar::Event {
+            all_day: true,
+            start: at(1, 0).and_utc().timestamp(),
+            end: at(4, 0).and_utc().timestamp(),
+            ..e
+        };
+        assert_eq!(form_days(&all, at(1, 2), at(4, 2)), (day(1), day(3)));
+    }
 
     #[test]
     fn times_read_and_show_both_ways() {

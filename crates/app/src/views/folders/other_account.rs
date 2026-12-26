@@ -175,7 +175,7 @@ impl Shell {
                                     .on_click(move |_, _, cx| {
                                         let (id, label) = (rm.clone(), label.clone());
                                         let _ = b.update(cx, |s, cx| {
-                                            let text = s.remove_account_question(&id);
+                                            let text = s.remove_account_question(&id, cx);
                                             s.ask(
                                                 format!("Remove {label}?"),
                                                 text,

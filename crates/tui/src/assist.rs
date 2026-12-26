@@ -298,7 +298,7 @@ impl App {
             return;
         }
         self.overlay = None;
-        self.reply_text = Some(answer);
+        self.reply_text = Some((id, answer));
         self.write(Write::Reply);
     }
 }

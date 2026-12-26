@@ -49,6 +49,13 @@ pub(crate) trait Backend {
     async fn save_draft(&mut self, token: &str, bytes: &[u8]) -> Result<()>;
     async fn drop_draft(&mut self, token: &str) -> Result<()>;
     async fn remove_message(&mut self, id: &str) -> Result<()>;
+    /// like the two above, but a copy that stays readable somewhere is an error
+    async fn erase_draft(&mut self, token: &str) -> Result<()> {
+        self.drop_draft(token).await
+    }
+    async fn erase_message(&mut self, id: &str) -> Result<()> {
+        self.remove_message(id).await
+    }
     async fn in_drafts(&mut self, id: &str) -> bool;
     async fn quota(&mut self) -> Result<Value>;
     async fn folders(&mut self, parent: Option<&str>) -> Result<Value>;
@@ -113,6 +120,12 @@ impl Backend for Imap {
     }
     async fn remove_message(&mut self, id: &str) -> Result<()> {
         Imap::remove_message(self, id).await
+    }
+    async fn erase_draft(&mut self, token: &str) -> Result<()> {
+        Imap::erase_draft(self, token).await
+    }
+    async fn erase_message(&mut self, id: &str) -> Result<()> {
+        Imap::delete(self, id).await
     }
     async fn in_drafts(&mut self, id: &str) -> bool {
         Imap::in_drafts(self, id).await

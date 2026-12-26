@@ -115,6 +115,11 @@ impl Users {
         self.list.len() != before
     }
 
+    /// To see later if the password is still the one that was checked.
+    pub fn hash_of(&self, name: &str) -> Option<&str> {
+        self.list.iter().find(|u| u.name == name).map(|u| u.hash.as_str())
+    }
+
     /// The password check. Slow on purpose (argon2), run it off the async threads.
     pub fn verify(&self, name: &str, pass: &str) -> bool {
         match self.list.iter().find(|u| u.name == name) {

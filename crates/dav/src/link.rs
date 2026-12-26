@@ -57,6 +57,21 @@ pub fn parse_typed(s: &str) -> Result<Url> {
     Ok(u)
 }
 
+/// Names where everybody can take an own one under it: alice.synology.me and
+/// mallory.synology.me have nothing to do with each other. The usual ones for a server at
+/// home and for hosting, not the full public suffix list.
+const SHARED: &[&str] = &[
+    "synology.me", "myds.me", "dscloud.me", "dscloud.biz", "dsmynas.com", "familyds.com", "i234.me",
+    "diskstation.me", "quickconnect.to", "myqnapcloud.com", "myfritz.net", "duckdns.org", "ddns.net",
+    "ddnsfree.com", "dynu.net", "dynv6.net", "dyndns.org", "dyndns.info", "freeddns.org", "freemyip.com",
+    "hopto.org", "zapto.org", "sytes.net", "myftp.org", "no-ip.org", "no-ip.biz", "no-ip.info", "spdns.de",
+    "spdns.org", "goip.de", "selfhost.eu", "mooo.com", "nsupdate.info", "ts.net", "nip.io", "sslip.io",
+    "ngrok.io", "ngrok.app", "ngrok-free.app", "trycloudflare.com", "workers.dev", "pages.dev", "fly.dev",
+    "onrender.com", "herokuapp.com", "azurewebsites.net", "cloudapp.net", "cloudfront.net", "web.app",
+    "netlify.app", "vercel.app", "github.io", "gitlab.io", "nohost.me", "noho.st", "ynh.fr", "your-server.de",
+    "your-storageshare.de", "home-webserver.de", "homeip.net", "onthewifi.com", "servehttp.com",
+];
+
 /// The site of a host: its last two labels (three for a short one like co.uk). Rough,
 /// but enough to let icloud go from caldav.icloud.com to p12-caldav.icloud.com.
 fn site(host: &str) -> String {
@@ -67,7 +82,9 @@ fn site(host: &str) -> String {
     }
     let short_second = labels[n - 2].len() <= 3 && labels[n - 1].len() == 2;
     let keep = if short_second { 3 } else { 2 };
-    labels[n.saturating_sub(keep)..].join(".").to_ascii_lowercase()
+    let of = |keep: usize| labels[n.saturating_sub(keep)..].join(".").to_ascii_lowercase();
+    let site = of(keep);
+    if SHARED.contains(&site.as_str()) { of(keep + 1) } else { site }
 }
 
 /// Do two addresses belong to the same server site? Only then a href or redirect is
@@ -133,6 +150,9 @@ mod tests {
         let uk = Url::parse("https://dav.shop.co.uk/").unwrap_or_else(|_| unreachable!());
         assert!(join(&uk, "https://other.co.uk/").is_err());
         assert!(join(&uk, "https://x.shop.co.uk/").is_ok());
+        let nas = Url::parse("https://alice.synology.me/").unwrap_or_else(|_| unreachable!());
+        assert!(join(&nas, "https://mallory.synology.me/").is_err());
+        assert!(join(&nas, "https://dav.alice.synology.me/").is_ok());
     }
 
     #[test]

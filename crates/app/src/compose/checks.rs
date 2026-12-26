@@ -64,6 +64,24 @@ pub(super) fn send_warnings(subject: &str, text: &str, has_files: bool) -> Vec<&
     out
 }
 
+pub(super) const QUOTE_READABLE: &str = "The mail in the quote came in encrypted. Without Encrypt \
+     everybody on the way can read it, your mail provider too.";
+
+/// The same for what Encrypt does not hide.
+pub(super) fn seal_warnings(d: &mail::Draft) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if d.sealed_quote && !d.encrypts() {
+        out.push(QUOTE_READABLE);
+    }
+    if d.encrypts() && !d.bcc.is_empty() {
+        out.push(
+            "An encrypted mail says for which keys it is, so the others can find out who is in Bcc. \
+             Send those people their own mail if nobody may know.",
+        );
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +114,21 @@ mod tests {
         assert_eq!(own_part(t), "Thanks!\n\n");
         assert!(!mentions_attachment(t));
         assert!(!mentions_attachment("ok\n> the attached file\n"));
+    }
+
+    #[test]
+    fn a_quote_that_was_encrypted_and_bcc_are_asked() {
+        let mut d = mail::Draft { sealed_quote: true, ..Default::default() };
+        assert_eq!(seal_warnings(&d), [QUOTE_READABLE]);
+        d.pgp = Some(mail::PgpMode::Sign);
+        assert_eq!(seal_warnings(&d), [QUOTE_READABLE], "signed is still readable");
+        d.pgp = Some(mail::PgpMode::Encrypt);
+        assert!(seal_warnings(&d).is_empty());
+        d.bcc.push("boss@x.com".into());
+        assert_eq!(seal_warnings(&d).len(), 1);
+        d.pgp = None;
+        d.sealed_quote = false;
+        assert!(seal_warnings(&d).is_empty(), "not encrypted: bcc is hidden by the server");
     }
 
     #[test]

@@ -205,3 +205,20 @@ fn a_mail_that_is_gone_gives_no_red_line_but_a_missing_folder_does() {
     assert!(!mail_is_gone(&to_junk, &folder));
     assert!(!mail_is_gone(&delete, &no));
 }
+
+#[test]
+fn one_change_that_never_works_does_not_block_the_others() {
+    let store = store_with(&[
+        ("a", PendingOp::Move(Place::DeletedItems)),
+        ("a", PendingOp::Flag(true)),
+        ("b", PendingOp::Read(true)),
+    ]);
+    let api = Script::new(&[Err("/x gave http 502: no idea"), Ok(None)]);
+    let r = run(replay(&api, &store, ACC));
+    assert_eq!(r.done, 1);
+    assert!(r.stopped.is_some_and(|w| w.contains("no idea")));
+    // the second change of the same mail was not tried, the order of one mail stays
+    let order: Vec<String> = api.asked().into_iter().map(|a| a.0).collect();
+    assert_eq!(order, vec!["a", "b"]);
+    assert_eq!(left(&store), vec!["a", "a"]);
+}

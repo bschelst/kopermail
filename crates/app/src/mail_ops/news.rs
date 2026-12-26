@@ -17,9 +17,7 @@ pub(crate) struct MailNote {
 }
 
 /// Characters that turn the reading direction, with them a name can look like an other one.
-pub(crate) fn turns_text(c: char) -> bool {
-    matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-}
+pub(crate) use mail::attachments::turns_text;
 
 /// A name or subject for a notification: one line, the sender can't fake a second one.
 pub(super) fn note_text(s: &str) -> String {

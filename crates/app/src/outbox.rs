@@ -14,8 +14,8 @@ mod failure;
 mod rows;
 mod sending;
 
-pub(crate) use failure::{CheckFailure, CheckStep, Failure, after_check, check_failure, classify, refused_text, refused_title};
-use failure::ambiguous;
+pub(crate) use failure::{CheckFailure, CheckStep, Failure, after_check, check_failure, classify, maybe_out, refused_text, refused_title};
+use failure::{WENT_BEFORE, WENT_BEFORE_FILES, ambiguous, unconfirmed};
 use rows::ensure_mark;
 use sending::{fresh, send_pgp};
 
@@ -29,6 +29,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::state::Shell;
 
+/// on quit: this long for the old readable drafts, what is left goes at the next start
+const QUIT_ERASE: Duration = Duration::from_secs(10);
 /// how often waiting mails are tried again while there are any
 const RETRY_EVERY: Duration = Duration::from_secs(5 * 60);
 /// transport failures one mail gets before it counts as refused (kept in its row, a
@@ -51,6 +53,23 @@ pub struct Queued {
     /// the server said no while its account was not the open one: it waits here until
     /// the user opens it (the bell or a switch to the account), with the reason
     pub refused: Option<String>,
+}
+
+impl Queued {
+    /// Back to a compose. A try that may have gone out stays on the mail, else a change
+    /// and a new Send made a second copy without a word.
+    pub(crate) fn taken_back(mut self) -> Self {
+        self.keep_mark();
+        self
+    }
+
+    /// The mark of a try that may have gone out. One of an earlier try stays when this one
+    /// has none.
+    pub(crate) fn keep_mark(&mut self) {
+        if self.check && self.draft.outbox_id.is_some() {
+            self.draft.maybe_sent = self.draft.outbox_id.clone();
+        }
+    }
 }
 
 pub struct PendingSend {
@@ -77,6 +96,8 @@ enum Step {
     /// found in Sent Items, this many leftover drafts removed
     WentBefore(usize),
     CheckFailed(anyhow::Error),
+    /// an imap or pop account: not in Sent, but that says nothing there
+    NotKnown,
 }
 
 /// The text of the remove question of an account, with its waiting mails.
@@ -260,6 +281,12 @@ impl Shell {
             self.keep_on_quit(&mut q);
             return;
         }
+        // an earlier try may have gone out: that is looked up first, not blind on quit
+        if q.check {
+            tracing::info!("outbox: the waiting mail may have gone out before, the next start looks first");
+            self.keep_on_quit(&mut q);
+            return;
+        }
         let Some(h) = self.ready_handle(&q.account) else {
             tracing::info!("outbox: no session on quit, the waiting mail is kept");
             self.keep_on_quit(&mut q);
@@ -275,10 +302,11 @@ impl Shell {
         let rt = self.rt.clone();
         let mime = self.protected_mime(&q.account, &q.draft, q.dref.as_ref());
         let (kind, draft, dref) = (q.kind.clone(), q.draft.clone(), q.dref.clone());
+        let after = h.clone();
         let outcome = rt.block_on(async move {
             tokio::time::timeout(Duration::from_secs(30), async move {
                 match mime {
-                    Some(Ok(m)) => send_pgp(&h, &kind, m, dref).await,
+                    Some(Ok(m)) => send_pgp(&h, &kind, m, dref, draft.encrypts()).await,
                     Some(Err(e)) => Err(anyhow::anyhow!(e)),
                     None => mail::send(&h, &kind, &draft, dref).await,
                 }
@@ -288,12 +316,29 @@ impl Shell {
         match outcome {
             Ok(Ok(())) => {
                 tracing::info!("waiting mail sent on quit");
+                // apart from the send, a slow delete may not make it look like it did not go
+                let old = q.draft.leaving.clone();
+                if !old.is_empty() {
+                    let ids = old.clone();
+                    let left = rt
+                        .block_on(async move { tokio::time::timeout(QUIT_ERASE, mail::discard_all(&after, ids)).await })
+                        .unwrap_or(old);
+                    // the next start tries these again
+                    self.keep_to_erase(&q.account, &left);
+                }
                 // gone out: its row away, else the next start sends it again
                 self.forget_row(&q.account, q.row);
                 self.add_reply_reminder(&q.account, &q.kind, &q.draft);
             }
             Ok(Err(e)) => {
                 tracing::warn!("waiting mail not sent on quit, kept in the outbox: {e:#}");
+                if unconfirmed(&e) {
+                    // no automatic second one, the user decides at the next start
+                    q.check = true;
+                    q.keep_mark();
+                    q.check = false;
+                    q.refused = Some(imapmail::MAYBE_SENT.to_owned());
+                }
                 if ambiguous(&e) {
                     tracing::warn!(
                         "outbox: it may have gone out anyway, a retry can send it twice"
@@ -331,7 +376,8 @@ impl Shell {
     /// Mails of `account` that wait, in memory or only in its cache (a row a later
     /// version reads): the bigger one, for the remove question.
     pub(crate) fn outbox_waiting(&self, account: &str) -> usize {
-        let in_memory = self.outbox.iter().filter(|q| q.account == account).count();
+        let undo = self.pending_send.as_ref().is_some_and(|p| p.q.account == account);
+        let in_memory = self.outbox.iter().filter(|q| q.account == account).count() + usize::from(undo);
         let in_cache = self
             .store_for(account)
             .and_then(|s| s.lock().ok().and_then(|s| s.outbox_count(account).ok()))
@@ -452,7 +498,7 @@ impl Shell {
     pub fn undo_send(&mut self, cx: &mut Context<Self>) {
         if let Some(p) = self.pending_send.take() {
             self.notice = Some("Sending canceled".into());
-            let q = p.q;
+            let q = p.q.taken_back();
             self.reopen_from_outbox(q.account, q.row, (q.kind, q.draft, q.dref), cx);
         }
     }

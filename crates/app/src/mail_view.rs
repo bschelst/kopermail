@@ -373,6 +373,34 @@ impl Shell {
         }
     }
 
+    /// The pictures from the web load without a click: the setting or a trusted sender.
+    /// Never in junk, and never in a mail that was encrypted: who changed it on the way can
+    /// put the text in the address of a picture, and then it goes out by only opening it.
+    pub(crate) fn loads_remote(&self, id: &str) -> bool {
+        !self.sealed.contains_key(id)
+            && ((self.settings.mail.load_remote_images && !self.maybe_junk(id)) || self.sender_trusted(id))
+    }
+
+    /// The text of a signed or encrypted mail, opened here with the key. Only in memory: the
+    /// plain text never goes in the cache. `seal`: it was encrypted.
+    pub(crate) fn show_opened(
+        &mut self,
+        id: &str,
+        body: outlook_core::MessageBody,
+        seal: Option<crate::compose::Seal>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(seal) = seal {
+            self.sealed.insert(id.to_owned(), seal);
+        }
+        self.rich = body.html.as_deref().map(mail::format::html_to_rich).unwrap_or_default();
+        self.body = Some(body);
+        // what was drawn before is the closed mail
+        self.mail_view.cache.retain(|d| d.key.0 != id);
+        self.mail_view.era += 1;
+        self.render_mail(false, cx);
+    }
+
     /// Draw the opened mail. `allow_remote` is the Show pictures click.
     pub(crate) fn render_mail(&mut self, allow_remote: bool, cx: &mut Context<Self>) {
         self.sync_drawing_engine();
@@ -397,8 +425,7 @@ impl Shell {
             }
         };
         // junk never loads by itself, also not with the setting on
-        let auto = (self.settings.mail.load_remote_images && !self.maybe_junk(&body.id))
-            || self.sender_trusted(&body.id);
+        let auto = self.loads_remote(&body.id);
         let allow = allow_remote || auto;
         let key = (body.id.clone(), allow);
         // a selection belongs to the mail it was made on

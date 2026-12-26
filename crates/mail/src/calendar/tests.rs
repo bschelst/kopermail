@@ -566,3 +566,19 @@ fn proposals_off_is_read_from_the_event() {
     off["AllowNewTimeProposals"] = json!(false);
     assert!(parse_event(&off, None).unwrap().new_times_off);
 }
+
+#[test]
+fn optional_people_stay_optional_on_a_change() {
+    let people = [
+        Attendee { address: "ann@x.org".into(), ..Attendee::default() },
+        Attendee { address: "Bob@x.org".into(), kind: AttendeeKind::Optional, ..Attendee::default() },
+    ];
+    let e = NewEvent {
+        attendees: vec!["ann@x.org".into(), "bob@x.org".into()],
+        kinds: kinds_of(&people),
+        ..new_event()
+    };
+    let v = event_json(&e).unwrap();
+    assert_eq!(v["Attendees"][0]["Type"], "Required");
+    assert_eq!(v["Attendees"][1]["Type"], "Optional");
+}

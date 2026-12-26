@@ -298,7 +298,7 @@ impl Shell {
                                 .on_click(move |_, _, cx| {
                                     let id = id.clone();
                                     let _ = t.update(cx, |s, cx| {
-                                        let text = s.remove_account_question(&id);
+                                        let text = s.remove_account_question(&id, cx);
                                         s.ask(
                                             "Remove this account?",
                                             text,

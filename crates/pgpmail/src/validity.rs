@@ -127,7 +127,7 @@ pub(crate) fn primary_ok(key: &SignedPublicKey, at: u32) -> bool {
 
 /// the primary itself may sign: its self signature says so, or it has no flags and the
 /// algorithm can sign. A certify only primary (with signing subkeys) signs no mail.
-fn primary_may_sign(key: &SignedPublicKey) -> bool {
+pub(crate) fn primary_may_sign(key: &SignedPublicKey) -> bool {
     // the flags of the newest self signature that has them: a later one without flags
     // (only a new expiry, say) does not make a certify only key a signing one
     let sigs = primary_self_sigs(key);

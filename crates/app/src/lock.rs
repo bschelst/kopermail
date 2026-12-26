@@ -343,6 +343,7 @@ impl Shell {
             return;
         }
         self.lock.locked = true;
+        self.refresh_policy();
         self.lock.error = None;
         // locked: no pictures of mails left in memory outside the encrypted cache
         mail::attachments::forget_pictures();
@@ -360,6 +361,7 @@ impl Shell {
     pub fn start_lock(&mut self, cx: &mut Context<Self>) {
         if self.has_pin() && self.settings.lock.lock_on_start {
             self.lock.locked = true;
+            self.refresh_policy();
         }
         cx.spawn(async move |this, cx| {
             loop {
@@ -401,6 +403,7 @@ impl Shell {
             _sub: self.lock._sub.take(),
             ..LockState::default()
         };
+        self.refresh_policy();
         tracing::info!("unlocked");
         self.warm_renderer_soon();
         self.open_waiting_mailto(cx);

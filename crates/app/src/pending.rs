@@ -129,13 +129,24 @@ fn mail_is_gone(op: &PendingOp, e: &anyhow::Error) -> bool {
         && (matches!(op, PendingOp::Delete { .. }) || why.contains("Item '"))
 }
 
+/// how many changes one round leaves behind before it stops
+const MAX_SKIPPED: usize = 5;
+
+/// A 500 or 502 is about this one change mostly, the server did answer. The others can go
+/// on then. A timeout, a busy server or no session is for all of them.
+fn only_this_one(e: &anyhow::Error) -> bool {
+    let why = format!("{e:#}");
+    ["http 500", "http 502"].iter().any(|s| why.contains(s))
+}
+
 /// What one replay did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Replayed {
     pub done: usize,
     /// refused twice, dropped: (what, why)
     pub dropped: Vec<(String, String)>,
-    /// stopped on a connection or sign-in error, the rest waits
+    /// stopped on a connection or sign-in error, or some changes did not work now: those
+    /// wait for the next round
     pub stopped: Option<String>,
 }
 
@@ -145,8 +156,12 @@ pub(crate) struct Replayed {
 pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: &str) -> Replayed {
     let mut out = Replayed::default();
     let lock = || store.lock().map_err(|_| "the cache is locked".to_owned());
+    // changes that broke in this round. What waits for the same mail waits too, the order
+    // of one mail counts (a flag after a move)
+    let mut skipped: Vec<String> = Vec::new();
+    let mut after = 0;
     for _ in 0..store::MAX_PENDING {
-        let row = match lock().and_then(|s| s.pending_first(account).map_err(|e| e.to_string())) {
+        let row = match lock().and_then(|s| s.pending_after(account, after).map_err(|e| e.to_string())) {
             Ok(Some(row)) => row,
             Ok(None) => break,
             Err(e) => {
@@ -154,6 +169,10 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
                 break;
             }
         };
+        if skipped.contains(&row.target) {
+            after = row.id;
+            continue;
+        }
         let Ok(op) = row.op() else {
             // from an other version of the app, this one can not send it
             tracing::warn!("waiting change {} of kind {} dropped", row.id, row.kind);
@@ -182,8 +201,15 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
             Err(e) if waits(&e) => {
                 let why = format!("{e:#}");
                 let _ = s.pending_failed(row.id, &why, false);
-                out.stopped = Some(why);
-                break;
+                // the first reason, that is the oldest change
+                out.stopped.get_or_insert_with(|| why.clone());
+                if !only_this_one(&e) || skipped.len() + 1 >= MAX_SKIPPED {
+                    break;
+                }
+                tracing::info!("waiting change {} left behind, the others go on: {why}", row.id);
+                skipped.push(row.target.clone());
+                after = row.id;
+                Ok(())
             }
             Err(e) => {
                 let why = format!("{e:#}");
@@ -481,6 +507,9 @@ impl Shell {
             } else {
                 format!("The server refused {n} waiting changes ({what}: {why}). It shows its own state again.")
             });
+        }
+        if r.dropped.is_empty() && r.done > 0 && let Some(why) = &r.stopped {
+            self.notice = Some(format!("Some changes could not be sent yet and wait: {why}"));
         }
         if r.done > 0 || !r.dropped.is_empty() {
             // the server has them now: counts and new places of moved mails from there

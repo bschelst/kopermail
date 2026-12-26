@@ -14,7 +14,7 @@ use mail::{ComposeKind, Draft, DraftRef};
 use outlook_core::clock::unix_now as now;
 use serde::{Deserialize, Serialize};
 
-use crate::compose::ComposeView;
+use crate::compose::{ComposeView, stays_here};
 use crate::state::Shell;
 
 /// while local drafts wait: try the accounts again this often (a closed compose
@@ -48,7 +48,11 @@ pub struct LocalDrafts {
     pub opening: Option<i64>,
     /// composes that have a local row open now (account, row, view)
     open: Vec<(String, i64, WeakEntity<ComposeView>)>,
+    /// every compose that lives, in a tab or a window, for keep_open_composes
+    pub(crate) views: Vec<WeakEntity<ComposeView>>,
     timer: Option<Task<()>>,
+    /// old readable drafts of mails that are gone here, see erase_later.rs
+    pub(crate) erase: crate::erase_later::EraseLater,
     /// accounts with a upload on the way, a second Ready does not start one more
     uploading: Vec<String>,
     /// the last error said, the timer does not say the same one every 2 minutes
@@ -111,9 +115,11 @@ pub(crate) fn saved_notice(n: usize) -> String {
 /// Would the save to the server drop a recipient that is no address (yet)?
 /// may go to server Drafts. Not with a half typed recipient (the upload drops it), not
 /// while the files of the original are still to get (a server draft can not hold
-/// that, they were gone for good). Both stay here, a open from the panel fixes it
+/// that, they were gone for good). Both stay here, a open from the panel fixes it.
+/// Never one that stays here (Encrypt, or it may have gone out). And first the old drafts
+/// of it go off the server, the row that knows them is gone after the upload
 fn may_upload(draft: &Draft) -> bool {
-    !loses_recipients(draft) && draft.originals.is_none()
+    !stays_here(draft) && draft.leaving.is_empty() && !loses_recipients(draft) && draft.originals.is_none()
 }
 
 fn loses_recipients(draft: &Draft) -> bool {
@@ -177,8 +183,39 @@ impl Shell {
         &mut self,
         account: &str,
         row: Option<i64>,
-        (kind, mut draft, dref): (ComposeKind, Draft, Option<DraftRef>),
+        parts: (ComposeKind, Draft, Option<DraftRef>),
         cx: &mut Context<Self>,
+    ) -> anyhow::Result<i64> {
+        let row = self.write_local_draft(account, row, parts)?;
+        self.ensure_local_timer(cx);
+        cx.notify();
+        Ok(row)
+    }
+
+    /// The app stops (Quit, or the main window goes): what was typed since the last
+    /// autosave is kept here, the next start brings it to Drafts. No server call, there
+    /// is no time for that now.
+    pub(crate) fn keep_open_composes(&mut self, cx: &mut gpui::App) {
+        for view in std::mem::take(&mut self.local.views) {
+            let Some(view) = view.upgrade() else { continue };
+            let Some((account, row, parts)) = view.update(cx, |v, cx| v.unsaved_parts(cx)) else {
+                continue;
+            };
+            match self.write_local_draft(&account, row, parts) {
+                Ok(row) => {
+                    tracing::info!("a mail being written is kept on this computer on quit");
+                    view.update(cx, |v, cx| v.kept_on_quit(row, cx));
+                }
+                Err(e) => tracing::warn!("a mail being written is not kept on quit: {e:#}"),
+            }
+        }
+    }
+
+    fn write_local_draft(
+        &mut self,
+        account: &str,
+        row: Option<i64>,
+        (kind, mut draft, dref): (ComposeKind, Draft, Option<DraftRef>),
     ) -> anyhow::Result<i64> {
         anyhow::ensure!(!self.demo, "the demo saves nothing");
         let store = self
@@ -210,8 +247,6 @@ impl Shell {
         let new_row = d.row;
         self.local.list.retain(|x| !(x.account == account && x.row == new_row));
         self.local.list.push(d);
-        self.ensure_local_timer(cx);
-        cx.notify();
         Ok(new_row)
     }
 
@@ -226,10 +261,15 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let kept = self.store_local_draft(&account, None, (kind.clone(), draft.clone(), dref.clone()), cx);
-        self.forget_row(&account, outbox_row);
         match kept {
-            Ok(local) => self.local.opening = Some(local),
-            Err(e) => tracing::warn!("outbox: mail not kept as local draft, open it as it is: {e:#}"),
+            Ok(local) => {
+                self.forget_row(&account, outbox_row);
+                self.local.opening = Some(local);
+            }
+            Err(e) => {
+                tracing::warn!("outbox: mail not kept as local draft, its outbox row stays: {e:#}");
+                self.hold_row(&account, outbox_row, (kind.clone(), draft.clone(), dref.clone()));
+            }
         }
         self.open_compose_from(account, kind, Some((draft, dref)), cx);
         // a compose that did not open (one is open already) leaves the local draft in
@@ -266,6 +306,8 @@ impl Shell {
         self.local.open.retain(|(a, r, _)| !(a == account && *r == row));
         let this = self.local.list.iter().find(|d| d.account == account && d.row == row);
         let why = match this {
+            Some(d) if d.draft.encrypts() => Some("Encrypt is on, so the mail server does not get its text. It is under Local drafts"),
+            Some(d) if d.draft.maybe_sent.is_some() => Some("an earlier try to send it may have gone out. It is under Local drafts"),
             Some(d) if loses_recipients(&d.draft) => Some("a recipient is not a full address yet. Open it under Local drafts to fix it"),
             Some(d) if d.draft.originals.is_some() => Some("the files of the original are not in yet. Open it under Local drafts to fetch them"),
             _ => None,
@@ -320,7 +362,8 @@ impl Shell {
                 Err(e) => tracing::warn!("local draft {row} of {account} not readable: {e:#}"),
             }
         }
-        if self.local.list.iter().any(|d| d.account == account) {
+        self.load_to_erase(account);
+        if self.local.erase.accounts.contains(account) || self.local.list.iter().any(|d| d.account == account) {
             self.ensure_local_timer(cx);
             self.upload_local_drafts_for(account, cx);
         }
@@ -335,9 +378,10 @@ impl Shell {
     pub(crate) fn drop_local_drafts_of(&mut self, account: &str) {
         self.local.list.retain(|d| d.account != account);
         self.local.open.retain(|(a, _, _)| a != account);
+        self.local.erase.accounts.remove(account);
     }
 
-    fn ensure_local_timer(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn ensure_local_timer(&mut self, cx: &mut Context<Self>) {
         if self.local.timer.is_some() || self.demo {
             return;
         }
@@ -347,11 +391,13 @@ impl Shell {
                 let go_on = this.update(cx, |s, cx| {
                     let mut accounts: Vec<String> =
                         s.local.list.iter().map(|d| d.account.clone()).collect();
+                    accounts.extend(s.local.erase.accounts.iter().cloned());
+                    accounts.sort();
                     accounts.dedup();
                     for a in &accounts {
                         s.upload_local_drafts_for(a, cx);
                     }
-                    let more = !s.local.list.is_empty();
+                    let more = !s.local.list.is_empty() || !s.local.erase.accounts.is_empty();
                     if !more {
                         s.local.timer = None;
                     }
@@ -364,6 +410,70 @@ impl Shell {
         }));
     }
 
+    /// Drafts with Encrypt on that the server still has from before: those go, the text is
+    /// here. One that is open is done by its compose.
+    fn retract_sealed(&mut self, account: &str, h: &session::SessionHandle, cx: &mut Context<Self>) {
+        let rows: Vec<i64> = self
+            .local
+            .list
+            .iter()
+            .filter(|d| d.account == account && !self.local_draft_is_open(account, d.row, cx))
+            .map(|d| d.row)
+            .collect();
+        for row in rows {
+            let ids = self.let_go(account, row);
+            if ids.is_empty() {
+                continue;
+            }
+            let (h, account, asked) = (h.clone(), account.to_owned(), ids.clone());
+            let task = self.rt.spawn(async move { mail::discard_all(&h, ids).await });
+            cx.spawn(async move |this, cx| {
+                let Ok(left) = task.await else { return };
+                let _ = this.update(cx, |s, _| {
+                    s.change_local_draft(&account, row, |d| {
+                        d.draft.leaving.retain(|id| !asked.contains(id) || left.contains(id));
+                    })
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// The server drafts of a row that have to go. The row lets go of them first, only when
+    /// that is saved they may be deleted.
+    fn let_go(&mut self, account: &str, row: i64) -> Vec<String> {
+        let Some(d) = self.local.list.iter().find(|d| d.account == account && d.row == row) else {
+            return Vec::new();
+        };
+        let mut next = d.clone();
+        if mail::let_go_of_server(&mut next.draft, &mut next.dref)
+            && !self.change_local_draft(account, row, |d| *d = next.clone())
+        {
+            return Vec::new();
+        }
+        next.draft.leaving
+    }
+
+    /// Change a row in the list and in the cache. From the list, that has the newest text
+    /// when the draft was opened meanwhile. False: not saved, the list is as it was.
+    fn change_local_draft(&mut self, account: &str, row: i64, f: impl FnOnce(&mut LocalDraft)) -> bool {
+        let store = self.store_for(account);
+        let Some(d) = self.local.list.iter_mut().find(|d| d.account == account && d.row == row) else {
+            return false;
+        };
+        let mut next = d.clone();
+        f(&mut next);
+        let saved = encode(&next)
+            .ok()
+            .and_then(|data| store?.lock().ok()?.local_draft_update(row, &data).ok());
+        if saved != Some(true) {
+            tracing::warn!("local draft {row} not updated");
+            return false;
+        }
+        *d = next;
+        true
+    }
+
     /// The account is online: its local drafts go to the server Drafts.
     pub(crate) fn upload_local_drafts_for(&mut self, account: &str, cx: &mut Context<Self>) {
         if self.demo || self.local.uploading.iter().any(|a| a == account) {
@@ -372,6 +482,8 @@ impl Shell {
         let Some(h) = self.ready_handle(account) else {
             return;
         };
+        self.retract_sealed(account, &h, cx);
+        self.erase_kept(account, false, cx);
         let todo: Vec<LocalDraft> = self
             .local
             .list
@@ -556,6 +668,56 @@ mod tests {
         assert!(super::may_upload(&d));
         d.originals = Some(mail::OriginalFiles { message_id: "m1".into(), files_too: true });
         assert!(!super::may_upload(&d));
+    }
+
+    #[test]
+    fn a_mail_with_encrypt_on_stays_here() {
+        let mut d = super::Draft { to: vec!["ann@x.com".into()], ..Default::default() };
+        d.pgp = Some(mail::PgpMode::Sign);
+        assert!(super::may_upload(&d), "only signed, everybody may read it");
+        d.pgp = Some(mail::PgpMode::Encrypt);
+        assert!(!super::may_upload(&d));
+        d.pgp = None;
+        d.maybe_sent = Some("mark".into());
+        assert!(!super::may_upload(&d), "Drafts can not hold the mark");
+        d.maybe_sent = None;
+        d.sealed_quote = true;
+        assert!(!super::may_upload(&d), "Encrypt is off again, the quote is still of an encrypted mail");
+        d.sealed_quote = false;
+        d.leaving.push("old".into());
+        assert!(!super::may_upload(&d), "the old one goes first");
+        d.leaving.clear();
+        d.pgp = None;
+        d.smime = Some(mail::SmimeMode { sign: false, encrypt: true });
+        assert!(!super::may_upload(&d));
+    }
+
+    #[test]
+    fn a_server_draft_with_the_only_copy_of_something_stays() {
+        let d = super::Draft::default();
+        let mut r = DraftRef { id: "srv".into(), ..Default::default() };
+        assert!(mail::can_leave_server(&d, &r));
+        r.quoted_html = "<p>the original</p>".into();
+        assert!(!mail::can_leave_server(&d, &r));
+        // the quote is in the text here
+        assert!(mail::can_leave_server(&super::Draft { own_quote: true, ..d }, &r));
+    }
+
+    #[test]
+    fn encrypt_lets_go_of_the_server_draft_before_it_is_deleted() {
+        let r = || Some(DraftRef { id: "srv".into(), opened_from: Some("m.x".into()), ..Default::default() });
+        let mut d = super::Draft::default();
+        let mut dref = r();
+        assert!(!mail::let_go_of_server(&mut d, &mut dref), "no Encrypt, the draft stays its draft");
+        d.pgp = Some(mail::PgpMode::Encrypt);
+        assert!(mail::let_go_of_server(&mut d, &mut dref));
+        assert_eq!(dref, None);
+        assert_eq!(d.leaving, ["srv", "m.x"]);
+        // off again: a save makes a new draft, the old ids are still known in the row
+        d.pgp = None;
+        assert!(!mail::let_go_of_server(&mut d, &mut dref));
+        let back: super::Draft = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert_eq!(back.leaving, ["srv", "m.x"]);
     }
 
     #[test]

@@ -23,12 +23,16 @@ on:
       - 'THIRD_PARTY_NOTICES'
       - '.gitignore'
   workflow_dispatch:
+  # a release waits for these tests (build.yml)
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # not github.workflow: called from build.yml that is the name of build.yml, and the two
+  # would cancel each other
+  group: test-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -44,6 +48,10 @@ jobs:
         with:
           # no git token left on disk for the steps after it
           persist-credentials: false
+
+      # a lost [patch.crates-io] line gives no error, only the unpatched crate
+      - name: Vendored crates are used
+        run: ./scripts/check-vendor.sh
 
       - uses: ./.github/actions/setup-linux
 

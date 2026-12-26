@@ -223,15 +223,7 @@ pub(crate) fn file_name(subject: &str, ext: &str) -> String {
 
 /// Write a print page in the print folder of the cache, the next print replaces it.
 pub(crate) fn write_print_file(name: &str, page: &str) -> Result<PathBuf, String> {
-    let dir = settings::project_dirs()
-        .map_err(|e| e.to_string())?
-        .cache_dir()
-        .join("print");
-    let path = dir.join(name);
-    std::fs::create_dir_all(&dir)
-        .and_then(|_| std::fs::write(&path, page))
-        .map_err(|e| e.to_string())?;
-    Ok(path)
+    crate::open_files::write_print(name, page).map_err(|e| format!("{e:#}"))
 }
 
 /// The mail as the app draws it, at print width. Plain text stays text; when drawing
@@ -285,7 +277,7 @@ impl Shell {
         {
             return *allow;
         }
-        (self.settings.mail.load_remote_images && !self.maybe_junk(id)) || self.sender_trusted(id)
+        self.loads_remote(id)
     }
 
     fn open_mail(&mut self) -> Option<(MessageSummary, MessageBody, bool)> {
@@ -360,6 +352,7 @@ impl Shell {
                 match written {
                     Ok(path) => {
                         s.notice = None;
+                        s.rt.spawn(crate::open_files::forget_print_later());
                         // the system opens the .html with the browser, also on windows
                         cx.open_with_system(&path);
                     }

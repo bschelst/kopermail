@@ -442,7 +442,10 @@ impl Shell {
         };
         let page = report_html(&d, self.demo, true);
         match crate::print::write_print_file("statistics.html", &page) {
-            Ok(path) => cx.open_with_system(&path),
+            Ok(path) => {
+                self.rt.spawn(crate::open_files::forget_print_later());
+                cx.open_with_system(&path)
+            }
             Err(e) => self.notice = Some(format!("Cannot print: {e}")),
         }
     }

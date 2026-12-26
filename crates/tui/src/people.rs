@@ -37,6 +37,8 @@ pub struct People {
 pub struct ContactJob {
     pub id: Option<String>,
     pub before: String,
+    /// the text that was refused and is open again
+    pub refused: Option<String>,
 }
 
 impl People {
@@ -195,19 +197,29 @@ impl App {
     fn write_contact(&mut self, c: Option<Contact>) {
         let text = contact_text(&c.as_ref().map(NewContact::from).unwrap_or_default());
         self.status = "contact in the editor".into();
-        let job = ContactJob { id: c.map(|c| c.id), before: text.clone() };
+        let job = ContactJob { id: c.map(|c| c.id), before: text.clone(), refused: None };
         self.edit = Some(EditJob::Contact { job, text });
     }
 
     pub fn contact_edited(&mut self, job: ContactJob, text: &str) {
+        let text = text::without_problem(text);
         if text == job.before {
             self.status = "nothing changed".into();
+            return;
+        }
+        // closed again without a repair: the way out
+        if job.refused.as_deref() == Some(text) {
+            self.status = "contact not saved".into();
             return;
         }
         let new = match parse_contact(text) {
             Ok(n) => n,
             Err(e) => {
-                self.status = format!("not saved: {}", text::one_line(&format!("{e:#}")));
+                // the editor opens again with what was typed and the reason on top
+                let why = format!("{e:#}");
+                self.status = format!("not saved: {}", text::one_line(&why));
+                let job = ContactJob { refused: Some(text.to_owned()), ..job };
+                self.edit = Some(EditJob::Contact { job, text: text::with_problem(text, &why) });
                 return;
             }
         };

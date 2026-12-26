@@ -12,7 +12,7 @@ use pgp::composed::{
 };
 use pgp::crypto::hash::HashAlgorithm;
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
-use pgp::types::{KeyDetails as _, Password};
+use pgp::types::{KeyDetails as _, Password, SigningKey};
 use std::io::Read as _;
 
 use crate::validity::{Use, Who, good_signer};
@@ -25,11 +25,35 @@ const MAX_PLAIN: usize = 256 * 1024 * 1024;
 /// this many signatures of one message are tried
 const MAX_SIGNATURES: usize = 8;
 
+/// The part of my key that signs: the newest signing subkey that is good now, else the
+/// primary when that one may sign. Many people keep the primary for certifying only, a
+/// signature of that one is refused by every reader, our own too.
+fn signing_key(secret: &SignedSecretKey) -> Result<&dyn SigningKey> {
+    let public = secret.to_public_key();
+    let now = crate::validity::now_secs();
+    let sub = public
+        .public_subkeys
+        .iter()
+        .filter(|s| crate::validity::subkey_ok(&public, s, now, Use::Sign))
+        .max_by_key(|s| s.key.created_at().as_secs())
+        .and_then(|p| {
+            let wanted = p.key.fingerprint();
+            secret.secret_subkeys.iter().find(|s| s.key.fingerprint() == wanted)
+        });
+    if let Some(s) = sub {
+        return Ok(&s.key);
+    }
+    if crate::validity::primary_may_sign(&public) && crate::validity::primary_ok(&public, now) {
+        return Ok(&secret.primary_key);
+    }
+    bail!("your PGP key can not sign: it has no signing key that is valid now (expired, revoked, or for certifying only)")
+}
+
 /// A detached signature over `data` (the signed part of a multipart/signed).
 pub fn sign_detached(data: &[u8], secret: &SignedSecretKey) -> Result<String> {
     let sig = DetachedSignature::sign_binary_data(
         rand::thread_rng(),
-        &secret.primary_key,
+        &Box::new(signing_key(secret)?),
         &Password::empty(),
         HashAlgorithm::Sha256,
         data,
@@ -88,7 +112,7 @@ pub fn encrypt(
             .context("encrypting to a key failed")?;
     }
     if let Some(s) = signer {
-        builder.sign(&s.primary_key, Password::empty(), HashAlgorithm::Sha256);
+        builder.sign(signing_key(s)?, Password::empty(), HashAlgorithm::Sha256);
     }
     Ok(builder.to_armored_string(&mut rng, ArmorOptions::default())?)
 }

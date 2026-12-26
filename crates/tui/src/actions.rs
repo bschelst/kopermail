@@ -96,15 +96,27 @@ impl App {
         }
     }
 
+    /// A mail is open in the form, the confirm box or the editor.
+    pub(crate) fn writing(&self) -> bool {
+        self.form.is_some() || self.confirm.is_some() || self.edit.is_some()
+    }
+
     /// The people are known: the editor can open.
     pub fn prepared(&mut self, kind: ComposeKind, result: Result<(Vec<String>, Vec<String>), String>) {
         let (to, cc) = match result {
             Ok(p) => p,
             Err(e) => {
+                self.reply_text = None;
                 self.status = format!("reply not started: {}", text::one_line(&e));
                 return;
             }
         };
+        // the answer was slow and an other mail is being typed: that one stays
+        if self.writing() {
+            self.reply_text = None;
+            self.status = "reply not opened, finish this mail first".into();
+            return;
+        }
         let original = match &kind {
             ComposeKind::New => None,
             ComposeKind::Reply(id) | ComposeKind::ReplyAll(id) | ComposeKind::Forward(id) => {
@@ -124,7 +136,10 @@ impl App {
         });
         let mut text = compose::template(&to, &cc, &subject, quote.as_deref());
         // a reply the assistant drafted goes where the user writes
-        if let Some(t) = self.reply_text.take() {
+        if let Some((_, t)) = self
+            .reply_text
+            .take_if(|(id, _)| matches!(&kind, ComposeKind::Reply(r) if r == id))
+        {
             text = text.replacen("Attach: \n\n", &format!("Attach: \n\n{}\n", t.trim()), 1);
         }
         self.start_compose(Job { kind, text });
@@ -136,6 +151,11 @@ impl App {
             Ok(t) => t,
             Err(e) => {
                 self.status = format!("editor: {}", text::one_line(&format!("{e:#}")));
+                // the mail is not lost, back in the form as it was
+                if let EditJob::Mail(j) = job {
+                    let form = self.form_back.take();
+                    self.form = form.or_else(|| Some(Box::new(crate::form::Form::from_text(j.kind, &j.text))));
+                }
                 return;
             }
         };
@@ -143,11 +163,16 @@ impl App {
             EditJob::Mail(j) => {
                 if text == j.text {
                     // nothing changed in the editor: back in the form
-                    self.form = Some(Box::new(crate::form::Form::from_text(j.kind, &text)));
+                    let form = self.form_back.take();
+                    self.form = form.or_else(|| Some(Box::new(crate::form::Form::from_text(j.kind, &text))));
                     self.status = "nothing changed in the editor".into();
                     return;
                 }
+                let old = self.form_back.take();
                 self.check_mail(j.kind, text);
+                self.form_back = self.confirm.as_ref().map(|c| {
+                    Box::new(crate::form::Form::after_editor(c.kind.clone(), &c.text, old.as_deref()))
+                });
             }
             EditJob::Gateway { gateway, .. } => self.gateway_edited(gateway, &text),
             EditJob::Event { job, .. } => self.event_edited(job, &text),
@@ -383,5 +408,120 @@ impl App {
             Ok(()) => "password in the keyring, t tests it".into(),
             Err(e) => format!("{e:#}"),
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compose::template;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    fn app(rt: &tokio::runtime::Runtime) -> App {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        App::new(Vec::new(), String::new(), None, rt.handle().clone(), tx, true, std::path::PathBuf::new())
+    }
+
+    fn rt() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread().build().unwrap()
+    }
+
+    fn new_mail(subject: &str) -> Job {
+        Job { kind: ComposeKind::New, text: template(&["ann@example.com".into()], &[], subject, None) }
+    }
+
+    fn key(app: &mut App, code: KeyCode, m: KeyModifiers) {
+        app.form_key(KeyEvent::new(code, m));
+    }
+
+    fn draft() -> Box<(mail::Draft, mail::DraftRef)> {
+        Box::new((mail::Draft { subject: "old".into(), ..Default::default() }, mail::DraftRef::default()))
+    }
+
+    #[test]
+    fn a_new_mail_is_not_sent_as_the_draft_that_was_closed() {
+        let rt = rt();
+        let mut a = app(&rt);
+        a.got_draft(Ok(draft()));
+        assert!(a.draft.is_some());
+        key(&mut a, KeyCode::Esc, KeyModifiers::NONE);
+        assert!(a.form.is_none() && a.draft.is_none());
+        // also when something forgot to clean it
+        a.draft = Some(mail::DraftRef::default());
+        a.start_compose(new_mail("new"));
+        assert!(a.draft.is_none());
+    }
+
+    #[test]
+    fn a_failing_editor_gives_the_mail_back() {
+        let rt = rt();
+        let mut a = app(&rt);
+        a.start_compose(new_mail("hi"));
+        for c in "typed".chars() {
+            key(&mut a, KeyCode::Char(c), KeyModifiers::NONE);
+        }
+        let text = a.form.as_ref().unwrap().to_text();
+        key(&mut a, KeyCode::Char('e'), KeyModifiers::CONTROL);
+        let job = a.edit.take().unwrap();
+        a.edited(job, Err(anyhow::anyhow!("exit 1")));
+        let f = a.form.as_ref().unwrap();
+        assert_eq!(f.to_text(), text);
+        assert!(f.changed());
+    }
+
+    #[test]
+    fn a_trip_to_the_editor_does_not_forget_what_was_typed_before() {
+        let rt = rt();
+        let mut a = app(&rt);
+        a.start_compose(new_mail("hi"));
+        key(&mut a, KeyCode::Char('x'), KeyModifiers::NONE);
+        key(&mut a, KeyCode::Char('e'), KeyModifiers::CONTROL);
+        let job = a.edit.take().unwrap();
+        let same = job.text().to_owned();
+        a.edited(job, Ok(same.clone()));
+        assert!(a.form.as_ref().unwrap().changed());
+        // and with a change: e on the confirm box shows the new text
+        key(&mut a, KeyCode::Char('e'), KeyModifiers::CONTROL);
+        let job = a.edit.take().unwrap();
+        a.edited(job, Ok(format!("{same}\nmore words")));
+        a.edit_again();
+        let f = a.form.as_ref().unwrap();
+        assert!(f.to_text().contains("more words") && f.changed());
+    }
+
+    #[test]
+    fn a_slow_answer_leaves_the_open_mail_alone() {
+        let rt = rt();
+        let mut a = app(&rt);
+        a.start_compose(new_mail("mine"));
+        a.reply_text = Some(("m1".into(), "drafted".into()));
+        a.prepared(ComposeKind::Reply("m1".into()), Ok((vec!["bob@example.com".into()], Vec::new())));
+        a.got_draft(Ok(draft()));
+        assert!(a.form.as_ref().unwrap().to_text().contains("mine"));
+        assert!(a.draft.is_none() && a.reply_text.is_none());
+    }
+
+    #[test]
+    fn a_drafted_text_goes_only_in_its_own_reply() {
+        let rt = rt();
+        let mut a = app(&rt);
+        a.reply_text = Some(("m1".into(), "drafted".into()));
+        a.prepared(ComposeKind::Reply("m2".into()), Ok((Vec::new(), Vec::new())));
+        assert!(!a.form.take().unwrap().to_text().contains("drafted"));
+        a.prepared(ComposeKind::Reply("m1".into()), Ok((Vec::new(), Vec::new())));
+        assert!(a.form.take().unwrap().to_text().contains("drafted"));
+    }
+
+    #[test]
+    fn a_typo_in_a_contact_opens_the_same_text_again() {
+        let rt = rt();
+        let mut a = app(&rt);
+        let job = crate::people::ContactJob { id: None, before: String::new(), refused: None };
+        a.contact_edited(job, "Name: Ann\nno colon here");
+        let Some(EditJob::Contact { job, text }) = a.edit.take() else { panic!("not open again") };
+        assert!(text.ends_with("Name: Ann\nno colon here"));
+        // closed without a change: it stops there
+        a.contact_edited(job, &text);
+        assert!(a.edit.is_none());
     }
 }

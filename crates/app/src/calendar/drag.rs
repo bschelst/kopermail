@@ -240,7 +240,8 @@ impl Shell {
             .find(|e| e.id == d.id)
             .and_then(|e| e.target_id(mail::calendar::Scope::Series))
             .map(str::to_owned);
-        let delta = start - d.start;
+        // on the clock: 9:00 stays 9:00 when summer time starts or ends in between
+        let delta = dav::ical_write::wall_between(d.start, start, &Local);
         // caldav: only the whole series for now, one of it needs an override on the server
         if crate::caldav::is_dav(&d.calendar_id) {
             self.ask(
@@ -273,8 +274,9 @@ impl Shell {
         if self.demo {
             for e in self.cal.events.iter_mut().chain(self.cal.all.iter_mut()) {
                 if e.id == master || e.series_master_id == master || e.id == d.id {
-                    e.start += delta;
-                    e.end += delta;
+                    let length = e.end - e.start;
+                    e.start = dav::ical_write::add_wall(e.start, delta, &Local);
+                    e.end = e.start + length;
                 }
             }
             self.notice = Some("Moved the series (demo, only on this screen)".into());
@@ -284,7 +286,9 @@ impl Shell {
         self.cal_server(
             &d.calendar_id,
             "Moving the series",
-            move |h| async move { mail::calendar::move_series(&h, &master, delta).await },
+            move |h| async move { {
+                mail::calendar::move_series(&h, &master, |t| dav::ical_write::add_wall(t, delta, &Local)).await
+            } },
             |shell, _, cx| {
                 shell.notice = Some("Moved the series".into());
                 shell.load_calendar(true, cx);

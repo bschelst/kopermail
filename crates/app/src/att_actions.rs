@@ -221,7 +221,7 @@ impl Shell {
                     s.copy_mail_picture(Arc::new(img), cx);
                     return;
                 }
-                match cache_dir().and_then(|d| mail::attachments::save_to(&d, &name, &b)) {
+                match crate::open_files::dir().and_then(|d| mail::attachments::save_to(&d, &name, &b)) {
                     Ok(p) => {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(p.display().to_string()));
                         s.notice = Some(format!("Copied the path of {name}"));
@@ -244,7 +244,7 @@ impl Shell {
         let name = info.name.clone();
         self.attachment_bytes(account, mid, info, cx, move |r, cx| {
             let path = r.and_then(|b| {
-                cache_dir()
+                crate::open_files::dir()
                     .and_then(|d| mail::attachments::save_to(&d, &name, &b))
                     .map_err(|e| format!("{e:#}"))
             });
@@ -311,10 +311,6 @@ fn picture_format(b: &[u8]) -> Option<gpui::ImageFormat> {
         image::ImageFormat::Bmp => gpui::ImageFormat::Bmp,
         _ => return None,
     })
-}
-
-fn cache_dir() -> anyhow::Result<PathBuf> {
-    Ok(settings::project_dirs()?.cache_dir().join("attachments"))
 }
 
 /// Windows has no lp: the "print" verb of the program that opens this kind of file.

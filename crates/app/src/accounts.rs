@@ -23,6 +23,7 @@ use settings::ExtraAccount;
 use store::Store;
 
 use crate::state::Shell;
+use crate::sync::SyncStatus;
 
 /// the id of the first account, the one in the data folder itself
 pub const PRIMARY: &str = "primary";

@@ -6,8 +6,48 @@
 
 use super::*;
 
+/// The ticked mails, or without a tick the open one.
+fn targets_of(ticked: &BTreeSet<String>, open: Option<&String>) -> Vec<String> {
+    if ticked.is_empty() {
+        open.into_iter().cloned().collect()
+    } else {
+        ticked.iter().cloned().collect()
+    }
+}
+
+/// The action is not only about the open mail: more ticks, or one on an other mail.
+fn is_bulk(ticked: &BTreeSet<String>, open: Option<&String>) -> bool {
+    match ticked.len() {
+        0 => false,
+        1 => open.is_none_or(|id| !ticked.contains(id)),
+        _ => true,
+    }
+}
+
+/// The ticks that still have a row. A mail that nobody sees may not go with an action.
+fn seen_ticks(ticked: &BTreeSet<String>, rows: &[MessageSummary]) -> BTreeSet<String> {
+    rows.iter().filter(|m| ticked.contains(&m.id)).map(|m| m.id.clone()).collect()
+}
+
 impl Shell {
     pub fn reload_from_store(&mut self) {
+        self.reload_rows();
+        self.drop_hidden_ticks();
+    }
+
+    /// The found mails in the list, None: the folder again.
+    pub(crate) fn show_results(&mut self, hits: Option<Vec<MessageSummary>>) {
+        self.search_results = hits;
+        self.drop_hidden_ticks();
+    }
+
+    fn drop_hidden_ticks(&mut self) {
+        if !self.selection.is_empty() {
+            self.selection = seen_ticks(&self.selection, self.visible_messages());
+        }
+    }
+
+    fn reload_rows(&mut self) {
         self.empty_why = None;
         // an archive folder is not in the cache, its list comes from the server
         if self.in_archive() {
@@ -205,11 +245,25 @@ impl Shell {
         if self.in_local_box() {
             return Vec::new();
         }
-        if self.selection.len() > 1 {
-            self.selection.iter().cloned().collect()
-        } else {
-            self.selected_message.iter().cloned().collect()
+        targets_of(&self.selection, self.selected_message.as_ref())
+    }
+
+    /// See [`is_bulk`]: then the ways for one open mail can not be used.
+    pub(crate) fn bulk(&self) -> bool {
+        is_bulk(&self.selection, self.selected_message.as_ref())
+    }
+
+    /// The mail that says what a toggle does (pin, category): the open one when the
+    /// action is about it, else the first ticked one.
+    pub(crate) fn lead(&self) -> Option<&MessageSummary> {
+        let open_counts = self
+            .selected_message
+            .as_ref()
+            .is_some_and(|id| self.selection.is_empty() || self.selection.contains(id));
+        if open_counts {
+            return self.selected();
         }
+        self.visible_messages().iter().find(|m| self.selection.contains(&m.id))
     }
 
     pub fn select_folder(&mut self, id: String) {
@@ -247,5 +301,47 @@ impl Shell {
             .find(|m| &m.id == id)
             .or_else(|| self.thread.iter().find(|m| &m.id == id))
             .or_else(|| self.outside.as_ref().filter(|m| &m.id == id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ticks(ids: &[&str]) -> BTreeSet<String> {
+        ids.iter().map(|i| (*i).to_owned()).collect()
+    }
+
+    #[test]
+    fn one_tick_wins_from_the_open_mail() {
+        let open = "a".to_owned();
+        assert_eq!(targets_of(&ticks(&["b"]), Some(&open)), ["b"]);
+        assert!(is_bulk(&ticks(&["b"]), Some(&open)));
+        assert!(is_bulk(&ticks(&["b"]), None));
+    }
+
+    #[test]
+    fn no_tick_or_a_tick_on_the_open_mail_is_the_open_mail() {
+        let open = "a".to_owned();
+        assert_eq!(targets_of(&ticks(&[]), Some(&open)), ["a"]);
+        assert!(!is_bulk(&ticks(&[]), Some(&open)));
+        assert_eq!(targets_of(&ticks(&["a"]), Some(&open)), ["a"]);
+        assert!(!is_bulk(&ticks(&["a"]), Some(&open)));
+        assert!(targets_of(&ticks(&[]), None).is_empty());
+    }
+
+    #[test]
+    fn a_tick_without_a_row_is_dropped() {
+        let row = |id: &str| MessageSummary { id: id.into(), ..Default::default() };
+        let rows = [row("a"), row("b")];
+        assert_eq!(seen_ticks(&ticks(&["b", "hidden"]), &rows), ticks(&["b"]));
+        assert!(seen_ticks(&ticks(&["hidden"]), &rows).is_empty());
+    }
+
+    #[test]
+    fn more_ticks_are_all_taken() {
+        let open = "a".to_owned();
+        assert_eq!(targets_of(&ticks(&["b", "c"]), Some(&open)), ["b", "c"]);
+        assert!(is_bulk(&ticks(&["a", "b"]), Some(&open)));
     }
 }

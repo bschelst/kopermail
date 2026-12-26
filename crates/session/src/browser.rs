@@ -242,10 +242,16 @@ impl CommandReceiver {
     /// The next request for a session that is no browser (an imap account): the
     /// request and where its answer goes. None when every handle is gone.
     pub async fn next(&mut self) -> Option<(FetchRequest, Responder)> {
-        self.0
-            .recv()
-            .await
-            .map(|Command { req, reply, .. }| (req, Responder(reply)))
+        loop {
+            let Command { req, reply, .. } = self.0.recv().await?;
+            // the asker stopped waiting (time out): it was told that it failed, so it may
+            // not run after all. A send went out twice like that
+            if reply.is_closed() {
+                tracing::info!("a request nobody waits for anymore is skipped");
+                continue;
+            }
+            return Some((req, Responder(reply)));
+        }
     }
 }
 

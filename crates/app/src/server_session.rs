@@ -28,8 +28,20 @@ pub(crate) const POP_MAILBOX: &str = "pop.db";
 
 impl Shell {
     /// What "Remove account" asks. A pop account has its only copy of the mails here.
-    pub(crate) fn remove_account_question(&self, id: &str) -> String {
+    pub(crate) fn remove_account_question(&self, id: &str, cx: &gpui::App) -> String {
         let mut text = crate::outbox::remove_account_text(self.outbox_waiting(id), self.local_drafts_of(id));
+        let writing = self
+            .local
+            .views
+            .iter()
+            .filter_map(|v| v.upgrade())
+            .filter(|v| v.read(cx).account == id)
+            .count();
+        if writing > 0 {
+            text.push_str(&format!(
+                " {writing} mail(s) you are writing from this account can not be sent from it any more."
+            ));
+        }
         if id == crate::accounts::PRIMARY {
             let shared = self.shared_of_first().len();
             if shared > 0 {

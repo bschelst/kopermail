@@ -159,6 +159,10 @@ impl App {
                 return;
             }
         };
+        if self.writing() {
+            self.status = "draft not opened, finish this mail first".into();
+            return;
+        }
         let body = if d.html || d.body.trim_start().starts_with('<') {
             mail::format::html_to_text(&d.body)
         } else {
@@ -169,8 +173,8 @@ impl App {
             t = t.replacen("Bcc: \n", &format!("Bcc: {}\n", compose::join_people(&d.bcc)), 1);
         }
         t.push_str(&body);
-        self.draft = Some(r);
         self.start_compose(Job { kind: ComposeKind::New, text: t });
+        self.draft = Some(r);
     }
 }
 

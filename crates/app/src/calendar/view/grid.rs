@@ -94,7 +94,7 @@ impl Shell {
                 .min_h(px(24.))
                 .border_l_1()
                 .border_color(p.border);
-            for i in all_day_on(&self.cal.events, start) {
+            for i in all_day_on(&self.cal.events, day) {
                 if self.cal.events[i].calendar_id == *id {
                     cell = cell.child(self.cal_chip(i, &self.cal.events[i], p, cx));
                 }
@@ -170,7 +170,7 @@ impl Shell {
                 .min_h(px(24.))
                 .border_l_1()
                 .border_color(p.border);
-            for i in all_day_on(&self.cal.events, start) {
+            for i in all_day_on(&self.cal.events, day) {
                 cell = cell.child(self.cal_chip(i, &self.cal.events[i], p, cx));
             }
             cell = cell.children(self.holiday_chips(day, p));
