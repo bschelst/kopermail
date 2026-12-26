@@ -29,6 +29,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::state::Shell;
 
+/// on quit: this long for the old readable drafts, what is left goes at the next start
+const QUIT_ERASE: Duration = Duration::from_secs(10);
 /// how often waiting mails are tried again while there are any
 const RETRY_EVERY: Duration = Duration::from_secs(5 * 60);
 /// transport failures one mail gets before it counts as refused (kept in its row, a
@@ -300,22 +302,30 @@ impl Shell {
         let rt = self.rt.clone();
         let mime = self.protected_mime(&q.account, &q.draft, q.dref.as_ref());
         let (kind, draft, dref) = (q.kind.clone(), q.draft.clone(), q.dref.clone());
+        let after = h.clone();
         let outcome = rt.block_on(async move {
             tokio::time::timeout(Duration::from_secs(30), async move {
                 match mime {
                     Some(Ok(m)) => send_pgp(&h, &kind, m, dref, draft.encrypts()).await,
                     Some(Err(e)) => Err(anyhow::anyhow!(e)),
                     None => mail::send(&h, &kind, &draft, dref).await,
-                }?;
-                // it went: this may not make it look like it did not
-                mail::discard_all(&h, draft.leaving).await;
-                Ok(())
+                }
             })
             .await
         });
         match outcome {
             Ok(Ok(())) => {
                 tracing::info!("waiting mail sent on quit");
+                // apart from the send, a slow delete may not make it look like it did not go
+                let old = q.draft.leaving.clone();
+                if !old.is_empty() {
+                    let ids = old.clone();
+                    let left = rt
+                        .block_on(async move { tokio::time::timeout(QUIT_ERASE, mail::discard_all(&after, ids)).await })
+                        .unwrap_or(old);
+                    // the next start tries these again
+                    self.keep_to_erase(&q.account, &left);
+                }
                 // gone out: its row away, else the next start sends it again
                 self.forget_row(&q.account, q.row);
                 self.add_reply_reminder(&q.account, &q.kind, &q.draft);

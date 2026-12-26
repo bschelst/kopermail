@@ -637,20 +637,24 @@ impl ComposeView {
             return;
         }
         self._autosave = None;
-        self.drop_local_row(cx);
-        let old = (self.dref.is_some() || !self.leaving.is_empty()).then(|| self.dref.clone());
-        if let (Some(dref), Some(h), false) = (old, self.handle.clone(), self.demo) {
-            let (leaving, encrypted) = (std::mem::take(&mut self.leaving), self.draft(cx).encrypts());
-            let task = self.rt.spawn(async move {
-                let left = mail::discard_all(&h, leaving).await;
-                match dref {
-                    Some(r) if encrypted => mail::discard_for_good(&h, &r.id).await?,
-                    Some(r) => mail::discard(&h, &r.id).await?,
-                    None => {}
-                }
-                anyhow::ensure!(left.is_empty(), "an older version is still in Drafts on the server");
-                Ok(())
+        // readable ones of a encrypted mail: the shell keeps on trying, this view is gone
+        let mut leaving = std::mem::take(&mut self.leaving);
+        let mut dref = self.dref.clone();
+        if self.draft(cx).encrypts()
+            && let Some(r) = dref.take()
+        {
+            leaving.push(r.id);
+        }
+        if !leaving.is_empty() {
+            let (account, shell) = (self.account.clone(), self.shell.clone());
+            // later, like drop_local_row, and before it: the row knows them till then
+            cx.defer(move |cx| {
+                let _ = shell.update(cx, |s, cx| s.erase_leaving(&account, leaving, cx));
             });
+        }
+        self.drop_local_row(cx);
+        if let (Some(r), Some(h), false) = (dref, self.handle.clone(), self.demo) {
+            let task = self.rt.spawn(async move { mail::discard(&h, &r.id).await });
             let shell = self.shell.clone();
             cx.spawn(async move |_, cx| {
                 if let Ok(Err(e)) = task.await {

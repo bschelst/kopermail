@@ -51,6 +51,8 @@ pub struct LocalDrafts {
     /// every compose that lives, in a tab or a window, for keep_open_composes
     pub(crate) views: Vec<WeakEntity<ComposeView>>,
     timer: Option<Task<()>>,
+    /// old readable drafts of mails that are gone here, see erase_later.rs
+    pub(crate) erase: crate::erase_later::EraseLater,
     /// accounts with a upload on the way, a second Ready does not start one more
     uploading: Vec<String>,
     /// the last error said, the timer does not say the same one every 2 minutes
@@ -281,30 +283,6 @@ impl Shell {
         self.local.open.push((account.to_owned(), row, view));
     }
 
-    /// The mail is deleted here: the readable drafts of before Encrypt went on go too. Not
-    /// signed in: they stay and the user hears it, the row that knew them is gone.
-    pub(crate) fn erase_leaving(&mut self, account: &str, ids: Vec<String>, cx: &mut Context<Self>) {
-        const LEFT: &str = "Deleted here, but an older readable version is still in Drafts on the mail server";
-        if ids.is_empty() {
-            return;
-        }
-        let Some(h) = self.ready_handle(account) else {
-            self.notice = Some(LEFT.into());
-            return;
-        };
-        let task = self.rt.spawn(async move { mail::discard_all(&h, ids).await });
-        cx.spawn(async move |this, cx| {
-            if task.await.is_ok_and(|left| left.is_empty()) {
-                return;
-            }
-            let _ = this.update(cx, |s, cx| {
-                s.notice = Some(LEFT.into());
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     /// Gone: it reached the server Drafts, was sent, discarded or deleted.
     pub(crate) fn drop_local_draft(&mut self, account: &str, row: i64, cx: &mut Context<Self>) {
         self.local.list.retain(|d| !(d.account == account && d.row == row));
@@ -384,7 +362,8 @@ impl Shell {
                 Err(e) => tracing::warn!("local draft {row} of {account} not readable: {e:#}"),
             }
         }
-        if self.local.list.iter().any(|d| d.account == account) {
+        self.load_to_erase(account);
+        if self.local.erase.accounts.contains(account) || self.local.list.iter().any(|d| d.account == account) {
             self.ensure_local_timer(cx);
             self.upload_local_drafts_for(account, cx);
         }
@@ -399,9 +378,10 @@ impl Shell {
     pub(crate) fn drop_local_drafts_of(&mut self, account: &str) {
         self.local.list.retain(|d| d.account != account);
         self.local.open.retain(|(a, _, _)| a != account);
+        self.local.erase.accounts.remove(account);
     }
 
-    fn ensure_local_timer(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn ensure_local_timer(&mut self, cx: &mut Context<Self>) {
         if self.local.timer.is_some() || self.demo {
             return;
         }
@@ -411,11 +391,13 @@ impl Shell {
                 let go_on = this.update(cx, |s, cx| {
                     let mut accounts: Vec<String> =
                         s.local.list.iter().map(|d| d.account.clone()).collect();
+                    accounts.extend(s.local.erase.accounts.iter().cloned());
+                    accounts.sort();
                     accounts.dedup();
                     for a in &accounts {
                         s.upload_local_drafts_for(a, cx);
                     }
-                    let more = !s.local.list.is_empty();
+                    let more = !s.local.list.is_empty() || !s.local.erase.accounts.is_empty();
                     if !more {
                         s.local.timer = None;
                     }
@@ -501,6 +483,7 @@ impl Shell {
             return;
         };
         self.retract_sealed(account, &h, cx);
+        self.erase_kept(account, false, cx);
         let todo: Vec<LocalDraft> = self
             .local
             .list

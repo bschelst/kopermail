@@ -220,11 +220,13 @@ impl Shell {
                     }
                     Ok((Step::WentBefore(gone), kind, draft, _)) => {
                         shell.add_reply_reminder(&account, &kind, &draft);
+                        // before the row goes, that is the last one that knows them
+                        let late = shell.keep_after_send(&account, &draft.leaving, cx);
                         tracing::info!(
                             "outbox: a mail of {account} was in Sent Items already, not sent again ({gone} leftover draft(s) removed)"
                         );
                         shell.forget_row(&account, row);
-                        shell.notice = Some("Sent (it went out before the retry)".into());
+                        shell.notice = Some(format!("Sent (it went out before the retry){late}"));
                     }
                     Ok((Step::CheckFailed(e), kind, draft, dref)) => {
                         let q = Queued {
@@ -240,6 +242,7 @@ impl Shell {
                         shell.check_failed(q, e, cx);
                     }
                     Ok((Step::Sent(Ok(())), kind, draft, _)) => {
+                        let late = shell.keep_after_send(&account, &draft.leaving, cx);
                         shell.forget_row(&account, row);
                         shell.add_reply_reminder(&account, &kind, &draft);
                         if let Some((who, files, subject)) = &sent_log {
@@ -253,7 +256,7 @@ impl Shell {
                             crate::devlog::append_sent(&shell.log_dir(), &line);
                         }
                         let left = left_here.lock().map(|l| l.clone()).unwrap_or_default();
-                        shell.notice = Some(match (scheduled, left.is_empty()) {
+                        let said: String = match (scheduled, left.is_empty()) {
                             (true, true) => "Scheduled, the server sends it at the chosen time".into(),
                             (false, true) => "Sent".into(),
                             (_, false) => format!(
@@ -261,7 +264,8 @@ impl Shell {
                                 if scheduled { "Scheduled" } else { "Sent" },
                                 left.join(", ")
                             ),
-                        });
+                        };
+                        shell.notice = Some(format!("{said}{late}"));
                         // people look in Sent Items next, it must be there already
                         if !scheduled {
                             shell.refresh_sent_items(&account, cx);

@@ -90,6 +90,7 @@ mod imap_push;
 mod sender_safety;
 mod local_rules;
 mod eml_open;
+mod erase_later;
 mod file_assoc;
 mod mailto;
 // on linux only for its tests, there the socket is used
