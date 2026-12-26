@@ -139,7 +139,7 @@ impl ComposeView {
         let no_cert = !self.smime_book.has_cert;
         let b = |id: &'static str, icon: IconName, label: &'static str, on: bool, tip: &'static str, encrypt: bool| {
             ribbon::sized(id, icon, label, true)
-                .when(on, |b| b.outline())
+                .when(on, |b| b.primary())
                 .tooltip(if no_cert {
                     "Import your S/MIME certificate first (Settings > Encryption)"
                 } else {

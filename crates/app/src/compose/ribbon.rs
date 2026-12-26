@@ -390,7 +390,7 @@ impl ComposeView {
                  tip: &'static str| {
             let on = self.pgp == Some(mode);
             ribbon::sized(id, icon, label, true)
-                .when(on, |b| b.outline())
+                .when(on, |b| b.primary())
                 .tooltip(tip)
                 .on_click(cx.listener(move |v, _, _, cx| {
                     v.pgp = if v.pgp == Some(mode) {
