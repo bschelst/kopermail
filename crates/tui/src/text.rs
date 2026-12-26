@@ -74,9 +74,34 @@ pub fn full_date(ts: i64) -> String {
         .unwrap_or_default()
 }
 
+/// The first line in the editor when what was typed is not good yet.
+const REFUSED: &str = "# not saved: ";
+
+/// What was typed again, with the reason on top.
+pub fn with_problem(text: &str, why: &str) -> String {
+    format!("{REFUSED}{}\n{text}", one_line(why))
+}
+
+/// Without the line of [`with_problem`], when it is still there.
+pub fn without_problem(text: &str) -> &str {
+    if !text.starts_with(REFUSED) {
+        return text;
+    }
+    text.split_once('\n').map_or("", |(_, rest)| rest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_reason_goes_on_top_and_off_again() {
+        let t = "Subject: x\n\nbody";
+        let shown = with_problem(t, "bad\ndate");
+        assert!(shown.starts_with("# not saved: bad date\n"));
+        assert_eq!(without_problem(&shown), t);
+        assert_eq!(without_problem(t), t);
+    }
 
     #[test]
     fn escape_codes_do_not_reach_the_terminal() {

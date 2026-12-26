@@ -94,6 +94,10 @@ pub struct EventJob {
     pub id: Option<String>,
     /// the text as the editor started, to see if the text part changed
     pub before: String,
+    /// the text that was refused and is open again
+    pub refused: Option<String>,
+    /// who is optional, the text does not say it
+    pub kinds: Vec<(String, mail::calendar::AttendeeKind)>,
 }
 
 /// Local midnight of the monday of the week of `ts`.
@@ -359,29 +363,44 @@ impl App {
         };
         self.status = "event in the editor".into();
         let job = match ev {
-            Some(e) => EventJob { id: Some(e.id), before: text.clone() },
-            None => EventJob { id: None, before: text.clone() },
+            Some(e) => EventJob {
+                kinds: mail::calendar::kinds_of(&e.attendees),
+                id: Some(e.id),
+                before: text.clone(),
+                refused: None,
+            },
+            None => EventJob { id: None, before: text.clone(), refused: None, kinds: Vec::new() },
         };
         self.edit = Some(EditJob::Event { job, text });
     }
 
+    /// The editor opens again with what was typed and the reason on top.
+    fn event_again(&mut self, job: EventJob, text: &str, why: &str) {
+        self.status = format!("not saved: {}", text::one_line(why));
+        let job = EventJob { refused: Some(text.to_owned()), ..job };
+        self.edit = Some(EditJob::Event { job, text: text::with_problem(text, why) });
+    }
+
     /// The editor closed on a event.
     pub fn event_edited(&mut self, job: EventJob, text: &str) {
+        let text = text::without_problem(text);
         if text == job.before {
             self.status = "nothing changed".into();
             return;
         }
-        let new = match parse_event(text, &job.before) {
+        // closed again without a repair: the way out
+        if job.refused.as_deref() == Some(text) {
+            self.status = "event not saved".into();
+            return;
+        }
+        let mut new = match parse_event(text, &job.before) {
             Ok(n) => n,
-            Err(e) => {
-                self.status = format!("not saved: {}", text::one_line(&format!("{e:#}")));
-                return;
-            }
+            Err(e) => return self.event_again(job, text, &format!("{e:#}")),
         };
+        new.kinds.clone_from(&job.kinds);
         // the server makes a series only of a new event
         if job.id.is_some() && new.recurrence.is_some() {
-            self.status = "not saved: repeat is only for a new event".into();
-            return;
+            return self.event_again(job, text, "repeat is only for a new event");
         }
         if self.demo {
             self.status = "demo: saved, only here".into();

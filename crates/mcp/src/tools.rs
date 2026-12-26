@@ -216,6 +216,24 @@ fn store_err(e: store::StoreError) -> McpError {
     }
 }
 
+/// between the account and the id in what an agent gets
+const ID_SEP: char = ':';
+const AMBIGUOUS: &str = "more than one mailbox has this id, use the id as list_folders or list_messages gives it";
+
+/// Ids of an imap or pop account are only its folder and a number, so two accounts have
+/// the same ones. With the account in front they are of one mail only.
+fn with_account(account: &str, id: &str) -> String {
+    format!("{account}{ID_SEP}{id}")
+}
+
+fn for_agent(account: &str, m: outlook_core::MessageSummary) -> outlook_core::MessageSummary {
+    outlook_core::MessageSummary {
+        id: with_account(account, &m.id),
+        folder_id: with_account(account, &m.folder_id),
+        ..m
+    }
+}
+
 fn json_result<T: serde::Serialize>(value: T) -> Result<CallToolResult, McpError> {
     Ok(CallToolResult::success(vec![ContentBlock::json(value)?]))
 }
@@ -255,6 +273,17 @@ impl OutlookTools {
             .collect()
     }
 
+    /// The account an id from us is for, and the id as its cache has it. A bare id (from
+    /// before, or typed) can be of any of them.
+    fn owners<'a>(&self, policy: &Policy, id: &'a str) -> (Vec<McpAccount>, &'a str) {
+        let all = self.readable(policy);
+        let of = all.iter().find_map(|a| {
+            let rest = id.strip_prefix(a.id.as_str())?.strip_prefix(ID_SEP)?;
+            Some((vec![a.clone()], rest))
+        });
+        of.unwrap_or((all, id))
+    }
+
     /// The account a message is in, when its folder is allowed. One answer for missing
     /// and forbidden, so an agent cannot probe for ids.
     fn find_message(
@@ -262,7 +291,9 @@ impl OutlookTools {
         policy: &Policy,
         id: &str,
     ) -> Result<(McpAccount, outlook_core::MessageSummary), McpError> {
-        for a in self.readable(policy) {
+        let (owners, id) = self.owners(policy, id);
+        let mut found = None;
+        for a in owners {
             let msg = a
                 .store
                 .lock()
@@ -270,10 +301,13 @@ impl OutlookTools {
                 .message(id)
                 .map_err(store_err)?;
             if let Some(m) = msg.filter(|m| policy.can_read(&a.id, &m.folder_id)) {
-                return Ok((a, m));
+                // two imap accounts can both have mail 7 in the inbox: no guess
+                if found.replace((a, m)).is_some() {
+                    return Err(McpError::invalid_params(AMBIGUOUS, None));
+                }
             }
         }
-        Err(McpError::invalid_params("message not found", None))
+        found.ok_or_else(|| McpError::invalid_params("message not found", None))
     }
 
     #[tool(
@@ -294,8 +328,9 @@ impl OutlookTools {
                 .filter(|f| policy.can_read(&a.id, &f.id))
             {
                 out.push(serde_json::json!({
-                    "id": f.id, "name": f.name, "unread": f.unread,
-                    "parent_id": f.parent_id, "account": a.label,
+                    "id": with_account(&a.id, &f.id), "name": f.name, "unread": f.unread,
+                    "parent_id": f.parent_id.as_deref().map(|p| with_account(&a.id, p)),
+                    "account": a.label,
                 }));
             }
         }
@@ -313,27 +348,26 @@ impl OutlookTools {
         let limit = clamp_limit(p.limit);
         let query = clean_query(p.query.as_deref())?;
         let range = day_range(p.after.as_deref(), p.before.as_deref())?;
-        // only the store of the one account is cloned, not all of them
-        let store = self
-            .accounts
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .find(|a| policy.can_read(&a.id, &p.folder_id))
-            .map(|a| Arc::clone(&a.store));
-        let Some(store) = store else {
+        let (owners, folder_id) = self.owners(&policy, &p.folder_id);
+        let mut owners = owners.into_iter().filter(|a| policy.can_read(&a.id, folder_id));
+        let Some(account) = owners.next() else {
             return Err(McpError::invalid_params("folder is not allowed", None));
         };
+        if owners.next().is_some() {
+            return Err(McpError::invalid_params(AMBIGUOUS, None));
+        }
+        let store = &account.store;
         let store = store.lock().map_err(|_| lock_err())?;
         let offset = p.offset.unwrap_or(0);
         if offset > MAX_OFFSET {
             return Err(McpError::invalid_params("offset is too big", None));
         }
         let (messages, has_more) = match query {
-            Some(q) => store.search_page(q, &p.folder_id, range, offset, limit),
-            None => store.messages_page(&p.folder_id, range, offset, limit),
+            Some(q) => store.search_page(q, folder_id, range, offset, limit),
+            None => store.messages_page(folder_id, range, offset, limit),
         }
         .map_err(store_err)?;
+        let messages: Vec<_> = messages.into_iter().map(|m| for_agent(&account.id, m)).collect();
         let next_offset = has_more.then(|| offset + messages.len() as u32);
         json_result(Page {
             messages,
@@ -362,6 +396,8 @@ impl OutlookTools {
             };
             (body, pictures)
         };
+        // the cache is asked with its own id, the agent gets the one with the account
+        let m = for_agent(&a.id, m);
         let out = match &body {
             Some(b) => {
                 let (text, truncated) = cut_text(&b.text, MAX_BODY_CHARS);
@@ -429,12 +465,12 @@ impl OutlookTools {
                 None,
             ));
         }
-        let (a, _) = self.find_message(&policy, &p.message_id)?;
+        let (a, m) = self.find_message(&policy, &p.message_id)?;
         let id = a
             .store
             .lock()
             .map_err(|_| lock_err())?
-            .propose_draft(&p.message_id, &p.body, "mcp")
+            .propose_draft(&m.id, &p.body, "mcp")
             .map_err(store_err)?;
         json_result(serde_json::json!({ "proposal_id": id, "status": "waiting for the user" }))
     }
@@ -594,7 +630,7 @@ mod tests {
         assert_eq!((pages, seen.len()), (3, 450));
         // newest first: the first mail of the first page is the newest
         let first = page(&list(&t, "inbox", Some(1)).unwrap());
-        assert_eq!(first["messages"][0]["id"], "m449");
+        assert_eq!(first["messages"][0]["id"], "a:m449");
         assert_eq!(first["next_offset"], 1);
     }
 
@@ -656,9 +692,9 @@ mod tests {
         let ids = |r: CallToolResult| -> Vec<String> {
             page(&r)["messages"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_string()).collect()
         };
-        assert_eq!(ids(list_between(&t, Some("1970-01-03"), Some("1970-01-05")).unwrap()), ["d3", "d2"]);
-        assert_eq!(ids(list_between(&t, Some("1970-01-09"), None).unwrap()), ["d9", "d8"]);
-        assert_eq!(list_between(&t, None, Some("1970-01-02")).map(ids).unwrap(), ["d0"]);
+        assert_eq!(ids(list_between(&t, Some("1970-01-03"), Some("1970-01-05")).unwrap()), ["a:d3", "a:d2"]);
+        assert_eq!(ids(list_between(&t, Some("1970-01-09"), None).unwrap()), ["a:d9", "a:d8"]);
+        assert_eq!(list_between(&t, None, Some("1970-01-02")).map(ids).unwrap(), ["a:d0"]);
         assert!(list_between(&t, Some("1970-02-30"), None).is_err());
         assert!(list_between(&t, None, Some("last month")).is_err());
     }
@@ -693,7 +729,7 @@ mod tests {
             })
             .unwrap();
         let full = get("m1");
-        assert_eq!(full["id"], "m1");
+        assert_eq!(full["id"], "a:m1");
         assert!(full["body"]["text"].as_str().unwrap().ends_with("00 00"));
         assert_eq!(full["body"]["truncated"], false);
         assert!(full.get("body_note").is_none());
@@ -734,6 +770,39 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let r = rt.block_on(t.get_picture(Parameters(GetPicture { message_id: "m0".into(), content_id: "logo@x".into() })));
         assert!(r.is_err(), "not cached yet");
+    }
+
+    #[test]
+    fn two_accounts_with_the_same_ids_are_kept_apart() {
+        let t = tools_with(1);
+        let mut store = Store::open_in_memory().unwrap();
+        store
+            .upsert_messages(&[outlook_core::MessageSummary {
+                id: "m0".into(),
+                folder_id: "inbox".into(),
+                subject: "of the second".into(),
+                ..Default::default()
+            }])
+            .unwrap();
+        t.accounts.write().unwrap().push(McpAccount {
+            id: "b".into(),
+            label: "b@example.com".into(),
+            store: Arc::new(Mutex::new(store)),
+        });
+        let both = ["a", "b"].map(|a| (a.to_string(), vec!["inbox".to_string()]));
+        *t.policy.write().unwrap() = Policy::new(both, false);
+        let first = |folder: &str| page(&list(&t, folder, None).unwrap())["messages"][0].clone();
+        assert_eq!(first("b:inbox")["subject"], "of the second");
+        assert_eq!(first("b:inbox")["id"], "b:m0");
+        assert_ne!(first("a:inbox")["subject"], first("b:inbox")["subject"]);
+        let policy = t.policy();
+        assert_eq!(t.find_message(&policy, "b:m0").unwrap().1.subject, "of the second");
+        assert_eq!(t.find_message(&policy, "a:m0").unwrap().0.id, "a");
+        // without the account nobody knows which one: no guess
+        assert!(t.find_message(&policy, "m0").is_err());
+        assert!(list(&t, "inbox", None).is_err());
+        // an account in front opens nothing that is not allowed
+        assert!(list(&t, "b:sent", None).is_err());
     }
 
     #[test]

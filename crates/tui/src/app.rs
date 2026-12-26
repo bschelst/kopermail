@@ -233,8 +233,8 @@ pub struct App {
     pub ai: crate::assist::Ai,
     /// the assistants of Settings > AI assistants, read at the start
     pub agents: settings::Agents,
-    /// a drafted text that goes on top of the next reply
-    pub reply_text: Option<String>,
+    /// a drafted text that goes on top of the reply to the mail with this id
+    pub reply_text: Option<(String, String)>,
     /// the mail being written in the tui
     pub form: Option<Box<crate::form::Form>>,
     /// the form while its mail is in the confirm box: e goes back to it

@@ -118,6 +118,16 @@ impl Form {
         t
     }
 
+    /// The form after the editor: the new text, but still compared with what `old` started
+    /// with, so esc asks before it drops the mail.
+    pub fn after_editor(kind: ComposeKind, text: &str, old: Option<&Self>) -> Self {
+        let mut f = Self::from_text(kind, text);
+        if let Some(old) = old {
+            f.before.clone_from(&old.before);
+        }
+        f
+    }
+
     pub fn changed(&self) -> bool {
         self.to_text() != self.before
     }
@@ -176,6 +186,8 @@ impl Form {
 impl App {
     /// Opens the form for a mail; it replaces the editor for mails.
     pub fn start_compose(&mut self, job: Job) {
+        // a draft that was open before is not this mail, got_draft puts its own link after
+        self.draft = None;
         self.view = crate::app::View::Mail;
         self.status = format!("{}: ctrl+s sends, ctrl+e in your editor", compose::kind_name(&job.kind));
         self.form = Some(Box::new(Form::from_text(job.kind, &job.text)));
@@ -195,6 +207,8 @@ impl App {
             KeyCode::Char('e') if ctrl => {
                 self.status = "in your editor".into();
                 self.edit = Some(EditJob::Mail(Job { kind: f.kind.clone(), text: f.to_text() }));
+                // the form waits here, it comes back when the editor fails
+                self.form_back = Some(f);
                 return true;
             }
             KeyCode::Esc => {
@@ -205,6 +219,7 @@ impl App {
                         then: Then::DropForm,
                     });
                 } else {
+                    self.draft = None;
                     self.status = "nothing written, nothing sent".into();
                 }
                 return true;
