@@ -16,6 +16,7 @@ use crate::convert::{self, Flags};
 use crate::filter::ListFilter;
 use crate::ids::{self, MsgRef};
 use crate::keywords;
+use crate::refusal::{Never, NoLogin};
 
 mod drafts;
 mod filtered;
@@ -143,6 +144,38 @@ fn role_of(name: &str, attrs: &[String]) -> Option<&'static str> {
     }
 }
 
+/// Who is under who, made once per list. Looking it up again for every folder took
+/// almost a second with 1000 folders.
+struct Tree<'a> {
+    names: std::collections::HashSet<&'a str>,
+    children: std::collections::HashMap<&'a str, usize>,
+}
+
+impl<'a> Tree<'a> {
+    fn of(all: &'a [Folder]) -> Self {
+        let mut tree = Self {
+            names: all.iter().map(|f| f.name.as_str()).collect(),
+            children: Default::default(),
+        };
+        for f in all {
+            if let Some(p) = tree.parent(f) {
+                *tree.children.entry(p).or_default() += 1;
+            }
+        }
+        tree
+    }
+
+    /// None at the top, also when the parent is not in the list (a noselect one)
+    fn parent<'f>(&self, f: &'f Folder) -> Option<&'f str> {
+        let (parent, _) = f.name.rsplit_once(f.delimiter.as_deref()?)?;
+        self.names.contains(parent).then_some(parent)
+    }
+
+    fn children(&self, name: &str) -> usize {
+        self.children.get(name).copied().unwrap_or(0)
+    }
+}
+
 impl Imap {
     pub fn new(account: Account, auth: Auth) -> Self {
         Self {
@@ -158,13 +191,13 @@ impl Imap {
 
     async fn session(&mut self) -> Result<&mut Session> {
         if self.session.is_none() {
-            let login = self.auth.login().await?;
+            let login = self.auth.login().await.map_err(|e| NoLogin(format!("{e:#}")))?;
             match connect(&self.account, &login).await {
                 Ok(s) => self.session = Some(s),
                 Err(e) => {
                     // a refused token: the next try asks google a fresh one
                     self.auth.forget_token().await;
-                    return Err(e);
+                    return Err(NoLogin(format!("{e:#}")).into());
                 }
             }
         }
@@ -262,14 +295,6 @@ impl Imap {
         Ok(out)
     }
 
-    fn parent_of(f: &Folder, all: &[Folder]) -> Option<String> {
-        let d = f.delimiter.as_deref()?;
-        let (parent, _) = f.name.rsplit_once(d)?;
-        all.iter()
-            .any(|x| x.name == parent)
-            .then(|| parent.to_owned())
-    }
-
     /// (unread, all mails) of a mailbox, zeros when the server does not answer
     async fn counts(&mut self, mailbox: &str) -> (u32, u32) {
         let Ok(s) = self.session().await else {
@@ -285,11 +310,7 @@ impl Imap {
         }
     }
 
-    async fn folder_json(&mut self, f: &Folder, all: &[Folder]) -> Value {
-        let children = all
-            .iter()
-            .filter(|x| Self::parent_of(x, all).as_deref() == Some(f.name.as_str()))
-            .count();
+    async fn folder_json(&mut self, f: &Folder, children: usize) -> Value {
         let (unread, total) = self.counts(&f.name).await;
         json!({
             "Id": ids::folder_id(&f.name),
@@ -307,12 +328,10 @@ impl Imap {
             Some(id) => Some(self.mailbox(id).await?),
             None => None,
         };
+        let tree = Tree::of(&all);
         let mut value = Vec::new();
-        for f in all
-            .iter()
-            .filter(|f| Self::parent_of(f, &all) == parent_name)
-        {
-            value.push(self.folder_json(f, &all).await);
+        for f in all.iter().filter(|f| tree.parent(f) == parent_name.as_deref()) {
+            value.push(self.folder_json(f, tree.children(&f.name)).await);
         }
         Ok(json!({ "value": value }))
     }
@@ -346,7 +365,7 @@ impl Imap {
         all.iter()
             .find(|f| f.role == Some(wanted.as_str()))
             .map(|f| f.name.clone())
-            .with_context(|| format!("this account has no {wanted} folder"))
+            .ok_or_else(|| Never(format!("this account has no {wanted} folder")).into())
     }
 
     /// A mailbox by what the user typed after in: a role (inbox, sent ...), the whole
@@ -402,7 +421,10 @@ impl Imap {
         let validity = mb.uid_validity.unwrap_or(0);
         let last = mb.exists.saturating_sub(skip);
         if last == 0 {
-            return Ok(json!({"value": []}));
+            return Ok(match skip {
+                0 => json!({"value": [], (ids::ALL_IDS): []}),
+                _ => json!({"value": []}),
+            });
         }
         let first = last.saturating_sub(top - 1).max(1);
         let fetched: Vec<_> = s
@@ -427,7 +449,27 @@ impl Imap {
             })
             .collect();
         rows.sort_by_key(|(ts, _)| std::cmp::Reverse(*ts));
-        Ok(json!({"value": rows.into_iter().map(|(_, v)| v).collect::<Vec<_>>()}))
+        let value: Vec<Value> = rows.into_iter().map(|(_, v)| v).collect();
+        if skip > 0 {
+            return Ok(json!({ "value": value }));
+        }
+        // the page goes by arrival and not by date, so only the whole list says what is gone
+        let all = if mb.exists <= ids::MAX_ALL_IDS {
+            match s.uid_search("ALL").await {
+                Ok(uids) => json!(
+                    uids.into_iter()
+                        .map(|uid| ids::message_id(&MsgRef { mailbox: name.clone(), validity, uid }))
+                        .collect::<Vec<_>>()
+                ),
+                Err(e) => {
+                    tracing::debug!("imap: no list of all mails: {e}");
+                    Value::Null
+                }
+            }
+        } else {
+            Value::Null
+        };
+        Ok(json!({"value": value, (ids::ALL_IDS): all}))
     }
 
     /// Select the mailbox of a mail and check the uid still means the same mail.
@@ -694,8 +736,8 @@ impl Imap {
         // no MOVE on this server: copy, mark deleted, expunge only this one. Without UIDPLUS
         // that only works when no other mail there is marked: asked before the copy, else a
         // stop after it leaves the mail in both folders and a retry copies it again
-        if !uidplus && others_marked(s, r.uid).await? {
-            anyhow::bail!(OTHERS_MARKED);
+        if !uidplus && others_marked(s, &[r.uid]).await? {
+            return Err(Never(OTHERS_MARKED.into()).into());
         }
         s.uid_copy(r.uid.to_string(), &target).await?;
         let _: Vec<_> = s
@@ -703,26 +745,43 @@ impl Imap {
             .await?
             .try_collect()
             .await?;
-        expunge_one(s, r.uid, uidplus).await
+        expunge_these(s, &[r.uid], uidplus).await
     }
 
-    /// Like outlook: to Deleted Items, and gone for good when it is there already.
+    /// Gone for good, from any folder. The normal delete is a move to Deleted Items and
+    /// comes in as a move, so this never stops at the trash.
     pub async fn delete(&mut self, id: &str) -> Result<()> {
-        let trash = self.mailbox("deleteditems").await.ok();
         let r = ids::parse_message_id(id).context("not a mail of this account")?;
-        match trash {
-            Some(t) if t != r.mailbox => self.move_to(id, &ids::folder_id(&t)).await,
-            _ => {
-                let uidplus = self.has("UIDPLUS").await;
-                let (r, s) = self.open(id).await?;
-                let _: Vec<_> = s
-                    .uid_store(r.uid.to_string(), "+FLAGS.SILENT (\\Deleted)")
-                    .await?
-                    .try_collect()
-                    .await?;
-                expunge_one(s, r.uid, uidplus).await
+        if self.is_gmail().await {
+            let trash = self.mailbox("deleteditems").await?;
+            if trash != r.mailbox {
+                return self.delete_on_gmail(id, &trash).await;
             }
         }
+        let uidplus = self.has("UIDPLUS").await;
+        let (r, s) = self.open(id).await?;
+        mark_and_expunge(s, &[r.uid], uidplus).await
+    }
+
+    /// Gmail: an expunge only takes the label off, the mail stays in All Mail. So first to
+    /// the trash and out of there, found back by the number gmail gives every mail.
+    async fn delete_on_gmail(&mut self, id: &str, trash: &str) -> Result<()> {
+        let uidplus = self.has("UIDPLUS").await;
+        let (r, s) = self.open(id).await?;
+        let fetched: Vec<_> = s
+            .uid_fetch(r.uid.to_string(), "(UID X-GM-MSGID)")
+            .await?
+            .try_collect()
+            .await?;
+        // not there anymore: an earlier try, or the phone, did it already
+        let Some(f) = fetched.iter().find(|f| f.uid == Some(r.uid)) else {
+            return Ok(());
+        };
+        let gm = *f.gmail_msg_id().context("gmail gave no number for this mail")?;
+        s.uid_mv(r.uid.to_string(), trash).await?;
+        s.select(trash).await?;
+        let there: Vec<u32> = s.uid_search(format!("X-GM-MSGID {gm}")).await?.into_iter().collect();
+        mark_and_expunge(s, &there, uidplus).await
     }
 
     /// Search the inbox for a text (imap searches one folder at a time). With
@@ -802,16 +861,32 @@ fn flags_of(f: &async_imap::types::Fetch) -> Flags {
     }
 }
 
-/// Takes only the mail `uid` out of the open folder for good. A plain EXPUNGE takes every
-/// mail marked deleted, also the ones an other program marked: with UIDPLUS only this
-/// uid goes, without it only when no other mail there is marked.
-async fn expunge_one(s: &mut crate::conn::Session, uid: u32, uidplus: bool) -> Result<()> {
-    if uidplus {
-        let _: Vec<_> = s.uid_expunge(uid.to_string()).await?.try_collect().await?;
+async fn mark_and_expunge(s: &mut crate::conn::Session, uids: &[u32], uidplus: bool) -> Result<()> {
+    if uids.is_empty() {
         return Ok(());
     }
-    if others_marked(s, uid).await? {
-        anyhow::bail!(OTHERS_MARKED);
+    let _: Vec<_> = s
+        .uid_store(uid_set(uids), "+FLAGS.SILENT (\\Deleted)")
+        .await?
+        .try_collect()
+        .await?;
+    expunge_these(s, uids, uidplus).await
+}
+
+fn uid_set(uids: &[u32]) -> String {
+    uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
+}
+
+/// Takes only the mails `uids` out of the open folder for good. A plain EXPUNGE takes every
+/// mail marked deleted, also the ones an other program marked: with UIDPLUS only this
+/// ones go, without it only when no other mail there is marked.
+async fn expunge_these(s: &mut crate::conn::Session, uids: &[u32], uidplus: bool) -> Result<()> {
+    if uidplus {
+        let _: Vec<_> = s.uid_expunge(uid_set(uids)).await?.try_collect().await?;
+        return Ok(());
+    }
+    if others_marked(s, uids).await? {
+        return Err(Never(OTHERS_MARKED.into()).into());
     }
     let _: Vec<_> = s.expunge().await?.try_collect().await?;
     Ok(())
@@ -820,10 +895,10 @@ async fn expunge_one(s: &mut crate::conn::Session, uid: u32, uidplus: bool) -> R
 const OTHERS_MARKED: &str = "an other mail program marked mails in this folder as deleted, and \
      this server can not take out just one mail, so nothing was taken out";
 
-/// another mail then `uid` in the open folder is marked deleted
-async fn others_marked(s: &mut crate::conn::Session, uid: u32) -> Result<bool> {
+/// another mail then `uids` in the open folder is marked deleted
+async fn others_marked(s: &mut crate::conn::Session, uids: &[u32]) -> Result<bool> {
     let marked = s.uid_search("DELETED").await?;
-    Ok(marked.iter().any(|u| *u != uid))
+    Ok(marked.iter().any(|u| !uids.contains(u)))
 }
 
 /// A name for a new folder: not empty, not to long, no control chars and no * or %
@@ -836,6 +911,18 @@ fn folder_name_ok(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_folder_tree_counts_children_once() {
+        use super::{Folder, Tree};
+        let f = |name: &str| Folder { name: name.into(), delimiter: Some("/".into()), role: None };
+        let all = [f("A"), f("A/b"), f("A/c"), f("A/b/d"), f("X/y")];
+        let tree = Tree::of(&all);
+        assert_eq!((tree.children("A"), tree.children("A/b"), tree.children("A/c")), (2, 1, 0));
+        assert_eq!(tree.parent(&all[3]), Some("A/b"));
+        // X itself is not in the list, then y stands at the top
+        assert_eq!(tree.parent(&all[4]), None);
+    }
+
     #[test]
     fn folder_names_without_wildcards_or_control_chars() {
         use super::folder_name_ok;

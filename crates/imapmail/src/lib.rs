@@ -21,8 +21,11 @@ pub mod oauth;
 mod ops;
 pub mod pop;
 mod quota;
+mod refusal;
 mod route;
 mod smtp;
+
+pub use smtp::MAYBE_SENT;
 pub mod token;
 
 use anyhow::{Context as _, Result};
@@ -89,10 +92,17 @@ fn ok(v: Option<Value>) -> FetchResponse {
 
 /// An error as an http answer, so the mail code shows it like any other failure.
 fn failed(status: u16, text: &str) -> FetchResponse {
+    failed_as("imap", status, text)
+}
+
+/// The code in the answer when nobody knows if the mail went out. The outbox looks for it.
+pub const UNCONFIRMED: &str = "imap-unconfirmed";
+
+fn failed_as(code: &str, status: u16, text: &str) -> FetchResponse {
     let msg: String = text.chars().take(300).collect();
     FetchResponse {
         status,
-        body: serde_json::json!({"error": {"code": "imap", "message": msg}}).to_string(),
+        body: serde_json::json!({"error": {"code": code, "message": msg}}).to_string(),
     }
 }
 
@@ -177,11 +187,25 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
             return Ok(None);
         }
         Op::Delete(id) if draft::is_draft_id(id) => {
-            drop_old_copy(imap, drafts, id).await;
-            drafts.discard(id);
-            if let Err(e) = imap.drop_draft(id).await {
-                tracing::warn!("imap: the draft copy on the server stays: {e:#}");
+            // a failure goes back: the caller has to know a readable copy is left. The
+            // draft stays here then, so a next try still finds the old copy
+            if let Some(old) = drafts.draft(id).and_then(|d| d.replaces.clone()) {
+                imap.erase_message(&old).await?;
+                drafts.replaced(id);
             }
+            imap.erase_draft(id).await?;
+            drafts.discard(id);
+            return Ok(None);
+        }
+        // thrown away in the compose. It has no mail id of the server, so the move below
+        // did not find it and the draft stayed in Drafts
+        Op::Move(id, _) if draft::is_draft_id(id) => {
+            if let Some(old) = drafts.draft(id).and_then(|d| d.replaces.clone()) {
+                imap.remove_message(&old).await?;
+                drafts.replaced(id);
+            }
+            imap.drop_draft(id).await?;
+            drafts.discard(id);
             return Ok(None);
         }
         _ => {}
@@ -219,7 +243,7 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
                 .decode(b64.as_bytes())
                 .context("the mail is broken")?;
             let account = imap.account().clone();
-            let login = imap.auth().login().await?;
+            let login = imap.auth().login().await.map_err(|e| refusal::NoLogin(format!("{e:#}")))?;
             let sent = smtp::send_raw(&account, &login, &raw).await?;
             tracing::info!("imap: mime mail sent over {}", account.smtp_host);
             // it went: what follows may fail, never make it look like the send failed
@@ -242,7 +266,7 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
                 (draft::build(imap.account(), d)?, d.replaces.clone())
             };
             let account = imap.account().clone();
-            let login = imap.auth().login().await?;
+            let login = imap.auth().login().await.map_err(|e| refusal::NoLogin(format!("{e:#}")))?;
             smtp::send(&account, &login, &message).await?;
             tracing::info!("imap: mail sent over {}", account.smtp_host);
             // it went. From here nothing may make it look failed: a "try again" would send
@@ -331,6 +355,7 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
             None
         }
         Op::Delete(id) => {
+            // a normal delete is a move to deleted items, this one is for good
             imap.delete(&id).await?;
             None
         }
@@ -426,7 +451,11 @@ pub(crate) async fn serve<B: Backend>(imap: &mut B, mut commands: CommandReceive
             Ok(Err(e)) => {
                 // a broken connection is made again at the next request
                 imap.reset();
-                failed(502, &format!("{e:#}"))
+                let status = refusal::status_of(&e);
+                match e.downcast_ref::<smtp::SendError>() {
+                    Some(u @ smtp::SendError::Unknown(_)) => failed_as(UNCONFIRMED, status, &u.to_string()),
+                    _ => failed(status, &format!("{e:#}")),
+                }
             }
             Err(_) => {
                 imap.reset();

@@ -325,7 +325,12 @@ impl Backend for Pop {
             return filtered(&self.local, role, f, top, skip);
         }
         let rows = self.local.list(role, top, skip)?;
-        Ok(json!({"value": rows.iter().map(row_json).collect::<Vec<_>>()}))
+        let value: Vec<Value> = rows.iter().map(row_json).collect();
+        if skip > 0 {
+            return Ok(json!({ "value": value }));
+        }
+        let all: Vec<String> = self.local.ids(role)?.into_iter().map(mail_id).collect();
+        Ok(json!({"value": value, (ids::ALL_IDS): all}))
     }
     async fn search(&mut self, text: &str, top: u32, operators: bool) -> Result<Value> {
         let mut folder = None;
@@ -388,14 +393,10 @@ impl Backend for Pop {
     async fn move_to(&mut self, id: &str, dest: &str) -> Result<()> {
         self.local.move_to(local_id(id)?, role_of(dest)?)
     }
-    /// Like outlook: to Deleted Items, and gone for good when it is there already.
+    /// Gone for good, from any folder (a normal delete comes in as a move).
     async fn delete(&mut self, id: &str) -> Result<()> {
         let r = self.row(id)?;
-        if r.folder == "deleteditems" {
-            self.local.remove(r.id)
-        } else {
-            self.local.move_to(r.id, "deleteditems")
-        }
+        self.local.remove(r.id)
     }
 }
 

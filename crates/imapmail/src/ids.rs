@@ -8,6 +8,12 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 
+/// Extra field in a mail list: the ids of every mail in the folder, null when it is not
+/// known. The sync (mail::sync) drops the cached mails that are not in it.
+pub const ALL_IDS: &str = "@kopermail.ids";
+/// a bigger folder gives no list, it would cost too much at every sync
+pub const MAX_ALL_IDS: u32 = 20_000;
+
 /// longest mailbox name taken from an id, longer is no real folder
 const MAX_MAILBOX: usize = 1000;
 

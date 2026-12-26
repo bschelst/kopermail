@@ -13,14 +13,18 @@ use lettre::address::Envelope;
 use lettre::transport::smtp::authentication::{Credentials, DEFAULT_MECHANISMS, Mechanism};
 use lettre::transport::smtp::client::{AsyncSmtpConnection, AsyncTokioStream, TlsParameters};
 use lettre::transport::smtp::extension::ClientId;
-use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use lettre::Message;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_rustls::rustls::pki_types::ServerName;
 
 use crate::auth::Login;
 use crate::conn::Account;
 
-const SEND_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+/// connection, tls and login together
+const CONNECT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+/// the mail itself, also a big file over a slow line
+const SEND_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
+const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn credentials(account: &Account, login: &Login) -> (Credentials, bool) {
     let (secret, oauth) = match login {
@@ -30,22 +34,60 @@ fn credentials(account: &Account, login: &Login) -> (Credentials, bool) {
     (Credentials::new(account.username.clone(), secret), oauth)
 }
 
-fn transport(account: &Account, login: &Login) -> Result<AsyncSmtpTransport<Tokio1Executor>> {
-    let (creds, oauth) = credentials(account, login);
-    let b = if account.smtp_port == 465 {
-        AsyncSmtpTransport::<Tokio1Executor>::relay(&account.smtp_host)?
-    } else {
-        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&account.smtp_host)?
+/// How a send ended when it did not work. The difference counts: only the first may be
+/// tried again by itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SendError {
+    /// nothing went out (no connection, no login, the server is busy): later again
+    NotSent(String),
+    /// the server said no for good
+    Refused(String),
+    /// the server had the mail, or a part of it, and then no answer came. Nobody knows if
+    /// it went, and Sent has no copy to look at (we make that one ourself, after)
+    Unknown(String),
+}
+
+/// What the user reads after `SendError::Unknown`.
+pub const MAYBE_SENT: &str = "the mail server did not confirm this mail, it may have gone out already. \
+     Ask the receiver or look in the webmail before you send it again";
+
+impl std::fmt::Display for SendError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SendError::NotSent(why) | SendError::Refused(why) => f.write_str(why),
+            SendError::Unknown(_) => f.write_str(MAYBE_SENT),
+        }
     }
-    .port(account.smtp_port)
-    .credentials(creds)
-    .timeout(Some(SEND_WAIT));
-    // a google token only goes as XOAUTH2, never as a plain password
-    Ok(if oauth {
-        b.authentication(vec![Mechanism::Xoauth2]).build()
+}
+
+impl std::error::Error for SendError {}
+
+/// The whole chain of an error in one text, for the log and the user.
+fn chain(e: &(dyn std::error::Error + 'static)) -> String {
+    let mut out = e.to_string();
+    let mut next = e.source();
+    while let Some(s) = next {
+        let text = s.to_string();
+        if !out.contains(&text) {
+            out.push_str(": ");
+            out.push_str(&text);
+        }
+        next = s.source();
+    }
+    out
+}
+
+/// An error after the login, while the mail itself went over the line.
+fn sending_error(e: &lettre::transport::smtp::Error, what: &str) -> SendError {
+    let why = format!("{what}: {}", chain(e));
+    if e.is_permanent() || e.is_client() {
+        SendError::Refused(why)
+    } else if e.is_transient() {
+        // a 4xx is an answer: the server did not take it
+        SendError::NotSent(why)
     } else {
-        b.build()
-    })
+        SendError::Unknown(why)
+    }
 }
 
 /// The tls of port 465, made by us over the proxy connection. For lettre it is a
@@ -95,55 +137,90 @@ fn over_proxy() -> bool {
     netproxy::mail_route(&netproxy::current()).is_some()
 }
 
-/// Send over the socks5 proxy. Same rules as the direct way: 465 is tls from the
-/// start, else STARTTLS is required. The certificate is checked for the real smtp
-/// host, never for the proxy.
-async fn send_over_proxy(
-    account: &Account,
-    login: &Login,
-    envelope: &Envelope,
-    bytes: &[u8],
-) -> Result<()> {
+/// A connection that is logged in, over the socks5 proxy of the user or direct. 465 is tls
+/// from the start, else STARTTLS is required. The certificate is checked for the real
+/// smtp host, never for the proxy.
+async fn open(account: &Account, login: &Login) -> Result<AsyncSmtpConnection> {
     let host = account.smtp_host.clone();
     let hello = ClientId::default();
-    let tcp = netproxy::connect_tcp(&host, account.smtp_port)
-        .await
-        .context("no connection to the smtp server over the proxy")?;
-    let mut conn = if account.smtp_port == 465 {
-        let name = ServerName::try_from(host.clone()).context("bad server name")?;
-        let tls = crate::conn::tls()?
-            .connect(name, tcp)
+    let tls_from_start = account.smtp_port == 465;
+    let mut conn = if over_proxy() {
+        let tcp = netproxy::connect_tcp(&host, account.smtp_port)
             .await
-            .context("tls to the smtp server failed")?;
-        AsyncSmtpConnection::connect_with_transport(Box::new(ProxiedTls(tls)), &hello).await?
+            .context("no connection to the smtp server over the proxy")?;
+        if tls_from_start {
+            let name = ServerName::try_from(host.clone()).context("bad server name")?;
+            let tls = crate::conn::tls()?
+                .connect(name, tcp)
+                .await
+                .context("tls to the smtp server failed")?;
+            AsyncSmtpConnection::connect_with_transport(Box::new(ProxiedTls(tls)), &hello).await?
+        } else {
+            AsyncSmtpConnection::connect_with_transport(Box::new(tcp), &hello).await?
+        }
     } else {
-        let mut c = AsyncSmtpConnection::connect_with_transport(Box::new(tcp), &hello).await?;
-        c.starttls(TlsParameters::new(host)?, &hello).await?;
-        c
+        let tls = if tls_from_start { Some(TlsParameters::new(host.clone())?) } else { None };
+        let server = (host.as_str(), account.smtp_port);
+        AsyncSmtpConnection::connect_tokio1(server, Some(CONNECT_WAIT), &hello, tls, None)
+            .await
+            .context("no connection to the smtp server")?
     };
+    if !tls_from_start {
+        conn.starttls(TlsParameters::new(host)?, &hello).await?;
+    }
     let (creds, oauth) = credentials(account, login);
-    // a google token only goes as XOAUTH2, like in transport()
+    // a google token only goes as XOAUTH2, never as a plain password
     let mechanisms: &[Mechanism] = if oauth {
         &[Mechanism::Xoauth2]
     } else {
         DEFAULT_MECHANISMS
     };
     conn.auth(mechanisms, &creds).await?;
-    conn.send(envelope, bytes).await?;
-    let _ = conn.quit().await;
-    Ok(())
+    Ok(conn)
 }
 
-/// over the proxy with the same time limit as the direct transport
-async fn send_over_proxy_timed(
+/// Two steps on purpose: till the login nothing can have gone out, after that a broken
+/// line means that nobody knows.
+async fn deliver(
     account: &Account,
     login: &Login,
     envelope: &Envelope,
     bytes: &[u8],
-) -> Result<()> {
-    tokio::time::timeout(SEND_WAIT, send_over_proxy(account, login, envelope, bytes))
-        .await
-        .context("the smtp server over the proxy is too slow")?
+    what: &str,
+) -> Result<(), SendError> {
+    let conn = tokio::time::timeout(CONNECT_WAIT, open(account, login)).await;
+    let mut conn = match conn {
+        Ok(Ok(c)) => c,
+        Ok(Err(e)) => return Err(SendError::NotSent(format!("{what}: {e:#}"))),
+        Err(_) => return Err(SendError::NotSent(format!("{what}: the smtp server is too slow"))),
+    };
+    push(&mut conn, envelope, bytes, what).await
+}
+
+/// The mail itself over a connection that is logged in.
+async fn push(
+    conn: &mut AsyncSmtpConnection,
+    envelope: &Envelope,
+    bytes: &[u8],
+    what: &str,
+) -> Result<(), SendError> {
+    match tokio::time::timeout(SEND_WAIT, conn.send(envelope, bytes)).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => {
+            let e = sending_error(&e, what);
+            if let SendError::Unknown(why) = &e {
+                tracing::warn!("smtp: not known if the mail went: {why}");
+            }
+            return Err(e);
+        }
+        Err(_) => {
+            tracing::warn!("smtp: no answer in {} s, not known if the mail went", SEND_WAIT.as_secs());
+            return Err(SendError::Unknown(format!("{what}: no answer in time")));
+        }
+    }
+    // it went, a slow goodbye changes nothing on that
+    let _ = tokio::time::timeout(QUIT_WAIT, conn.quit()).await;
+    Ok(())
 }
 
 /// The mail without its Bcc header (the Bcc people get it, nobody sees them). Also for a
@@ -210,16 +287,7 @@ pub async fn send_raw(account: &Account, login: &Login, raw: &[u8]) -> Result<Ve
     let from: lettre::Address = own.parse().context("the From address is not valid")?;
     let envelope = Envelope::new(Some(from), to).context("bad envelope")?;
     let bytes = without_bcc(raw);
-    if over_proxy() {
-        send_over_proxy_timed(account, login, &envelope, &bytes)
-            .await
-            .context("the mail server did not take the mail (smtp)")?;
-    } else {
-        transport(account, login)?
-            .send_raw(&envelope, &bytes)
-            .await
-            .context("the mail server did not take the mail (smtp)")?;
-    }
+    deliver(account, login, &envelope, &bytes, "the mail server did not take the mail (smtp)").await?;
     Ok(bytes)
 }
 
@@ -231,23 +299,92 @@ pub async fn send(account: &Account, login: &Login, m: &Message) -> Result<()> {
         .map(ToString::to_string)
         .unwrap_or_default();
     // an alias the server does not allow fails here, so the address is in the text
-    let why = || format!("the mail server did not take the mail from {from} (smtp)");
-    if over_proxy() {
-        send_over_proxy_timed(account, login, m.envelope(), &m.formatted())
-            .await
-            .with_context(why)?;
-    } else {
-        transport(account, login)?
-            .send(m.clone())
-            .await
-            .with_context(why)?;
-    }
+    let what = format!("the mail server did not take the mail from {from} (smtp)");
+    deliver(account, login, m.envelope(), &m.formatted(), &what).await?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+
+    /// A small smtp server on one end of a pipe. `last` is its answer after the mail
+    /// itself, None closes the line there.
+    async fn fake_smtp(stream: tokio::net::TcpStream, rcpt: &'static str, last: Option<&'static str>) -> bool {
+        let (r, mut w) = stream.into_split();
+        let mut lines = BufReader::new(r).lines();
+        w.write_all(b"220 hi\r\n").await.unwrap();
+        let mut got_mail = false;
+        while let Ok(Some(l)) = lines.next_line().await {
+            let cmd = l.to_ascii_uppercase();
+            let answer = if cmd.starts_with("EHLO") {
+                "250 fake\r\n"
+            } else if cmd.starts_with("RCPT") {
+                rcpt
+            } else if cmd.starts_with("DATA") {
+                w.write_all(b"354 go\r\n").await.unwrap();
+                while let Ok(Some(l)) = lines.next_line().await {
+                    if l == "." {
+                        got_mail = true;
+                        break;
+                    }
+                }
+                match last {
+                    Some(a) => a,
+                    None => return got_mail,
+                }
+            } else {
+                "250 ok\r\n"
+            };
+            if w.write_all(answer.as_bytes()).await.is_err() {
+                break;
+            }
+        }
+        got_mail
+    }
+
+    async fn push_to(rcpt: &'static str, last: Option<&'static str>) -> (Result<(), SendError>, bool) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (s, _) = listener.accept().await.unwrap();
+            fake_smtp(s, rcpt, last).await
+        });
+        let tcp = tokio::net::TcpStream::connect(at).await.unwrap();
+        let mut conn = AsyncSmtpConnection::connect_with_transport(Box::new(tcp), &ClientId::default())
+            .await
+            .unwrap();
+        let envelope = Envelope::new(
+            Some("a@example.com".parse().unwrap()),
+            vec!["b@example.com".parse().unwrap()],
+        )
+        .unwrap();
+        let got = push(&mut conn, &envelope, b"Subject: x\r\n\r\nhello\r\n", "not taken").await;
+        drop(conn);
+        (got, server.await.unwrap())
+    }
+
+    const OK: &str = "250 ok\r\n";
+
+    #[tokio::test]
+    async fn a_lost_answer_after_the_mail_is_not_a_plain_failure() {
+        let (got, server_has_it) = push_to(OK, None).await;
+        assert!(server_has_it);
+        let e = got.unwrap_err();
+        assert!(matches!(e, SendError::Unknown(_)), "{e:?}");
+        assert_eq!(e.to_string(), MAYBE_SENT);
+    }
+
+    #[tokio::test]
+    async fn an_answer_of_the_server_is_clear() {
+        assert!(push_to(OK, Some(OK)).await.0.is_ok());
+        let (no, _) = push_to("550 no such user\r\n", Some(OK)).await;
+        assert!(matches!(no, Err(SendError::Refused(_))), "{no:?}");
+        let (busy, _) = push_to(OK, Some("451 try later\r\n")).await;
+        assert!(matches!(busy, Err(SendError::NotSent(_))), "{busy:?}");
+    }
 
     #[test]
     fn bcc_is_taken_out_of_the_headers() {
