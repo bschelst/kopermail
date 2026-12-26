@@ -232,6 +232,10 @@ impl Shell {
         let pgp_default = (self.settings.pgp.signs(&from) && self.pgp_key_account(&from).is_some())
             .then_some(mail::PgpMode::Sign);
         let (smime_default, smime_book) = self.smime_compose_init(&from);
+        // the quote is the opened text of a mail that was encrypted: without this it went
+        // readable to Drafts by itself, and out
+        let seal = original.as_ref().and_then(|(m, _)| self.sealed.get(&m.id).copied());
+        let (pgp_default, smime_default) = super::smime_part::sealed_start(seal, pgp_default, smime_default);
         // the web pictures of the quote only when the reader shows them for that mail
         // (the setting or a trusted sender), never from Junk
         let web_pictures = original.as_ref().is_some_and(|(m, _)| {
@@ -243,6 +247,7 @@ impl Shell {
             pgp_default,
             smime_default,
             smime_book,
+            sealed: seal.is_some(),
             kind,
             original,
             time_fmt: self.settings.regional.time_format,

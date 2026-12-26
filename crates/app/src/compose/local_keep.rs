@@ -27,7 +27,7 @@ const MAYBE_STATUS: &str = "Saved on this computer. An earlier try to send it ma
 /// Not to Drafts on the server: Encrypt is on (it could read the text), or the mail may
 /// have gone out already and only the copy here knows that.
 pub(crate) fn stays_here(d: &mail::Draft) -> bool {
-    d.encrypts() || d.maybe_sent.is_some()
+    d.encrypts() || d.sealed_quote || d.maybe_sent.is_some()
 }
 
 type Parts = (mail::ComposeKind, mail::Draft, Option<mail::DraftRef>);

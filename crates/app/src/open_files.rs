@@ -13,6 +13,35 @@ use std::time::Duration;
 /// dragged mails, people do type in a document they opened from a mail
 const KEEP_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
+/// a print page is read by the browser at once, after this it is not needed
+const KEEP_PRINT: Duration = Duration::from_secs(10 * 60);
+
+fn print_base() -> anyhow::Result<PathBuf> {
+    Ok(settings::project_dirs()?.cache_dir().join("print"))
+}
+
+/// A page for the print dialog of the browser: readable for this user only.
+pub(crate) fn write_print(name: &str, page: &str) -> anyhow::Result<PathBuf> {
+    let dir = print_base()?;
+    make_private(&dir)?;
+    let path = dir.join(name);
+    std::fs::write(&path, page)?;
+    Ok(path)
+}
+
+/// The print pages go after a while, a mail that was encrypted can be in it.
+pub(crate) async fn forget_print_later() {
+    tokio::time::sleep(KEEP_PRINT + Duration::from_secs(5)).await;
+    clean_print(KEEP_PRINT);
+}
+
+fn clean_print(keep: Duration) {
+    match print_base() {
+        Ok(dir) => forget_old(&dir, keep),
+        Err(e) => tracing::debug!("old print pages not looked at: {e:#}"),
+    }
+}
+
 fn base() -> anyhow::Result<PathBuf> {
     Ok(settings::project_dirs()?.cache_dir().join("attachments"))
 }
@@ -27,6 +56,7 @@ pub(crate) fn dir() -> anyhow::Result<PathBuf> {
 
 /// At the start: the old ones go, also when no attachment is opened any more after this.
 pub(crate) fn clean() {
+    clean_print(KEEP_PRINT);
     match base() {
         Ok(dir) => forget_old(&dir, KEEP_FOR),
         Err(e) => tracing::debug!("old opened attachments not looked at: {e:#}"),
@@ -35,6 +65,7 @@ pub(crate) fn clean() {
 
 /// Everything out: the cache is cleared or an account is removed.
 pub(crate) fn clear() {
+    clean_print(Duration::ZERO);
     match base() {
         Ok(dir) => forget_old(&dir, Duration::ZERO),
         Err(e) => tracing::warn!("opened attachments not removed: {e:#}"),

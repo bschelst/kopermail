@@ -698,6 +698,9 @@ mod tests {
         d.maybe_sent = Some("mark".into());
         assert!(!super::may_upload(&d), "Drafts can not hold the mark");
         d.maybe_sent = None;
+        d.sealed_quote = true;
+        assert!(!super::may_upload(&d), "Encrypt is off again, the quote is still of an encrypted mail");
+        d.sealed_quote = false;
         d.leaving.push("old".into());
         assert!(!super::may_upload(&d), "the old one goes first");
         d.leaving.clear();

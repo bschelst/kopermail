@@ -268,6 +268,7 @@ impl Shell {
             pgp_lookup_input: None,
             pgp_account: None,
             pgp_view: None,
+            sealed: Default::default(),
             smime: Default::default(),
             mail_sel: None,
             mail_drag: None,

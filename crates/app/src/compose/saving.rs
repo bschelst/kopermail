@@ -40,6 +40,7 @@ impl ComposeView {
             outbox_id: None,
             maybe_sent: self.maybe_sent.clone(),
             leaving: self.leaving.clone(),
+            sealed_quote: self.sealed_quote,
             // with other addresses the account itself is written out too: a draft saved
             // with an alias before goes back to the account then, the server and the
             // imap draft keep a From that is left out
@@ -411,7 +412,8 @@ impl ComposeView {
         if self.smime_missing_before_send(&draft, cx) {
             return;
         }
-        let warn = checks::send_warnings(&draft.subject, &own_text, has_files);
+        let mut warn = checks::send_warnings(&draft.subject, &own_text, has_files);
+        warn.extend(checks::seal_warnings(&draft));
         if !warn.is_empty() {
             self.send_warn = Some(warn);
             cx.notify();

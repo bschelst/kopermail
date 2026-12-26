@@ -41,6 +41,7 @@ pub(crate) mod orig_plan;
 mod remind_part;
 mod send_bar;
 mod smime_part;
+pub(crate) use smime_part::Seal;
 mod spell_lang;
 mod tpl_part;
 pub(crate) use send_bar::{dark_page, set_dark_page};
@@ -299,6 +300,8 @@ pub struct ComposeView {
     local_row: Option<i64>,
     /// readable drafts that have to go off the server, see `mail::Draft::leaving`
     leaving: Vec<String>,
+    /// the quote came in encrypted, see `mail::Draft::sealed_quote`
+    pub(super) sealed_quote: bool,
     /// that is running now
     retracting: bool,
     /// an open file of this mail, see att_open.rs
@@ -315,6 +318,8 @@ pub struct ComposeInit {
     /// S/MIME on by default (Settings > S/MIME), when the account has a certificate
     pub smime_default: Option<mail::SmimeMode>,
     pub smime_book: std::sync::Arc<smime_part::SmimeBook>,
+    /// the original came in encrypted
+    pub sealed: bool,
     pub kind: ComposeKind,
     /// the original mail for a reply or forward, it goes below the text in the editor
     pub original: Option<(MessageSummary, Option<outlook_core::MessageBody>)>,

@@ -40,6 +40,12 @@ pub(super) fn policy_from(s: &Settings) -> Policy {
 }
 
 impl Shell {
+    /// What agents may read now. With the app locked that is nothing.
+    pub(crate) fn refresh_policy(&self) {
+        let now = if self.lock.locked { Policy::default() } else { policy_from(&self.settings) };
+        *self.policy.write().unwrap_or_else(|e| e.into_inner()) = now;
+    }
+
     /// The file of the named tokens, next to the one token of before.
     fn mcp_tokens_path(&self) -> PathBuf {
         self.paths.mcp_token.with_file_name("mcp-tokens.json")

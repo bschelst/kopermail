@@ -209,6 +209,10 @@ pub struct Draft {
     /// saved. Never written to again, so they can go at any moment. Never sent
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub leaving: Vec<String>,
+    /// the quote is of a mail that came in encrypted. The draft stays on this computer, and
+    /// Send asks when it would go out readable. Never sent
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sealed_quote: bool,
     /// an other From address of the account (alias, send as), None is the account itself
     pub from: Option<String>,
     /// "Remind me if no reply": unix seconds, kept on this computer only, never sent

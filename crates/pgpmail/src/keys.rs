@@ -42,6 +42,8 @@ fn info_of(key: &SignedPublicKey) -> KeyInfo {
         .details
         .users
         .iter()
+        // taken back by the owner: not an address of this key anymore
+        .filter(|u| !u.signatures.iter().any(|s| s.typ() == Some(pgp::packet::SignatureType::CertRevocation)))
         .map(|u| String::from_utf8_lossy(u.id.id()).into_owned())
         .collect();
     let addresses = user_ids.iter().filter_map(|u| address_of(u)).collect();

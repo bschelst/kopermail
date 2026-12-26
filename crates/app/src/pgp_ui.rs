@@ -37,6 +37,15 @@ pub struct PgpView {
 const MAX_KEY_FILE: u64 = 512 * 1024;
 const KEYSERVER: &str = "https://keys.openpgp.org/vks/v1/by-email/";
 
+/// The addresses that have an other key now.
+fn replaced_by(contacts: &[PgpContact], addrs: &[String], fingerprint: &str) -> Vec<String> {
+    contacts
+        .iter()
+        .filter(|c| c.fingerprint != fingerprint && addrs.contains(&c.address))
+        .map(|c| c.address.clone())
+        .collect()
+}
+
 impl Shell {
     /// Next to the cache of the open account: older versions kept the keys here, and
     /// with an other account open that is its own folder.
@@ -201,13 +210,8 @@ impl Shell {
                         // plain text of an encrypted mail never goes in the cache
                         if let Some(v) = imapmail::message_json(&id, &o.mail) {
                             let body = mail::parse_body(&v, &id);
-                            shell.rich = body
-                                .html
-                                .as_deref()
-                                .map(mail::format::html_to_rich)
-                                .unwrap_or_default();
-                            shell.body = Some(body);
-                            shell.render_mail(false, cx);
+                            let seal = o.encrypted.then_some(crate::compose::Seal::Pgp);
+                            shell.show_opened(&id, body, seal, cx);
                         }
                     }
                     Ok(None) => shell.pgp_view = None,
@@ -366,11 +370,37 @@ impl Shell {
             });
             return;
         }
-        if let Err(e) = self.pgp_save_public(&info.fingerprint, armored) {
+        // a file from a mail can have the address of somebody else in it too, the next
+        // encrypted mail to that person was then for who made the file
+        let other = replaced_by(&self.settings.pgp.contacts, &addrs, &info.fingerprint);
+        if other.is_empty() {
+            self.pgp_keep_contact(info.fingerprint, addrs, armored, cx);
+            return;
+        }
+        let armored = armored.to_owned();
+        self.ask(
+            "Replace the PGP key?",
+            format!(
+                "You have an other key already for {}. Mail to them is encrypted for the new key \
+                 after this. Only do it when they told you themselves that it changed.\n\nNew key: {}\n\
+                 It is for: {}",
+                other.join(", "),
+                short_fp(&info.fingerprint),
+                addrs.join(", ")
+            ),
+            "Replace",
+            true,
+            move |s, cx| s.pgp_keep_contact(info.fingerprint, addrs, &armored, cx),
+            cx,
+        );
+    }
+
+    fn pgp_keep_contact(&mut self, fingerprint: String, addrs: Vec<String>, armored: &str, cx: &mut Context<Self>) {
+        if let Err(e) = self.pgp_save_public(&fingerprint, armored) {
             self.notice = Some(format!("The key could not be saved: {e}"));
             return;
         }
-        let f = info.fingerprint.clone();
+        let f = fingerprint;
         let list = addrs.clone();
         self.update_settings(
             move |s| {
@@ -574,6 +604,16 @@ fn signed_on(at: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_for_somebody_known_is_asked() {
+        let c = |a: &str, f: &str| PgpContact { address: a.into(), fingerprint: f.into() };
+        let have = [c("boss@x.org", "AA"), c("ann@x.org", "BB")];
+        let addrs = ["mallory@x.org".to_owned(), "boss@x.org".to_owned()];
+        assert_eq!(replaced_by(&have, &addrs, "CC"), ["boss@x.org"]);
+        assert!(replaced_by(&have, &addrs, "AA").is_empty(), "the same key again");
+        assert!(replaced_by(&have, &addrs[..1], "CC").is_empty(), "nobody known");
+    }
 
     #[test]
     fn addresses_are_encoded_for_the_url() {

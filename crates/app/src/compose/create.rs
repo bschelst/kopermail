@@ -430,6 +430,7 @@ impl ComposeView {
             strip_scroll: Default::default(),
             local_row: init.local_row,
             leaving: draft.leaving.clone(),
+            sealed_quote: draft.sealed_quote || init.sealed,
             retracting: false,
             viewers: att_open::Viewers::default(),
             name_stores: init.name_stores.clone(),

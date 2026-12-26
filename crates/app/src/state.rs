@@ -360,6 +360,8 @@ pub struct Shell {
     pub pgp_account: Option<String>,
     /// the PGP state of the open mail (encrypted, signed by)
     pub pgp_view: Option<crate::pgp_ui::PgpView>,
+    /// mails that were encrypted and are opened in this session, by id
+    pub(crate) sealed: std::collections::HashMap<String, crate::compose::Seal>,
     /// the S/MIME page and the S/MIME state of the open mail
     pub smime: crate::smime_store::SmimeState,
     /// text selected on the drawn mail: from and to (piece, character)
@@ -702,7 +704,7 @@ impl Shell {
         if before.appearance != self.settings.appearance {
             crate::theme::apply(&self.settings.appearance, self.system_appearance, cx);
         }
-        *self.policy.write().unwrap_or_else(|e| e.into_inner()) = policy_from(&self.settings);
+        self.refresh_policy();
         let mcp_changed = before.mcp.enabled != self.settings.mcp.enabled
             || before.mcp.port != self.settings.mcp.port;
         if mcp_changed {
