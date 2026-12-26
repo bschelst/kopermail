@@ -13,6 +13,7 @@
 //! so every call logs its shape (names only, never content) and the whole error answer.
 
 use anyhow::{Context, Result, bail};
+use base64::Engine as _;
 use serde_json::{Value, json};
 
 use crate::compose::{ComposeKind, Draft};
@@ -185,11 +186,29 @@ pub(crate) fn create_item(kind: &ComposeKind, d: &Draft, p: &Parts, how: Disposi
         }),
         _ => message(d, p)?,
     };
+    Ok(create_request(item, how))
+}
+
+/// The whole mail as mime goes out as it is, with a copy in Sent Items. The people come
+/// out of its headers.
+pub(crate) fn send_mime(mime: &[u8]) -> Value {
+    let item = json!({
+        "__type": "Message:#Exchange",
+        "MimeContent": {
+            "__type": "MimeContentType:#Exchange",
+            "CharacterSet": "UTF-8",
+            "Value": base64::engine::general_purpose::STANDARD.encode(mime),
+        },
+    });
+    create_request(item, Disposition::SendAndSaveCopy)
+}
+
+fn create_request(item: Value, how: Disposition) -> Value {
     let saved_in = match how {
         Disposition::SaveOnly => "drafts",
         Disposition::SendAndSaveCopy => "sentitems",
     };
-    Ok(envelope(
+    envelope(
         "CreateItem",
         json!({
             "__type": "CreateItemRequest:#Exchange",
@@ -199,7 +218,7 @@ pub(crate) fn create_item(kind: &ComposeKind, d: &Draft, p: &Parts, how: Disposi
             "ClientSupportsIrm": true,
             "OutboundCharset": "AutoDetect",
         }),
-    ))
+    )
 }
 
 fn set_field(path: &'static str, style: UriStyle, item: Value) -> Value {

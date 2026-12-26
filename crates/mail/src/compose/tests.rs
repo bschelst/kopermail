@@ -1284,3 +1284,53 @@ fn a_draft_with_a_new_id_remembers_the_mail_it_came_from() {
     let (_, r) = block_on(load_draft(&api, "old")).unwrap();
     assert_eq!((r.id.as_str(), r.opened_from.as_deref()), ("new", Some("old")));
 }
+
+/// A personal account: a rest call is refused, owa answers with `code`.
+struct Personal {
+    code: &'static str,
+    calls: std::sync::Mutex<Vec<FetchRequest>>,
+}
+
+impl MailApi for Personal {
+    async fn get_json(&self, _path: &str) -> Result<Value> {
+        anyhow::bail!("not asked")
+    }
+
+    async fn request(&self, req: FetchRequest) -> Result<Option<Value>> {
+        anyhow::bail!("{} gave http 403: ErrorAccessDenied", req.path)
+    }
+
+    fn personal(&self) -> bool {
+        true
+    }
+
+    async fn fetch_status(&self, req: FetchRequest) -> Result<(u16, String)> {
+        self.calls.lock().unwrap().push(req);
+        let class = if self.code == "NoError" { "Success" } else { "Error" };
+        let v = json!({"Body": {"ResponseMessages": {"Items": [{"ResponseClass": class, "ResponseCode": self.code}]}}});
+        Ok((200, v.to_string()))
+    }
+}
+
+#[test]
+fn a_built_mail_of_a_personal_account_goes_over_owa() {
+    use base64::Engine as _;
+    let api = Personal { code: "NoError", calls: Default::default() };
+    let mime = b"To: a@b.c\r\n\r\nsecret";
+    block_on(send_mime(&api, mime)).unwrap();
+    let calls = api.calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].path, session::owa_path("CreateItem"));
+    let body = &calls[0].body.as_ref().unwrap()["Body"];
+    assert_eq!(body["MessageDisposition"], "SendAndSaveCopy");
+    assert_eq!(body["SavedItemFolderId"]["BaseFolderId"]["Id"], "sentitems");
+    let sent = body["Items"][0]["MimeContent"]["Value"].as_str().unwrap();
+    assert_eq!(base64::engine::general_purpose::STANDARD.decode(sent).unwrap(), mime);
+}
+
+#[test]
+fn a_built_mail_that_owa_refuses_is_a_error() {
+    let api = Personal { code: "ErrorInvalidRecipients", calls: Default::default() };
+    let e = block_on(send_mime(&api, b"x")).unwrap_err();
+    assert!(format!("{e:#}").contains("ErrorInvalidRecipients"));
+}

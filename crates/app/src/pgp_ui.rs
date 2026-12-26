@@ -76,11 +76,19 @@ impl Shell {
             .ok()
     }
 
-    /// The public key for an address, when there is one.
+    /// The public key for an address, when there is one: of a contact, else my own key
+    /// when it is the address of one of my accounts.
     pub(crate) fn pgp_key_of(&self, address: &str) -> Option<String> {
         let a = address.trim().to_ascii_lowercase();
-        let c = self.settings.pgp.contacts.iter().find(|c| c.address == a)?;
-        self.pgp_public(&c.fingerprint)
+        let pgp = &self.settings.pgp;
+        if let Some(c) = pgp.contacts.iter().find(|c| c.address == a) {
+            return self.pgp_public(&c.fingerprint);
+        }
+        let mine = pgp.keys.iter().flat_map(|(id, f)| {
+            // a personal account can have a other address in its key then it sends with
+            [self.pgp_identity(id).1, self.sender_identity(id).1].map(|own| (own, f.as_str()))
+        });
+        self.pgp_public(own_key(&a, mine)?)
     }
 
     /// Every public key known: mine (of all accounts) and the contacts', for
@@ -302,7 +310,7 @@ impl Shell {
                 .rounded_md()
                 .text_sm()
                 .child(div().text_color(color).child(icon))
-                .child(div().child(text)),
+                .child(div().flex_1().min_w_0().child(text)),
         )
     }
 
@@ -601,8 +609,25 @@ fn signed_on(at: i64) -> String {
         .unwrap_or_default()
 }
 
+/// The fingerprint of my own key for an address, out of (address of the account, key).
+fn own_key<'a>(address: &str, mine: impl IntoIterator<Item = (String, &'a str)>) -> Option<&'a str> {
+    let address = address.trim();
+    mine.into_iter()
+        .find(|(own, _)| !address.is_empty() && own.trim().eq_ignore_ascii_case(address))
+        .map(|(_, f)| f)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn my_own_address_has_my_own_key() {
+        let mine = || [("Me@X.org".to_owned(), "AA"), (String::new(), "BB")];
+        assert_eq!(super::own_key("me@x.org", mine()), Some("AA"));
+        assert_eq!(super::own_key("you@x.org", mine()), None);
+        // a account that is not signed in has no address yet
+        assert_eq!(super::own_key("", mine()), None);
+    }
+
     use super::*;
 
     #[test]
