@@ -321,7 +321,7 @@ impl Shell {
             };
             self.ask(
                 "Send this to the assistant?",
-                format!("{what} to {where_to}. It is asked once for this session."),
+                format!("{what} to {where_to}. It is asked once for this session.{}", profile.risk_text()),
                 "Send",
                 false,
                 move |s, cx| {
@@ -475,7 +475,14 @@ pub(crate) fn thinking(
 /// and the view would fetch it.
 pub(crate) fn answer_view(id: &'static str, text: &str) -> gpui_kit::component::text::TextView {
     let safe = without_pictures(text);
-    gpui_kit::component::text::TextView::markdown(id, safe).selectable(true)
+    gpui_kit::component::text::TextView::markdown(id, safe)
+        .selectable(true)
+        // a mail can make the assistant write a link: only what a mail link may be, never
+        // file:// or a program of the system
+        .on_link_click(|url, _, _, cx| match mail::format::safe_link(url) {
+            Some(u) => cx.open_url(&u),
+            None => tracing::info!("a link in an answer is no web or mail address, not opened"),
+        })
 }
 
 /// No markdown picture and no html one either (the view reads html in markdown too, a

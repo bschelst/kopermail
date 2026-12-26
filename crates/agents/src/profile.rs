@@ -150,6 +150,33 @@ impl AgentProfile {
         }
     }
 
+    /// Is one of these the program, also with a path or behind a wrapper (`npx -y name`).
+    /// Only looked at before the prompt.
+    pub(crate) fn runs(&self, names: &[&str]) -> bool {
+        self.is_command()
+            && crate::template::split_command(&self.command)
+                .iter()
+                .take_while(|t| !t.contains('{'))
+                .filter_map(|t| std::path::Path::new(t).file_stem()?.to_str())
+                .any(|stem| names.iter().any(|n| stem.eq_ignore_ascii_case(n)))
+    }
+
+    /// What the user should know before mail text goes to a command line program, with a
+    /// space in front. Empty for an api.
+    pub fn risk_text(&self) -> String {
+        if !self.is_command() {
+            return String::new();
+        }
+        let mut out = String::from(
+            " It is a program on this computer: a mail can try to make it read your files, and \
+             not every program can be stopped from that.",
+        );
+        if self.command.contains("{prompt}") {
+            out.push_str(" While it runs, other users of this computer can see the text in the list of processes.");
+        }
+        out
+    }
+
     pub fn command_program(&self) -> &str {
         self.command.split_whitespace().next().unwrap_or("")
     }

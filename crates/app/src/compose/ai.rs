@@ -702,8 +702,9 @@ impl ComposeView {
             Some((prof, false)) => {
                 panel = panel
                     .child(div().text_sm().child(format!(
-                        "Your text goes to {}. That is asked once for this session.",
-                        prof.name
+                        "Your text goes to {}. That is asked once for this session.{}",
+                        prof.name,
+                        prof.risk_text()
                     )))
                     .child(
                         Button::new("cai-allow")

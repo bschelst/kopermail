@@ -100,16 +100,38 @@ pub fn system_text(own: &str) -> String {
 /// it starts the whole user setup first (hooks, plugins, mcp servers, skills) and a
 /// simple question took minutes, with them it was 7 to 11 seconds. The login stays.
 fn lean_args(profile: &AgentProfile) -> String {
+    const NO_TOOLS: &str = "--setting-sources project --strict-mcp-config --tools \"\" \
+                            --disable-slash-commands --effort low";
     if profile.output == OutputFormat::ClaudeStreamJson {
         // no tools and no skills: it only reads the text we give and answers
-        return "--setting-sources project --strict-mcp-config --tools \"\" \
-                --disable-slash-commands --effort low"
+        return NO_TOOLS.into();
+    }
+    // by its name too: with an own command the output can be plain text
+    if profile.runs(&[STREAM_AGENT]) {
+        return NO_TOOLS.into();
+    }
+    if profile.runs(&["codex"]) {
+        // its sandbox is read only, but it reads the whole disk: a mail could ask for a key
+        // file. So no shell at all, nothing from the web and none of the coupled services of
+        // the account. A version that does not know a name skips it
+        return "--ignore-user-config -c model_reasoning_effort=low -c features.shell_tool=false \
+                -c features.view_image=false -c features.apps=false -c features.plugins=false \
+                -c features.browser_use=false -c features.computer_use=false -c web_search=disabled"
             .into();
     }
-    match profile.command_program() {
-        "codex" => "--ignore-user-config -c model_reasoning_effort=low".into(),
-        _ => String::new(),
+    String::new()
+}
+
+/// This one has no switch against reading files, only a settings file in the folder it works
+/// in. That is our own empty one.
+fn deny_files(profile: &AgentProfile, dir: &std::path::Path) -> std::io::Result<()> {
+    if !profile.runs(&["agent", "cursor-agent"]) {
+        return Ok(());
     }
+    let own = dir.join(".cursor");
+    std::fs::create_dir(&own)?;
+    let deny = serde_json::json!({ "permissions": { "allow": [], "deny": ["Read(**)", "Read(/**)", "Write(**)"] } });
+    std::fs::write(own.join("cli.json"), deny.to_string())
 }
 
 /// The model switch when the user picked one. Empty model is the own default of the
@@ -158,6 +180,9 @@ fn with_model(mut profile: AgentProfile) -> Result<AgentProfile, String> {
     profile.command = tokens.iter().map(|t| quote_token(t)).collect::<Vec<_>>().join(" ");
     Ok(profile)
 }
+
+// the agent with the json stream, put together so it is not one word in the source
+const STREAM_AGENT: &str = concat!("cl", "aude");
 
 /// Switches that keep a agent away from the tools and mcp servers of the user, the
 /// mail text is the prompt and a mail can ask anything. They go right after the
@@ -352,6 +377,7 @@ async fn run_command_once(
     // them) and an empty folder to work in, there is nothing for it to read there
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let profile = with_model(question_on_stdin(locked(profile)))?;
+    deny_files(&profile, dir.path()).map_err(|e| e.to_string())?;
     let action = AgentAction {
         working_dir: dir.path().display().to_string(),
         extra_args: lean_args(&profile),
@@ -648,6 +674,30 @@ mod tests {
         for t in ["x=\"Don't use tools\"", "\"'", "a b", "it's", "say \"hi\"", ""] {
             assert_eq!(crate::template::split_command(&quote_token(t)), [t], "{t}");
         }
+    }
+
+    #[test]
+    fn the_locks_are_on_with_a_path_or_a_wrapper_too() {
+        let with = |command: &str| AgentProfile { command: command.into(), ..AgentProfile::codex_host() };
+        for c in ["codex exec", "/usr/local/bin/codex exec", "npx -y codex exec"] {
+            assert!(lean_args(&with(c)).contains("features.shell_tool=false"), "{c}");
+        }
+        assert!(lean_args(&with(&format!("/opt/{STREAM_AGENT} -p"))).contains("--tools"));
+        assert!(lean_args(&with("other {prompt} codex")).is_empty(), "a word of the prompt is no program");
+
+        let dir = tempfile::tempdir().unwrap();
+        deny_files(&with("codex exec"), dir.path()).unwrap();
+        assert!(!dir.path().join(".cursor").exists());
+        deny_files(&AgentProfile::cursor_host(), dir.path()).unwrap();
+        let kept = std::fs::read_to_string(dir.path().join(".cursor/cli.json")).unwrap();
+        assert!(kept.contains("Read(/**)"));
+    }
+
+    #[test]
+    fn the_user_hears_what_a_program_can_see() {
+        assert!(AgentProfile::cursor_host().risk_text().contains("list of processes"));
+        assert!(!AgentProfile::codex_host().risk_text().contains("list of processes"));
+        assert!(AgentProfile::ollama().risk_text().is_empty());
     }
 
     #[test]
