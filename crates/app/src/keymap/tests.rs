@@ -313,3 +313,30 @@ fn keys_macos_keeps_are_spotted() {
         assert!(!r(k), "{k}");
     }
 }
+
+/// the actions a key reaches, the deepest first, with the focus in these contexts
+fn reached(own: &Shortcuts, key: &str, contexts: &[&str]) -> Vec<&'static str> {
+    let map = gpui::Keymap::new(super::bindings(own));
+    let stack: Vec<_> =
+        contexts.iter().map(|c| gpui::KeyContext::parse(c).expect("context")).collect();
+    let stroke = [gpui::Keystroke::parse(key).expect("key")];
+    let (found, _) = map.bindings_for_input(&stroke, &stack);
+    found
+        .iter()
+        .filter_map(|b| COMMANDS.iter().find(|c| (c.make)().partial_eq(b.action())))
+        .map(|c| c.id)
+        .collect()
+}
+
+#[test]
+fn erasing_in_a_text_field_never_reaches_the_mail_list() {
+    // a empty field gives backspace on to what is around it, that archived the mail
+    let own = ov(&[("mail.archive", &["backspace", "ctrl-backspace"]), ("mail.delete", &["delete"])]);
+    for key in ["backspace", "ctrl-backspace", "delete", "shift-delete"] {
+        assert!(!reached(&own, key, &[MAIL]).is_empty(), "{key} in the list");
+        assert_eq!(reached(&own, key, &[MAIL, "Input"]), Vec::<&str>::new(), "{key} in a field");
+    }
+    // the other keys of the list still work from the search box
+    let new = pc_or_mac("ctrl-n", "cmd-n");
+    assert_eq!(reached(&own, new, &[MAIL, "Input"]), ["mail.new"]);
+}

@@ -23,6 +23,9 @@ pub(crate) use page::{PageState, demo};
 /// the context of a popup, see modal.rs
 const POPUP: &str = crate::modal::CONTEXT;
 
+/// the context of every text field of the ui kit
+const TEXT_FIELD: &str = "Input";
+
 /// The bindings the ui kit made in its init (text fields, menus, dialogs). Kept so a
 /// clear does not take them away.
 struct KitBindings(Vec<KeyBinding>);
@@ -72,12 +75,25 @@ fn binding(key: &str, action: Box<dyn gpui::Action>, ctx: &str) -> Option<KeyBin
         .ok()
 }
 
+/// The context a key of this command is bound in. A text field gives backspace on when
+/// there is nothing to erase, and then the mail list archived the selected mail. So the
+/// erasing keys of the list are not there while a field has the focus.
+fn context_for(cmd: &registry::Command, key: &str) -> String {
+    let erases = keys::parse(key)
+        .is_ok_and(|strokes| strokes.iter().any(|k| matches!(k.key.as_str(), "backspace" | "delete")));
+    if cmd.context == registry::MAIL && erases {
+        format!("{} && !{TEXT_FIELD}", cmd.context)
+    } else {
+        cmd.context.to_owned()
+    }
+}
+
 /// All bindings of the app for these (already checked) own keys.
 fn bindings(overrides: &Shortcuts) -> Vec<KeyBinding> {
     let mut out = Vec::new();
     for cmd in registry::COMMANDS {
         for key in keys::keys_of(overrides, cmd) {
-            out.extend(binding(&key, (cmd.make)(), cmd.context));
+            out.extend(binding(&key, (cmd.make)(), &context_for(cmd, &key)));
         }
     }
     // a popup on top: the keys of the mail list do nothing there, a text field in the
