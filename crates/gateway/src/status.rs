@@ -158,12 +158,13 @@ impl Status {
         self.disconnect_all();
     }
 
-    /// Stop the connections of users that are no longer in the list.
+    /// Stop the connections of users that may not stay: out of the list, or with a new
+    /// password.
     pub fn keep_users(&self, still_there: impl Fn(&str) -> bool) {
         for (c, stop) in self.lock().conns.values() {
             if !still_there(&c.user) {
                 tracing::info!(
-                    "{} was removed, closing {}",
+                    "{} was removed or has a new password, closing {}",
                     c.user,
                     crate::logging::pseudo(&c.label)
                 );
