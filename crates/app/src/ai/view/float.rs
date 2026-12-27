@@ -24,13 +24,25 @@ fn start_place(over_buttons: bool, text_scale: f32) -> (f32, f32) {
     (FLOAT_MARGIN, FLOAT_MARGIN + FLOAT_START_UP + more)
 }
 
+/// The start kept inside a small page. Not with the height of the card: in a low window that
+/// pushed it over the buttons again, now the card gets lower (see float_card_size).
+fn start_in((right, bottom): (f32, f32), (page_w, page_h): (f32, f32)) -> (f32, f32) {
+    if page_w <= 0. || page_h <= 0. {
+        return (right, bottom);
+    }
+    let fits = |at: f32, page: f32, card: f32| at.min((page - card).max(0.));
+    (fits(right, page_w, FLOAT_MIN_W), fits(bottom, page_h, FLOAT_MIN_H + FLOAT_MARGIN))
+}
+
 impl Shell {
     /// Where the card is: where the user dragged it to, else its start. One place for it,
     /// the drag began 28 px lower than the card was drawn before.
     pub(super) fn float_place(&self) -> (f32, f32) {
         let event = self.view == crate::state::View::Calendar && self.cal.open_event().is_some();
-        let at = self.ai.float_at.unwrap_or_else(|| start_place(event, crate::theme::text_scale()));
-        self.float_clamped(at)
+        match self.ai.float_at {
+            Some(at) => self.float_clamped(at),
+            None => start_in(start_place(event, crate::theme::text_scale()), self.ai.float_page.get()),
+        }
     }
 
     /// The floating card follows the mouse while its header is held. It stays inside the
@@ -169,5 +181,16 @@ mod tests {
         // bigger text, bigger buttons
         assert!(start_place(true, 1.5).1 > high);
         assert_eq!(start_place(false, 1.5).1, low);
+    }
+
+    #[test]
+    fn a_low_window_makes_the_card_lower_and_keeps_the_buttons_free() {
+        let at = start_place(true, 1.);
+        // a high answer of 520 does not fit above the buttons here
+        assert_eq!(start_in(at, (1000., 500.)), at);
+        assert_eq!(start_in(at, (0., 0.)), at, "not measured yet");
+        // really no room: inside the window goes first
+        let (right, bottom) = start_in(at, (200., 150.));
+        assert!(right == 0. && bottom < at.1);
     }
 }
