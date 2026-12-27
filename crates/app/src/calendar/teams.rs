@@ -6,11 +6,12 @@
 //! description editor, and the join block in the event panel (like outlook has it).
 
 use gpui::{
-    AnyElement, ClipboardItem, Context, Entity, FontWeight, IntoElement as _, ParentElement as _,
-    Styled as _, div, px,
+    AnyElement, ClipboardItem, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Styled as _, div, px,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 
@@ -110,6 +111,7 @@ impl Shell {
         &self,
         editor: &Entity<RichEditor>,
         note: Option<&'static str>,
+        scroll: &super::desc_scroll::DescScroll,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -150,14 +152,18 @@ impl Shell {
                     )
                     .child(
                         div()
+                            .id("ev-description")
                             .h(px(120.))
                             // the editor has its own margin, the text starts where the
                             // fields above start
                             .p(px(2.))
                             .when(dark, |d| d.bg(gpui::rgb(0x1e1e1e)).text_color(p.text))
                             .when(!dark, |d| d.bg(gpui::white()).text_color(gpui::black()))
+                            .overflow_y_scrollbar()
+                            .track_scroll(&scroll.handle)
                             .child(editor.clone()),
-                    ),
+                    )
+                    .child(scroll.follower(editor.clone())),
             )
             .into_any_element()
     }

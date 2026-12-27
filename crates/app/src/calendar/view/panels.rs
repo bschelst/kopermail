@@ -255,7 +255,7 @@ impl Shell {
                     p,
                 ))
             })
-            .when(!e.preview.is_empty(), |d| {
+            .when_some(self.event_text(e), |d, text| {
                 // the text of the invite: selectable, its links clickable
                 d.child(
                     div()
@@ -267,11 +267,7 @@ impl Shell {
                         // not a scroll area of its own: inside the scrolling panel a drag
                         // scrolled in stead of selecting
                         .child(
-                            crate::ai::answer_view(
-                                "cal-event-text",
-                                &super::super::clean_preview(&e.preview),
-                            )
-                            .scrollable(false),
+                            crate::ai::answer_view("cal-event-text", &text).scrollable(false),
                         ),
                 )
             })
@@ -374,7 +370,7 @@ impl Shell {
             .children(self.sched_view(p, cx))
             .child(label("Location"))
             .child(Input::new(&f.place).small())
-            .child(self.cal_description(&f.description, f.desc_state.note(), p, cx))
+            .child(self.cal_description(&f.description, f.desc_state.note(), &f.desc_scroll, p, cx))
             .children(
                 f.error
                     .clone()

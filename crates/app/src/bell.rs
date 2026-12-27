@@ -55,6 +55,11 @@ pub struct Bell {
 }
 
 impl Bell {
+    /// The coming meeting with this id.
+    pub(crate) fn coming(&self, id: &str) -> Option<&mail::calendar::Event> {
+        self.upcoming.iter().find(|e| e.id == id)
+    }
+
     pub fn push(&mut self, item: BellItem) {
         self.items.push_front(item);
         self.items.truncate(MAX_ITEMS);
@@ -574,7 +579,7 @@ impl Shell {
             StatefulInteractiveElement as _, Styled as _,
         };
         let id = self.meeting_panel.as_ref()?;
-        let e = self.bell.upcoming.iter().find(|e| &e.id == id)?;
+        let e = self.bell.coming(id)?;
         Some(
             gpui_kit::component::v_flex()
                 .id("meeting-overlay")

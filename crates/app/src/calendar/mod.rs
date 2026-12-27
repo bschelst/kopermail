@@ -8,7 +8,9 @@
 mod load;
 mod change;
 mod days;
+mod desc_scroll;
 mod description;
+mod event_text;
 
 pub(crate) use change::RemoveKind;
 pub use days::{all_day_on, clean_preview, local_midnight, monday, place_day_in, range};
@@ -154,6 +156,8 @@ pub struct CalState {
     pub error: Option<String>,
     /// the event opened in the details panel
     pub open: Option<String>,
+    /// the whole text of that event
+    pub text: Option<event_text::EventText>,
     pub form: Option<form::EventForm>,
     /// set when the grid must scroll to the morning (first show)
     pub scrolled: bool,
