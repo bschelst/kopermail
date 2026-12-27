@@ -22,7 +22,7 @@ mod drafts;
 mod filtered;
 mod search;
 
-pub(crate) use drafts::said_no;
+pub(crate) use drafts::no_header_search;
 
 /// the header a saved draft carries, so the next save finds and replaces it
 pub const DRAFT_HEADER: &str = "X-Kopermail-Draft";
@@ -459,6 +459,11 @@ impl Imap {
         // the page goes by arrival and not by date, so only the whole list says what is gone
         let all = if mb.exists <= ids::MAX_ALL_IDS {
             match search::uid_search(s, "ALL").await {
+                // there are mails in it (exists), so this answer is not right
+                Ok(uids) if uids.is_empty() => {
+                    tracing::debug!("imap: an empty list of all mails, the folder has {}", mb.exists);
+                    Value::Null
+                }
                 Ok(uids) => json!(
                     uids.into_iter()
                         .map(|uid| ids::message_id(&MsgRef { mailbox: name.clone(), validity, uid }))

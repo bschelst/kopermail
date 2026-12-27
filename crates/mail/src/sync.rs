@@ -436,7 +436,6 @@ fn drop_gone(
         Cover::Unknown => return Ok(()),
         // an empty answer while the server counts mails there: not believed
         Cover::Whole if page.msgs.is_empty() && folder.total > 0 => return Ok(()),
-        Cover::Ids(all) if all.is_empty() && folder.total > 0 => return Ok(()),
         Cover::NewerThan(t) => Some(*t),
         Cover::Whole | Cover::Ids(_) => None,
     };
@@ -914,10 +913,9 @@ mod tests {
         assert_eq!(left_after(page, &cached, 2, 1), ["a", "b", "late"]);
         let unknown = json!({"value": [row("a", 20)], "@kopermail.ids": null});
         assert_eq!(left_after(unknown, &cached, 2, 50).len(), 4);
-        // an empty list while the server counts mails there: a request that broke
-        let broken = json!({"value": [], "@kopermail.ids": []});
-        assert_eq!(left_after(broken.clone(), &cached, 3, 50).len(), 4);
-        assert_eq!(left_after(broken, &cached, 0, 50), ["late"]);
+        // emptied somewhere else. The total here can be an old one, the list is not
+        let empty = json!({"value": [], "@kopermail.ids": []});
+        assert_eq!(left_after(empty, &cached, 3, 50), ["late"]);
     }
 
     #[test]

@@ -4,6 +4,8 @@
 
 //! The copies of our drafts in the Drafts folder on the server: save, find and remove.
 
+use async_imap::error::Error;
+
 use super::*;
 
 impl Imap {
@@ -21,7 +23,11 @@ impl Imap {
         let query = copies_search(token)?;
         let s = self.session().await?;
         s.select(name).await?;
-        Ok(search::uid_search(s, query).await?.into_iter().collect())
+        match search::uid_search(s, query).await {
+            Ok(uids) => Ok(uids.into_iter().collect()),
+            Err(e @ (Error::No(_) | Error::Bad(_))) => Err(anyhow::Error::from(e).context(NoHeaderSearch)),
+            Err(e) => Err(e.into()),
+        }
     }
 
     async fn remove_uids(&mut self, from: &str, uids: &[u32]) -> Result<()> {
@@ -64,7 +70,7 @@ impl Imap {
         let old = match self.copies_in(&name, token).await {
             Ok(old) => old,
             // a server that does not search on a header: better a second copy than no save
-            Err(e) if said_no(&e) => {
+            Err(e) if no_header_search(&e) => {
                 tracing::warn!("imap: the older copy of the draft is not found: {e:#}");
                 Vec::new()
             }
@@ -127,10 +133,19 @@ impl Imap {
     }
 }
 
-/// The server understood it and said no, the connection is fine.
-pub(crate) fn said_no(e: &anyhow::Error) -> bool {
-    use async_imap::error::Error;
-    matches!(e.downcast_ref::<Error>(), Some(Error::No(_) | Error::Bad(_)))
+/// The server refused to search on the header of our drafts, the connection is fine.
+#[derive(Debug)]
+struct NoHeaderSearch;
+
+impl std::fmt::Display for NoHeaderSearch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the server can not search for the draft")
+    }
+}
+
+/// Only that. A other refusal (Drafts can not be opened, a move that fails) is a real error.
+pub(crate) fn no_header_search(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<NoHeaderSearch>().is_some()
 }
 
 /// The search for the copies of a draft. The token goes in a command: only the chars an id
@@ -156,12 +171,13 @@ mod tests {
     }
 
     #[test]
-    fn only_a_refusal_of_the_server_counts_as_no() {
-        use async_imap::error::Error;
-        assert!(said_no(&Error::No("no header search".into()).into()));
-        assert!(said_no(&Error::Bad("what".into()).into()));
-        assert!(!said_no(&Error::ConnectionLost.into()));
-        assert!(!said_no(&anyhow::anyhow!("not a draft of this app")));
+    fn only_a_refused_search_is_let_through() {
+        let e = anyhow::Error::from(Error::No("what".into())).context(NoHeaderSearch);
+        assert!(no_header_search(&e));
+        // what was refused stays readable for the caller
+        assert!(matches!(e.downcast_ref::<Error>(), Some(Error::No(_))));
+        assert!(!no_header_search(&Error::No("no such folder".into()).into()));
+        assert!(!no_header_search(&Error::ConnectionLost.into()));
     }
 
     #[test]

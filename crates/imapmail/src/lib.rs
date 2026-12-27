@@ -206,7 +206,7 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
             }
             match imap.drop_draft(id).await {
                 // no search on a header there: the server keeps its copy, the draft here goes
-                Err(e) if ops::said_no(&e) => tracing::warn!("imap: the draft stays in Drafts: {e:#}"),
+                Err(e) if ops::no_header_search(&e) => tracing::warn!("imap: the draft stays in Drafts: {e:#}"),
                 other => other?,
             }
             drafts.discard(id);
