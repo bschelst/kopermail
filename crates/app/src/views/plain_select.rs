@@ -10,7 +10,7 @@
 
 use gpui_kit::component::text::TextView;
 
-fn esc_into(out: &mut String, c: char) {
+pub(crate) fn esc_into(out: &mut String, c: char) {
     match c {
         '&' => out.push_str("&amp;"),
         '<' => out.push_str("&lt;"),

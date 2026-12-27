@@ -264,11 +264,7 @@ impl Shell {
                         .pt_2()
                         .border_t_1()
                         .border_color(p.border)
-                        // not a scroll area of its own: inside the scrolling panel a drag
-                        // scrolled in stead of selecting
-                        .child(
-                            crate::ai::answer_view("cal-event-text", &text).scrollable(false),
-                        ),
+                        .child(super::super::event_text::event_text_view(text)),
                 )
             })
             .when(!attendees.is_empty(), |d| {
