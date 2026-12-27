@@ -199,8 +199,13 @@ impl Shell {
         let Some(folder) = self.selected_folder.clone() else {
             return;
         };
-        let n = on.len();
         let account = self.active_id.clone();
+        // the answer and the undo are only about the open account, so the card counts those.
+        // All of other accounts: there is no answer here, then it is just all of them
+        let n = match on.iter().filter(|t| t.account == account).count() {
+            0 => on.len(),
+            own => own,
+        };
         self.selection.clear();
         self.local_each(&on, |s, id| s.remove_message(id));
         self.selected_message = None;
@@ -212,7 +217,12 @@ impl Shell {
         self.send_changes(
             "Archiving",
             changes,
-            move |s, sent, cx| s.archived(account, sent.moved, back, n, cx),
+            move |s, sent, cx| {
+                let n = n.saturating_sub(sent.refused.len());
+                if n > 0 {
+                    s.archived(account, sent.moved, back, n, cx);
+                }
+            },
             cx,
         );
         self.recount_later(folder, cx);

@@ -222,3 +222,43 @@ fn one_change_that_never_works_does_not_block_the_others() {
     assert_eq!(order, vec!["a", "b"]);
     assert_eq!(left(&store), vec!["a", "a"]);
 }
+
+#[test]
+fn a_delete_that_is_refused_twice_brings_the_mail_back() {
+    let mut s = Store::open_in_memory().unwrap();
+    let mail = |id: &str| outlook_core::MessageSummary {
+        id: id.into(),
+        folder_id: "inbox".into(),
+        ..Default::default()
+    };
+    s.upsert_messages(&[mail("a"), mail("b")]).unwrap();
+    for id in ["a", "b"] {
+        s.remove_message(id).unwrap();
+        s.pending_add(ACC, id, &PendingOp::Delete { permanent: true }).unwrap();
+    }
+    let store = Mutex::new(s);
+    let api = Script::new(&[Err("http 403: no"), Err("http 403: no"), Ok(None)]);
+    let r = run(replay(&api, &store, ACC));
+    assert_eq!((r.done, r.dropped.len()), (1, 1));
+    let s = store.lock().unwrap();
+    assert!(s.message("a").unwrap().is_some());
+    // this one the server did take
+    assert!(s.message("b").unwrap().is_none());
+}
+
+#[test]
+fn only_refused_removals_come_back() {
+    let mut s = Store::open_in_memory().unwrap();
+    let mail = outlook_core::MessageSummary {
+        id: "a".into(),
+        folder_id: "inbox".into(),
+        ..Default::default()
+    };
+    s.upsert_messages(&[mail]).unwrap();
+    s.remove_message("a").unwrap();
+    let store = Mutex::new(s);
+    assert!(bring_back(&store, &["a".to_owned()]));
+    assert!(store.lock().unwrap().message("a").unwrap().is_some());
+    // not known here: the caller asks the server
+    assert!(!bring_back(&store, &["x".to_owned()]));
+}

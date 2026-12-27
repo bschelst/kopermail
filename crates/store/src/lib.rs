@@ -26,6 +26,7 @@ mod photos;
 mod query_search;
 mod search_filter;
 mod stats;
+mod taken_away;
 pub use local_drafts::MAX_LOCAL_DRAFT_BYTES;
 pub use local_marks::MAX_LOCAL_PASS;
 pub use offline::{MAX_OFFLINE_FILE, OfflineCount};
@@ -147,6 +148,8 @@ pub struct Store {
     conn: Connection,
     /// how a second read-only connection finds this cache, None for in memory
     reader: Option<ReaderSpec>,
+    /// what left the cache before the server said yes
+    taken: taken_away::Taken,
 }
 
 /// File and key of a cache on disk, to open an extra read-only connection with
@@ -179,7 +182,7 @@ impl ReaderSpec {
             r.get::<_, i64>(0)
         })
         .map_err(|_| StoreError::Invalid("cannot open the mail cache for reading"))?;
-        Ok(Store { conn, reader: None })
+        Ok(Store { conn, reader: None, taken: Default::default() })
     }
 }
 
@@ -315,7 +318,7 @@ impl Store {
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(offline::OFFLINE_SCHEMA)?;
         migrate(&conn)?;
-        Ok(Self { conn, reader })
+        Ok(Self { conn, reader, taken: Default::default() })
     }
 
     /// A small blob of the app (a cache of to do), encrypted like the rest of the

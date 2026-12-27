@@ -20,6 +20,7 @@ impl Store {
             }
         }
         tx.commit()?;
+        folders.iter().for_each(|f| self.taken.counted(&f.id));
         Ok(())
     }
 
@@ -43,6 +44,7 @@ impl Store {
             "UPDATE folders SET unread = ?2 WHERE id = ?1",
             params![folder_id, unread],
         )?;
+        self.taken.counted(folder_id);
         Ok(())
     }
 
@@ -56,6 +58,7 @@ impl Store {
             }
         }
         tx.commit()?;
+        folders.iter().for_each(|f| self.taken.counted(&f.id));
         Ok(())
     }
 

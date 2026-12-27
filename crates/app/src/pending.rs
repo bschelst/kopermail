@@ -41,7 +41,8 @@ impl Change {
 pub(crate) struct Sent {
     /// the new ids of moved mails, when the server told them
     pub moved: Vec<String>,
-    /// the server said no: (mail id, why). The cache has the change still
+    /// the server said no: (mail id, why). A moved or deleted mail is back in the cache
+    /// then, an other change is still in it
     pub refused: Vec<(String, String)>,
     /// kept for later, no connection
     pub queued: usize,
@@ -192,10 +193,16 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
         let saved = match result {
             Ok(_) => {
                 out.done += 1;
+                if op.removes() {
+                    s.removal_done(&row.target);
+                }
                 s.pending_sent(&row).map(|_| ())
             }
             Err(e) if gone_already(&op, &e) => {
                 out.done += 1;
+                if op.removes() {
+                    s.removal_done(&row.target);
+                }
                 s.pending_sent(&row).map(|_| ())
             }
             Err(e) if waits(&e) => {
@@ -218,7 +225,10 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
                     Ok(n) if n >= 2 => {
                         tracing::warn!("waiting change {} refused twice: {why}", row.id);
                         out.dropped.push((op.label().to_owned(), why));
-                        s.pending_sent(&row).map(|_| ())
+                        // out of the queue first, else it is taken away again
+                        s.pending_sent(&row).and_then(|_| {
+                            if op.removes() { s.put_back(&row.target).map(|_| ()) } else { Ok(()) }
+                        })
                     }
                     // the first no: once more, it is the oldest still
                     other => other.map(|_| ()),
@@ -231,6 +241,23 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
         }
     }
     out
+}
+
+/// The server refused to move or delete these: back in the list. False when one is not
+/// known in the cache anymore, the caller asks the server then.
+fn bring_back(store: &Mutex<Store>, ids: &[String]) -> bool {
+    let Ok(mut s) = store.lock() else { return false };
+    let mut all = true;
+    for id in ids {
+        match s.put_back(id) {
+            Ok(known) => all &= known,
+            Err(e) => {
+                tracing::warn!("a refused mail did not come back in the cache: {e}");
+                all = false;
+            }
+        }
+    }
+    all
 }
 
 /// Run a batch now, in pairs on the bulk lane for more than one: (change, result).
@@ -372,9 +399,16 @@ impl Shell {
     ) -> Sent {
         let mut sent = Sent::default();
         let mut later = Vec::new();
+        let mut back = Vec::new();
+        let mut done = Vec::new();
         for (change, r) in results {
             match r {
-                Ok(new_id) => sent.moved.extend(new_id),
+                Ok(new_id) => {
+                    if change.op.removes() {
+                        done.push(change.id);
+                    }
+                    sent.moved.extend(new_id);
+                }
                 Err(e) if waits(&e) => {
                     tracing::info!("{what}: no connection, kept for later: {e:#}");
                     later.push(change);
@@ -382,8 +416,35 @@ impl Shell {
                 Err(e) if mail_is_gone(&change.op, &e) => {
                     // only in the log, the next sync puts the list right
                     tracing::info!("{what}: the mail was not on the server anymore");
+                    if change.op.removes() {
+                        done.push(change.id);
+                    }
                 }
-                Err(e) => sent.refused.push((change.id, format!("{e:#}"))),
+                Err(e) => {
+                    if change.op.removes() {
+                        back.push(change.id.clone());
+                    }
+                    sent.refused.push((change.id, format!("{e:#}")));
+                }
+            }
+        }
+        if !done.is_empty()
+            && let Some(store) = self.store_for(account)
+            && let Ok(mut s) = store.lock()
+        {
+            done.iter().for_each(|id| s.removal_done(id));
+        }
+        if !back.is_empty() {
+            let all = self.store_for(account).is_some_and(|s| bring_back(&s, &back));
+            // the heading of an account that is not open has its own count
+            if let Some(o) = self.others.iter_mut().find(|o| o.id == account) {
+                o.unread_count = o.unread();
+                o.refresh_folders(&self.settings.general.folder_labels, &mut self.folder_real);
+            }
+            if all {
+                self.refresh_lists(cx);
+            } else {
+                self.resync_account(account, cx);
             }
         }
         if !later.is_empty() {
