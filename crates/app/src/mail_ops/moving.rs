@@ -212,7 +212,12 @@ impl Shell {
         self.send_changes(
             "Archiving",
             changes,
-            move |s, sent, cx| s.archived(account, sent.moved, back, n, cx),
+            move |s, sent, cx| {
+                let n = n.saturating_sub(sent.refused.len());
+                if n > 0 {
+                    s.archived(account, sent.moved, back, n, cx);
+                }
+            },
             cx,
         );
         self.recount_later(folder, cx);

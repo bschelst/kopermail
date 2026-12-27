@@ -398,6 +398,8 @@ impl Store {
 
     /// After a move or delete on the server. The next sync brings it back in its new folder.
     pub fn remove_message(&mut self, id: &str) -> Result<()> {
+        // a copy for when the server says no, see put_back
+        let mail = self.message(id)?;
         let tx = self.conn.transaction()?;
         // an unread mail that goes away takes one off the unread count of its folder
         tx.execute(
@@ -408,6 +410,9 @@ impl Store {
         tx.execute("DELETE FROM messages WHERE id = ?1", params![id])?;
         tx.execute("DELETE FROM bodies WHERE id = ?1", params![id])?;
         tx.commit()?;
+        if let Some(mail) = mail {
+            self.taken.keep(mail);
+        }
         Ok(())
     }
 

@@ -516,7 +516,10 @@ impl Shell {
                 {
                     shell.recount(f, cx);
                 }
-                after(shell, sent.moved, cx);
+                // refused: the mail is back, nothing to tell or to undo
+                if sent.refused.is_empty() {
+                    after(shell, sent.moved, cx);
+                }
             },
             cx,
         );
