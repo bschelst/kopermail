@@ -118,16 +118,21 @@ fn waits(e: &anyhow::Error) -> bool {
 /// A move or delete of a mail the server has not anymore: done already (a replay that
 /// stopped half way, or it was deleted in an other app).
 fn gone_already(op: &PendingOp, e: &anyhow::Error) -> bool {
-    op.removes() && format!("{e:#}").contains("http 404")
+    match op {
+        PendingOp::Delete { .. } => mail::delete_found_nothing(e),
+        _ => op.removes() && format!("{e:#}").contains("http 404"),
+    }
 }
 
 /// The server says the mail itself is not there: deleted on the phone, or moved since
 /// the last sync. The user wanted it gone, so no red line for that. A missing target
 /// folder is also a 404 but has an other text, that one stays an error.
 fn mail_is_gone(op: &PendingOp, e: &anyhow::Error) -> bool {
+    if matches!(op, PendingOp::Delete { .. }) {
+        return mail::delete_found_nothing(e);
+    }
     let why = format!("{e:#}");
-    why.contains("http 404")
-        && (matches!(op, PendingOp::Delete { .. }) || why.contains("Item '"))
+    why.contains("http 404") && why.contains("Item '")
 }
 
 /// how many changes one round leaves behind before it stops

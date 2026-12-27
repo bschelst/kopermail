@@ -54,7 +54,7 @@ pub mod upload_progress;
 
 pub use actions::is_internal_alias;
 pub use actions::{
-    FlagState, MoveTarget, always_focus, delete, fetch_body, me, move_to, my_photo, set_categories,
+    FlagState, MoveTarget, always_focus, delete, delete_found_nothing, fetch_body, me, move_to, my_photo, set_categories,
     set_flag, set_focused, set_read, user_photo,
 };
 pub use api::MailApi;

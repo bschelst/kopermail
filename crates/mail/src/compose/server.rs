@@ -457,12 +457,8 @@ pub async fn discard(api: &impl MailApi, draft_id: &str) -> Result<()> {
 /// The readable draft of a mail that goes out encrypted: gone for good, not to Deleted
 /// Items where it can still be read. Not there any more is fine too.
 pub async fn discard_for_good(api: &impl MailApi, draft_id: &str) -> Result<()> {
-    // the owa calls answer 200 with this code in it in stead of a 404
-    let gone = |e: &anyhow::Error| {
-        crate::api::http_status(e) == Some(404) || format!("{e:#}").contains("owa refused it: ErrorItemNotFound")
-    };
     match crate::actions::delete(api, draft_id, true).await {
-        Err(e) if !gone(&e) => Err(e),
+        Err(e) if !crate::actions::delete_found_nothing(&e) => Err(e),
         _ => Ok(()),
     }
 }

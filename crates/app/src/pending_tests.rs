@@ -206,6 +206,37 @@ fn a_mail_that_is_gone_gives_no_red_line_but_a_missing_folder_does() {
     assert!(!mail_is_gone(&delete, &no));
 }
 
+/// what a personal account says, see mail::owa_calls
+const OWA_GONE: &str = "owa DeleteItem: owa refused it: ErrorItemNotFound The specified object was not found in the store.";
+const OWA_NO_SERVICE: &str = "owa DeleteItem gave http 404: <html>not found</html>";
+
+#[test]
+fn a_personal_account_that_has_not_the_mail_anymore_counts_as_deleted() {
+    for permanent in [true, false] {
+        let delete = PendingOp::Delete { permanent };
+        assert!(mail_is_gone(&delete, &anyhow::anyhow!(OWA_GONE)));
+        let store = store_with(&[("a", delete)]);
+        let api = Script::new(&[Err(OWA_GONE)]);
+        let r = run(replay(&api, &store, ACC));
+        assert_eq!((r.done, r.dropped.len()), (1, 0));
+        assert_eq!(api.asked().len(), 1);
+    }
+    // for a move it is not sure what is missing, that stays an error
+    let to_junk = PendingOp::Move(Place::Junk);
+    assert!(!mail_is_gone(&to_junk, &anyhow::anyhow!(OWA_GONE)));
+    assert!(!gone_already(&to_junk, &anyhow::anyhow!(OWA_GONE)));
+}
+
+#[test]
+fn a_404_of_the_service_itself_is_no_deleted_mail() {
+    let delete = PendingOp::Delete { permanent: true };
+    assert!(!mail_is_gone(&delete, &anyhow::anyhow!(OWA_NO_SERVICE)));
+    let store = store_with(&[("a", delete)]);
+    let api = Script::new(&[Err(OWA_NO_SERVICE), Err(OWA_NO_SERVICE)]);
+    let r = run(replay(&api, &store, ACC));
+    assert_eq!((r.done, r.dropped.len()), (0, 1));
+}
+
 #[test]
 fn one_change_that_never_works_does_not_block_the_others() {
     let store = store_with(&[

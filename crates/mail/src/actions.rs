@@ -339,6 +339,16 @@ pub async fn delete(api: &impl MailApi, id: &str, permanent: bool) -> Result<()>
     Ok(())
 }
 
+/// A delete that failed because the server has not the mail anymore, so it is what the
+/// user wanted. A personal account says it with a 200 and a code in it. A 404 of the owa
+/// service itself says nothing about the mail, that one stays a error.
+pub fn delete_found_nothing(e: &anyhow::Error) -> bool {
+    let why = format!("{e:#}");
+    // a normal delete is a move to Deleted Items
+    let service = ["DeleteItem", "MoveItem"].iter().any(|a| why.contains(&format!("owa {a} gave http ")));
+    !service && (crate::api::http_status(e) == Some(404) || why.contains("owa refused it: ErrorItemNotFound"))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::sync::Mutex;
