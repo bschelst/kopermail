@@ -16,6 +16,8 @@ use gpui::{
     px,
 };
 
+use gpui_kit::assets::IconName;
+
 use crate::state::Shell;
 
 /// photos asked at the same time, the proxy does not like a burst
@@ -255,6 +257,12 @@ pub fn color(name: &str) -> gpui::Hsla {
     gpui::hsla((h % 360) as f32 / 360., 0.45, 0.42, 1.)
 }
 
+/// No name to make initials of: a draft with nobody in To.
+fn is_nobody(name: &str) -> bool {
+    let name = name.trim();
+    name.is_empty() || name == crate::list_view::NO_RECIPIENTS
+}
+
 /// The avatar element, `size` in logical pixels, `scale` of the window.
 pub fn avatar(name: &str, photo: Option<Arc<Pic>>, size: f32, scale: f32) -> AnyElement {
     let device = (size * scale.max(1.)).round() as u32;
@@ -270,6 +278,18 @@ pub fn avatar(name: &str, photo: Option<Arc<Pic>>, size: f32, scale: f32) -> Any
             .border_color(gpui::hsla(0., 0., 0.5, 0.35))
             .child(gpui::img(img).size_full().rounded_full())
             .into_any_element(),
+        // nobody at all: a grey one with a person in it. A ? in a colour looked like an error
+        None if is_nobody(name) => div()
+            .size(px(size))
+            .flex_none()
+            .rounded_full()
+            .bg(gpui::hsla(0., 0., 0.55, 1.))
+            .text_color(gpui::white())
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(gpui_kit::component::Icon::new(IconName::User).size(px(size * 0.55)))
+            .into_any_element(),
         None => div()
             .size(px(size))
             .flex_none()
@@ -281,7 +301,7 @@ pub fn avatar(name: &str, photo: Option<Arc<Pic>>, size: f32, scale: f32) -> Any
             .flex()
             .items_center()
             .justify_center()
-            // no name at all (a draft with nobody in To): a ? in stead of a empty circle
+            // a name of only signs: a ? in stead of a empty circle
             .child(match initials(name) {
                 s if s.is_empty() => "?".to_string(),
                 s => s,
@@ -735,5 +755,8 @@ mod tests {
         assert_eq!(initials("ITMS Service Desk Europe"), "IS");
         assert_eq!(initials("noreply@x.com"), "N");
         assert_eq!(initials(""), "");
+        // no initials of the words that say there is nobody
+        assert!(is_nobody(crate::list_view::NO_RECIPIENTS) && is_nobody(" "));
+        assert!(!is_nobody("noreply@x.com"));
     }
 }

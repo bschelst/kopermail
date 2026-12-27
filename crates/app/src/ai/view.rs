@@ -402,8 +402,7 @@ impl Shell {
             return Some(self.ai_strip(bottom, p, cx));
         }
         self.ai.panel_here.set(true);
-        let (_, float_bottom) =
-            self.float_clamped(self.ai.float_at.unwrap_or((FLOAT_MARGIN, FLOAT_MARGIN)));
+        let (_, float_bottom) = self.float_place();
         let (float_w, float_max_h) = self.float_card_size(float_bottom);
         let who = self
             .chosen_ai()
@@ -499,9 +498,7 @@ impl Shell {
                                         cx.stop_propagation();
                                         return;
                                     }
-                                    let at = this.float_clamped(
-                                        this.ai.float_at.unwrap_or((FLOAT_MARGIN, FLOAT_MARGIN)),
-                                    );
+                                    let at = this.float_place();
                                     this.ai.float_drag = Some((ev.position, at));
                                     // draws again, with the listeners of the drag
                                     cx.notify();

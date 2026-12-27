@@ -338,6 +338,7 @@ impl Shell {
             header_expanded: false,
             attachments_all: false,
             fetching_older: false,
+            fetching_older_all: false,
             no_older: Default::default(),
             fetching_oldest: false,
             whole_folders: Default::default(),

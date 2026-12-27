@@ -215,6 +215,9 @@ impl Shell {
                     shell.keep_cal_range(start, end, &mut events, &missing);
                     shell.cal.all = events;
                     shell.cal.apply_filter();
+                    if let Some(t) = shell.cal.text.as_mut() {
+                        t.mark_stale();
+                    }
                 } else if !cached {
                     // nothing cached to fall back on: what came, came
                     shell.cal.all = events;

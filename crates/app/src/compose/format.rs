@@ -366,7 +366,8 @@ pub(crate) fn format_parts_for(
                 ((*n).to_string(), kind == k, act)
             })
             .collect();
-        let font_label = style.font.clone().unwrap_or_else(|| "Aptos".into());
+        let font_now = style.font.as_deref().map(first_family);
+        let font_label = font_now.unwrap_or("Aptos").to_owned();
         let fonts: Vec<(String, bool, Act)> = FONTS
             .iter()
             .map(|f| {
@@ -378,7 +379,7 @@ pub(crate) fn format_parts_for(
                 });
                 (
                     name.clone(),
-                    style.font.as_deref() == Some(name.as_str()),
+                    font_now.is_some_and(|f| f.eq_ignore_ascii_case(&name)),
                     act,
                 )
             })
@@ -593,9 +594,25 @@ fn richtext_default_size(kind: Kind) -> u16 {
     }
 }
 
+/// The first name of a css font list, a saved draft comes back with the whole list and that
+/// did not fit on the button.
+fn first_family(list: &str) -> &str {
+    let quotes = |c: char| c == '"' || c == '\'' || c.is_whitespace();
+    list.split(',').map(|f| f.trim_matches(quotes)).find(|f| !f.is_empty()).unwrap_or("Aptos")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_font_button_has_one_name() {
+        assert_eq!(first_family("Aptos, Calibri, sans-serif"), "Aptos");
+        assert_eq!(first_family("\"Segoe UI\", Arial"), "Segoe UI");
+        assert_eq!(first_family("'Times New Roman'"), "Times New Roman");
+        assert_eq!(first_family("Georgia"), "Georgia");
+        assert_eq!(first_family(" , "), "Aptos");
+    }
 
     #[test]
     fn snippets_old_and_new() {

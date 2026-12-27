@@ -40,6 +40,7 @@ pub struct EventForm {
     /// the text the description started with, to know if it was changed (on edit)
     pub(super) desc_start: String,
     pub(super) desc_state: super::description::DescState,
+    pub(super) desc_scroll: super::desc_scroll::DescScroll,
     pub all_day: bool,
     pub error: Option<String>,
     pub busy: bool,
@@ -321,6 +322,7 @@ impl Shell {
             description,
             desc_start: String::new(),
             desc_state: super::description::DescState::Whole,
+            desc_scroll: Default::default(),
             all_day: false,
             error: None,
             busy: false,

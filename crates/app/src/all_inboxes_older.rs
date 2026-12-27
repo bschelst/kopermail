@@ -34,14 +34,14 @@ impl Shell {
     }
 
     pub(crate) fn fetch_older_all(&mut self, cx: &mut Context<Self>) {
-        if self.fetching_older {
+        if self.fetching_older_all {
             return;
         }
         let targets = self.older_targets();
         if targets.is_empty() {
             return;
         }
-        self.fetching_older = true;
+        self.fetching_older_all = true;
         let task = self.rt.spawn(async move {
             let mut got = 0usize;
             let mut failed: Option<String> = None;
@@ -61,7 +61,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let out = task.await;
             let _ = this.update(cx, |shell, cx| {
-                shell.fetching_older = false;
+                shell.fetching_older_all = false;
                 match out {
                     Ok((0, None)) => {
                         shell.no_older.insert(ALL_INBOXES.to_owned());

@@ -153,6 +153,7 @@ impl Shell {
                 .scroll
                 .set_offset(gpui::point(px(0.), px(-8. * crate::calendar::hour_h())));
         }
+        self.want_event_text(cx);
         // with_ai sets it again when the page has the floating card
         self.ai.float_here.set(false);
         let body = match self.view {

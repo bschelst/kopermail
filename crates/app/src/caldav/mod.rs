@@ -350,6 +350,8 @@ impl Shell {
     /// After a sync or a change: the calendar and People show the new copy.
     pub(crate) fn dav_refresh_views(&mut self, cx: &mut Context<Self>) {
         self.dav_fill_people();
+        // only the text can be changed, then the id of the event is still the same
+        self.event_text_changed();
         if let Some((start, end)) = self.cal.loaded.or_else(|| {
             let (f, l) = self.cal.days();
             Some((crate::calendar::local_midnight(f), crate::calendar::local_midnight(l + chrono::Duration::days(1))))

@@ -73,7 +73,7 @@ impl Shell {
         let list_keys = self.key_pane == super::key_pane::KeyPane::List;
         let p = &super::key_pane::list_palette(list_keys, &p.area(::settings::ThemeArea::List));
         let list = self.visible_messages();
-        let busy = self.fetching_older
+        let busy = self.older_on_its_way()
             || (self.in_archive() && self.archive.list_loading)
             || (self.in_pst() && self.pst.list_loading)
             || (self.in_search_folder() && self.search_folders.loading);
@@ -266,7 +266,9 @@ impl Shell {
         }
         let list = self.visible_messages();
         let mut items = Vec::with_capacity(list.len() + 8);
-        if self.other_summary.is_some() {
+        // an empty Focused says it in the middle, with a button: not twice
+        let said = list.is_empty() && matches!(self.empty_why, Some(super::empty_why::EmptyWhy::OtherTab { .. }));
+        if self.other_summary.is_some() && !said {
             items.push(ListItem::Other);
         }
         if list.is_empty() {
@@ -513,23 +515,10 @@ impl Shell {
         if self.session_starting() && self.visible_messages().is_empty() {
             return div();
         }
-        // always offered in a folder: the cache first, then the server
-        // (the lists that live on this computer or in an archive have nothing older there)
-        let on_server =
-            !(self.in_local_box() || self.in_archive() || self.in_pst() || self.in_search_folder());
-        let can_load_more = on_server
-            && self.search_results.is_none()
-            && (self.handle.is_some() || self.messages.len() as u32 >= self.list_limit);
+        let can_load_more = self.can_load_more();
         let oldest = self.oldest_on_top();
-        let at_end = if oldest {
-            self.folder_is_whole()
-        } else {
-            self.selected_folder.as_ref().is_some_and(|f| self.no_older.contains(f))
-        };
-        let busy = if oldest { self.fetching_oldest } else { self.fetching_older };
-        let all_loaded = at_end
-            && (self.messages.len() as u32) < self.list_limit;
-        if can_load_more && all_loaded {
+        let busy = if oldest { self.fetching_oldest } else { self.older_on_its_way() };
+        if can_load_more && self.all_loaded() {
             // the empty list says it already
             if self.visible_messages().is_empty() {
                 return div();
@@ -555,32 +544,56 @@ impl Shell {
                         p,
                     )),
             );
-        } else if can_load_more && !busy && !self.no_account() {
-            let days = self
-                .selected_folder
-                .as_deref()
-                .map_or(1, |f| self.older_days(f));
-            return div().child(
-                div().p_3().flex().justify_center().child(
-                    // a real button, with a frame and an icon
-                    Button::new("load-more")
-                        .icon(IconName::Download)
-                        .label(if oldest { "Load newer mail" } else { "Load older mail" })
-                        .small()
-                        .outline()
-                        .tooltip(if oldest {
-                            "The next 100 mails after these".into()
-                        } else {
-                            older_tip(days)
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.load_more(cx);
-                            cx.notify();
-                        })),
-                ),
-            );
         }
-        div()
+        // the empty list has it next to its own button
+        if self.visible_messages().is_empty() && self.empty_why.is_some() {
+            return div();
+        }
+        div().children(
+            self.older_button(cx).map(|b| div().p_3().flex().justify_center().child(b.outline())),
+        )
+    }
+
+    /// Can this list get more mail from the cache or the server.
+    fn can_load_more(&self) -> bool {
+        // always offered in a folder: the cache first, then the server
+        // (the lists that live on this computer or in an archive have nothing older there)
+        let on_server =
+            !(self.in_local_box() || self.in_archive() || self.in_pst() || self.in_search_folder());
+        on_server
+            && self.search_results.is_none()
+            && (self.handle.is_some() || self.messages.len() as u32 >= self.list_limit)
+    }
+
+    /// All mail of the folder is in the list.
+    fn all_loaded(&self) -> bool {
+        let at_end = if self.oldest_on_top() {
+            self.folder_is_whole()
+        } else {
+            self.selected_folder.as_ref().is_some_and(|f| self.no_older.contains(f))
+        };
+        at_end && (self.messages.len() as u32) < self.list_limit
+    }
+
+    /// "Load older mail", None when there is nothing to get or it is on its way.
+    pub(super) fn older_button(&self, cx: &mut Context<Self>) -> Option<Button> {
+        let oldest = self.oldest_on_top();
+        let busy = if oldest { self.fetching_oldest } else { self.older_on_its_way() };
+        if !self.can_load_more() || self.all_loaded() || busy || self.no_account() {
+            return None;
+        }
+        let days = self.selected_folder.as_deref().map_or(1, |f| self.older_days(f));
+        Some(
+            Button::new("load-more")
+                .icon(IconName::Download)
+                .label(if oldest { "Load newer mail" } else { "Load older mail" })
+                .small()
+                .tooltip(if oldest { "The next 100 mails after these".into() } else { older_tip(days) })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.load_more(cx);
+                    cx.notify();
+                })),
+        )
     }
 
     /// The column names above the wide list (reading pane below or off), like outlook.

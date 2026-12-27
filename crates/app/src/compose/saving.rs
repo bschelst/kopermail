@@ -588,14 +588,17 @@ impl ComposeView {
     /// window for a mail in a window of its own.
     pub(super) fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         const TITLE: &str = "Discard this mail?";
-        const TEXT: &str = "What you wrote is thrown away, the draft too. This can not be undone.";
+        // signed in or out since this mail was opened
+        self.refresh_handle(cx);
+        let on_server = self.dref.is_some() && !self.draft(cx).encrypts();
+        let text = discard_text(on_server, self.handle.is_some() || self.demo);
         let me = cx.entity().downgrade();
         if self.embedded {
             if let Some(shell) = self.shell.upgrade() {
                 shell.update(cx, |s, cx| {
                     s.ask(
                         TITLE,
-                        TEXT,
+                        text,
                         "Discard",
                         true,
                         move |_, cx| {
@@ -610,7 +613,7 @@ impl ComposeView {
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
             TITLE,
-            Some(TEXT),
+            Some(text),
             &["Discard", "Cancel"],
             cx,
         );
@@ -654,15 +657,22 @@ impl ComposeView {
         }
         self.drop_local_row(cx);
         if let (Some(r), Some(h), false) = (dref, self.handle.clone(), self.demo) {
+            let id = r.id.clone();
             let task = self.rt.spawn(async move { mail::discard(&h, &r.id).await });
-            let shell = self.shell.clone();
+            let (account, shell) = (self.account.clone(), self.shell.clone());
             cx.spawn(async move |_, cx| {
-                if let Ok(Err(e)) = task.await {
-                    let _ = shell.update(cx, |s, cx| {
-                        s.notice = Some(format!("The draft could not be removed: {e:#}"));
-                        cx.notify();
-                    });
-                }
+                let why = match task.await {
+                    Ok(Ok(())) => None,
+                    Ok(Err(e)) => Some(format!("{e:#}")),
+                    Err(e) => Some(format!("crashed: {e}")),
+                };
+                let _ = shell.update(cx, |s, cx| {
+                    match why {
+                        None => s.draft_discarded(&account, &id),
+                        Some(e) => s.notice = Some(format!("The draft could not be removed: {e}")),
+                    }
+                    cx.notify();
+                });
             })
             .detach();
         }
@@ -670,5 +680,30 @@ impl ComposeView {
             Some(window) => self.close_view(window, cx),
             None => self.close_tab(cx),
         }
+    }
+}
+
+/// What Discard does. A draft that is on the server goes to Deleted Items there, only what
+/// was typed after the last save is really gone.
+fn discard_text(on_server: bool, signed_in: bool) -> &'static str {
+    if on_server && !signed_in {
+        "You are not signed in, so the saved draft stays in Drafts on the server. What you typed after the last save is lost."
+    } else if on_server {
+        "The saved draft goes to Deleted Items. What you typed after the last save is lost."
+    } else {
+        "What you wrote is thrown away. This can not be undone."
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::discard_text;
+
+    #[test]
+    fn discard_only_says_gone_for_good_when_it_is() {
+        assert!(discard_text(true, true).contains("Deleted Items"));
+        // nobody can move it there without a session
+        assert!(discard_text(true, false).contains("stays in Drafts"));
+        assert!(discard_text(false, false).contains("can not be undone"));
     }
 }

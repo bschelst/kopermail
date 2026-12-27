@@ -219,10 +219,13 @@ pub(crate) fn signed_out_icon(s: &SessionState, p: &Palette) -> Option<gpui::Any
     })
 }
 
-/// "3 accounts, all connected" or "2 of 3 accounts connected".
+/// "3 accounts, all connected" or "2 of 3 accounts connected", with one just that one.
 pub(crate) fn summary(links: &[Link]) -> String {
     let up = links.iter().filter(|l| **l == Link::Up).count();
     match (up, links.len()) {
+        (_, 0) => "No accounts".to_owned(),
+        (1, 1) => "1 account, connected".to_owned(),
+        (_, 1) => "1 account, not connected".to_owned(),
         (u, n) if u == n => format!("{n} accounts, all connected"),
         (u, n) => format!("{u} of {n} accounts connected"),
     }
@@ -582,6 +585,9 @@ mod tests {
     #[test]
     fn the_summary_counts_the_connected_ones() {
         assert_eq!(summary(&[Link::Up, Link::Up]), "2 accounts, all connected");
+        assert_eq!(summary(&[Link::Up]), "1 account, connected");
+        assert_eq!(summary(&[Link::Down]), "1 account, not connected");
+        assert_eq!(summary(&[]), "No accounts");
         assert_eq!(
             summary(&[Link::Up, Link::Down, Link::Busy]),
             "1 of 3 accounts connected"

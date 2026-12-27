@@ -82,6 +82,14 @@ impl StatusLog {
         self.said = true;
     }
 
+    /// What a problem was about is solved: the red line that starts with this goes. In the
+    /// list it stays.
+    pub(crate) fn solved(&mut self, start: &str) {
+        if self.sticky.as_deref().is_some_and(|s| s.starts_with(start)) {
+            self.sticky = None;
+        }
+    }
+
     fn push(&mut self, account: String, text: String, problem: bool, detail: Option<String>) {
         let text = readable(&text);
         if problem {
@@ -474,6 +482,17 @@ mod tests {
         assert!(log.sticky.is_some(), "a other account its sync leaves the error of A");
         log.push("A".into(), "Synced: 3 folders".into(), false, None);
         assert!(log.sticky.is_none());
+    }
+
+    #[test]
+    fn a_solved_problem_leaves_the_bar_and_no_other_one() {
+        let mut log = StatusLog::default();
+        log.push("A".into(), "A draft was not saved: http 403".into(), true, None);
+        log.solved("Sync failed");
+        assert!(log.sticky.is_some(), "an other problem stays");
+        log.solved("A draft was not saved");
+        assert!(log.sticky.is_none());
+        assert_eq!(log.lines.len(), 1, "the list still has it");
     }
 
     #[test]

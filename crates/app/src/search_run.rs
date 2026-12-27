@@ -23,7 +23,7 @@ use crate::state::Shell;
 const DEBOUNCE: Duration = Duration::from_millis(180);
 /// how long after a search lost in a page load the second try comes, the same wait as
 /// the to do list (a page load takes some seconds)
-const SEARCH_RETRY_AFTER: Duration = Duration::from_secs(4);
+pub(crate) const SEARCH_RETRY_AFTER: Duration = Duration::from_secs(4);
 
 /// The server search. When the session loaded outlook again during the call (token
 /// over, a parked tab that woke up) the call is lost, not refused: once more then.
@@ -37,14 +37,14 @@ pub(crate) async fn server_search(
 
 /// Runs `call`, and one time more after `wait` when the first one was lost in a page
 /// load. A real refusal (403, bad query) is not tried again.
-async fn retry_once<T, F, Fut>(wait: Duration, mut call: F) -> anyhow::Result<T>
+pub(crate) async fn retry_once<T, F, Fut>(wait: Duration, mut call: F) -> anyhow::Result<T>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<T>>,
 {
     match call().await {
         Err(e) if crate::session_lost::search_lost(&e) => {
-            tracing::info!("search lost in a page load, trying again: {e:#}");
+            tracing::info!("call lost in a page load, trying again: {e:#}");
             tokio::time::sleep(wait).await;
             call().await
         }

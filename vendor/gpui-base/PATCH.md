@@ -39,6 +39,7 @@ Upstream: crates.io `gpui-base 0.7.1` (git `87d10ae5`, `crates/base`). Wired in 
 | `src/root.rs` | `MAX_ATTEMPTS` of the focus trap from 100 to 5000 | Tab past the end of a popup stopped in the window behind it when that has more than 100 tab stops |
 | `src/focus_trap.rs` | `release_focus_trap()` | a trap lives as long as its handle, a popup with a card over it has to let Tab go |
 | `src/tooltip.rs` | `TooltipRequest::while_alive(Weak<()>)`; the overlay drops content whose trigger token is gone, checked on render and on the next frame | the trigger's element state is dropped only after a frame without it, so the check runs one frame later |
+| `src/text/format/html5minify/mod.rs` | an attribute value with a `&` is written with quotes and escaped | the html is parsed again after it, a link could open an other address than the one on screen |
 
 ## Limits
 
