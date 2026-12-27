@@ -525,8 +525,13 @@ where
             b.iter()
                 .fold((true, false, false), |(unquoted, double, single), &c| {
                     let (double, single) = (double || c == b'"', single || c == b'\'');
-                    let unquoted =
-                        unquoted && !double && !single && c != b'=' && !c.is_ascii_whitespace();
+                    // a & has to be escaped, only the quoted ones are
+                    let unquoted = unquoted
+                        && !double
+                        && !single
+                        && c != b'='
+                        && c != b'&'
+                        && !c.is_ascii_whitespace();
 
                     (unquoted, double, single)
                 });
@@ -763,6 +768,17 @@ fn optional_end_tag(name: &str) -> bool {
 mod tests {
     use super::*;
     use std::str;
+
+    #[test]
+    fn a_link_stays_the_same_address() {
+        // the result is read as html again: without quotes the &#64; became a @ there, and
+        // the click went to the other site
+        let html = r#"<a href="https://a.example&amp;#64;b.example/x">t</a>"#;
+        let mut w = vec![];
+        Minifier::new(&mut w).minify(&mut html.as_bytes()).unwrap();
+        let out = String::from_utf8(w).unwrap();
+        assert!(out.contains("a.example&#38;#64;b.example"), "{out}");
+    }
 
     #[test]
     fn test_write_collapse_whitespace() {
