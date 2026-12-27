@@ -496,6 +496,9 @@ pub struct Shell {
     /// every attachment of the reader shown, not only the first ones
     pub attachments_all: bool,
     pub(crate) fetching_older: bool,
+    /// the same for All inboxes. On its own: a click on a mail of an other account switches
+    /// the open account there, and that load goes on
+    pub(crate) fetching_older_all: bool,
     /// folders where the server had no older mail any more: no button there
     pub(crate) no_older: std::collections::HashSet<String>,
     /// the page of "Oldest on top" is on its way

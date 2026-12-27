@@ -150,7 +150,7 @@ impl Shell {
             S::Starting => "Starting the browser login session...",
             S::OpeningSignIn => "Opening the sign-in window...",
             S::NeedsSignIn => "Finish the sign-in in the browser window.",
-            S::Ready { .. } if self.fetching_older => "Loading the mail of this folder...",
+            S::Ready { .. } if self.older_on_its_way() => "Loading the mail of this folder...",
             // the server has no older mail either: it is really empty
             S::Ready { .. } if self.selected_folder.as_ref().is_some_and(|f| self.no_older.contains(f)) => {
                 "This folder is empty."

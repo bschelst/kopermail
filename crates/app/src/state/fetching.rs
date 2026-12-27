@@ -27,6 +27,15 @@ impl Shell {
         }
     }
 
+    /// Older mail of the list on screen is on its way.
+    pub(crate) fn older_on_its_way(&self) -> bool {
+        if self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES) {
+            self.fetching_older_all
+        } else {
+            self.fetching_older
+        }
+    }
+
     /// How many days the next "Load older mail" of this folder asks.
     pub(crate) fn older_days(&self, folder: &str) -> u32 {
         mail::older_days(self.older_presses.get(folder).copied().unwrap_or(0))
@@ -61,6 +70,11 @@ impl Shell {
             return;
         };
         self.fetching_older = true;
+        // a new try: the same message shows again when this one is lost too
+        if self.notice.as_deref() == Some(OLDER_LOST) {
+            self.notice = None;
+        }
+        let account = self.account_gen;
         let asked = folder.clone();
         let days = self.older_days(&folder);
         // the first fill of a empty folder is no time window, it does not count as a step
@@ -77,6 +91,11 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let out = task.await;
             let _ = this.update(cx, |shell, cx| {
+                // the mails are in the cache of their own account. The rest is about a list
+                // that is not open anymore, see forget_open_parts
+                if shell.account_gen != account {
+                    return;
+                }
                 shell.fetching_older = false;
                 match out {
                     Ok(Ok(0)) => {
@@ -247,7 +266,7 @@ impl Shell {
             self.want_oldest(cx);
             return;
         }
-        if self.search_results.is_some() || self.messages.len() >= ENOUGH || self.fetching_older {
+        if self.search_results.is_some() || self.messages.len() >= ENOUGH || self.older_on_its_way() {
             return;
         }
         // an empty folder always asks the server, also when an earlier try failed

@@ -583,7 +583,7 @@ impl Shell {
                 shell.older_presses.remove(&folder);
                 if shell.selected_folder.as_deref() == Some(folder.as_str())
                     && shell.messages.is_empty()
-                    && !shell.fetching_older
+                    && !shell.older_on_its_way()
                 {
                     shell.fetch_older(cx);
                 }

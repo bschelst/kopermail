@@ -189,6 +189,11 @@ impl Shell {
         self.dots.reset();
         self.photos.forget_disk();
         self.account_gen = self.account_gen.wrapping_add(1);
+        // a load of older mail that still runs is of the old account, its answer is dropped.
+        // The folder ids too, INBOX is there in every imap account
+        self.fetching_older = false;
+        self.no_older.retain(|f| f == super::ALL_INBOXES);
+        self.older_presses.clear();
         // the propose form holds ids of the old account
         self.propose_forget(None);
         self.proposal_moving = None;
