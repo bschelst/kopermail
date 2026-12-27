@@ -379,7 +379,8 @@ impl App {
             }
         };
         // something else is in the editor, or the user went on
-        if self.writing() || self.edit.is_some() || self.view != View::Calendar {
+        let moved = self.selected_event().is_none_or(|s| s.id != ev.id);
+        if moved || self.writing() || self.edit.is_some() || self.view != View::Calendar {
             self.status = "event not opened, press e on it again".into();
             return;
         }
