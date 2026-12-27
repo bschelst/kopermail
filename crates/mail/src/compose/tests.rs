@@ -1312,6 +1312,43 @@ impl MailApi for Personal {
     }
 }
 
+/// The owa service of a personal account is not there: a plain 404 on everything
+struct NoService;
+
+impl MailApi for NoService {
+    async fn get_json(&self, _path: &str) -> Result<Value> {
+        anyhow::bail!("not asked")
+    }
+
+    async fn request(&self, _req: FetchRequest) -> Result<Option<Value>> {
+        anyhow::bail!("not asked")
+    }
+
+    fn personal(&self) -> bool {
+        true
+    }
+
+    async fn fetch_status(&self, _req: FetchRequest) -> Result<(u16, String)> {
+        Ok((404, "<html>not found</html>".into()))
+    }
+}
+
+/// With the real texts of owa_calls, for both kinds of delete (the normal one is a MoveItem)
+#[test]
+fn only_a_mail_that_is_gone_counts_as_deleted_on_a_personal_account() {
+    for permanent in [true, false] {
+        let gone = Personal { code: "ErrorItemNotFound", calls: Default::default() };
+        let e = block_on(crate::actions::delete(&gone, "a", permanent)).unwrap_err();
+        assert!(crate::delete_found_nothing(&e), "{e:#}");
+        let busy = Personal { code: "ErrorServerBusy", calls: Default::default() };
+        let e = block_on(crate::actions::delete(&busy, "a", permanent)).unwrap_err();
+        assert!(!crate::delete_found_nothing(&e), "{e:#}");
+        let e = block_on(crate::actions::delete(&NoService, "a", permanent)).unwrap_err();
+        assert!(!crate::delete_found_nothing(&e), "{e:#}");
+    }
+    assert!(block_on(crate::discard_for_good(&NoService, "a")).is_err());
+}
+
 #[test]
 fn a_built_mail_of_a_personal_account_goes_over_owa() {
     use base64::Engine as _;
