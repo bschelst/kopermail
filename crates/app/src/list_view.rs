@@ -198,6 +198,9 @@ pub(crate) fn subject_without_prefixes(s: &str) -> &str {
     }
 }
 
+/// The name of a draft that goes to nobody yet, the outbox says it also like this.
+pub(crate) const NO_RECIPIENTS: &str = "(no recipients)";
+
 /// Who a row shows in stead of the sender, None when it shows the sender.
 fn shown_recipient(m: &MessageSummary, show_to: bool) -> Option<String> {
     // "<>" gives no name, then the sender is still better
@@ -209,7 +212,8 @@ fn shown_recipient(m: &MessageSummary, show_to: bool) -> Option<String> {
 /// The name on a row: in Sent and Drafts that is To. A draft has often no sender
 /// yet, then also To, before such a row had a empty circle and no name at all.
 pub fn row_name(m: &MessageSummary, show_to: bool) -> String {
-    shown_recipient(m, show_to).unwrap_or_else(|| m.from.trim().to_string())
+    let name = shown_recipient(m, show_to).unwrap_or_else(|| m.from.trim().to_string());
+    if name.is_empty() && m.is_draft { NO_RECIPIENTS.to_owned() } else { name }
 }
 
 /// The address the picture of a row is of. In Sent the row shows who it went to, the
@@ -439,6 +443,10 @@ mod tests {
         assert_eq!(row_name(&mail("Bart", ""), true), "Bart");
         assert_eq!(row_name(&mail("Bart", "<>"), true), "Bart");
         assert_eq!(row_name(&mail("", ""), false), "");
+        // a draft to nobody says that, one with a name keeps it
+        let draft = |from: &str| MessageSummary { is_draft: true, ..mail(from, "") };
+        assert_eq!(row_name(&draft(""), true), NO_RECIPIENTS);
+        assert_eq!(row_name(&draft("Bart"), true), "Bart");
         // the group header says the same as the row
         assert_eq!(group_of(&mail("", "Shane <s@x.com>"), SortBy::From, false), "Shane");
     }

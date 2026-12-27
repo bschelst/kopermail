@@ -65,7 +65,7 @@ pub(crate) fn to_text(q: &Queued) -> String {
 pub(crate) fn recipients_text(d: &mail::Draft) -> String {
     let all: Vec<&String> = d.to.iter().chain(&d.cc).chain(&d.bcc).collect();
     match all.split_first() {
-        None => "(no recipients)".to_owned(),
+        None => crate::list_view::NO_RECIPIENTS.to_owned(),
         Some((first, [])) => (*first).clone(),
         Some((first, rest)) => format!("{first} +{} more", rest.len()),
     }

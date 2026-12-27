@@ -366,7 +366,7 @@ pub(super) fn conv_child_row(
     let (photo, scale) = face;
     let pic = super::super::avatar::avatar(&who, photo, CHILD_FACE, scale);
     // the first words of the mail, so you see what this one said, the line had only a name
-    let preview: String = m.preview.split_whitespace().collect::<Vec<_>>().join(" ");
+    let preview = list_preview(&m.preview);
     let top = h_flex()
         .items_center()
         .gap_2()
@@ -423,7 +423,7 @@ pub(super) fn conv_child_row(
                     .truncate()
                     .text_xs()
                     .text_color(p.muted)
-                    .child(SharedString::from(preview)),
+                    .child(preview),
             )
         });
     let row = h_flex()

@@ -28,7 +28,18 @@ fn clean_word(w: &str) -> Option<String> {
         return None;
     }
     // "#hash" stays, "##" alone was a heading
-    Some(t).filter(|t| !t.is_empty())
+    Some(t).filter(|t| !t.chars().all(is_filler))
+}
+
+/// Signs that draw nothing. A newsletter fills its preview with hundreds of them so the rest
+/// of the mail does not show, and the row had only a loose "…" then. Between letters they
+/// stay, emoji and some scripts need them.
+fn is_filler(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+        | '\u{180b}'..='\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+        | '\u{feff}' | '\u{ffa0}')
 }
 
 /// "[text](url)" to "text", "![alt](url)" and short "[alt]" out, "[a longer note]"
@@ -90,5 +101,15 @@ mod tests {
         assert_eq!(flat("Price is 5 € #42 a-b"), "Price is 5 € #42 a-b");
         assert_eq!(flat("open [ bracket"), "open [ bracket");
         assert_eq!(flat(""), "");
+    }
+
+    #[test]
+    fn the_filler_of_a_newsletter_is_no_text() {
+        let filler = "\u{34f} \u{200c}\u{a0}\u{feff} \u{ad}".repeat(40);
+        assert_eq!(flat(&format!("Your order {filler}")), "Your order");
+        assert_eq!(flat(&filler), "");
+        // the joiner inside a family emoji stays
+        let family = "\u{1f468}\u{200d}\u{1f469}";
+        assert_eq!(flat(family), family);
     }
 }
