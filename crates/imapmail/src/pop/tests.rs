@@ -463,5 +463,13 @@ fn a_draft_goes_out_of_drafts_by_its_own_id() {
         }
         crate::answer(&mut pop, &mut fresh, Op::Delete(id)).await.unwrap();
         assert_eq!(pop.local.counts("drafts").unwrap().1, 0);
+        // a delete or move that is sent again, the mail is gone already
+        let id = pop.local.add_fetched("u1", &mail("once", "x"), 1_800_000_000).unwrap();
+        let uid = u32::try_from(id).unwrap();
+        let id = crate::ids::message_id(&crate::ids::MsgRef { mailbox: super::ID_BOX.into(), validity: 1, uid });
+        for op in [Op::Delete(id.clone()), Op::Delete(id.clone()), Op::Move(id, "deleteditems".into())] {
+            crate::answer(&mut pop, &mut fresh, op).await.unwrap();
+        }
+        assert_eq!(pop.local.counts("inbox").unwrap().1, 0);
     });
 }

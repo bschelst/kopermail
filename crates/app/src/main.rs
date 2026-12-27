@@ -137,6 +137,7 @@ mod outbox_panel;
 mod local_drafts;
 mod local_drafts_panel;
 mod outbox_notice;
+mod on_the_way;
 mod pending;
 mod pending_bar;
 mod pending_panel;

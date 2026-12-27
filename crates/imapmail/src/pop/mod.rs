@@ -395,8 +395,8 @@ impl Backend for Pop {
     }
     /// Gone for good, from any folder (a normal delete comes in as a move).
     async fn delete(&mut self, id: &str) -> Result<()> {
-        let r = self.row(id)?;
-        self.local.remove(r.id)
+        // not here anymore is fine too, a error made the app try it for ever
+        self.local.remove(local_id(id)?)
     }
 }
 

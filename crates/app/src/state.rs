@@ -268,6 +268,8 @@ pub struct Shell {
     pub(crate) pending_ops: Vec<store::PendingRow>,
     /// accounts whose waiting changes go to the server right now
     pub(crate) pending_replaying: std::collections::HashSet<String>,
+    /// accounts whose cut off changes went in the queue already, see on_the_way
+    pub(crate) pending_recovered: std::collections::HashSet<String>,
     /// tries the waiting changes again every few minutes
     pub(crate) pending_timer: Option<Task<()>>,
     pub folder_edit: Option<FolderEdit>,

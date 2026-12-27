@@ -221,10 +221,39 @@ fn a_personal_account_that_has_not_the_mail_anymore_counts_as_deleted() {
         assert_eq!((r.done, r.dropped.len()), (1, 0));
         assert_eq!(api.asked().len(), 1);
     }
-    // for a move it is not sure what is missing, that stays an error
-    let to_junk = PendingOp::Move(Place::Junk);
-    assert!(!mail_is_gone(&to_junk, &anyhow::anyhow!(OWA_GONE)));
-    assert!(!gone_already(&to_junk, &anyhow::anyhow!(OWA_GONE)));
+}
+
+const OWA_MOVE_GONE: &str = "owa MoveItem: owa refused it: ErrorItemNotFound ";
+
+/// A move that was cut off can be done already, the old id is gone then
+#[test]
+fn a_replayed_move_that_was_done_already_is_no_refusal() {
+    let e = || anyhow::anyhow!(OWA_MOVE_GONE);
+    for to in [Place::Inbox, Place::Archive, Place::Junk, Place::DeletedItems] {
+        assert!(gone_already(&PendingOp::Move(to), &e()));
+    }
+    // an own folder: not sure what is missing, that stays an error
+    assert!(!gone_already(&PendingOp::Move(Place::Folder("f".into())), &e()));
+    // and the service itself is no mail
+    let no_service = anyhow::anyhow!("owa MoveItem gave http 404: <html>");
+    assert!(!gone_already(&PendingOp::Move(Place::Archive), &no_service));
+}
+
+/// A big batch on a personal account killed half way: the first half was done
+#[test]
+fn a_batch_that_was_cut_off_goes_on_without_refusals() {
+    let ids: Vec<String> = (0..200).map(|i| format!("m{i}")).collect();
+    let op = PendingOp::Move(Place::Archive);
+    let mut s = Store::open_in_memory().unwrap();
+    s.sending_add(ACC, ids.iter().map(|i| (i.as_str(), &op))).unwrap();
+    assert_eq!(s.sending_recover(ACC).unwrap(), 200);
+    let store = Mutex::new(s);
+    let answers: Vec<_> = (0..200).map(|i| if i < 100 { Err(OWA_MOVE_GONE) } else { Ok(None) }).collect();
+    let api = Script::new(&answers);
+    let r = run(replay(&api, &store, ACC));
+    assert_eq!((r.done, r.dropped.len(), r.stopped), (200, 0, None));
+    assert_eq!(api.asked().len(), 200);
+    assert!(left(&store).is_empty());
 }
 
 #[test]

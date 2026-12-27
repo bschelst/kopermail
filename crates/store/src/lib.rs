@@ -22,6 +22,7 @@ mod local_marks;
 mod offline;
 mod outbox;
 mod pending;
+mod sending;
 mod photos;
 mod query_search;
 mod search_filter;

@@ -457,6 +457,7 @@ impl Local {
         Ok(out)
     }
 
+    /// A mail that is not here anymore is no error: the app tried it again for ever.
     pub fn move_to(&mut self, id: i64, folder: &str) -> Result<()> {
         if !is_folder(folder) {
             bail!("no such folder");
@@ -465,7 +466,7 @@ impl Local {
             .conn
             .execute("UPDATE mails SET folder = ?2 WHERE id = ?1", params![id, folder])?;
         if n == 0 {
-            bail!("that mail is not here anymore");
+            tracing::info!("pop: a mail to move was gone already");
         }
         Ok(())
     }
@@ -517,6 +518,10 @@ mod tests {
         assert!(l.search(None, &["%".into(), "nope".into()], &[], 10).unwrap().is_empty());
         l.move_to(id, "deleteditems").unwrap();
         assert!(l.move_to(id, "nowhere").is_err());
+        // gone already: done, for a move and a delete
+        l.move_to(id + 99, "deleteditems").unwrap();
+        l.remove(id + 99).unwrap();
+        assert_eq!(l.counts("deleteditems").unwrap().1, 1);
         assert!(!l.known("u1").unwrap().unwrap().gone);
         l.remove(id).unwrap();
         let k = l.known("u1").unwrap().unwrap();

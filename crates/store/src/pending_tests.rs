@@ -136,13 +136,25 @@ fn failures_are_counted_only_when_refused() {
     let Added::Row(id) = s.pending_add(ACC, "a", &PendingOp::Read(true)).unwrap() else {
         panic!("a new row");
     };
-    assert_eq!(s.pending_failed(id, "timed out", false).unwrap(), 0);
-    assert_eq!(s.pending_failed(id, "http 400", true).unwrap(), 1);
+    let sent = s.pending_first(ACC).unwrap().unwrap();
+    assert_eq!(s.pending_failed(&sent, "timed out", false).unwrap(), 0);
+    assert_eq!(s.pending_failed(&sent, "http 400", true).unwrap(), 1);
     let row = s.pending_first(ACC).unwrap().unwrap();
     assert_eq!(row.attempts, 1);
     assert_eq!(row.last_error.as_deref(), Some("http 400"));
     assert!(s.pending_remove(id).unwrap());
     assert!(!s.pending_remove(id).unwrap());
+}
+
+#[test]
+fn a_refusal_does_not_count_for_a_newer_change() {
+    let mut s = Store::open_in_memory().unwrap();
+    s.pending_add(ACC, "a", &PendingOp::Delete { permanent: true }).unwrap();
+    let sent = s.pending_first(ACC).unwrap().unwrap();
+    s.pending_add(ACC, "a", &PendingOp::Move(Place::Archive)).unwrap();
+    assert_eq!(s.pending_failed(&sent, "http 403", true).unwrap(), 0);
+    let next = s.pending_first(ACC).unwrap().unwrap();
+    assert_eq!((next.attempts, next.last_error), (0, None));
 }
 
 #[test]

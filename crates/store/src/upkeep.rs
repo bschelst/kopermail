@@ -80,6 +80,8 @@ pub(super) fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(local_drafts::LOCAL_DRAFTS_TABLE)?;
     // changes made without a connection, they wait for the server (since 0.3.216)
     conn.execute_batch(pending::PENDING_TABLE)?;
+    // moves and deletes on their way, for when the app stops before the answer
+    conn.execute_batch(sending::SENDING_TABLE)?;
     // focus and rules done here for imap and pop mails
     conn.execute_batch(local_marks::LOCAL_MARKS_TABLE)?;
     // person photos kept between starts (since 0.4.16)

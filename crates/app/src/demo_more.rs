@@ -407,8 +407,10 @@ fn pending_setup(s: &mut Shell, cx: &mut Context<Shell>) {
     ];
     if let Ok(mut st) = s.store.lock() {
         for (id, op) in ids.iter().zip(ops.iter()) {
-            if let Ok(store::Added::Row(row)) = st.pending_add(&account, id, op)
+            if let Ok(store::Added::Row(_)) = st.pending_add(&account, id, op)
                 && matches!(op, PendingOp::Move(_))
+                && let Ok(rows) = st.pending(&account)
+                && let Some(row) = rows.last()
             {
                 let _ = st.pending_failed(row, "no answer within 30 s", false);
             }
