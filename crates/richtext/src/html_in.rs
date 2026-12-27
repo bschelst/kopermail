@@ -252,6 +252,29 @@ fn inline_style(tag: &str, node: &Handle, parent: &Style) -> Style {
     s
 }
 
+/// The text under a node without layout. A loop and no recursion, for very deep html.
+fn deep_text(node: &Handle) -> String {
+    let mut out = String::new();
+    let mut todo = vec![node.clone()];
+    while let Some(n) = todo.pop() {
+        match &n.data {
+            NodeData::Text { contents } => out.push_str(&contents.borrow()),
+            NodeData::Element { name, .. } => {
+                let tag = name.local.to_string().to_ascii_lowercase();
+                if SKIP.contains(&tag.as_str()) {
+                    continue;
+                }
+                if tag == "br" || BLOCKS.contains(&tag.as_str()) {
+                    out.push(' ');
+                }
+            }
+            _ => {}
+        }
+        todo.extend(n.children.borrow().iter().rev().cloned());
+    }
+    out
+}
+
 impl Builder {
     fn new_block(ctx: Ctx) -> Block {
         Block {
@@ -319,6 +342,8 @@ impl Builder {
 
     fn walk(&mut self, node: &Handle, style: &Style, ctx: Ctx, depth: usize) {
         if depth > MAX_DEPTH {
+            // only the layout stops here, the words stay
+            self.text(&deep_text(node), style, ctx);
             return;
         }
         match &node.data {
@@ -741,6 +766,16 @@ pub fn from_html_with(html: &str, web: &HashMap<String, String>) -> Doc {
 mod tests {
     use super::*;
     use crate::{Pos, to_html};
+
+    #[test]
+    fn very_deep_text_loses_its_layout_and_not_its_words() {
+        let n = MAX_DEPTH + 20;
+        let html = format!("<p>top</p>{}<p>one</p><b>t</b>wo<script>no()</script>{}", "<div>".repeat(n), "</div>".repeat(n));
+        let text: Vec<String> = from_html(&html).blocks.iter().map(|b| b.text()).collect();
+        let text = text.join(" ");
+        assert!(text.starts_with("top") && text.contains("one") && text.contains("two"), "{text}");
+        assert!(!text.contains("no()"));
+    }
 
     #[test]
     fn outlook_like_html_comes_in() {

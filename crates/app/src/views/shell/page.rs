@@ -205,17 +205,23 @@ impl Shell {
                     this.open_compose(k, cx)
                 }
             }))
-            .on_action(cx.listener(|this, _: &Delete, _, cx| this.delete_targets(false, cx)))
+            .on_action(cx.listener(|this, _: &Delete, _, cx| this.delete_key(false, cx)))
             .on_action(
-                cx.listener(|this, _: &DeletePermanently, _, cx| this.delete_targets(true, cx)),
+                cx.listener(|this, _: &DeletePermanently, _, cx| this.delete_key(true, cx)),
             )
-            .on_action(cx.listener(|this, _: &ToggleRead, _, cx| this.toggle_read_targets(cx)))
-            .on_action(cx.listener(|this, _: &MarkUnread, _, cx| this.mark_unread_targets(cx)))
-            .on_action(cx.listener(|this, _: &MoveToFolder, window, cx| this.open_move_jump(window, cx)))
-            .on_action(cx.listener(|this, _: &RowMenu, window, _| this.row_menu_by_key(window)))
-            .on_action(cx.listener(|this, _: &ToggleFlag, _, cx| this.toggle_flag_targets(cx)))
+            .on_action(cx.listener(|this, _: &ToggleRead, _, cx| this.mail_key(cx, |s, cx| s.toggle_read_targets(cx))))
+            .on_action(cx.listener(|this, _: &MarkUnread, _, cx| this.mail_key(cx, |s, cx| s.mark_unread_targets(cx))))
+            .on_action(cx.listener(|this, _: &MoveToFolder, window, cx| {
+                this.mail_key(cx, |s, cx| s.open_move_jump(window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &RowMenu, window, cx| {
+                this.mail_key(cx, |s, _| s.row_menu_by_key(window))
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFlag, _, cx| this.mail_key(cx, |s, cx| s.toggle_flag_targets(cx))))
             .on_action(
-                cx.listener(|this, _: &Archive, _, cx| this.move_targets(MoveTarget::Archive, cx)),
+                cx.listener(|this, _: &Archive, _, cx| {
+                    this.mail_key(cx, |s, cx| s.move_targets(MoveTarget::Archive, cx))
+                }),
             )
             .on_action(cx.listener(|this, _: &NextMessage, _, cx| this.step_page(1, cx)))
             .on_action(cx.listener(|this, _: &PrevMessage, _, cx| this.step_page(-1, cx)))

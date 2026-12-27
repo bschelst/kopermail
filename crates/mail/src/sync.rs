@@ -913,6 +913,9 @@ mod tests {
         assert_eq!(left_after(page, &cached, 2, 1), ["a", "b", "late"]);
         let unknown = json!({"value": [row("a", 20)], "@kopermail.ids": null});
         assert_eq!(left_after(unknown, &cached, 2, 50).len(), 4);
+        // emptied somewhere else. The total here can be an old one, the list is not
+        let empty = json!({"value": [], "@kopermail.ids": []});
+        assert_eq!(left_after(empty, &cached, 3, 50), ["late"]);
     }
 
     #[test]

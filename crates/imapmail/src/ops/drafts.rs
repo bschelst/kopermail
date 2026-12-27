@@ -4,6 +4,8 @@
 
 //! The copies of our drafts in the Drafts folder on the server: save, find and remove.
 
+use async_imap::error::Error;
+
 use super::*;
 
 impl Imap {
@@ -18,10 +20,14 @@ impl Imap {
 
     /// The copies of a draft in one folder, that folder is the open one after this.
     async fn copies_in(&mut self, name: &str, token: &str) -> Result<Vec<u32>> {
-        let search = copies_search(token)?;
+        let query = copies_search(token)?;
         let s = self.session().await?;
         s.select(name).await?;
-        Ok(s.uid_search(search).await?.into_iter().collect())
+        match search::uid_search(s, query).await {
+            Ok(uids) => Ok(uids.into_iter().collect()),
+            Err(e @ (Error::No(_) | Error::Bad(_))) => Err(anyhow::Error::from(e).context(NoHeaderSearch)),
+            Err(e) => Err(e.into()),
+        }
     }
 
     async fn remove_uids(&mut self, from: &str, uids: &[u32]) -> Result<()> {
@@ -58,8 +64,17 @@ impl Imap {
     /// The draft into Drafts, the older copy of it out. No Drafts folder is an error:
     /// the caller keeps the draft on the device then.
     pub async fn save_draft(&mut self, token: &str, bytes: &[u8]) -> Result<()> {
-        let Some((name, old)) = self.draft_copies(token).await? else {
+        let Ok(name) = self.mailbox("drafts").await else {
             anyhow::bail!("this account has no Drafts folder on the server");
+        };
+        let old = match self.copies_in(&name, token).await {
+            Ok(old) => old,
+            // a server that does not search on a header: better a second copy than no save
+            Err(e) if no_header_search(&e) => {
+                tracing::warn!("imap: the older copy of the draft is not found: {e:#}");
+                Vec::new()
+            }
+            Err(e) => return Err(e),
         };
         let s = self.session().await?;
         // first the new one in, then the old out: a failure never loses the draft
@@ -118,6 +133,21 @@ impl Imap {
     }
 }
 
+/// The server refused to search on the header of our drafts, the connection is fine.
+#[derive(Debug)]
+struct NoHeaderSearch;
+
+impl std::fmt::Display for NoHeaderSearch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the server can not search for the draft")
+    }
+}
+
+/// Only that. A other refusal (Drafts can not be opened, a move that fails) is a real error.
+pub(crate) fn no_header_search(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<NoHeaderSearch>().is_some()
+}
+
 /// The search for the copies of a draft. The token goes in a command: only the chars an id
 /// of ours has, a quote or a line end would end the string and add own commands.
 fn copies_search(token: &str) -> Result<String> {
@@ -138,6 +168,16 @@ mod tests {
         for bad in ["", "a\" ALL", "a\r\nx LOGOUT", "a b"] {
             assert!(copies_search(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn only_a_refused_search_is_let_through() {
+        let e = anyhow::Error::from(Error::No("what".into())).context(NoHeaderSearch);
+        assert!(no_header_search(&e));
+        // what was refused stays readable for the caller
+        assert!(matches!(e.downcast_ref::<Error>(), Some(Error::No(_))));
+        assert!(!no_header_search(&Error::No("no such folder".into()).into()));
+        assert!(!no_header_search(&Error::ConnectionLost.into()));
     }
 
     #[test]

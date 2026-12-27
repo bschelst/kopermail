@@ -5,6 +5,7 @@
 mod bars;
 mod account;
 mod page;
+mod page_keys;
 
 pub(crate) use bars::{is_problem, logo};
 use account::{BigAvatar, account_menu};

@@ -8,6 +8,7 @@
 mod load;
 mod change;
 mod days;
+mod description;
 
 pub(crate) use change::RemoveKind;
 pub use days::{all_day_on, clean_preview, local_midnight, monday, place_day_in, range};

@@ -374,7 +374,7 @@ impl Shell {
             .children(self.sched_view(p, cx))
             .child(label("Location"))
             .child(Input::new(&f.place).small())
-            .child(self.cal_description(&f.description, p, cx))
+            .child(self.cal_description(&f.description, f.desc_state.note(), p, cx))
             .children(
                 f.error
                     .clone()

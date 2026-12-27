@@ -71,7 +71,7 @@ async fn fitting(
     want: usize,
     at: &Place,
 ) -> Result<(Vec<(u32, Value)>, bool)> {
-    let mut uids: Vec<u32> = s.uid_search(f.keys()).await?.into_iter().collect();
+    let mut uids: Vec<u32> = super::search::uid_search(s, f.keys()).await?.into_iter().collect();
     uids.sort_unstable_by(|a, b| b.cmp(a));
     let mut fit = Vec::new();
     let mut looked = 0;

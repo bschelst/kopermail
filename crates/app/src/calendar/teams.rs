@@ -19,7 +19,7 @@ use crate::state::Shell;
 use crate::theme::Palette;
 
 /// Outlook puts a line of underscores before its teams block in the text.
-const TEAMS_CUT: &str = "________";
+pub(super) const TEAMS_CUT: &str = "________";
 
 /// The text for the description of a copied or changed event: the preview without the
 /// teams block (the server makes a new one).
@@ -109,9 +109,19 @@ impl Shell {
     pub(super) fn cal_description(
         &self,
         editor: &Entity<RichEditor>,
+        note: Option<&'static str>,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // the whole text is not there (yet): nothing to change
+        if let Some(note) = note {
+            return v_flex()
+                .gap_1()
+                .text_color(p.muted)
+                .child(div().text_xs().child("Description"))
+                .child(div().text_sm().child(note))
+                .into_any_element();
+        }
         let f = crate::compose::format_parts_for(editor.clone(), cx);
         // a dark page in dark mode like the mail you write, a white box stood out
         let dark = p.bg.l < 0.5 && crate::compose::dark_page();

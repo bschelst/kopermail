@@ -176,6 +176,14 @@ pub fn master(ics: &str) -> Option<EventInfo> {
         .map(info)
 }
 
+/// The description of the occurrence that starts at `start`: one of a series can have its own.
+pub fn description_at(ics: &str, start: i64, local: chrono_tz::Tz) -> Option<String> {
+    occurrences(ics, start, start.saturating_add(1), local)
+        .into_iter()
+        .find(|o| o.start == start)
+        .map(|o| o.info.description)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,6 +217,17 @@ BEGIN:VEVENT\r\nUID:weekly-1\r\nDTSTAMP:20260101T000000Z\r\nRECURRENCE-ID;TZID=E
         assert_eq!(first.info.organizer.as_ref().unwrap().email, "jan@example.org");
         assert_eq!(first.info.attendees[0].partstat, "ACCEPTED");
         assert_eq!(first.info.attendees[0].name, "An");
+    }
+
+    #[test]
+    fn one_of_a_series_has_its_own_description() {
+        let ics = WEEKLY
+            .replace("SUMMARY:Stand-up\\, team", "DESCRIPTION:A\r\nSUMMARY:x")
+            .replace("SUMMARY:Stand-up (moved)", "DESCRIPTION:B\r\nSUMMARY:y");
+        let get = |t: &str| description_at(&ics, at(t), chrono_tz::UTC);
+        assert_eq!(get("2026-03-02T08:00:00Z").as_deref(), Some("A"));
+        assert_eq!(get("2026-03-16T13:00:00Z").as_deref(), Some("B"));
+        assert_eq!(get("2026-03-17T13:00:00Z"), None);
     }
 
     #[test]

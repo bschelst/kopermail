@@ -12059,6 +12059,7 @@ dependencies = [
  "outlook-core",
  "ratatui",
  "ratatui-image",
+ "richtext",
  "serde_json",
  "session",
  "settings",

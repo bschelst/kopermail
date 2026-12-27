@@ -20,6 +20,9 @@ use crate::refusal::{Never, NoLogin};
 
 mod drafts;
 mod filtered;
+mod search;
+
+pub(crate) use drafts::no_header_search;
 
 /// the header a saved draft carries, so the next save finds and replaces it
 pub const DRAFT_HEADER: &str = "X-Kopermail-Draft";
@@ -455,7 +458,12 @@ impl Imap {
         }
         // the page goes by arrival and not by date, so only the whole list says what is gone
         let all = if mb.exists <= ids::MAX_ALL_IDS {
-            match s.uid_search("ALL").await {
+            match search::uid_search(s, "ALL").await {
+                // there are mails in it (exists), so this answer is not right
+                Ok(uids) if uids.is_empty() => {
+                    tracing::debug!("imap: an empty list of all mails, the folder has {}", mb.exists);
+                    Value::Null
+                }
                 Ok(uids) => json!(
                     uids.into_iter()
                         .map(|uid| ids::message_id(&MsgRef { mailbox: name.clone(), validity, uid }))
@@ -780,7 +788,7 @@ impl Imap {
         let gm = *f.gmail_msg_id().context("gmail gave no number for this mail")?;
         s.uid_mv(r.uid.to_string(), trash).await?;
         s.select(trash).await?;
-        let there: Vec<u32> = s.uid_search(format!("X-GM-MSGID {gm}")).await?.into_iter().collect();
+        let there: Vec<u32> = search::uid_search(s, format!("X-GM-MSGID {gm}")).await?.into_iter().collect();
         mark_and_expunge(s, &there, uidplus).await
     }
 
@@ -813,7 +821,7 @@ impl Imap {
         let s = self.session().await?;
         let mb = s.select(&name).await?;
         let validity = mb.uid_validity.unwrap_or(0);
-        let found = s.uid_search(keys).await?;
+        let found = search::uid_search(s, keys).await?;
         let mut uids: Vec<u32> = found.into_iter().collect();
         uids.sort_unstable_by(|a, b| b.cmp(a));
         uids.truncate(top as usize);
@@ -897,7 +905,7 @@ const OTHERS_MARKED: &str = "an other mail program marked mails in this folder a
 
 /// another mail then `uids` in the open folder is marked deleted
 async fn others_marked(s: &mut crate::conn::Session, uids: &[u32]) -> Result<bool> {
-    let marked = s.uid_search("DELETED").await?;
+    let marked = search::uid_search(s, "DELETED").await?;
     Ok(marked.iter().any(|u| !uids.contains(u)))
 }
 

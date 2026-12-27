@@ -55,6 +55,8 @@ pub struct Cal {
     pub day: usize,
     /// also the other calendars of the account, not only the own one
     pub all: bool,
+    /// counts the events that were asked for the editor, only the last one may open
+    pub opening: u64,
 }
 
 /// What d wants to remove, the answer of the question decides how much.
@@ -259,7 +261,7 @@ impl App {
             KeyCode::Char('e') => {
                 let ev = self.selected_event().cloned();
                 match ev {
-                    Some(ev) if ev.is_organizer || ev.attendees.is_empty() => self.write_event(Some(ev)),
+                    Some(ev) if ev.is_organizer || ev.attendees.is_empty() => self.change_event(ev),
                     Some(_) => self.status = "only the organizer changes a meeting, y x m answer it".into(),
                     None => {}
                 }
@@ -347,6 +349,44 @@ impl App {
         });
     }
 
+    /// The list only has the start of the description, and saving that would cut the rest
+    /// off. So the whole text first, then the editor.
+    fn change_event(&mut self, ev: Event) {
+        if self.demo {
+            return self.write_event(Some(ev));
+        }
+        self.cal.opening += 1;
+        let turn = self.cal.opening;
+        let Some(e) = self.engine_ready() else { return };
+        e.job(move |api| async move {
+            let result = shown(mail::calendar::event_body(&api, &ev.id).await);
+            Out::EventText { turn, ev: Box::new(ev), result }
+        });
+        self.status = "reading the event".into();
+    }
+
+    pub fn got_event_text(&mut self, turn: u64, ev: Event, result: Result<String, String>) {
+        // e was pressed again after this one. Opening both gave the editor a second time,
+        // with the event like it was before the change
+        if turn != self.cal.opening {
+            return;
+        }
+        let html = match result {
+            Ok(html) => html,
+            Err(e) => {
+                self.status = format!("event not opened: {}", text::one_line(&e));
+                return;
+            }
+        };
+        // something else is in the editor, or the user went on
+        let moved = self.selected_event().is_none_or(|s| s.id != ev.id);
+        if moved || self.writing() || self.edit.is_some() || self.view != View::Calendar {
+            self.status = "event not opened, press e on it again".into();
+            return;
+        }
+        self.write_event(Some(with_whole_text(ev, &html)));
+    }
+
     fn write_event(&mut self, ev: Option<Event>) {
         let text = match &ev {
             Some(e) => event_text(e),
@@ -417,6 +457,43 @@ impl App {
     }
 }
 
+/// The html of a description as text that can be saved again. The text for reading is
+/// folded at a width and has footnotes and table lines, after a save all that was in the
+/// event and a long link was broken.
+fn edit_text(html: &str) -> String {
+    let doc = richtext::from_html(html);
+    let mut number = 0;
+    let line = |b: &richtext::Block| {
+        number = if b.kind == richtext::Kind::Numbered { number + 1 } else { 0 };
+        let mark = match b.kind {
+            richtext::Kind::Bullet => "- ".to_owned(),
+            richtext::Kind::Numbered => format!("{number}. "),
+            _ => String::new(),
+        };
+        mark + &edit_line(b)
+    };
+    doc.blocks.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
+fn edit_line(b: &richtext::Block) -> String {
+    let mut out = String::new();
+    // a link with a bold word in it is more than one run
+    for part in b.runs.chunk_by(|a, b| a.style.link == b.style.link) {
+        let words: String = part.iter().map(|r| r.text.replace(richtext::IMAGE_CHAR, "")).collect();
+        out.push_str(&words);
+        if let Some(url) = part[0].style.link.as_deref()
+            && url.trim_start_matches("mailto:") != words.trim()
+        {
+            out.push_str(&format!(" <{url}>"));
+        }
+    }
+    out
+}
+
+fn with_whole_text(ev: Event, html: &str) -> Event {
+    let preview = text::clean(edit_text(html).trim());
+    Event { preview, ..ev }
+}
 
 /// The events of the own calendar, with `all` of the other ones too. A other one that
 /// fails (a shared one that is gone) does not hide the rest.
@@ -758,6 +835,34 @@ mod tests {
         assert!(parse_event("Start: tomorrow\n\n", "").is_err());
         assert!(parse_event("Start: 2026-12-08 10:00\nEnd: 2026-12-08 11:00\nAttendees: jan\n\n", "").is_err());
         assert!(parse_event("Start: 2026-12-08 10:00\nEnd: 2026-12-08 11:00\nAll day: maybe\n\n", "").is_err());
+    }
+
+    #[test]
+    fn one_changed_word_keeps_the_rest_of_a_long_description() {
+        let words: Vec<String> = (0..300).map(|i| format!("word{i}")).collect();
+        let short = Event { preview: "word0 word1".into(), start: 36000, end: 39600, ..Event::default() };
+        let t = event_text(&with_whole_text(short, &format!("<p>{}</p>", words.join(" "))));
+        assert!(parse_event(&t, &t).unwrap().keep_body);
+        let n = parse_event(&t.replace("word7 ", "other "), &t).unwrap();
+        assert!(!n.keep_body && n.body_html.contains("other"));
+        assert!(words.iter().filter(|w| *w != "word7").all(|w| n.body_html.contains(w.as_str())));
+    }
+
+    #[test]
+    fn a_description_in_the_editor_has_whole_links_and_no_drawing() {
+        let url = format!("https://example.com/join/{}", "a".repeat(300));
+        let html = format!(
+            "<p>Hi <b>all</b></p><p><a href=\"{url}\">Join <b>now</b></a> or <a href=\"{url}\">{url}</a></p>\
+             <ul><li>one</li></ul><ol><li>first</li><li>second</li></ol><table><tr><td>left</td><td>right</td></tr></table><p>{}</p>",
+            "long ".repeat(100).trim()
+        );
+        let t = edit_text(&html);
+        assert!(t.starts_with("Hi all\n"), "{t}");
+        assert!(t.contains(&format!("Join now <{url}> or {url}\n")), "{t}");
+        assert!(t.contains("- one\n1. first\n2. second\n") && t.contains("left") && t.contains("right"), "{t}");
+        assert!(t.contains("long ".repeat(100).trim()));
+        assert!(!t.contains('─') && !t.contains("**") && !t.contains("[1]"), "{t}");
+        assert_eq!(edit_text("<html><body></body></html>").trim(), "");
     }
 
     #[test]

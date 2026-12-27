@@ -1334,3 +1334,64 @@ fn a_built_mail_that_owa_refuses_is_a_error() {
     let e = block_on(send_mime(&api, b"x")).unwrap_err();
     assert!(format!("{e:#}").contains("ErrorInvalidRecipients"));
 }
+
+/// The draft with id `old` is not known any more (an imap account after a restart).
+struct LostDraft {
+    rec: Recorder,
+    delete_works: bool,
+}
+
+impl MailApi for LostDraft {
+    async fn get_json(&self, path: &str) -> Result<Value> {
+        self.rec.get_json(path).await
+    }
+
+    async fn request(&self, req: FetchRequest) -> Result<Option<Value>> {
+        let path = req.path.clone();
+        let delete = req.method == Method::Delete;
+        let answer = self.rec.request(req).await;
+        if delete && self.delete_works {
+            return Ok(None);
+        }
+        if path.contains("/d.1.1") {
+            anyhow::bail!("{path} gave http 404: {{\"error\":{{\"code\":\"imap\"}}}}");
+        }
+        answer
+    }
+}
+
+#[test]
+fn a_lost_draft_is_made_again_and_its_old_copy_goes() {
+    for delete_works in [true, false] {
+        let api = LostDraft {
+            rec: Recorder { answer: Some(json!({"Id": "d.2.1"})), ..Default::default() },
+            delete_works,
+        };
+        let old = DraftRef { id: "d.1.1".into(), ..Default::default() };
+        let mut d = draft();
+        d.attachments.clear();
+        let r = block_on(save(&api, &ComposeKind::New, &d, Some(old))).unwrap();
+        assert_eq!(r.id, "d.2.1");
+        let calls = api.rec.calls.lock().unwrap();
+        // last of all: the new one has to be there before the old one goes
+        let last = calls.last().unwrap();
+        assert!(last.method == Method::Delete && last.path.ends_with("/d.1.1"), "{}", last.path);
+    }
+}
+
+#[test]
+fn the_files_are_in_the_new_copy_before_the_old_one_goes() {
+    let api = LostDraft {
+        rec: Recorder { answer: Some(json!({"Id": "d.2.1"})), ..Default::default() },
+        delete_works: true,
+    };
+    let old = DraftRef { id: "d.1.1".into(), ..Default::default() };
+    let d = Draft { attachments: vec![file("a.txt", 2)], ..draft() };
+    block_on(save(&api, &ComposeKind::New, &d, Some(old))).unwrap();
+    let calls = api.rec.calls.lock().unwrap();
+    let last = |want: &dyn Fn(&FetchRequest) -> bool| calls.iter().rposition(want).unwrap();
+    let file = last(&|c| c.path.contains("/d.2.1/attachments"));
+    let written = last(&|c| c.method == Method::Patch && c.path.ends_with("/d.2.1"));
+    let gone = last(&|c| c.method == Method::Delete && c.path.ends_with("/d.1.1"));
+    assert!(file < written && written < gone, "{file} {written} {gone}");
+}
