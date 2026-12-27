@@ -43,6 +43,16 @@ impl OtherRequests {
     }
 }
 
+/// A personal account is known before Ready goes out. What waits for Ready (drafts, outbox)
+/// goes to the server right away, and took the route of a work account: http 403.
+/// Only sets it: a token for a other host says nothing, the first request looks at the page
+fn note_personal(personal: &std::sync::atomic::AtomicBool, token_host: &str, page: &str) {
+    if crate::filter::is_personal_host(token_host) || crate::filter::is_personal_host(&host_of(page)) {
+        personal.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn pump_events(
     cdp: Cdp,
     mut rx: UnboundedReceiver<CdpEvent>,
@@ -51,6 +61,7 @@ pub(super) async fn pump_events(
     events: UnboundedSender<SessionEvent>,
     url_tx: watch::Sender<String>,
     loki: LokiHost,
+    personal: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
     // the page loads its scripts and styles in bursts: counted per host and logged as
     // one line every few seconds, not a line per request
@@ -80,6 +91,7 @@ pub(super) async fn pump_events(
                     {
                         announced = true;
                         tracing::info!("token captured for {}", ep.host);
+                        note_personal(&personal, &ep.host, &url_tx.borrow());
                         let hosts = tokens.hosts();
                         let _ = events.send(SessionEvent::State(SessionState::Ready { hosts }));
                     }
@@ -231,4 +243,27 @@ pub(super) fn observe_request(req: &Value) -> Option<(ObservedEndpoint, String, 
     let scope = scope_of(url.path());
     let path = redact_path(url.path());
     Some((ObservedEndpoint { method, host, path }, scope, token))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+    use super::note_personal;
+
+    #[test]
+    fn a_personal_account_is_known_at_ready() {
+        let by_token = AtomicBool::new(false);
+        note_personal(&by_token, "outlook.live.com", "");
+        assert!(by_token.load(Relaxed));
+        let by_page = AtomicBool::new(false);
+        note_personal(&by_page, "outlook.office.com", "https://outlook.live.com/mail/0/");
+        assert!(by_page.load(Relaxed));
+        // a token for an other host later does not make it a work account
+        note_personal(&by_page, "outlook.office.com", "");
+        assert!(by_page.load(Relaxed));
+        let work = AtomicBool::new(false);
+        note_personal(&work, "outlook.office.com", "https://outlook.cloud.microsoft/mail/?x=outlook.live.com");
+        assert!(!work.load(Relaxed));
+    }
 }

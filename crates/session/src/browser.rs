@@ -236,14 +236,18 @@ fn mailbox_path(path: &str, mailbox: &str) -> String {
     }
 }
 
-pub struct CommandReceiver(mpsc::Receiver<Command>);
+pub struct CommandReceiver {
+    rx: mpsc::Receiver<Command>,
+    /// the same one as in the handle, the session sets it before it says Ready
+    personal: Arc<std::sync::atomic::AtomicBool>,
+}
 
 impl CommandReceiver {
     /// The next request for a session that is no browser (an imap account): the
     /// request and where its answer goes. None when every handle is gone.
     pub async fn next(&mut self) -> Option<(FetchRequest, Responder)> {
         loop {
-            let Command { req, reply, .. } = self.0.recv().await?;
+            let Command { req, reply, .. } = self.rx.recv().await?;
             // the asker stopped waiting (time out): it was told that it failed, so it may
             // not run after all. A send went out twice like that
             if reply.is_closed() {
@@ -267,15 +271,16 @@ impl Responder {
 
 pub fn handle() -> (SessionHandle, CommandReceiver) {
     let (tx, rx) = mpsc::channel(COMMAND_QUEUE);
+    let personal: Arc<std::sync::atomic::AtomicBool> = Arc::default();
     (
         SessionHandle {
             tx,
             mailbox: None,
             throttle: Throttle::new(),
             lane: Lane::Fast,
-            personal: Arc::default(),
+            personal: personal.clone(),
         },
-        CommandReceiver(rx),
+        CommandReceiver { rx, personal },
     )
 }
 
@@ -309,8 +314,8 @@ impl SessionHandle {
         }
     }
 
-    /// The session runs outlook.live.com (a personal microsoft account). Known after
-    /// its first request, false before that.
+    /// The session runs outlook.live.com (a personal microsoft account). Known when
+    /// it says Ready, false before that.
     pub fn is_personal(&self) -> bool {
         self.personal.load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -443,10 +448,9 @@ pub async fn run(
     cfg: SessionConfig,
     tokens: TokenCache,
     events: UnboundedSender<SessionEvent>,
-    commands: CommandReceiver,
+    mut commands: CommandReceiver,
 ) -> Result<()> {
     let _ = events.send(SessionEvent::State(SessionState::Starting));
-    let mut commands = commands.0;
     // every line of this session says which account it is, the tasks it starts too
     let span = tracing::info_span!("session", acct = %cfg.label);
     let result = run_inner(&cfg, &tokens, &events, &mut commands)
@@ -516,7 +520,7 @@ async fn run_inner(
     cfg: &SessionConfig,
     tokens: &TokenCache,
     events: &UnboundedSender<SessionEvent>,
-    commands: &mut mpsc::Receiver<Command>,
+    commands: &mut CommandReceiver,
 ) -> Result<()> {
     // with a gateway the browser and its profile are on that machine
     let exe = if cfg.gateway.is_some() {
@@ -560,6 +564,7 @@ async fn run_inner(
             events.clone(),
             url_tx,
             loki.clone(),
+            commands.personal.clone(),
         ));
         // before the first page load, else the first requests still say headless
         if headless {
@@ -594,7 +599,7 @@ async fn run_inner(
             watch_sign_in,
             tokens,
             events,
-            commands,
+            &mut commands.rx,
             &page,
         )
         .await;
