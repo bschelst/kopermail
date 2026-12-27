@@ -91,7 +91,8 @@ impl Fonts {
                 "sans-serif" => &DEFAULT,
                 // the look-alike, else a saved draft went on to the Arial further in its list
                 // and opened again in an other letter than it was typed in
-                "aptos" | "calibri" => &DEFAULT[..3],
+                "aptos" => &["Calibri", "Carlito"],
+                "calibri" => &["Carlito"],
                 _ => &[],
             };
             if self.has(w) {
@@ -179,5 +180,8 @@ mod tests {
         // no look-alike: the list goes on
         assert_eq!(fonts(&["Arial"]).resolve(saved).as_ref(), "Arial");
         assert_eq!(linux.resolve(Some("Arial")).as_ref(), "Arial");
+        // Aptos is no look-alike of Calibri, the next one in the list goes first
+        let both = fonts(&["Aptos", "Courier New"]);
+        assert_eq!(both.resolve(Some("Calibri,'Courier New'")).as_ref(), "Courier New");
     }
 }
