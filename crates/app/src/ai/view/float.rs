@@ -14,8 +14,25 @@ const FLOAT_MIN_W: f32 = 240.;
 const FLOAT_MIN_H: f32 = 120.;
 /// the card starts above the status bar, it lies over the whole window now
 const FLOAT_START_UP: f32 = 28.;
+/// so much higher when a event is open: Edit and Delete are at the bottom right there
+const FLOAT_OVER_BUTTONS: f32 = 44.;
+
+/// The place where the card starts, from the right and the bottom.
+fn start_place(over_buttons: bool, text_scale: f32) -> (f32, f32) {
+    // the buttons grow with the text size, so the room for them also
+    let more = if over_buttons { FLOAT_OVER_BUTTONS * text_scale } else { 0. };
+    (FLOAT_MARGIN, FLOAT_MARGIN + FLOAT_START_UP + more)
+}
 
 impl Shell {
+    /// Where the card is: where the user dragged it to, else its start. One place for it,
+    /// the drag began 28 px lower than the card was drawn before.
+    pub(super) fn float_place(&self) -> (f32, f32) {
+        let event = self.view == crate::state::View::Calendar && self.cal.open_event().is_some();
+        let at = self.ai.float_at.unwrap_or_else(|| start_place(event, crate::theme::text_scale()));
+        self.float_clamped(at)
+    }
+
     /// The floating card follows the mouse while its header is held. It stays inside the
     /// page: before it could be dragged over the ribbon.
     fn ai_float_move(&mut self, ev: &gpui::MouseMoveEvent, cx: &mut Context<Self>) {
@@ -79,8 +96,7 @@ impl Shell {
             return None;
         }
         let panel = self.ai_panel(p, cx)?;
-        let at = self.ai.float_at.unwrap_or((FLOAT_MARGIN, FLOAT_MARGIN + FLOAT_START_UP));
-        let (right, bottom) = self.float_clamped(at);
+        let (right, bottom) = self.float_place();
         let owner = cx.entity().downgrade();
         Some(
             div()
@@ -137,5 +153,21 @@ impl Shell {
         )
         .absolute()
         .size_0()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_card_starts_above_the_buttons_of_an_open_event() {
+        let (right, low) = start_place(false, 1.);
+        let (same, high) = start_place(true, 1.);
+        assert_eq!(right, same);
+        assert_eq!(high - low, FLOAT_OVER_BUTTONS);
+        // bigger text, bigger buttons
+        assert!(start_place(true, 1.5).1 > high);
+        assert_eq!(start_place(false, 1.5).1, low);
     }
 }
