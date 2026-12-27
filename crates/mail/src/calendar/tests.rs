@@ -582,3 +582,19 @@ fn optional_people_stay_optional_on_a_change() {
     assert_eq!(v["Attendees"][0]["Type"], "Required");
     assert_eq!(v["Attendees"][1]["Type"], "Optional");
 }
+
+#[test]
+fn the_whole_description_comes_from_the_event_itself() {
+    let long = format!("<p>{}</p>", "word ".repeat(400));
+    let body = |kind: &str, text: &str| json!({"Id": "e1", "Body": {"ContentType": kind, "Content": text}});
+    let api = Routes::new(vec![("/api/beta/me/events/", Ok(body("HTML", &long)))]);
+    assert_eq!(block_on(event_body(&api, "e/1")).unwrap(), long);
+    assert_eq!(api.paths(), ["/api/beta/me/events/e%2F1?$select=Body"]);
+    let api = Routes::new(vec![("/api/beta/me/events/", Ok(body("Text", "a < b\nc")))]);
+    assert_eq!(block_on(event_body(&api, "e1")).unwrap(), "<p>a &lt; b</p><p>c</p>");
+    // not known is not the same as empty
+    for answer in [Ok(json!({"Id": "e1"})), Ok(json!({"Body": {"ContentType": "HTML"}})), Err(503)] {
+        let api = Routes::new(vec![("/api/beta/me/events/", answer)]);
+        assert!(block_on(event_body(&api, "e1")).is_err());
+    }
+}

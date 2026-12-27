@@ -498,6 +498,28 @@ fn event_path(id: &str) -> Result<String> {
     Ok(format!("{API}/events/{}", encode_segment(id)))
 }
 
+/// The whole description of an event as html. The calendar view only has the first few
+/// hundred characters. No text in the answer is an error and not an empty description:
+/// who edits it would wipe what is there.
+pub async fn event_body(api: &impl MailApi, id: &str) -> Result<String> {
+    let v = api
+        .get_json(&format!("{}?$select=Body", event_path(id)?))
+        .await
+        .context("the description could not be read")?;
+    let body = field(&v, "Body").context("the event came back without its description")?;
+    let text = field(body, "Content")
+        .and_then(Value::as_str)
+        .context("the event came back without its description")?;
+    let plain = field(body, "ContentType")
+        .and_then(Value::as_str)
+        .is_some_and(|t| t.eq_ignore_ascii_case("text"));
+    if !plain {
+        return Ok(text.to_owned());
+    }
+    let esc = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    Ok(esc.lines().map(|l| format!("<p>{l}</p>")).collect())
+}
+
 fn comment_text(c: &str) -> String {
     c.chars()
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))

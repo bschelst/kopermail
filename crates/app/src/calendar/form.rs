@@ -38,7 +38,8 @@ pub struct EventForm {
     /// the description, rich text; goes in the body of the event
     pub description: Entity<crate::editor::RichEditor>,
     /// the text the description started with, to know if it was changed (on edit)
-    desc_start: String,
+    pub(super) desc_start: String,
+    pub(super) desc_state: super::description::DescState,
     pub all_day: bool,
     pub error: Option<String>,
     pub busy: bool,
@@ -319,6 +320,7 @@ impl Shell {
             teams: false,
             description,
             desc_start: String::new(),
+            desc_state: super::description::DescState::Whole,
             all_day: false,
             error: None,
             busy: false,
@@ -411,10 +413,22 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.fill_event_form(e, window, cx) {
+            self.load_description(e, true, cx);
+        }
+    }
+
+    /// The form with all fields of `e` but the description. False when it did not open.
+    fn fill_event_form(
+        &mut self,
+        e: &mail::calendar::Event,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let local =
             |unix: i64| chrono::DateTime::from_timestamp(unix, 0).map(|t| t.with_timezone(&Local));
         let (Some(start), Some(end)) = (local(e.start), local(e.end)) else {
-            return;
+            return false;
         };
         let (day, last) = form_days(e, start.naive_local(), end.naive_local());
         if e.all_day {
@@ -430,22 +444,19 @@ impl Shell {
             .filter(|a| !a.address.is_empty())
             .map(|a| a.address.clone())
             .collect();
-        let seed = super::teams::description_seed(&e.preview);
-        let doc = richtext::from_html(&super::teams::plain_to_html(&seed));
         if let Some(f) = self.cal.form.as_mut() {
             f.all_day = e.all_day;
             f.span = (last - day).num_days();
             f.last.clone().update(cx, |s, cx| s.set_date(last, window, cx));
             f.kinds = mail::calendar::kinds_of(&e.attendees);
             f.teams = e.online_meeting_url.is_some();
-            f.description.update(cx, |d, cx| d.set_doc(doc, cx));
-            f.desc_start = f.description.read(cx).text().trim().to_owned();
             f.attendees = people;
             let (subject, place) = (f.subject.clone(), f.place.clone());
             subject.update(cx, |s, cx| s.set_value(e.subject.clone(), window, cx));
             place.update(cx, |s, cx| s.set_value(e.location.clone(), window, cx));
         }
         cx.notify();
+        true
     }
 
     fn form_event(&self, cx: &gpui::App) -> Result<NewEvent, String> {
@@ -522,7 +533,10 @@ impl Shell {
             desc.html()
         };
         // a changed event with the text as it was: the body (and its teams block) stays
-        let keep_body = f.editing.is_some() && desc_text == f.desc_start;
+        let keep_body = f.desc_state.keeps(f.editing.is_some(), desc_text == f.desc_start);
+        if f.editing.is_none() && f.desc_state == super::description::DescState::Loading {
+            return Err("The description is still loading, one moment".into());
+        }
         Ok(NewEvent {
             subject,
             body_html,
@@ -773,11 +787,14 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.duplicate_event(e, window, cx);
+        if !self.fill_event_form(e, window, cx) {
+            return;
+        }
         if let Some(f) = self.cal.form.as_mut() {
             f.editing = Some(e.id.clone());
             f.editing_cal = e.calendar_id.clone();
         }
+        self.load_description(e, false, cx);
         cx.notify();
     }
 }

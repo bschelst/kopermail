@@ -259,7 +259,7 @@ impl App {
             KeyCode::Char('e') => {
                 let ev = self.selected_event().cloned();
                 match ev {
-                    Some(ev) if ev.is_organizer || ev.attendees.is_empty() => self.write_event(Some(ev)),
+                    Some(ev) if ev.is_organizer || ev.attendees.is_empty() => self.change_event(ev),
                     Some(_) => self.status = "only the organizer changes a meeting, y x m answer it".into(),
                     None => {}
                 }
@@ -347,6 +347,36 @@ impl App {
         });
     }
 
+    /// The list only has the start of the description, and saving that would cut the rest
+    /// off. So the whole text first, then the editor.
+    fn change_event(&mut self, ev: Event) {
+        if self.demo {
+            return self.write_event(Some(ev));
+        }
+        let Some(e) = self.engine_ready() else { return };
+        e.job(move |api| async move {
+            let result = shown(mail::calendar::event_body(&api, &ev.id).await);
+            Out::EventText { ev: Box::new(ev), result }
+        });
+        self.status = "reading the event".into();
+    }
+
+    pub fn got_event_text(&mut self, ev: Event, result: Result<String, String>) {
+        let html = match result {
+            Ok(html) => html,
+            Err(e) => {
+                self.status = format!("event not opened: {}", text::one_line(&e));
+                return;
+            }
+        };
+        // something else is in the editor, or the user went on
+        if self.writing() || self.edit.is_some() || self.view != View::Calendar {
+            self.status = "event not opened, press e on it again".into();
+            return;
+        }
+        self.write_event(Some(with_whole_text(ev, &html)));
+    }
+
     fn write_event(&mut self, ev: Option<Event>) {
         let text = match &ev {
             Some(e) => event_text(e),
@@ -417,6 +447,11 @@ impl App {
     }
 }
 
+
+fn with_whole_text(ev: Event, html: &str) -> Event {
+    let preview = text::clean(mail::format::html_to_text(html).trim());
+    Event { preview, ..ev }
+}
 
 /// The events of the own calendar, with `all` of the other ones too. A other one that
 /// fails (a shared one that is gone) does not hide the rest.
@@ -758,6 +793,17 @@ mod tests {
         assert!(parse_event("Start: tomorrow\n\n", "").is_err());
         assert!(parse_event("Start: 2026-12-08 10:00\nEnd: 2026-12-08 11:00\nAttendees: jan\n\n", "").is_err());
         assert!(parse_event("Start: 2026-12-08 10:00\nEnd: 2026-12-08 11:00\nAll day: maybe\n\n", "").is_err());
+    }
+
+    #[test]
+    fn one_changed_word_keeps_the_rest_of_a_long_description() {
+        let words: Vec<String> = (0..300).map(|i| format!("word{i}")).collect();
+        let short = Event { preview: "word0 word1".into(), start: 36000, end: 39600, ..Event::default() };
+        let t = event_text(&with_whole_text(short, &format!("<p>{}</p>", words.join(" "))));
+        assert!(parse_event(&t, &t).unwrap().keep_body);
+        let n = parse_event(&t.replace("word7 ", "other "), &t).unwrap();
+        assert!(!n.keep_body && n.body_html.contains("other"));
+        assert!(words.iter().filter(|w| *w != "word7").all(|w| n.body_html.contains(w.as_str())));
     }
 
     #[test]
