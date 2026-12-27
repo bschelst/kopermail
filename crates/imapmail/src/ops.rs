@@ -22,6 +22,8 @@ mod drafts;
 mod filtered;
 mod search;
 
+pub(crate) use drafts::said_no;
+
 /// the header a saved draft carries, so the next save finds and replaces it
 pub const DRAFT_HEADER: &str = "X-Kopermail-Draft";
 

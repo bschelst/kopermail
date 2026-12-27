@@ -128,7 +128,7 @@ impl Imap {
 }
 
 /// The server understood it and said no, the connection is fine.
-fn said_no(e: &anyhow::Error) -> bool {
+pub(crate) fn said_no(e: &anyhow::Error) -> bool {
     use async_imap::error::Error;
     matches!(e.downcast_ref::<Error>(), Some(Error::No(_) | Error::Bad(_)))
 }
@@ -153,6 +153,15 @@ mod tests {
         for bad in ["", "a\" ALL", "a\r\nx LOGOUT", "a b"] {
             assert!(copies_search(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn only_a_refusal_of_the_server_counts_as_no() {
+        use async_imap::error::Error;
+        assert!(said_no(&Error::No("no header search".into()).into()));
+        assert!(said_no(&Error::Bad("what".into()).into()));
+        assert!(!said_no(&Error::ConnectionLost.into()));
+        assert!(!said_no(&anyhow::anyhow!("not a draft of this app")));
     }
 
     #[test]
