@@ -89,6 +89,9 @@ impl Fonts {
                 "serif" => &SERIF,
                 "monospace" => &MONO,
                 "sans-serif" => &DEFAULT,
+                // the look-alike, else a saved draft went on to the Arial further in its list
+                // and opened again in an other letter than it was typed in
+                "aptos" | "calibri" => &DEFAULT[..3],
                 _ => &[],
             };
             if self.has(w) {
@@ -153,4 +156,28 @@ pub(super) fn marker_style(text: Style) -> Style {
 pub fn light_marker(c: u32) -> bool {
     let (r, g, b) = ((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff);
     (299 * r + 587 * g + 114 * b) / 1000 >= 140
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_draft_opens_in_the_letter_it_was_typed_in() {
+        let fonts = |names: &[&str]| Fonts {
+            known: names.iter().map(|n| (n.to_ascii_lowercase(), true)).collect(),
+            fallback: "Sans".into(),
+            resolved: Default::default(),
+            dark: false,
+            vars: false,
+        };
+        // what the mail gets on its way out
+        let saved = Some("Aptos,Calibri,'Segoe UI',Helvetica,Arial,sans-serif");
+        let linux = fonts(&["Carlito", "Arial", "Noto Sans"]);
+        assert_eq!(linux.resolve(saved), linux.resolve(None));
+        assert_eq!(linux.resolve(saved).as_ref(), "Carlito");
+        // no look-alike: the list goes on
+        assert_eq!(fonts(&["Arial"]).resolve(saved).as_ref(), "Arial");
+        assert_eq!(linux.resolve(Some("Arial")).as_ref(), "Arial");
+    }
 }
