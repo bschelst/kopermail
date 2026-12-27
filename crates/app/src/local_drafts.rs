@@ -20,6 +20,8 @@ use crate::state::Shell;
 /// while local drafts wait: try the accounts again this often (a closed compose
 /// or a open one that closed since have no Ready to wait for)
 const RETRY_EVERY: Duration = Duration::from_secs(2 * 60);
+/// start of the notice when the server took none, it goes when no draft waits anymore
+const NOT_SAVED: &str = "A local draft could not be saved to Drafts";
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const ROW_VERSION: u8 = 1;
 
@@ -283,12 +285,27 @@ impl Shell {
         self.local.open.push((account.to_owned(), row, view));
     }
 
+    /// The server threw a draft away: it goes from the list now, not only with the next sync.
+    pub(crate) fn draft_discarded(&mut self, account: &str, id: &str) {
+        let Some(store) = self.store_for(account) else {
+            return;
+        };
+        match store.lock().map(|mut s| s.remove_message(id).map(|()| s.removal_done(id))) {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::warn!("a discarded draft stays in the list till the next sync: {e}"),
+            Err(_) => tracing::warn!("a discarded draft stays in the list: the cache is broken"),
+        }
+        self.reload_from_store();
+    }
+
     /// Gone: it reached the server Drafts, was sent, discarded or deleted.
     pub(crate) fn drop_local_draft(&mut self, account: &str, row: i64, cx: &mut Context<Self>) {
         self.local.list.retain(|d| !(d.account == account && d.row == row));
         self.local.open.retain(|(a, r, _)| !(a == account && *r == row));
         if self.local.list.is_empty() {
             self.local.panel = false;
+            self.local.last_error = None;
+            self.status_log.solved(NOT_SAVED);
         }
         if let Some(store) = self.store_for(account) {
             let res = store.lock().map(|mut s| s.local_draft_remove(row));
@@ -562,9 +579,7 @@ impl Shell {
         } else if let Some(e) = failed
             && self.local.last_error.as_deref() != Some(e.as_str())
         {
-            self.notice = Some(format!(
-                "A local draft could not be saved to Drafts, it stays on this computer: {e}"
-            ));
+            self.notice = Some(format!("{NOT_SAVED}, it stays on this computer: {e}"));
             self.local.last_error = Some(e);
         }
         cx.notify();

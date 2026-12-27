@@ -59,6 +59,22 @@ pub(crate) fn upsert_rows(conn: &Connection, messages: &[MessageSummary]) -> Res
     Ok(())
 }
 
+/// A mail goes away: one off the total of its folder, and off the unread count when it was
+/// not read. The total was forgotten, Drafts said 8 with 7 in it till the next sync.
+pub(crate) fn one_less(conn: &rusqlite::Connection, id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE folders SET total = MAX(total - 1, 0)
+         WHERE id = (SELECT folder_id FROM messages WHERE id = ?1)",
+        params![id],
+    )?;
+    conn.execute(
+        "UPDATE folders SET unread = MAX(unread - 1, 0)
+         WHERE id = (SELECT folder_id FROM messages WHERE id = ?1 AND is_read = 0)",
+        params![id],
+    )?;
+    Ok(())
+}
+
 impl Store {
     /// Oldest received time in a folder, where "load older" goes on from. The part that
     /// "Oldest on top" fetched does not count, see old_end.rs
@@ -405,12 +421,7 @@ impl Store {
         // a copy for when the server says no, see put_back
         let mail = self.message(id)?;
         let tx = self.conn.transaction()?;
-        // an unread mail that goes away takes one off the unread count of its folder
-        tx.execute(
-            "UPDATE folders SET unread = MAX(unread - 1, 0)
-             WHERE id = (SELECT folder_id FROM messages WHERE id = ?1 AND is_read = 0)",
-            params![id],
-        )?;
+        one_less(&tx, id)?;
         tx.execute("DELETE FROM messages WHERE id = ?1", params![id])?;
         tx.execute("DELETE FROM bodies WHERE id = ?1", params![id])?;
         tx.commit()?;

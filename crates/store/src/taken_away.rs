@@ -70,10 +70,10 @@ impl Store {
         let tx = self.conn.transaction()?;
         // the count first: a newer change that waits for this mail is done again below,
         // and that can take it off
-        if !mail.is_read && !counted {
+        if !counted {
             tx.execute(
-                "UPDATE folders SET unread = unread + 1 WHERE id = ?1",
-                params![mail.folder_id],
+                "UPDATE folders SET total = total + 1, unread = unread + ?2 WHERE id = ?1",
+                params![mail.folder_id, u32::from(!mail.is_read)],
             )?;
         }
         upsert_rows(&tx, &[mail])?;
@@ -117,6 +117,7 @@ mod tests {
             id: "inbox".into(),
             name: "Inbox".into(),
             unread: ids.len() as u32,
+            total: ids.len() as u32,
             ..Default::default()
         }])
         .unwrap();
@@ -130,7 +131,9 @@ mod tests {
         let before = format!("{:?}", s.message("a").unwrap());
         s.remove_message("a").unwrap();
         assert_eq!(s.folders().unwrap()[0].unread, 1);
+        assert_eq!(s.folders().unwrap()[0].total, 1);
         assert!(s.put_back("a").unwrap());
+        assert_eq!(s.folders().unwrap()[0].total, 2);
         assert_eq!(format!("{:?}", s.message("a").unwrap()), before);
         assert_eq!(s.folders().unwrap()[0].unread, 2);
         // a second time does not count it double
