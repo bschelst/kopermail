@@ -8,7 +8,7 @@
 
 use gpui::Context;
 use mail::calendar::Event;
-use richtext::Doc;
+use richtext::{Block, Doc};
 
 use super::teams::{TEAMS_CUT, description_seed, plain_to_html};
 use crate::state::Shell;
@@ -38,14 +38,26 @@ impl DescState {
     }
 }
 
-/// Without the teams block at the end, the server makes a new one.
+/// The words that are in the teams block in every language.
+const TEAMS_MARKS: [&str; 3] = ["microsoft teams", "teams.microsoft.com", "teams.live.com"];
+
+/// Without the teams block, the server makes a new one. Only what is between the lines of
+/// underscores and is about teams goes: people type such a line too, their text stays.
 fn without_teams(mut doc: Doc) -> Doc {
-    let at = doc
-        .blocks
-        .iter()
-        .position(|b| b.cell.is_none() && b.text().trim_start().starts_with(TEAMS_CUT));
-    if let Some(at) = at {
-        doc.blocks.truncate(at);
+    let is_line = |b: &Block| b.cell.is_none() && b.text().trim_start().starts_with(TEAMS_CUT);
+    let lines: Vec<usize> = (0..doc.blocks.len()).filter(|i| is_line(&doc.blocks[*i])).collect();
+    let block = lines.iter().enumerate().find_map(|(n, &from)| {
+        let next = lines.get(n + 1).copied();
+        let to = next.unwrap_or(doc.blocks.len());
+        let teams = doc.blocks[from..to].iter().any(|b| {
+            let text = b.text().to_lowercase();
+            TEAMS_MARKS.iter().any(|m| text.contains(m))
+        });
+        // the closing line goes along
+        teams.then(|| from..next.map_or(to, |n| n + 1))
+    });
+    if let Some(range) = block {
+        doc.blocks.drain(range);
     }
     if doc.blocks.is_empty() { Doc::new() } else { doc }
 }
@@ -67,7 +79,6 @@ impl Shell {
             // caldav is here already, whole. No server makes a new teams block there
             let text = self.dav_item_of(&e.id).and_then(|(_, item)| dav::ical::master(&item.data)).map(|m| m.description);
             match text {
-                Some(t) if copy => self.set_description(plain_doc(&description_seed(&t)), cx),
                 Some(t) => self.set_description(plain_doc(&t), cx),
                 None => self.no_description(e, copy, cx),
             }
@@ -83,6 +94,7 @@ impl Shell {
         f.desc_state = DescState::Loading;
         // an other form can be open by the time of the answer
         let form = f.description.entity_id();
+        let online = e.online_meeting_url.is_some();
         let e = e.clone();
         let id = e.id.clone();
         let task = self.rt.spawn(async move { mail::calendar::event_body(&handle, &id).await });
@@ -93,7 +105,10 @@ impl Shell {
                     return;
                 }
                 match got {
-                    Ok(Ok(html)) => shell.set_description(without_teams(richtext::from_html(&html)), cx),
+                    Ok(Ok(html)) => {
+                        let doc = richtext::from_html(&html);
+                        shell.set_description(if online { without_teams(doc) } else { doc }, cx);
+                    }
                     Ok(Err(err)) => {
                         tracing::warn!("calendar: {err:#}");
                         shell.no_description(&e, copy, cx);
@@ -152,12 +167,22 @@ mod tests {
     #[test]
     fn a_long_description_stays_whole_and_only_the_teams_block_goes() {
         let long = "word ".repeat(400);
-        let html = format!("<p><b>Agenda</b></p><p>{long}</p><p>{}</p><p>Join the meeting</p>", "_".repeat(80));
+        let html = format!("<p><b>Agenda</b></p><p>{long}</p><p>{}</p><p>Microsoft Teams meeting</p><p>Join the meeting</p>", "_".repeat(80));
         let text = without_teams(richtext::from_html(&html)).blocks.iter().map(|b| b.text()).collect::<Vec<_>>().join("\n");
         assert!(text.starts_with("Agenda\n") && text.contains(long.trim()), "{} chars", text.len());
         assert!(!text.contains("Join the meeting"));
         // nothing but the block: an empty text, not a doc without lines
-        let only = format!("<p>{}</p><p>Join</p>", "_".repeat(80));
+        let only = format!("<p>{}</p><p>Microsoft Teams</p>", "_".repeat(80));
         assert!(!without_teams(richtext::from_html(&only)).blocks.is_empty());
+    }
+
+    #[test]
+    fn a_line_of_underscores_of_the_user_cuts_nothing() {
+        let line = "_".repeat(40);
+        let text = |html: &str| without_teams(richtext::from_html(html)).blocks.iter().map(|b| b.text()).collect::<Vec<_>>().join("|");
+        assert_eq!(text(&format!("<p>one</p><p>{line}</p><p>two</p>")), format!("one|{line}|two"));
+        // before and after the block of teams
+        let html = format!("<p>one</p><p>{line}</p><p>two</p><p>{line}</p><p>Microsoft Teams</p><p>Join</p><p>{line}</p><p>three</p>");
+        assert_eq!(text(&html), format!("one|{line}|two|three"));
     }
 }
