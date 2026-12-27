@@ -18,10 +18,10 @@ impl Imap {
 
     /// The copies of a draft in one folder, that folder is the open one after this.
     async fn copies_in(&mut self, name: &str, token: &str) -> Result<Vec<u32>> {
-        let search = copies_search(token)?;
+        let query = copies_search(token)?;
         let s = self.session().await?;
         s.select(name).await?;
-        Ok(s.uid_search(search).await?.into_iter().collect())
+        Ok(search::uid_search(s, query).await?.into_iter().collect())
     }
 
     async fn remove_uids(&mut self, from: &str, uids: &[u32]) -> Result<()> {
@@ -58,8 +58,17 @@ impl Imap {
     /// The draft into Drafts, the older copy of it out. No Drafts folder is an error:
     /// the caller keeps the draft on the device then.
     pub async fn save_draft(&mut self, token: &str, bytes: &[u8]) -> Result<()> {
-        let Some((name, old)) = self.draft_copies(token).await? else {
+        let Ok(name) = self.mailbox("drafts").await else {
             anyhow::bail!("this account has no Drafts folder on the server");
+        };
+        let old = match self.copies_in(&name, token).await {
+            Ok(old) => old,
+            // a server that does not search on a header: better a second copy than no save
+            Err(e) if said_no(&e) => {
+                tracing::warn!("imap: the older copy of the draft is not found: {e:#}");
+                Vec::new()
+            }
+            Err(e) => return Err(e),
         };
         let s = self.session().await?;
         // first the new one in, then the old out: a failure never loses the draft
@@ -116,6 +125,12 @@ impl Imap {
         }
         Ok(())
     }
+}
+
+/// The server understood it and said no, the connection is fine.
+fn said_no(e: &anyhow::Error) -> bool {
+    use async_imap::error::Error;
+    matches!(e.downcast_ref::<Error>(), Some(Error::No(_) | Error::Bad(_)))
 }
 
 /// The search for the copies of a draft. The token goes in a command: only the chars an id
