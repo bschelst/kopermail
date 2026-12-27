@@ -419,7 +419,11 @@ fn apply(conn: &Connection, id: &str, op: &PendingOp) -> Result<()> {
             )?;
         }
         PendingOp::Move(_) | PendingOp::Delete { .. } => {
-            crate::message_rows::one_less(conn, id)?;
+            conn.execute(
+                "UPDATE folders SET unread = MAX(unread - 1, 0)
+                 WHERE id = (SELECT folder_id FROM messages WHERE id = ?1 AND is_read = 0)",
+                params![id],
+            )?;
             conn.execute("DELETE FROM messages WHERE id = ?1", params![id])?;
             conn.execute("DELETE FROM bodies WHERE id = ?1", params![id])?;
         }
