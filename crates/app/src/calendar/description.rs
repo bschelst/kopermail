@@ -77,7 +77,11 @@ impl Shell {
         }
         if crate::caldav::is_dav(&e.calendar_id) {
             // caldav is here already, whole. No server makes a new teams block there
-            let text = self.dav_item_of(&e.id).and_then(|(_, item)| dav::ical::master(&item.data)).map(|m| m.description);
+            let text = self.dav_item_of(&e.id).and_then(|(_, item)| {
+                // a copy is of this one, a change is for the whole series
+                let own = copy.then(|| dav::ical::description_at(&item.data, e.start, crate::caldav::local_tz()));
+                own.flatten().or_else(|| dav::ical::master(&item.data).map(|m| m.description))
+            });
             match text {
                 Some(t) => self.set_description(plain_doc(&t), cx),
                 None => self.no_description(e, copy, cx),

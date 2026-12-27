@@ -14,6 +14,8 @@ pub(crate) mod people;
 pub(crate) mod setup;
 pub(crate) mod setup_view;
 
+pub(crate) use cal::local_tz;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
