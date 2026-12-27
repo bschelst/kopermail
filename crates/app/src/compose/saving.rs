@@ -588,7 +588,10 @@ impl ComposeView {
     /// window for a mail in a window of its own.
     pub(super) fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         const TITLE: &str = "Discard this mail?";
-        let text = discard_text(self.dref.is_some() && !self.draft(cx).encrypts());
+        // signed in or out since this mail was opened
+        self.refresh_handle(cx);
+        let on_server = self.dref.is_some() && !self.draft(cx).encrypts();
+        let text = discard_text(on_server, self.handle.is_some() || self.demo);
         let me = cx.entity().downgrade();
         if self.embedded {
             if let Some(shell) = self.shell.upgrade() {
@@ -682,8 +685,10 @@ impl ComposeView {
 
 /// What Discard does. A draft that is on the server goes to Deleted Items there, only what
 /// was typed after the last save is really gone.
-fn discard_text(to_deleted_items: bool) -> &'static str {
-    if to_deleted_items {
+fn discard_text(on_server: bool, signed_in: bool) -> &'static str {
+    if on_server && !signed_in {
+        "You are not signed in, so the saved draft stays in Drafts on the server. What you typed after the last save is lost."
+    } else if on_server {
         "The saved draft goes to Deleted Items. What you typed after the last save is lost."
     } else {
         "What you wrote is thrown away. This can not be undone."
@@ -696,7 +701,9 @@ mod tests {
 
     #[test]
     fn discard_only_says_gone_for_good_when_it_is() {
-        assert!(discard_text(true).contains("Deleted Items"));
-        assert!(discard_text(false).contains("can not be undone"));
+        assert!(discard_text(true, true).contains("Deleted Items"));
+        // nobody can move it there without a session
+        assert!(discard_text(true, false).contains("stays in Drafts"));
+        assert!(discard_text(false, false).contains("can not be undone"));
     }
 }
