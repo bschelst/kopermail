@@ -450,5 +450,18 @@ fn a_draft_goes_out_of_drafts_by_its_own_id() {
             assert_eq!(pop.local.counts("drafts").unwrap().1, 0, "erase: {erase}");
             assert!(drafts.draft(&id).is_none());
         }
+        // after a restart nothing is known of an older draft: that is a 404, then the mail
+        // code makes a new one. And its copy in Drafts can still go
+        let made = crate::answer(&mut pop, &mut drafts, Op::NewDraft).await.unwrap().unwrap();
+        let id = made["Id"].as_str().unwrap().to_owned();
+        let text = serde_json::json!({"Subject": "kept at quit"});
+        crate::answer(&mut pop, &mut drafts, Op::Patch(id.clone(), text.clone())).await.unwrap();
+        let mut fresh = crate::draft::Drafts::default();
+        for op in [Op::Patch(id.clone(), text), Op::Message(id.clone()), Op::Send(id.clone())] {
+            let e = crate::answer(&mut pop, &mut fresh, op).await.unwrap_err();
+            assert_eq!(crate::refusal::status_of(&e), 404, "{e:#}");
+        }
+        crate::answer(&mut pop, &mut fresh, Op::Delete(id)).await.unwrap();
+        assert_eq!(pop.local.counts("drafts").unwrap().1, 0);
     });
 }

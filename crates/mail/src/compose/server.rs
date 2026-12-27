@@ -273,6 +273,10 @@ async fn id_on_draft(api: &impl MailApi, r: &DraftRef, up: &UploadedAttachment) 
     new.next().is_none().then_some(one.id)
 }
 
+/// How the draft ids of an imap or pop account start, see is_draft_id in imapmail/src/draft.rs.
+/// An id of exchange has no dot in it.
+const LOCAL_DRAFT: &str = "d.";
+
 /// Create when needed, then write. Returns the draft so the next save updates it.
 pub async fn save(
     api: &impl MailApi,
@@ -323,8 +327,15 @@ pub async fn save(
         }
         tracing::warn!("compose: the saved draft is not on the server any more ({e:#}), a new one is made");
         check_attachments(&draft.attachments, &[], ItemCopies::of(draft))?;
-        r = make_draft(api, make, draft).await?;
+        let old = std::mem::replace(&mut r, make_draft(api, make, draft).await?);
         update(api, &mut r, draft).await?;
+        // an imap account knows its drafts only while the app runs, but the copy in
+        // Drafts can be there still. The new one is saved, so that one may go
+        if old.id.starts_with(LOCAL_DRAFT)
+            && let Err(e) = discard_for_good(api, &old.id).await
+        {
+            tracing::warn!("compose: an old copy of the draft can still be in Drafts: {e:#}");
+        }
     }
     Ok(r)
 }

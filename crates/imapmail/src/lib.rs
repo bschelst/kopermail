@@ -110,7 +110,7 @@ fn failed_as(code: &str, status: u16, text: &str) -> FetchResponse {
 /// The draft here is only in memory, so a failure goes back to the compose: it keeps
 /// the draft on the device then, else a crash or restart loses it.
 async fn save_on_server<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, id: &str) -> Result<()> {
-    let d = drafts.draft(id).context("this draft is gone")?;
+    let d = drafts.draft(id).ok_or(refusal::DraftGone)?;
     let mail = draft::build_draft(imap.account(), d)
         .context("the draft could not be made for the server")?;
     let bytes = [
@@ -167,7 +167,7 @@ async fn load_draft<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, id: &s
             drafts.adopt(id, fields, thread, files)?
         }
     };
-    drafts.get(&did).context("this draft is gone")
+    drafts.get(&did).ok_or_else(|| refusal::DraftGone.into())
 }
 
 async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) -> Result<Option<Value>> {
@@ -178,7 +178,7 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
             return Ok(Some(drafts.files_json(id)));
         }
         Op::Message(id) if draft::is_draft_id(id) => {
-            return drafts.get(id).map(Some).context("this draft is gone");
+            return drafts.get(id).map(Some).ok_or_else(|| refusal::DraftGone.into());
         }
         Op::Patch(id, body) if draft::is_draft_id(id) => {
             drafts.patch(id, body)?;
@@ -262,7 +262,7 @@ async fn answer<B: Backend>(imap: &mut B, drafts: &mut draft::Drafts, op: Op) ->
             // the draft stays (here and on the server) until the mail went: a send that
             // fails leaves it to try again, iso losing what was written
             let (message, old_copy) = {
-                let d = drafts.draft(&id).context("this draft is gone")?;
+                let d = drafts.draft(&id).ok_or(refusal::DraftGone)?;
                 (draft::build(imap.account(), d)?, d.replaces.clone())
             };
             let account = imap.account().clone();

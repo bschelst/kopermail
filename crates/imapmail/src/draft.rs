@@ -16,6 +16,7 @@ use lettre::Message;
 use serde_json::{Value, json};
 
 use crate::conn::Account;
+use crate::refusal::DraftGone;
 
 /// most drafts kept at once, more means something is wrong
 const MAX_DRAFTS: usize = 50;
@@ -106,7 +107,7 @@ impl Drafts {
     }
 
     pub fn patch(&mut self, id: &str, body: &Value) -> Result<()> {
-        let d = self.list.get_mut(id).context("this draft is gone")?;
+        let d = self.list.get_mut(id).ok_or(DraftGone)?;
         if let Value::Object(m) = body {
             for (k, v) in m {
                 d.fields.insert(k.clone(), v.clone());
@@ -116,7 +117,7 @@ impl Drafts {
     }
 
     pub fn add_file(&mut self, id: &str, body: &Value) -> Result<Value> {
-        let d = self.list.get_mut(id).context("this draft is gone")?;
+        let d = self.list.get_mut(id).ok_or(DraftGone)?;
         let kind = body
             .get("@odata.type")
             .and_then(Value::as_str)
@@ -155,7 +156,7 @@ impl Drafts {
 
     /// An upload address for a big file of a draft.
     pub fn upload_session(&mut self, id: &str, body: &Value) -> Result<Value> {
-        let d = self.list.get(id).context("this draft is gone")?;
+        let d = self.list.get(id).ok_or(DraftGone)?;
         let item = body.get("AttachmentItem").context("no file described")?;
         let size = item.get("Size").and_then(Value::as_u64).unwrap_or(0) as usize;
         let have: usize = d.files.iter().map(|f| f.bytes.len()).sum();
@@ -211,7 +212,7 @@ impl Drafts {
             let d = self
                 .list
                 .get_mut(&done.draft)
-                .context("this draft is gone")?;
+                .ok_or(DraftGone)?;
             let fid = next_file_id(&d.files);
             let content_type = mime_of(&done.name);
             d.files.push(File {
@@ -233,7 +234,7 @@ impl Drafts {
         content_type: String,
         bytes: Vec<u8>,
     ) -> Result<()> {
-        let d = self.list.get_mut(id).context("this draft is gone")?;
+        let d = self.list.get_mut(id).ok_or(DraftGone)?;
         let total: usize = d.files.iter().map(|f| f.bytes.len()).sum::<usize>() + bytes.len();
         if total > MAX_FILES_BYTES {
             bail!("the files of the original are too big to forward");
@@ -250,7 +251,7 @@ impl Drafts {
     }
 
     pub fn remove_file(&mut self, id: &str, file: &str) -> Result<()> {
-        let d = self.list.get_mut(id).context("this draft is gone")?;
+        let d = self.list.get_mut(id).ok_or(DraftGone)?;
         d.files.retain(|f| f.id != file);
         Ok(())
     }
@@ -281,7 +282,7 @@ impl Drafts {
             self.discard(&did);
             bail!("the files of this draft are too big");
         }
-        let d = self.list.get_mut(&did).context("this draft is gone")?;
+        let d = self.list.get_mut(&did).ok_or(DraftGone)?;
         (d.in_reply_to, d.references) = thread;
         d.replaces = Some(server_id.to_owned());
         for (i, (name, content_type, bytes, inline_id)) in files.into_iter().enumerate() {
