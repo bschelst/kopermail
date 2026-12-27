@@ -6,6 +6,59 @@
 
 use super::*;
 
+/// The rows only, the caller puts the waiting changes over it.
+pub(crate) fn upsert_rows(conn: &Connection, messages: &[MessageSummary]) -> Result<()> {
+    let mut st = conn.prepare(
+        "INSERT INTO messages (id, folder_id, subject, sender, preview, received, is_read, flagged,
+           has_attachments, from_address, conversation_id, categories, focused, is_draft,
+           high_importance, mentioned, recipients, invite, size, verb, sender_auth, arrived)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
+         ON CONFLICT(id) DO UPDATE SET folder_id = excluded.folder_id, subject = excluded.subject,
+           sender = excluded.sender, preview = excluded.preview, received = excluded.received,
+           is_read = excluded.is_read, flagged = excluded.flagged,
+           has_attachments = excluded.has_attachments, from_address = excluded.from_address,
+           conversation_id = excluded.conversation_id,
+           categories = CASE WHEN EXISTS (SELECT 1 FROM local_marks k WHERE k.id = messages.id)
+             THEN messages.categories ELSE excluded.categories END,
+           focused = CASE WHEN EXISTS (SELECT 1 FROM local_marks k WHERE k.id = messages.id)
+             THEN messages.focused ELSE excluded.focused END,
+           is_draft = excluded.is_draft,
+           high_importance = excluded.high_importance, mentioned = excluded.mentioned,
+           recipients = excluded.recipients, invite = excluded.invite,
+           size = CASE WHEN excluded.size > 0 THEN excluded.size ELSE messages.size END,
+           verb = excluded.verb,
+           sender_auth = CASE WHEN excluded.sender_auth > 0 THEN excluded.sender_auth ELSE messages.sender_auth END,
+           arrived = CASE WHEN excluded.arrived > 0 THEN excluded.arrived ELSE messages.arrived END",
+    )?;
+    for m in messages {
+        st.execute(params![
+            m.id,
+            m.folder_id,
+            m.subject,
+            m.from,
+            m.preview,
+            m.received,
+            m.is_read,
+            m.flagged,
+            m.has_attachments,
+            m.from_address,
+            m.conversation_id,
+            join(&m.categories),
+            m.focused,
+            m.is_draft,
+            m.high_importance,
+            m.mentioned,
+            m.to,
+            m.invite,
+            m.size.min(i64::MAX as u64) as i64,
+            m.verb,
+            m.sender_auth,
+            m.arrived
+        ])?;
+    }
+    Ok(())
+}
+
 impl Store {
     /// Oldest received time in a folder, where "load older" goes on from. The part that
     /// "Oldest on top" fetched does not count, see old_end.rs
@@ -77,56 +130,7 @@ impl Store {
 
     pub fn upsert_messages(&mut self, messages: &[MessageSummary]) -> Result<()> {
         let tx = self.conn.transaction()?;
-        {
-            let mut st = tx.prepare(
-                "INSERT INTO messages (id, folder_id, subject, sender, preview, received, is_read, flagged,
-                   has_attachments, from_address, conversation_id, categories, focused, is_draft,
-                   high_importance, mentioned, recipients, invite, size, verb, sender_auth, arrived)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
-                 ON CONFLICT(id) DO UPDATE SET folder_id = excluded.folder_id, subject = excluded.subject,
-                   sender = excluded.sender, preview = excluded.preview, received = excluded.received,
-                   is_read = excluded.is_read, flagged = excluded.flagged,
-                   has_attachments = excluded.has_attachments, from_address = excluded.from_address,
-                   conversation_id = excluded.conversation_id,
-                   categories = CASE WHEN EXISTS (SELECT 1 FROM local_marks k WHERE k.id = messages.id)
-                     THEN messages.categories ELSE excluded.categories END,
-                   focused = CASE WHEN EXISTS (SELECT 1 FROM local_marks k WHERE k.id = messages.id)
-                     THEN messages.focused ELSE excluded.focused END,
-                   is_draft = excluded.is_draft,
-                   high_importance = excluded.high_importance, mentioned = excluded.mentioned,
-                   recipients = excluded.recipients, invite = excluded.invite,
-                   size = CASE WHEN excluded.size > 0 THEN excluded.size ELSE messages.size END,
-                   verb = excluded.verb,
-                   sender_auth = CASE WHEN excluded.sender_auth > 0 THEN excluded.sender_auth ELSE messages.sender_auth END,
-                   arrived = CASE WHEN excluded.arrived > 0 THEN excluded.arrived ELSE messages.arrived END",
-            )?;
-            for m in messages {
-                st.execute(params![
-                    m.id,
-                    m.folder_id,
-                    m.subject,
-                    m.from,
-                    m.preview,
-                    m.received,
-                    m.is_read,
-                    m.flagged,
-                    m.has_attachments,
-                    m.from_address,
-                    m.conversation_id,
-                    join(&m.categories),
-                    m.focused,
-                    m.is_draft,
-                    m.high_importance,
-                    m.mentioned,
-                    m.to,
-                    m.invite,
-                    m.size.min(i64::MAX as u64) as i64,
-                    m.verb,
-                    m.sender_auth,
-                    m.arrived
-                ])?;
-            }
-        }
+        upsert_rows(&tx, messages)?;
         // what the user changed offline stays over what the server says, until it is sent
         pending::reapply(&tx)?;
         tx.commit()?;

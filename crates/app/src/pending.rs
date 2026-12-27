@@ -193,10 +193,16 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
         let saved = match result {
             Ok(_) => {
                 out.done += 1;
+                if op.removes() {
+                    s.removal_done(&row.target);
+                }
                 s.pending_sent(&row).map(|_| ())
             }
             Err(e) if gone_already(&op, &e) => {
                 out.done += 1;
+                if op.removes() {
+                    s.removal_done(&row.target);
+                }
                 s.pending_sent(&row).map(|_| ())
             }
             Err(e) if waits(&e) => {
@@ -394,9 +400,15 @@ impl Shell {
         let mut sent = Sent::default();
         let mut later = Vec::new();
         let mut back = Vec::new();
+        let mut done = Vec::new();
         for (change, r) in results {
             match r {
-                Ok(new_id) => sent.moved.extend(new_id),
+                Ok(new_id) => {
+                    if change.op.removes() {
+                        done.push(change.id);
+                    }
+                    sent.moved.extend(new_id);
+                }
                 Err(e) if waits(&e) => {
                     tracing::info!("{what}: no connection, kept for later: {e:#}");
                     later.push(change);
@@ -404,6 +416,9 @@ impl Shell {
                 Err(e) if mail_is_gone(&change.op, &e) => {
                     // only in the log, the next sync puts the list right
                     tracing::info!("{what}: the mail was not on the server anymore");
+                    if change.op.removes() {
+                        done.push(change.id);
+                    }
                 }
                 Err(e) => {
                     if change.op.removes() {
@@ -413,8 +428,19 @@ impl Shell {
                 }
             }
         }
+        if !done.is_empty()
+            && let Some(store) = self.store_for(account)
+            && let Ok(mut s) = store.lock()
+        {
+            done.iter().for_each(|id| s.removal_done(id));
+        }
         if !back.is_empty() {
             let all = self.store_for(account).is_some_and(|s| bring_back(&s, &back));
+            // the heading of an account that is not open has its own count
+            if let Some(o) = self.others.iter_mut().find(|o| o.id == account) {
+                o.unread_count = o.unread();
+                o.refresh_folders(&self.settings.general.folder_labels, &mut self.folder_real);
+            }
             if all {
                 self.refresh_lists(cx);
             } else {

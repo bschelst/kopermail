@@ -11,49 +11,86 @@ use std::collections::VecDeque;
 use outlook_core::MessageSummary;
 use rusqlite::params;
 
-use crate::{Result, Store};
+use crate::message_rows::upsert_rows;
+use crate::{Result, Store, pending};
 
 /// Only in memory and without the text (that is fetched again when the mail opens).
 const MAX_TAKEN: usize = 1000;
 
+#[derive(Clone)]
+struct Copy {
+    mail: MessageSummary,
+    /// the server gave the unread count of the folder after this mail left, and there it
+    /// is still in: not one more when it comes back
+    counted: bool,
+}
+
 /// The last mails that left the cache, oldest first.
 #[derive(Default)]
-pub(crate) struct Taken(VecDeque<MessageSummary>);
+pub(crate) struct Taken(VecDeque<Copy>);
 
 impl Taken {
     pub(crate) fn keep(&mut self, mail: MessageSummary) {
-        self.0.retain(|m| m.id != mail.id);
+        self.forget(&mail.id);
         if self.0.len() >= MAX_TAKEN {
             self.0.pop_front();
         }
-        self.0.push_back(mail);
+        self.0.push_back(Copy { mail, counted: false });
     }
 
-    fn take(&mut self, id: &str) -> Option<MessageSummary> {
-        let at = self.0.iter().position(|m| m.id == id)?;
-        self.0.remove(at)
+    /// The folder has the count of the server now.
+    pub(crate) fn counted(&mut self, folder: &str) {
+        for c in self.0.iter_mut().filter(|c| c.mail.folder_id == folder) {
+            c.counted = true;
+        }
+    }
+
+    fn forget(&mut self, id: &str) {
+        self.0.retain(|c| c.mail.id != id);
     }
 }
 
 impl Store {
+    /// The server took the move or delete: the copy is not needed anymore.
+    pub fn removal_done(&mut self, id: &str) {
+        self.taken.forget(id);
+    }
+
     /// The server refused the move or delete of this mail: back in its folder, the unread
     /// count also. False when it is not known here anymore, then only a sync can help.
     pub fn put_back(&mut self, id: &str) -> Result<bool> {
         if self.message(id)?.is_some() {
+            self.taken.forget(id);
             return Ok(true);
         }
-        let Some(mail) = self.taken.take(id) else {
+        let Some(Copy { mail, counted }) = self.taken.0.iter().find(|c| c.mail.id == id).cloned()
+        else {
             return Ok(false);
         };
-        // the count first: a newer change that waits for this mail is done again by the
-        // upsert, and that can take it off
-        if !mail.is_read {
-            self.conn.execute(
+        let tx = self.conn.transaction()?;
+        // the count first: a newer change that waits for this mail is done again below,
+        // and that can take it off
+        if !mail.is_read && !counted {
+            tx.execute(
                 "UPDATE folders SET unread = unread + 1 WHERE id = ?1",
                 params![mail.folder_id],
             )?;
         }
-        self.upsert_messages(&[mail])?;
+        upsert_rows(&tx, &[mail])?;
+        pending::reapply(&tx)?;
+        let there: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE id = ?1)",
+            [id],
+            |r| r.get(0),
+        )?;
+        tx.commit()?;
+        if there {
+            self.taken.forget(id);
+        } else if let Some(c) = self.taken.0.iter_mut().find(|c| c.mail.id == id) {
+            // a waiting delete took it again, and one off the count. That one can be
+            // refused too, so the copy stays
+            c.counted = false;
+        }
         Ok(true)
     }
 }
@@ -126,6 +163,57 @@ mod tests {
         s.put_back("a").unwrap();
         assert!(s.message("a").unwrap().is_none());
         assert_eq!(s.folders().unwrap()[0].unread, 0);
+    }
+
+    #[test]
+    fn a_waiting_delete_that_is_refused_later_brings_it_back() {
+        let mut s = with_mails(&["a"]);
+        s.remove_message("a").unwrap();
+        s.pending_add("acc", "a", &PendingOp::Move(Place::Archive)).unwrap();
+        s.put_back("a").unwrap();
+        assert!(s.message("a").unwrap().is_none());
+        // the waiting one is refused also
+        s.pending_clear("acc").unwrap();
+        assert!(s.put_back("a").unwrap());
+        assert!(s.message("a").unwrap().is_some());
+        assert_eq!(s.folders().unwrap()[0].unread, 1);
+    }
+
+    #[test]
+    fn a_count_of_the_server_is_not_raised_again() {
+        let mut s = with_mails(&["a", "b"]);
+        s.remove_message("a").unwrap();
+        s.remove_message("b").unwrap();
+        // the server has them still, so its count is with these two
+        s.set_unread("inbox", 2).unwrap();
+        s.put_back("a").unwrap();
+        s.put_back("b").unwrap();
+        assert_eq!(s.folders().unwrap()[0].unread, 2);
+    }
+
+    #[test]
+    fn a_removal_the_server_took_leaves_no_copy() {
+        let mut s = with_mails(&["a"]);
+        s.remove_message("a").unwrap();
+        s.removal_done("a");
+        assert!(!s.put_back("a").unwrap());
+        assert!(s.message("a").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_restore_that_fails_changes_nothing_and_can_be_done_again() {
+        let mut s = with_mails(&["a"]);
+        s.remove_message("a").unwrap();
+        s.conn
+            .execute_batch(
+                "CREATE TRIGGER no BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'no'); END;",
+            )
+            .unwrap();
+        assert!(s.put_back("a").is_err());
+        assert_eq!(s.folders().unwrap()[0].unread, 0);
+        s.conn.execute_batch("DROP TRIGGER no;").unwrap();
+        assert!(s.put_back("a").unwrap());
+        assert_eq!(s.folders().unwrap()[0].unread, 1);
     }
 
     #[test]
