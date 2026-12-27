@@ -331,10 +331,17 @@ pub async fn save(
         update(api, &mut r, draft).await?;
         // an imap account knows its drafts only while the app runs, but the copy in
         // Drafts can be there still. The new one is saved, so that one may go
-        if old.id.starts_with(LOCAL_DRAFT)
-            && let Err(e) = discard_for_good(api, &old.id).await
-        {
-            tracing::warn!("compose: an old copy of the draft can still be in Drafts: {e:#}");
+        if old.id.starts_with(LOCAL_DRAFT) {
+            // the files went on after the mail was written there, so that copy has none yet
+            if !r.uploaded.is_empty()
+                && let Err(e) = update(api, &mut r, draft).await
+            {
+                tracing::warn!("compose: the new copy of the draft has no files yet, the old one stays: {e:#}");
+                return Ok(r);
+            }
+            if let Err(e) = discard_for_good(api, &old.id).await {
+                tracing::warn!("compose: an old copy of the draft can still be in Drafts: {e:#}");
+            }
         }
     }
     Ok(r)

@@ -1378,3 +1378,20 @@ fn a_lost_draft_is_made_again_and_its_old_copy_goes() {
         assert!(last.method == Method::Delete && last.path.ends_with("/d.1.1"), "{}", last.path);
     }
 }
+
+#[test]
+fn the_files_are_in_the_new_copy_before_the_old_one_goes() {
+    let api = LostDraft {
+        rec: Recorder { answer: Some(json!({"Id": "d.2.1"})), ..Default::default() },
+        delete_works: true,
+    };
+    let old = DraftRef { id: "d.1.1".into(), ..Default::default() };
+    let d = Draft { attachments: vec![file("a.txt", 2)], ..draft() };
+    block_on(save(&api, &ComposeKind::New, &d, Some(old))).unwrap();
+    let calls = api.rec.calls.lock().unwrap();
+    let last = |want: &dyn Fn(&FetchRequest) -> bool| calls.iter().rposition(want).unwrap();
+    let file = last(&|c| c.path.contains("/d.2.1/attachments"));
+    let written = last(&|c| c.method == Method::Patch && c.path.ends_with("/d.2.1"));
+    let gone = last(&|c| c.method == Method::Delete && c.path.ends_with("/d.1.1"));
+    assert!(file < written && written < gone, "{file} {written} {gone}");
+}
