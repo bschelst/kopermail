@@ -55,6 +55,8 @@ pub struct Cal {
     pub day: usize,
     /// also the other calendars of the account, not only the own one
     pub all: bool,
+    /// counts the events that were asked for the editor, only the last one may open
+    pub opening: u64,
 }
 
 /// What d wants to remove, the answer of the question decides how much.
@@ -353,15 +355,22 @@ impl App {
         if self.demo {
             return self.write_event(Some(ev));
         }
+        self.cal.opening += 1;
+        let turn = self.cal.opening;
         let Some(e) = self.engine_ready() else { return };
         e.job(move |api| async move {
             let result = shown(mail::calendar::event_body(&api, &ev.id).await);
-            Out::EventText { ev: Box::new(ev), result }
+            Out::EventText { turn, ev: Box::new(ev), result }
         });
         self.status = "reading the event".into();
     }
 
-    pub fn got_event_text(&mut self, ev: Event, result: Result<String, String>) {
+    pub fn got_event_text(&mut self, turn: u64, ev: Event, result: Result<String, String>) {
+        // e was pressed again after this one. Opening both gave the editor a second time,
+        // with the event like it was before the change
+        if turn != self.cal.opening {
+            return;
+        }
         let html = match result {
             Ok(html) => html,
             Err(e) => {
@@ -447,9 +456,41 @@ impl App {
     }
 }
 
+/// The html of a description as text that can be saved again. The text for reading is
+/// folded at a width and has footnotes and table lines, after a save all that was in the
+/// event and a long link was broken.
+fn edit_text(html: &str) -> String {
+    let doc = richtext::from_html(html);
+    let mut number = 0;
+    let line = |b: &richtext::Block| {
+        number = if b.kind == richtext::Kind::Numbered { number + 1 } else { 0 };
+        let mark = match b.kind {
+            richtext::Kind::Bullet => "- ".to_owned(),
+            richtext::Kind::Numbered => format!("{number}. "),
+            _ => String::new(),
+        };
+        mark + &edit_line(b)
+    };
+    doc.blocks.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
+fn edit_line(b: &richtext::Block) -> String {
+    let mut out = String::new();
+    // a link with a bold word in it is more than one run
+    for part in b.runs.chunk_by(|a, b| a.style.link == b.style.link) {
+        let words: String = part.iter().map(|r| r.text.replace(richtext::IMAGE_CHAR, "")).collect();
+        out.push_str(&words);
+        if let Some(url) = part[0].style.link.as_deref()
+            && url.trim_start_matches("mailto:") != words.trim()
+        {
+            out.push_str(&format!(" <{url}>"));
+        }
+    }
+    out
+}
 
 fn with_whole_text(ev: Event, html: &str) -> Event {
-    let preview = text::clean(mail::format::html_to_text(html).trim());
+    let preview = text::clean(edit_text(html).trim());
     Event { preview, ..ev }
 }
 
@@ -804,6 +845,23 @@ mod tests {
         let n = parse_event(&t.replace("word7 ", "other "), &t).unwrap();
         assert!(!n.keep_body && n.body_html.contains("other"));
         assert!(words.iter().filter(|w| *w != "word7").all(|w| n.body_html.contains(w.as_str())));
+    }
+
+    #[test]
+    fn a_description_in_the_editor_has_whole_links_and_no_drawing() {
+        let url = format!("https://example.com/join/{}", "a".repeat(300));
+        let html = format!(
+            "<p>Hi <b>all</b></p><p><a href=\"{url}\">Join <b>now</b></a> or <a href=\"{url}\">{url}</a></p>\
+             <ul><li>one</li></ul><ol><li>first</li><li>second</li></ol><table><tr><td>left</td><td>right</td></tr></table><p>{}</p>",
+            "long ".repeat(100).trim()
+        );
+        let t = edit_text(&html);
+        assert!(t.starts_with("Hi all\n"), "{t}");
+        assert!(t.contains(&format!("Join now <{url}> or {url}\n")), "{t}");
+        assert!(t.contains("- one\n1. first\n2. second\n") && t.contains("left") && t.contains("right"), "{t}");
+        assert!(t.contains("long ".repeat(100).trim()));
+        assert!(!t.contains('─') && !t.contains("**") && !t.contains("[1]"), "{t}");
+        assert_eq!(edit_text("<html><body></body></html>").trim(), "");
     }
 
     #[test]

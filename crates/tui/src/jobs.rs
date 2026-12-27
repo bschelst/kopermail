@@ -31,7 +31,7 @@ pub enum Out {
     /// something done that only needs a word in the status line, and maybe a reload
     Done { what: String, result: Result<(), String>, reload: Reload },
     /// the whole description of an event that opens in the editor
-    EventText { ev: Box<Event>, result: Result<String, String> },
+    EventText { turn: u64, ev: Box<Event>, result: Result<String, String> },
     /// the events from `start` on
     Events { start: i64, all: bool, result: Result<Vec<Event>, String> },
     Contacts(Result<Vec<Contact>, String>),
@@ -114,7 +114,7 @@ impl App {
             Out::Draft { result } => self.got_draft(result),
             Out::Moved { what, old_id, result } => self.moved(what, &old_id, result),
             Out::Done { what, result, reload } => self.job_done(&what, result, reload),
-            Out::EventText { ev, result } => self.got_event_text(*ev, result),
+            Out::EventText { turn, ev, result } => self.got_event_text(turn, *ev, result),
             Out::Events { start, all, result } => self.got_events(start, all, result),
             Out::Contacts(result) => self.got_contacts(result),
             Out::Lists(result) => self.got_lists(result),
