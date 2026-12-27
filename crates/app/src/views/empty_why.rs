@@ -7,8 +7,8 @@
 
 use gpui::{Context, Div, FontWeight, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _, px};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{Icon, Sizable as _, v_flex};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 
 use crate::accounts::ALL_INBOXES;
 use crate::list_view::ListFilter;
@@ -177,41 +177,48 @@ impl Shell {
             EmptyWhy::OtherTab { .. } => IconName::Inbox,
         };
         let search = matches!(why, EmptyWhy::Filter(_)).then(|| self.filter_as_search()).flatten();
-        empty_parts(icon, why.title(), why.text(), p)
-            .children(search.map(|q| {
-                Button::new("empty-why-search")
-                    .label("Search the whole mailbox")
-                    .small()
-                    .outline()
-                    .on_click(cx.listener(move |s, _, window, cx| {
-                        let q = q.clone();
-                        s.list_text_filter = None;
+        let search = search.map(|q| {
+            Button::new("empty-why-search")
+                .label("Search the whole mailbox")
+                .small()
+                .ghost()
+                .on_click(cx.listener(move |s, _, window, cx| {
+                    let q = q.clone();
+                    s.list_text_filter = None;
+                    s.list_filter = ListFilter::All;
+                    // in the box too, so the user sees what is asked and can change it
+                    s.search.update(cx, |i, cx| i.set_value(q.clone(), window, cx));
+                    s.search_server(q, cx);
+                    cx.notify();
+                }))
+        });
+        let show = Button::new("empty-why")
+            .label(why.button())
+            .small()
+            .primary()
+            .on_click(cx.listener(move |s, _, _, cx| {
+                match &go {
+                    EmptyWhy::Filter(_) => {
                         s.list_filter = ListFilter::All;
-                        // in the box too, so the user sees what is asked and can change it
-                        s.search.update(cx, |i, cx| i.set_value(q.clone(), window, cx));
-                        s.search_server(q, cx);
-                        cx.notify();
-                    }))
-            }))
-            .child(
-                Button::new("empty-why")
-                    .label(why.button())
-                    .small()
-                    .outline()
-                    .on_click(cx.listener(move |s, _, _, cx| {
-                        match &go {
-                            EmptyWhy::Filter(_) => {
-                                s.list_filter = ListFilter::All;
-                                s.list_text_filter = None;
-                            }
-                            EmptyWhy::OtherTab { show, .. } => s.focus_tab = *show,
-                        }
-                        s.selected_message = None;
-                        s.selection.clear();
-                        s.reload_from_store();
-                        cx.notify();
-                    })),
-            )
+                        s.list_text_filter = None;
+                    }
+                    EmptyWhy::OtherTab { show, .. } => s.focus_tab = *show,
+                }
+                s.selected_message = None;
+                s.selection.clear();
+                s.reload_from_store();
+                cx.notify();
+            }));
+        // one row: what most want first, the rest quiet next to it
+        empty_parts(icon, why.title(), why.text(), p).child(
+            h_flex()
+                .flex_wrap()
+                .justify_center()
+                .gap_2()
+                .child(show)
+                .children(search)
+                .children(self.older_button(cx).map(|b| b.ghost())),
+        )
     }
 }
 
