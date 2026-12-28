@@ -87,8 +87,15 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                 let start = Instant::now();
                 let (in_page, (host, bearer, loki_target)) = loop {
                     if ready().is_some() {
-                        // it can wait here for a wake, so look again after it
+                        // it can wait here for an other page, so look again after it
                         let in_page = parker.in_page().await;
+                        if woke.is_none() && parked_behind_proxy() {
+                            // the tab just parked on a page where this can not run
+                            drop(in_page);
+                            woke = Some(parker.hold());
+                            parker.ensure_awake(&cdp, &session, &url_rx).await;
+                            continue;
+                        }
                         if let Some(found) = ready() {
                             break (in_page, found);
                         }

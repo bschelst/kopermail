@@ -13,7 +13,7 @@ mod pages;
 
 pub(crate) use clock::ParkClock;
 pub(crate) use pages::{PageKind, page_kind, park_url, wake_url};
-use pages::{navigate, page_on_screen, wait_for};
+use pages::{navigate, page_on_screen, reload, wait_for};
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -44,12 +44,14 @@ const THAW_EVERY: Duration = Duration::from_secs(30);
 const PARK_PATHS: [&str; 2] = ["/owa/favicon.ico", "/mail/olkerror.html"];
 /// a wake that takes longer goes on anyway, the request then waits for its token
 const WAKE_WAIT: Duration = Duration::from_secs(45);
-/// a wake waits this long for the requests that still run in the parked page
+/// a wake, a park or a reload waits this long for the requests that still run in the page
 const FINISH_WAIT: Duration = Duration::from_secs(10);
 /// a wake gives new tokens too, so no reload for them this short after it. A second request
 /// with a 401 did that, and the ones that had waited for the wake lost their answer.
 /// Shorter than GRAPH_AFTER_LOAD, a graph token that did not come may ask a reload then
 const WAKE_RENEWS: Duration = Duration::from_secs(30);
+/// after a reload for new tokens the page must be there within this, then requests go again
+const RELOAD_WAIT: Duration = Duration::from_secs(20);
 /// the park page must be there within this, else parking counts as failed
 const PARK_WAIT: Duration = Duration::from_secs(15);
 /// after a failed park the next try waits this long, times the failures in a row
@@ -66,8 +68,8 @@ pub(crate) struct Parker {
     clock: Arc<Mutex<ParkClock>>,
     /// one navigation (park or wake) at a time
     nav: Arc<tokio::sync::Mutex<()>>,
-    /// read: a request runs in the page. Write: a wake goes to an other page, that kills
-    /// every request in the old one
+    /// read: a request runs in the page. Write: the tab wakes, parks or loads again, that
+    /// kills every request in the old page
     in_page: Arc<tokio::sync::RwLock<()>>,
     start_url: Arc<str>,
 }
@@ -222,7 +224,7 @@ impl Parker {
         }
     }
 
-    /// Hold this while a request runs in the page. Waits when the tab is waking up now.
+    /// Hold this while a request runs in the page. Waits when the tab goes to an other page now.
     pub(crate) async fn in_page(&self) -> tokio::sync::OwnedRwLockReadGuard<()> {
         self.in_page.clone().read_owned().await
     }
@@ -290,6 +292,16 @@ impl Parker {
         true
     }
 
+    /// Load outlook again for new tokens, after the requests in the page.
+    pub(crate) async fn reload_for_tokens(&self, cdp: &Cdp, session: &str) -> Result<()> {
+        let load = async {
+            // the wait for the requests does not count as loading time
+            self.with_clock(|c| c.loaded = Instant::now());
+            reload(cdp, session, RELOAD_WAIT).await
+        };
+        self.with_page_free(FINISH_WAIT, load).await
+    }
+
     /// Park the tab when it is time. Runs in its own task, never two at once.
     pub(crate) async fn maybe_park(
         &self,
@@ -312,10 +324,22 @@ impl Parker {
         }
         let host = host_of(&target);
         let outcome = async {
-            navigate(cdp, session, &target).await?;
-            wait_for(cdp, session, url_rx, PARK_WAIT, |k| k == PageKind::Parked).await
-        }
-        .await;
+            let parked = async {
+                navigate(cdp, session, &target).await?;
+                wait_for(cdp, session, url_rx, PARK_WAIT, |k| k == PageKind::Parked).await
+            }
+            .await;
+            // where is it now: still the app, or half way
+            if parked.is_err() && page_kind(&url_rx.borrow()) != PageKind::App {
+                // not the app and not parked: wake it like a parked one
+                let back = wake_url(&target, &self.start_url)
+                    .unwrap_or_else(|| self.start_url.to_string());
+                let _ = navigate(cdp, session, &back).await;
+            }
+            parked
+        };
+        // nothing runs now, but a request can come while the park page loads
+        let outcome = self.with_page_free(FINISH_WAIT, outcome).await;
         match outcome {
             Ok(()) => {
                 self.with_clock(ParkClock::park_done);
@@ -327,14 +351,6 @@ impl Parker {
                     tracing::info!("the proxy of {host} blocks the park page {path}");
                 } else {
                     tracing::warn!("parking the hidden outlook tab failed ({host}): {e:#}");
-                }
-                // where is it now: still the app, or half way
-                let still_app = page_kind(&url_rx.borrow()) == PageKind::App;
-                if !still_app {
-                    // not the app and not parked: wake it like a parked one
-                    let back = wake_url(&target, &self.start_url)
-                        .unwrap_or_else(|| self.start_url.to_string());
-                    let _ = navigate(cdp, session, &back).await;
                 }
                 if refused {
                     // a company proxy, it will not change: the next page, or stop

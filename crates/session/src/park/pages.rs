@@ -86,6 +86,44 @@ pub(super) async fn navigate(cdp: &Cdp, session: &str, url: &str) -> Result<()> 
     Ok(())
 }
 
+/// how long the old page may take to say when it was loaded
+const ASK_WAIT: Duration = Duration::from_secs(3);
+
+/// Load the page again and wait till the new one is there. The address stays the same, so
+/// it looks at the start time of the page.
+pub(super) async fn reload(cdp: &Cdp, session: &str, limit: Duration) -> Result<()> {
+    let load = async {
+        // short: a page that hangs gives no answer, and that one needs the reload most
+        let old = tokio::time::timeout(ASK_WAIT, page_started(cdp, session)).await.ok().flatten();
+        cdp.call("Page.reload", json!({}), Some(session)).await?;
+        loop {
+            // first a pause: when the old page gave no time, its last moments look like the new one
+            tokio::time::sleep(LOAD_POLL).await;
+            let now = page_started(cdp, session).await;
+            if now.is_some() && now != old && document_complete(cdp, session).await {
+                return Ok(());
+            }
+        }
+    };
+    // over all of it, one call alone to a page that hangs takes longer
+    match tokio::time::timeout(limit, load).await {
+        Ok(r) => r,
+        Err(_) => bail!("page not back within {} s", limit.as_secs()),
+    }
+}
+
+/// When the page in the tab was loaded, each load has its own.
+async fn page_started(cdp: &Cdp, session: &str) -> Option<f64> {
+    cdp.call(
+        "Runtime.evaluate",
+        json!({ "expression": "performance.timeOrigin", "returnByValue": true }),
+        Some(session),
+    )
+    .await
+    .ok()?["result"]["value"]
+        .as_f64()
+}
+
 /// Wait till the top page is of the wanted kind and done loading.
 pub(super) async fn wait_for(
     cdp: &Cdp,

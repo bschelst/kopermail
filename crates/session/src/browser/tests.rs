@@ -203,6 +203,43 @@ async fn a_fresh_cookie_survives_the_restart() {
     assert!(all.iter().any(|c| c["name"] == "fresh" && c["value"] == value.as_str()), "the cookie is gone");
 }
 
+/// By hand only: a request in the page still gets its answer when the page loads again
+/// for new tokens, and the next one runs in the new page. No network, own scratch profile
+/// in KOPERMAIL_CHECK_PROFILE.
+#[tokio::test]
+#[ignore = "starts the real browser"]
+async fn a_reload_for_tokens_leaves_the_running_request() {
+    let profile = std::env::var("KOPERMAIL_CHECK_PROFILE").expect("set KOPERMAIL_CHECK_PROFILE to a scratch folder");
+    let exe = find_browser(None).expect("no browser found");
+    let page = "data:text/html,hi";
+    let mut launched = launch(&exe, std::path::Path::new(&profile), true, page).await.unwrap();
+    let (cdp, _events) = launched.connect().unwrap();
+    let (session, _) = attach_page(&cdp).await.unwrap();
+    cdp.call("Page.navigate", json!({ "url": page }), Some(&session)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let parker = Parker::new("https://outlook.office.com/mail/");
+    let ask = |js: &'static str| {
+        let (cdp, session, parker) = (cdp.clone(), session.clone(), parker.clone());
+        async move {
+            let _in_page = parker.in_page().await;
+            let how = json!({ "expression": js, "awaitPromise": true, "returnByValue": true });
+            cdp.call("Runtime.evaluate", how, Some(&session)).await.map(|v| v["result"]["value"].clone())
+        }
+    };
+    let slow = tokio::spawn(ask("window.old = 1; new Promise(r => setTimeout(() => r('answer'), 1500))"));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (reloaded, next) = tokio::join!(parker.reload_for_tokens(&cdp, &session), async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        ask("String(window.old)").await
+    });
+    let slow = slow.await.unwrap();
+    let _ = cdp.call("Browser.close", json!({}), None).await;
+    launched.wait_exit(QUIT_WAIT).await;
+    reloaded.unwrap();
+    assert_eq!(slow.expect("the answer got lost"), "answer");
+    assert_eq!(next.expect("ran in the page that went away"), "undefined");
+}
+
 /// Answers every request, but the ones with `held` in the path stay open.
 async fn serve(mut rx: CommandReceiver, held: &'static str) {
     let mut open = Vec::new();
