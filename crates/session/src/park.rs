@@ -9,11 +9,14 @@
 //! needs the running app: a request, a reload for new tokens.
 
 mod clock;
+mod gate;
 mod pages;
 
 pub(crate) use clock::ParkClock;
+pub(crate) use gate::InPage;
+use gate::Gate;
 pub(crate) use pages::{PageKind, page_kind, park_url, wake_url};
-use pages::{navigate, page_on_screen, wait_for};
+use pages::{navigate, no_hope, page_on_screen, reload, wait_for};
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -44,12 +47,19 @@ const THAW_EVERY: Duration = Duration::from_secs(30);
 const PARK_PATHS: [&str; 2] = ["/owa/favicon.ico", "/mail/olkerror.html"];
 /// a wake that takes longer goes on anyway, the request then waits for its token
 const WAKE_WAIT: Duration = Duration::from_secs(45);
-/// a wake waits this long for the requests that still run in the parked page
+/// a wake, a park or a reload holds new requests back this long while the running ones
+/// finish. One that takes longer (a piece of a file on a slow line) is waited for with the
+/// others going on
 const FINISH_WAIT: Duration = Duration::from_secs(10);
+/// and never longer than this for the long ones: who needs the new page gives up after
+/// READY_WAIT (90 s), the load must fit in there too
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// a wake gives new tokens too, so no reload for them this short after it. A second request
 /// with a 401 did that, and the ones that had waited for the wake lost their answer.
 /// Shorter than GRAPH_AFTER_LOAD, a graph token that did not come may ask a reload then
 const WAKE_RENEWS: Duration = Duration::from_secs(30);
+/// after a reload for new tokens the page must be there within this, then requests go again
+const RELOAD_WAIT: Duration = Duration::from_secs(20);
 /// the park page must be there within this, else parking counts as failed
 const PARK_WAIT: Duration = Duration::from_secs(15);
 /// after a failed park the next try waits this long, times the failures in a row
@@ -66,9 +76,8 @@ pub(crate) struct Parker {
     clock: Arc<Mutex<ParkClock>>,
     /// one navigation (park or wake) at a time
     nav: Arc<tokio::sync::Mutex<()>>,
-    /// read: a request runs in the page. Write: a wake goes to an other page, that kills
-    /// every request in the old one
-    in_page: Arc<tokio::sync::RwLock<()>>,
+    /// the requests in the page, before the tab wakes, parks or loads again they finish
+    gate: Gate,
     start_url: Arc<str>,
 }
 
@@ -93,7 +102,7 @@ impl Parker {
         Self {
             clock: Arc::new(Mutex::new(ParkClock::new(Instant::now()))),
             nav: Arc::new(tokio::sync::Mutex::new(())),
-            in_page: Arc::new(tokio::sync::RwLock::new(())),
+            gate: Gate::default(),
             start_url: Arc::from(start_url),
         }
     }
@@ -105,13 +114,15 @@ impl Parker {
 
     /// Keep the tab from parking while the returned guard lives.
     /// The page did not answer: load outlook again, never the park page (that fixes
-    /// nothing), never during a park or wake, max once per `every`.
+    /// nothing), never during a park or wake, max once per `every`. Not when it loaded
+    /// again after the request was sent (`sent`), that was an older page.
     pub(crate) async fn reload_hung(
         &self,
         cdp: &crate::cdp::Cdp,
         session: &str,
         url: &tokio::sync::watch::Receiver<String>,
         every: Duration,
+        sent: Instant,
     ) {
         if page_kind(&url.borrow()) == PageKind::Parked {
             // a reload of the park page fixes nothing: wake it, and wake it for every
@@ -126,16 +137,17 @@ impl Parker {
             return;
         }
         let _nav = self.nav.lock().await;
+        let asked = Instant::now();
         if page_kind(&url.borrow()) == PageKind::Parked
-            || !self.with_clock(|c| c.unstick_due(Instant::now(), every))
+            || !self.with_clock(|c| c.loaded <= sent && c.unstick_due(asked, every))
         {
             return;
         }
         tracing::warn!("outlook page did not answer, it loads again");
-        if let Err(e) = cdp
-            .call("Page.reload", serde_json::json!({}), Some(session))
-            .await
-        {
+        // others can still run fine, then it waits for them. New ones wait for the new page
+        let load = self.load_again(cdp, session, url, asked);
+        let dead = no_hope(cdp, session);
+        if let Err(e) = self.gate.leave(FINISH_WAIT, true, dead, load).await {
             tracing::warn!("reload of the hanging page failed: {e:#}");
         }
     }
@@ -222,26 +234,19 @@ impl Parker {
         }
     }
 
-    /// Hold this while a request runs in the page. Waits when the tab is waking up now.
-    pub(crate) async fn in_page(&self) -> tokio::sync::OwnedRwLockReadGuard<()> {
-        self.in_page.clone().read_owned().await
+    /// Hold this while a request runs in the page. Waits when the tab goes to an other page now.
+    pub(crate) async fn in_page(&self) -> InPage {
+        self.gate.enter().await
     }
 
-    /// Go to an other page with `nav`: first the requests in the page finish, new ones wait
-    /// till it is there. After `limit` it goes anyway, one slow request may not stop it.
-    async fn with_page_free<T>(&self, limit: Duration, nav: impl Future<Output = T>) -> T {
-        let mut free = std::pin::pin!(self.in_page.write());
-        if let Ok(_free) = tokio::time::timeout(limit, free.as_mut()).await {
-            return nav.await;
-        }
-        tracing::info!("a request in the hidden outlook tab takes long, the page goes without it");
-        let mut nav = std::pin::pin!(nav);
-        // stay in the queue: when this gives up its place, the requests behind it start
-        // right in the page that goes away
-        tokio::select! {
-            out = nav.as_mut() => out,
-            _free = free.as_mut() => nav.await,
-        }
+    /// Go to an other page with `nav`, when the requests in the page are done.
+    async fn leave_page<T>(&self, cdp: &Cdp, session: &str, nav: impl Future<Output = T>) -> T {
+        self.gate.leave(FINISH_WAIT, false, no_hope(cdp, session), nav).await
+    }
+
+    /// The page goes soon, it waits for its requests.
+    pub(crate) fn page_leaves(&self) -> bool {
+        self.gate.leaving()
     }
 
     fn is_parked(&self) -> bool {
@@ -277,7 +282,7 @@ impl Parker {
             wait_for(cdp, session, url_rx, WAKE_WAIT, |k| k != PageKind::Parked).await
         };
         // a delete that ran in the parked page lost its answer in the wake
-        let outcome = self.with_page_free(FINISH_WAIT, outcome).await;
+        let outcome = self.leave_page(cdp, session, outcome).await;
         match outcome {
             Ok(()) => tracing::info!(
                 "hidden outlook tab awake after {} ms",
@@ -288,6 +293,40 @@ impl Parker {
         // also after a failure: the request goes on and waits for its token
         self.with_clock(|c| c.woke(Instant::now()));
         true
+    }
+
+    /// Load outlook again when its turn comes. Not when an other one did that since `asked`.
+    async fn load_again(
+        &self,
+        cdp: &Cdp,
+        session: &str,
+        url_rx: &watch::Receiver<String>,
+        asked: Instant,
+    ) -> Result<()> {
+        let done = self.with_clock(|c| {
+            let done = c.loaded > asked;
+            if !done {
+                // the wait for the requests does not count as loading time
+                c.loaded = Instant::now();
+                c.renewed = Some(c.loaded);
+            }
+            done
+        });
+        if done {
+            return Ok(());
+        }
+        reload(cdp, session, url_rx, RELOAD_WAIT).await
+    }
+
+    /// Load outlook again for new tokens, after the requests in the page.
+    pub(crate) async fn reload_for_tokens(
+        &self,
+        cdp: &Cdp,
+        session: &str,
+        url_rx: &watch::Receiver<String>,
+    ) -> Result<()> {
+        let load = self.load_again(cdp, session, url_rx, Instant::now());
+        self.leave_page(cdp, session, load).await
     }
 
     /// Park the tab when it is time. Runs in its own task, never two at once.
@@ -312,10 +351,22 @@ impl Parker {
         }
         let host = host_of(&target);
         let outcome = async {
-            navigate(cdp, session, &target).await?;
-            wait_for(cdp, session, url_rx, PARK_WAIT, |k| k == PageKind::Parked).await
-        }
-        .await;
+            let parked = async {
+                navigate(cdp, session, &target).await?;
+                wait_for(cdp, session, url_rx, PARK_WAIT, |k| k == PageKind::Parked).await
+            }
+            .await;
+            // where is it now: still the app, or half way
+            if parked.is_err() && page_kind(&url_rx.borrow()) != PageKind::App {
+                // not the app and not parked: wake it like a parked one
+                let back = wake_url(&target, &self.start_url)
+                    .unwrap_or_else(|| self.start_url.to_string());
+                let _ = navigate(cdp, session, &back).await;
+            }
+            parked
+        };
+        // nothing runs now, but a request can come while the park page loads
+        let outcome = self.leave_page(cdp, session, outcome).await;
         match outcome {
             Ok(()) => {
                 self.with_clock(ParkClock::park_done);
@@ -327,14 +378,6 @@ impl Parker {
                     tracing::info!("the proxy of {host} blocks the park page {path}");
                 } else {
                     tracing::warn!("parking the hidden outlook tab failed ({host}): {e:#}");
-                }
-                // where is it now: still the app, or half way
-                let still_app = page_kind(&url_rx.borrow()) == PageKind::App;
-                if !still_app {
-                    // not the app and not parked: wake it like a parked one
-                    let back = wake_url(&target, &self.start_url)
-                        .unwrap_or_else(|| self.start_url.to_string());
-                    let _ = navigate(cdp, session, &back).await;
                 }
                 if refused {
                     // a company proxy, it will not change: the next page, or stop
