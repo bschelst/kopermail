@@ -42,6 +42,7 @@ pub use launch::{
 };
 pub use page::{Chunk, FetchRequest, FetchResponse, GRAPH, ImageBody, LOKI, MAX_PIECE_CHARS, Method, Piece, owa_path};
 pub use render::{
+    MIN_WIDTH as RENDER_MIN_WIDTH,
     DARK_PAGE,
     LinkBox, MAX_HEIGHT, PictureBox, QUICK_FROM, RenderOptions, RenderedMail, Renderer, TextBox, wants_remote,
 };

@@ -340,32 +340,37 @@ impl Shell {
                     cx.listener(move |this, _, _, cx| this.open_compose(kind(mid.clone()), cx)),
                 )
         };
-        content = content.child(
-            h_flex()
-                .gap_2()
-                .pt_2()
-                .child(answer(
-                    "end-reply",
-                    IconName::Reply,
-                    "Reply",
-                    ComposeKind::Reply,
-                    cx,
-                ))
-                .child(answer(
-                    "end-reply-all",
-                    IconName::ReplyAll,
-                    "Reply all",
-                    ComposeKind::ReplyAll,
-                    cx,
-                ))
-                .child(answer(
-                    "end-forward",
-                    IconName::Forward,
-                    "Forward",
-                    ComposeKind::Forward,
-                    cx,
-                )),
-        );
+        // a draft is not answered, it has Continue writing
+        if !m.is_draft {
+            content = content.child(
+                h_flex()
+                    // narrow: the last one on the next line, it was cut off at the edge
+                    .flex_wrap()
+                    .gap_2()
+                    .pt_2()
+                    .child(answer(
+                        "end-reply",
+                        IconName::Reply,
+                        "Reply",
+                        ComposeKind::Reply,
+                        cx,
+                    ))
+                    .child(answer(
+                        "end-reply-all",
+                        IconName::ReplyAll,
+                        "Reply all",
+                        ComposeKind::ReplyAll,
+                        cx,
+                    ))
+                    .child(answer(
+                        "end-forward",
+                        IconName::Forward,
+                        "Forward",
+                        ComposeKind::Forward,
+                        cx,
+                    )),
+            );
+        }
         let page = v_flex()
             .gap_4()
             .px_6()

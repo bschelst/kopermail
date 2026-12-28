@@ -24,6 +24,10 @@ use crate::theme::Palette;
 const SENDER_KEEP: f32 = 150.;
 /// with less than this for the name the buttons take a line of their own
 const SENDER_LEAST: f32 = 100.;
+/// a draft has one button there, that one stays next to the name
+const DRAFT_LEAST: f32 = 60.;
+/// a date with its time on one line needs this much
+const DATE_W: f32 = 170.;
 /// a normal ghost icon button
 const BTN_W: f32 = 32.;
 /// the gap between the buttons (gap_0p5)
@@ -57,6 +61,22 @@ pub(crate) fn actions_hidden(avail: f32, ai_on: bool) -> usize {
     (0..=most).find(|&h| width(h) <= avail).unwrap_or(most)
 }
 
+/// No room for the date on one line. 0 is a box without a size, that says nothing.
+fn date_is_tight(column: f32) -> bool {
+    column > 0. && column < DATE_W
+}
+
+/// The name on top of a draft, never the sender: that is you.
+fn draft_name(to: &str) -> String {
+    let names = crate::list_view::names_of(to);
+    if names.is_empty() { crate::list_view::NO_RECIPIENTS.to_owned() } else { names }
+}
+
+/// Same for an open mail: a draft has only "...", you go on writing it and don't answer it.
+fn head_hidden(is_draft: bool, avail: f32, ai_on: bool) -> usize {
+    actions_hidden(if is_draft { 0. } else { avail }, ai_on)
+}
+
 /// Which header buttons went into "...".
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Hidden {
@@ -81,8 +101,8 @@ impl Hidden {
     }
 }
 
-/// The width of the right column, measured each paint, a change draws again.
-fn probe(cell: Rc<Cell<f32>>, cx: &mut Context<Shell>) -> impl IntoElement {
+/// The width of the box it sits in, measured each paint, a change draws again.
+pub(super) fn probe(cell: Rc<Cell<f32>>, cx: &mut Context<Shell>) -> impl IntoElement {
     let this = cx.entity().downgrade();
     gpui::canvas(
         move |b, _, cx| {
@@ -139,27 +159,32 @@ impl Shell {
         };
         h_flex()
             .flex_none()
+            // one row, only in a pane that is too narrow for these four it is two
+            .max_w_full()
+            .flex_wrap()
             .justify_end()
             .gap_0p5()
-            .child(reply(
-                "qa-reply",
-                IconName::Reply,
-                "Reply",
-                ComposeKind::Reply,
-            ))
-            .child(reply(
-                "qa-reply-all",
-                IconName::ReplyAll,
-                "Reply all",
-                ComposeKind::ReplyAll,
-            ))
-            .child(reply(
-                "qa-forward",
-                IconName::Forward,
-                "Forward",
-                ComposeKind::Forward,
-            ))
-            .when(!(gone.delete && gone.archive && gone.ai), |d| {
+            .when(!m.is_draft, |d| {
+                d.child(reply(
+                    "qa-reply",
+                    IconName::Reply,
+                    "Reply",
+                    ComposeKind::Reply,
+                ))
+                .child(reply(
+                    "qa-reply-all",
+                    IconName::ReplyAll,
+                    "Reply all",
+                    ComposeKind::ReplyAll,
+                ))
+                .child(reply(
+                    "qa-forward",
+                    IconName::Forward,
+                    "Forward",
+                    ComposeKind::Forward,
+                ))
+            })
+            .when(!gone.delete || !gone.archive || (self.ai_on() && !gone.ai), |d| {
                 d.child(div().w_px().h_5().mx_2().bg(p.border))
             })
             .when(!gone.delete, |d| {
@@ -230,6 +255,7 @@ impl Shell {
         use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
         let this = cx.entity().downgrade();
         let mid = m.id.clone();
+        let is_draft = m.is_draft;
         let read = if m.is_read {
             "Mark as unread"
         } else {
@@ -280,10 +306,12 @@ impl Shell {
                     menu = menu
                         .item(item("AI: summarize", IconName::Sparkles, |s, w, cx| {
                             s.ai_run_shown(AiTask::Summarize, w, cx)
-                        }))
-                        .item(item("AI: draft a reply", IconName::Sparkles, |s, w, cx| {
+                        }));
+                    if !is_draft {
+                        menu = menu.item(item("AI: draft a reply", IconName::Sparkles, |s, w, cx| {
                             s.ai_run_shown(AiTask::DraftReply, w, cx)
                         }));
+                    }
                 }
                 if gone.any() {
                     menu = menu.separator();
@@ -340,10 +368,13 @@ impl Shell {
             .filter(|f| !f.is_empty())
             .unwrap_or_else(|| m.from.clone());
         let (name, addr) = split_name(&full_from);
-        let name = if name.is_empty() {
-            m.from.clone()
+        // a draft has often no sender yet, or it is yourself: who it goes to
+        let (name, addr) = if m.is_draft {
+            (draft_name(&m.to), String::new())
+        } else if name.is_empty() {
+            (m.from.clone(), addr)
         } else {
-            name
+            (name, addr)
         };
         let avatar = super::avatar::avatar(&name, self.photos.get(&addr), 40., self.scale);
         // the teams status of the sender in the corner of the photo, like outlook
@@ -366,14 +397,24 @@ impl Shell {
         // when there is no address line
         let unsub = self.unsubscribe_link(&m.id, p, cx).map(IntoElement::into_any_element);
         let (unsub_line, unsub_addr) = if addr_row.is_some() { (None, unsub) } else { (unsub, None) };
+        // no contact card on the name of a draft, the To line has one for each person
+        let name_line = if m.is_draft {
+            div()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .truncate()
+                .child(SharedString::from(name.clone()))
+                .into_any_element()
+        } else {
+            who.line(p, false, cx)
+        };
         let sender = h_flex()
             .flex_1()
             // in a very narrow pane the buttons go under the name, only "Te" was left of it
-            .min_w(crate::theme::spx(SENDER_LEAST))
+            .min_w(crate::theme::spx(if m.is_draft { DRAFT_LEAST } else { SENDER_LEAST }))
             .gap_2()
             .items_start()
             // the line takes what the badge leaves, its address wraps inside that
-            .child(div().flex_1().min_w_0().overflow_hidden().child(who.line(p, false, cx)))
+            .child(div().flex_1().min_w_0().overflow_hidden().child(name_line))
             .when(unverified, |d| {
                 d.child(
                     div()
@@ -388,13 +429,16 @@ impl Shell {
                 )
             })
             .children(unsub_line);
+        let narrow = date_is_tight(self.head_w.get() / crate::theme::text_scale());
         let hidden = {
             // the buttons grow with the font size, so count in normal size pixels
             let w = self.head_w.get() / crate::theme::text_scale();
-            actions_hidden(w - SENDER_KEEP, self.ai_on())
+            head_hidden(m.is_draft, w - SENDER_KEEP, self.ai_on())
         };
         let date = div()
             .flex_none()
+            // in a very narrow pane it takes two lines, before it ran out of the card
+            .when(narrow, |d| d.w(gpui::px(self.head_w.get())).text_right())
             .text_xs()
             .text_color(p.muted)
             .child(pickable(
@@ -414,6 +458,7 @@ impl Shell {
             .child(
                 h_flex()
                     .flex_wrap()
+                    .justify_end()
                     .gap_x_2()
                     .items_center()
                     .child(sender)
@@ -435,14 +480,16 @@ impl Shell {
                     .flex_wrap()
                     .gap_3()
                     .items_start()
-                    .child(
+                    .justify_end()
+                    .children(self.people_block(cx).map(|people| {
                         div()
                             .flex_1()
-                            .min_w(crate::theme::spx(120.))
+                            .min_w(if narrow { gpui::px(0.) } else { crate::theme::spx(120.) })
+                            .when(narrow, |d| d.flex_basis(gpui::relative(1.)))
                             .text_sm()
                             .text_color(p.muted)
-                            .children(self.people_block(cx)),
-                    )
+                            .child(people)
+                    }))
                     // the reactions under the date, like outlook
                     .child(
                         v_flex()
@@ -601,6 +648,28 @@ mod tests {
         }
         assert_eq!(actions_hidden(0., true), 3);
         assert_eq!(actions_hidden(0., false), 2);
+    }
+
+    #[test]
+    fn a_draft_has_all_its_buttons_in_more() {
+        for ai in [true, false] {
+            let gone = Hidden::of(head_hidden(true, 1000., ai), ai);
+            assert_eq!(gone, Hidden { ai, archive: true, delete: true });
+            assert_eq!(head_hidden(false, 1000., ai), 0);
+        }
+    }
+
+    #[test]
+    fn a_draft_shows_who_it_goes_to() {
+        assert_eq!(draft_name("Ann <ann@x.be>; <bob@x.be>"), "Ann; bob@x.be");
+        assert_eq!(draft_name(""), crate::list_view::NO_RECIPIENTS);
+    }
+
+    #[test]
+    fn only_a_very_narrow_pane_breaks_the_date() {
+        assert!(!date_is_tight(0.));
+        assert!(date_is_tight(116.));
+        assert!(!date_is_tight(DATE_W));
     }
 
     #[test]

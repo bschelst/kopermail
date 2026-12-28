@@ -65,6 +65,8 @@ const QUICK_TRIM: usize = 100_000;
 const QUICK_HEIGHT: u32 = 2_500;
 /// html from this size gets the quick look first
 pub const QUICK_FROM: usize = 150_000;
+/// a narrow reading pane asks this at least, with 320 its mails were cut off at the right
+pub const MIN_WIDTH: u32 = 240;
 /// a wider mail than this is cut at the right
 const MAX_WIDTH: u32 = 4_000;
 const MAX_LINKS: usize = 400;
@@ -316,7 +318,7 @@ impl Renderer {
             bail!("this mail is too big to show");
         }
         let _one_at_a_time = self.busy.lock().await;
-        let width = opts.width.clamp(320, 2000);
+        let width = opts.width.clamp(MIN_WIDTH, 2000);
         let scale = if opts.scale.is_finite() {
             opts.scale.clamp(1.0, 3.0)
         } else {

@@ -141,6 +141,8 @@ pub struct Shell {
     pub(crate) people_fit: crate::views::people_fit::FitCell,
     /// the width of the reader header right of the picture, for the buttons that fit
     pub(crate) head_w: std::rc::Rc<std::cell::Cell<f32>>,
+    /// the width of list and mail together, measured each paint
+    pub(crate) split_w: std::rc::Rc<std::cell::Cell<f32>>,
     /// the sideways scroll of a wide mail, and the mail it belongs to (a new one
     /// starts at the left)
     pub(crate) mail_x: gpui::ScrollHandle,

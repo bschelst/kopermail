@@ -150,6 +150,7 @@ impl Shell {
             folder_from_fav: false,
             people_fit: Default::default(),
             head_w: std::rc::Rc::new(std::cell::Cell::new(1000.)),
+            split_w: std::rc::Rc::new(std::cell::Cell::new(1000.)),
             mail_x: gpui::ScrollHandle::new(),
             mail_x_key: std::cell::RefCell::new(None),
             mail_x_bar: std::cell::Cell::new((gpui::Pixels::ZERO, None)),
