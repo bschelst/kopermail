@@ -136,7 +136,14 @@ impl PendingOp {
         }
     }
 
-    fn params(&self) -> Result<String> {
+    pub(crate) fn check_target(account: &str, target: &str) -> Result<()> {
+        if account.is_empty() || target.is_empty() || target.len() > MAX_TARGET {
+            return Err(StoreError::Invalid("change without a good account or mail"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn params(&self) -> Result<String> {
         let p = Params {
             on: self.switch(),
             list: match self {
@@ -222,9 +229,7 @@ impl Store {
     /// Keep a change for later. Same mail and same sort as one that waits: they are put
     /// together (read then unread is nothing, two moves is the last move).
     pub fn pending_add(&mut self, account: &str, target: &str, op: &PendingOp) -> Result<Added> {
-        if account.is_empty() || target.is_empty() || target.len() > MAX_TARGET {
-            return Err(StoreError::Invalid("change without a good account or mail"));
-        }
+        PendingOp::check_target(account, target)?;
         let params = op.params()?;
         let tx = self.conn.transaction()?;
         let older = {
@@ -328,17 +333,23 @@ impl Store {
     }
 
     /// A try that did not work. `refused`: the server said no, that counts as a try.
-    pub fn pending_failed(&mut self, id: i64, error: &str, refused: bool) -> Result<u32> {
+    /// Like `pending_sent` only when it is still the change that was sent, else 0: a newer
+    /// one in this row did not go yet.
+    pub fn pending_failed(&mut self, row: &PendingRow, error: &str, refused: bool) -> Result<u32> {
         let error: String = error.chars().take(MAX_ERROR).collect();
-        self.conn.execute(
-            "UPDATE pending_ops SET last_error = ?2, attempts = attempts + ?3 WHERE id = ?1",
-            params![id, error, i64::from(refused)],
+        let same = self.conn.execute(
+            "UPDATE pending_ops SET last_error = ?2, attempts = attempts + ?3
+             WHERE id = ?1 AND kind = ?4 AND params = ?5",
+            params![row.id, error, i64::from(refused), row.kind, row.params],
         )?;
+        if same == 0 {
+            return Ok(0);
+        }
         let n: Option<i64> = self
             .conn
             .query_row(
                 "SELECT attempts FROM pending_ops WHERE id = ?1",
-                [id],
+                [row.id],
                 |r| r.get(0),
             )
             .optional()?;
@@ -346,10 +357,13 @@ impl Store {
     }
 
     /// The user threw the waiting changes away. The next sync shows the server again.
+    /// Also what is on its way, else that comes back at the next start.
     pub fn pending_clear(&mut self, account: &str) -> Result<usize> {
-        Ok(self
-            .conn
-            .execute("DELETE FROM pending_ops WHERE account = ?1", [account])?)
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM sending_ops WHERE account = ?1", [account])?;
+        let n = tx.execute("DELETE FROM pending_ops WHERE account = ?1", [account])?;
+        tx.commit()?;
+        Ok(n)
     }
 
     /// Put the waiting changes over the cache again, after mails came from the server.

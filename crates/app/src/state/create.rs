@@ -218,6 +218,7 @@ impl Shell {
             update: Default::default(),
             pending_ops: Vec::new(),
             pending_replaying: Default::default(),
+            pending_recovered: Default::default(),
             pending_timer: None,
             folder_edit: None,
             folder_edit_sub: None,

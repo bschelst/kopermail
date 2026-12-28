@@ -120,6 +120,9 @@ fn waits(e: &anyhow::Error) -> bool {
 fn gone_already(op: &PendingOp, e: &anyhow::Error) -> bool {
     match op {
         PendingOp::Delete { .. } => mail::delete_found_nothing(e),
+        // Inbox, Archive and the like are always there, so it is the mail that is gone. For a
+        // own folder it is not sure
+        PendingOp::Move(to) if !matches!(to, Place::Folder(_)) => mail::delete_found_nothing(e),
         _ => op.removes() && format!("{e:#}").contains("http 404"),
     }
 }
@@ -212,7 +215,7 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
             }
             Err(e) if waits(&e) => {
                 let why = format!("{e:#}");
-                let _ = s.pending_failed(row.id, &why, false);
+                let _ = s.pending_failed(&row, &why, false);
                 // the first reason, that is the oldest change
                 out.stopped.get_or_insert_with(|| why.clone());
                 if !only_this_one(&e) || skipped.len() + 1 >= MAX_SKIPPED {
@@ -225,7 +228,7 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
             }
             Err(e) => {
                 let why = format!("{e:#}");
-                match s.pending_failed(row.id, &why, true) {
+                match s.pending_failed(&row, &why, true) {
                     // the second no: the server wins
                     Ok(n) if n >= 2 => {
                         tracing::warn!("waiting change {} refused twice: {why}", row.id);
@@ -374,6 +377,7 @@ impl Shell {
             );
             return;
         };
+        let written = self.changes_leave(&account, &changes);
         let task = self.rt.spawn(run_all(h, changes));
         cx.spawn(async move |this, cx| {
             let results = task.await;
@@ -381,12 +385,16 @@ impl Shell {
                 let results = match results {
                     Ok(r) => r,
                     Err(e) => {
+                        // not again at the next start, it would crash there too
+                        shell.changes_answered(&account, &written);
                         tracing::error!("{what} crashed: {e}");
                         shell.notice = Some(format!("{what} stopped on an error in the app"));
                         return;
                     }
                 };
                 let sent = shell.sort_results(&account, what, results, cx);
+                // after it: what goes later waits in the queue first
+                shell.changes_answered(&account, &written);
                 then(shell, sent, cx);
                 cx.notify();
             });
@@ -643,6 +651,9 @@ impl Shell {
 
     /// At start, or a new account: what waited in its cache from before.
     pub(crate) fn load_pending(&mut self, account: &str, cx: &mut Context<Self>) {
+        if !self.demo {
+            self.recover_cut_off(account);
+        }
         self.refresh_pending();
         if self.demo {
             return;
