@@ -366,8 +366,9 @@ pub async fn fetch_older(
     top: u32,
 ) -> Result<usize> {
     if before <= 0 {
+        let since = lock(store)?.removals_so_far();
         let msgs = newest_page(api, store, folder_id, top).await?.msgs;
-        lock(store)?.upsert_messages(&msgs)?;
+        lock(store)?.upsert_page(&msgs, since)?;
         return Ok(msgs.len());
     }
     let mut path = messages_path(folder_id, top.clamp(1, store::MAX_PAGE));
@@ -377,10 +378,11 @@ pub async fn fetch_older(
         path.push_str("&$filter=");
         path.push_str(&encode_segment(&filter));
     }
+    let since = lock(store)?.removals_so_far();
     let body = list_json(api, &path).await?;
     let msgs = parse_messages(&body, folder_id)?;
     let mut st = lock(store)?;
-    st.upsert_messages(&msgs)?;
+    st.upsert_page(&msgs, since)?;
     // nothing older at all: then the list goes down to the first mail
     let down_to = msgs.iter().map(|m| m.received).min().unwrap_or(i64::MIN);
     st.filled_down_to(folder_id, down_to)?;
@@ -526,8 +528,9 @@ pub async fn fetch_older_days(
             from_t.format("%Y-%m-%dT%H:%M:%SZ")
         );
         let path = format!("{}&$filter={}", messages_path(folder_id, page), encode_segment(&filter));
+        let since = lock(store)?.removals_so_far();
         let msgs = parse_messages(&list_json(api, &path).await?, folder_id)?;
-        lock(store)?.upsert_messages(&msgs)?;
+        lock(store)?.upsert_page(&msgs, since)?;
         got += msgs.len();
         let oldest = msgs.iter().map(|m| m.received).min().unwrap_or(cursor);
         // a short page is the end of the time, a cursor that does not move would loop
@@ -777,7 +780,10 @@ async fn sync_messages(
             top
         };
         let sent = limits.sent_reactions && rank_of(&folder.id) == SENT_RANK;
-        let before = lock(store)?.message_ids(&folder.id)?;
+        let (before, since) = {
+            let st = lock(store)?;
+            (st.message_ids(&folder.id)?, st.removals_so_far())
+        };
         let parsed = if sent {
             let listed = list_json(api, &sent_messages_path(&folder.id, top)).await;
             if let Ok(b) = &listed {
@@ -789,7 +795,7 @@ async fn sync_messages(
         };
         match parsed {
             Ok(page) => {
-                lock(store)?.upsert_messages(&page.msgs)?;
+                lock(store)?.upsert_page(&page.msgs, since)?;
                 drop_gone(store, folder, before, &page)?;
                 report.messages += page.msgs.len();
             }
@@ -968,6 +974,50 @@ mod tests {
         let names: Vec<_> = s.folders().unwrap().into_iter().map(|f| f.name).collect();
         assert_eq!(names, ["Inbox", "Broken"]);
         assert_eq!(s.messages("in/box=", 10).unwrap()[0].subject, "Hi");
+    }
+
+    /// Deletes a mail while its list is on the way, the answer has it still.
+    struct DeletesMeanwhile<'a>(&'a Mutex<Store>);
+
+    impl MailApi for DeletesMeanwhile<'_> {
+        async fn get_json(&self, path: &str) -> Result<Value> {
+            if path.contains("/messages") {
+                self.0.lock().unwrap().remove_message("m1")?;
+            }
+            Fake.get_json(path).await
+        }
+    }
+
+    #[test]
+    fn a_mail_deleted_while_its_list_is_on_the_way_stays_away() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let there = || store.lock().unwrap().message("m1").unwrap().is_some();
+        block_on(sync(&Fake, &store, SyncLimits::default())).unwrap();
+        assert!(there());
+        block_on(sync(&DeletesMeanwhile(&store), &store, SyncLimits::default())).unwrap();
+        assert!(!there());
+        // the server has it still at the next sync: then it is right to show it
+        block_on(sync(&Fake, &store, SyncLimits::default())).unwrap();
+        assert!(there());
+        // the short check of the inbox goes the same way
+        block_on(fetch_older(&DeletesMeanwhile(&store), &store, "in/box=", 0, 10)).unwrap();
+        assert!(!there());
+    }
+
+    #[test]
+    fn a_mail_deleted_while_older_mail_loads_stays_away() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let there = || store.lock().unwrap().message("m1").unwrap().is_some();
+        let before = 1_900_000_000;
+        block_on(sync(&Fake, &store, SyncLimits::default())).unwrap();
+        assert!(there());
+        block_on(fetch_older(&DeletesMeanwhile(&store), &store, "in/box=", before, 10)).unwrap();
+        assert!(!there());
+        block_on(sync(&Fake, &store, SyncLimits::default())).unwrap();
+        assert!(there());
+        // the button goes by days
+        block_on(fetch_older_days(&DeletesMeanwhile(&store), &store, "in/box=", before, 1, 1000)).unwrap();
+        assert!(!there());
     }
 
     #[test]
