@@ -5,6 +5,8 @@
 //! Folder work and work on many messages at once: create, rename, delete and empty
 //! folders, mark all read, sweep a sender, and the server side search.
 
+use std::time::Duration;
+
 use anyhow::{Context, Result, bail};
 use futures_util::StreamExt as _;
 use futures_util::stream::FuturesOrdered;
@@ -12,8 +14,8 @@ use outlook_core::MessageSummary;
 use serde_json::{Value, json};
 use session::{FetchRequest, Method};
 
-use crate::actions::{MoveTarget, delete, move_to, req, set_read};
-use crate::api::MailApi;
+use crate::actions::{MoveTarget, delete, delete_found_nothing, move_to, req, set_read};
+use crate::api::{MailApi, answer_lost};
 use crate::parse::{field, parse_messages};
 use crate::sync::{API, SUMMARY_FIELDS, encode_segment};
 
@@ -231,18 +233,35 @@ pub async fn apply_counted(
     report
 }
 
-/// One mail of a bulk run.
+/// the page gets this long to come back before the second try
+const LOST_RETRY_AFTER: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 4 });
+
+/// One mail of a bulk run. When its answer got lost it goes once more.
 async fn apply_one<'a, A: MailApi>(
     api: &'a A,
     id: &'a String,
     action: &'a BulkAction,
 ) -> (&'a String, Result<()>) {
-    let r = match action {
+    let first = try_one(api, id, action).await;
+    if !first.as_ref().is_err_and(answer_lost) {
+        return (id, first);
+    }
+    tracing::info!("bulk: an answer got lost in a page load, that mail goes once more");
+    tokio::time::sleep(LOST_RETRY_AFTER).await;
+    let again = match try_one(api, id, action).await {
+        // the first try did delete it
+        Err(e) if matches!(action, BulkAction::Delete { .. }) && delete_found_nothing(&e) => Ok(()),
+        r => r,
+    };
+    (id, again)
+}
+
+async fn try_one(api: &impl MailApi, id: &str, action: &BulkAction) -> Result<()> {
+    match action {
         BulkAction::MarkRead => set_read(api, id, true).await,
         BulkAction::Delete { permanent } => delete(api, id, *permanent).await,
         BulkAction::Move(t) => move_to(api, id, t).await.map(|_| ()),
-    };
-    (id, r)
+    }
 }
 
 /// Mark all read, empty a folder, sweep a sender: pick, then apply.
@@ -451,6 +470,49 @@ mod tests {
         };
         let r = block_on(bulk(&api, "inbox", &Pick::Unread, &BulkAction::MarkRead)).unwrap();
         assert_eq!(r.done, ["a", "b"]);
+    }
+
+    /// Gives these errors one by one, after that every request works.
+    #[derive(Default)]
+    struct Failing {
+        errors: std::sync::Mutex<Vec<&'static str>>,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl MailApi for Failing {
+        async fn get_json(&self, _path: &str) -> Result<Value> {
+            Ok(Value::Null)
+        }
+
+        async fn request(&self, _req: FetchRequest) -> Result<Option<Value>> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let mut errors = self.errors.lock().unwrap();
+            if errors.is_empty() { Ok(None) } else { bail!(errors.remove(0)) }
+        }
+    }
+
+    /// one mail through a bulk run: done, failed and how many requests it took
+    async fn one_mail(errors: &[&'static str], action: BulkAction) -> (usize, usize, usize) {
+        let api = Failing { errors: std::sync::Mutex::new(errors.to_vec()), ..Default::default() };
+        let r = apply(&api, &["a".to_owned()], &action).await;
+        (r.done.len(), r.failed, api.calls.into_inner())
+    }
+
+    #[tokio::test]
+    async fn a_lost_answer_goes_once_more() {
+        const LOST: &str = "Runtime.evaluate failed: devtools: Inspected target navigated or closed";
+        const GONE: &str = "/api/beta/me/messages/:id gave http 404: {}";
+        let delete = || BulkAction::Delete { permanent: true };
+        assert_eq!(one_mail(&[LOST], delete()).await, (1, 0, 2));
+        // the first try did delete it, only the answer was lost
+        assert_eq!(one_mail(&[LOST, GONE], delete()).await, (1, 0, 2));
+        // a move that finds nothing can also be the target folder, that stays a failure
+        let to = BulkAction::Move(MoveTarget::Folder("f".into()));
+        assert_eq!(one_mail(&[LOST, GONE], to).await, (0, 1, 2));
+        // twice lost: no third try
+        assert_eq!(one_mail(&[LOST, LOST], delete()).await, (0, 1, 2));
+        // the server said no: not again
+        assert_eq!(one_mail(&["x gave http 403: {}"], delete()).await, (0, 1, 1));
     }
 
     #[test]

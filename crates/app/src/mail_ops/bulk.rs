@@ -17,6 +17,15 @@ fn in_cache(
     ids.iter().fold(Ok(()), |last, id| f(&mut s, id).and(last))
 }
 
+/// What the user reads after a bulk action. The error itself is for the log only.
+fn outcome(what: &str, done: usize, failed: usize) -> String {
+    if failed == 0 {
+        format!("{what}: {done} done")
+    } else {
+        format!("{what}: {done} done, {failed} did not work. Try again")
+    }
+}
+
 impl Shell {
     pub(crate) fn run_bulk(
         &mut self,
@@ -69,10 +78,11 @@ impl Shell {
                 if let Err(e) = kept {
                     tracing::warn!("{what}: cache: {e}");
                 }
-                shell.notice = Some(match r.first_error {
-                    None => format!("{what}: {} done", r.done.len()),
-                    Some(e) => format!("{what}: {} done, {} failed ({e})", r.done.len(), r.failed),
-                });
+                if let Some(e) = &r.first_error {
+                    tracing::warn!("{what}: {} failed, the first: {}", r.failed, crate::actions::log_safe(e));
+                    tracing::debug!("{what}: the first error: {e}");
+                }
+                shell.notice = Some(outcome(what, r.done.len(), r.failed));
                 shell.refresh_lists(cx);
             },
             cx,
@@ -222,5 +232,19 @@ impl Shell {
             move |s, cx| s.run_bulk("Sweep", folder, Pick::From(sender), action, cx),
             cx,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::outcome;
+
+    #[test]
+    fn a_bulk_action_ends_in_plain_words() {
+        assert_eq!(outcome("Sweep", 12, 0), "Sweep: 12 done");
+        let some = outcome("Empty folder", 685, 1);
+        assert_eq!(some, "Empty folder: 685 done, 1 did not work. Try again");
+        // still a red line that stays
+        assert!(crate::views::shell::is_problem(&some));
     }
 }

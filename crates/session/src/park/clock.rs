@@ -24,6 +24,8 @@ pub(crate) struct ParkClock {
     /// the last reload for new tokens, per browser: one static for all accounts let
     /// the renew of one account wait on the other
     pub(super) renewed: Option<Instant>,
+    /// the last wake, see WAKE_RENEWS
+    pub(super) woke_at: Option<Instant>,
     /// when outlook last loaded fresh (start, wake or a reload): only while it loads
     /// it asks graph, so a graph token can come until a while after this
     pub(super) loaded: Instant,
@@ -59,6 +61,7 @@ impl ParkClock {
             awake_since: now,
             told: false,
             renewed: None,
+            woke_at: None,
             loaded: now,
             graph_renewed: None,
             graph_missed: None,
@@ -122,10 +125,8 @@ impl ParkClock {
 
     /// True when a reload for new tokens may go now, and counts it.
     pub(crate) fn renew_due(&mut self, now: Instant, every: Duration) -> bool {
-        if self
-            .renewed
-            .is_some_and(|t| now.saturating_duration_since(t) < every)
-        {
+        let within = |t: Option<Instant>, d| t.is_some_and(|t| now.saturating_duration_since(t) < d);
+        if within(self.renewed, every) || within(self.woke_at, WAKE_RENEWS) {
             return false;
         }
         self.renewed = Some(now);
@@ -278,6 +279,7 @@ impl ParkClock {
         self.last_use = now;
         self.awake_since = now;
         self.loaded = now;
+        self.woke_at = Some(now);
         self.told = false;
     }
 }

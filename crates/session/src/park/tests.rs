@@ -285,6 +285,20 @@ fn renew_counts_per_clock() {
 }
 
 #[test]
+fn no_reload_for_new_tokens_right_after_a_wake() {
+    let (mut c, later) = quiet_clock();
+    let every = Duration::from_secs(90);
+    assert!(c.start_park(later, PageKind::App, true));
+    c.woke(later);
+    // two requests got a 401 together: the wake of the first is good for both
+    assert!(!c.renew_due(later + Duration::from_secs(1), every));
+    // no graph token came with the wake: its reload may go when that wait is over
+    let graph = later + crate::browser::GRAPH_AFTER_LOAD;
+    assert!(!c.loaded_within(graph, crate::browser::GRAPH_AFTER_LOAD));
+    assert!(c.renew_due(graph, every));
+}
+
+#[test]
 fn a_wake_or_reload_counts_as_a_fresh_load() {
     let t0 = Instant::now();
     let win = Duration::from_secs(45);
@@ -358,4 +372,43 @@ fn a_long_awake_tab_says_why_once() {
         quiet.stuck_awake(now + STUCK_AWAKE, PageKind::App, true),
         None
     );
+}
+
+#[tokio::test]
+async fn a_wake_waits_for_the_requests_in_the_page() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let short = Duration::from_millis(30);
+    // the request ends in time, or it takes longer than the wake wants to wait
+    for slow in [false, true] {
+        let parker = Parker::new("https://outlook.office.com/mail/");
+        let running = parker.in_page().await;
+        let went = Arc::new(AtomicBool::new(false));
+        let (there, page) = tokio::sync::oneshot::channel::<()>();
+        let (p, w) = (parker.clone(), went.clone());
+        let limit = if slow { short } else { Duration::from_secs(60) };
+        let wake = tokio::spawn(async move {
+            p.with_page_free(limit, async move {
+                w.store(true, Ordering::SeqCst);
+                let _ = page.await;
+            })
+            .await
+        });
+        tokio::time::sleep(short / 3).await;
+        assert!(slow || !went.load(Ordering::SeqCst), "the wake went over a running request");
+        // comes while the wake waits: it may not start before the new page is there
+        let p = parker.clone();
+        let next = tokio::spawn(async move { drop(p.in_page().await) });
+        if slow {
+            tokio::time::sleep(short * 3).await;
+            assert!(went.load(Ordering::SeqCst), "a slow request stops the wake");
+            assert!(!next.is_finished(), "a request started in the page that goes away");
+        }
+        drop(running);
+        tokio::time::sleep(short).await;
+        assert!(went.load(Ordering::SeqCst));
+        assert!(!next.is_finished(), "a request started during the wake");
+        there.send(()).unwrap();
+        wake.await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), next).await.expect("still blocked").unwrap();
+    }
 }
