@@ -114,7 +114,10 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                             renew_tokens(&cdp, &session, &parker, &url_rx).await;
                         }
                         // not 90 seconds: behind the defender proxy it comes sometimes never
-                        if start.elapsed() > GRAPH_WAIT && !parker.loaded_within(GRAPH_AFTER_LOAD) {
+                        if start.elapsed() > GRAPH_WAIT
+                            && !parker.loaded_within(GRAPH_AFTER_LOAD)
+                            && !parker.page_leaves()
+                        {
                             parker.graph_missed();
                             bail!(NO_GRAPH_TOKEN);
                         }
@@ -160,7 +163,7 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                     Ok(r) => r,
                     Err(e) => {
                         if is_hang(&e) {
-                            parker.reload_hung(&cdp, &session, &url_rx, RENEW_EVERY).await;
+                            parker.reload_hung(&cdp, &session, &url_rx, RENEW_EVERY, sent).await;
                         }
                         return Err(e);
                     }
@@ -181,7 +184,10 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                     && !crate::page::is_regional_loki(target)
                 {
                     let conf = FetchRequest::get(crate::page::LOKI_CONFIG);
-                    let got = fetch_in_page(&cdp, &session, &conf, bearer.expose(), &host, Some(target)).await;
+                    let got = {
+                        let _in_page = parker.in_page().await;
+                        fetch_in_page(&cdp, &session, &conf, bearer.expose(), &host, Some(target)).await
+                    };
                     match got.map(|c| crate::page::regional_loki_in(&c.body, &host)) {
                         Ok(Some(regional)) if loki_host.learn(&regional) => {
                             tracing::info!("loki host for presence, from the config: {regional}");

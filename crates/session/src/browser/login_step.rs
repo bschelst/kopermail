@@ -212,7 +212,7 @@ pub(super) async fn renew_tokens(cdp: &Cdp, session: &str, parker: &Parker, url_
         return;
     }
     tracing::info!("tokens are over: outlook in the session loads again for new ones");
-    if let Err(e) = parker.reload_for_tokens(cdp, session).await {
+    if let Err(e) = parker.reload_for_tokens(cdp, session, url_rx).await {
         tracing::warn!("reload for new tokens failed: {e:#}");
     }
 }

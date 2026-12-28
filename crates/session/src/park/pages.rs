@@ -86,24 +86,23 @@ pub(super) async fn navigate(cdp: &Cdp, session: &str, url: &str) -> Result<()> 
     Ok(())
 }
 
-/// how long the old page may take to say when it was loaded
-const ASK_WAIT: Duration = Duration::from_secs(3);
-
-/// Load the page again and wait till the new one is there. The address stays the same, so
-/// it looks at the start time of the page.
-pub(super) async fn reload(cdp: &Cdp, session: &str, limit: Duration) -> Result<()> {
+/// Load the page again and wait till the new one is there. The address stays the same, but
+/// the browser says it again for every page that comes in the tab.
+pub(super) async fn reload(
+    cdp: &Cdp,
+    session: &str,
+    url_rx: &watch::Receiver<String>,
+    limit: Duration,
+) -> Result<()> {
     let load = async {
-        // short: a page that hangs gives no answer, and that one needs the reload most
-        let old = tokio::time::timeout(ASK_WAIT, page_started(cdp, session)).await.ok().flatten();
+        let mut page = url_rx.clone();
+        page.mark_unchanged();
         cdp.call("Page.reload", json!({}), Some(session)).await?;
-        loop {
-            // first a pause: when the old page gave no time, its last moments look like the new one
+        page.changed().await?;
+        while !document_complete(cdp, session).await {
             tokio::time::sleep(LOAD_POLL).await;
-            let now = page_started(cdp, session).await;
-            if now.is_some() && now != old && document_complete(cdp, session).await {
-                return Ok(());
-            }
         }
+        Ok(())
     };
     // over all of it, one call alone to a page that hangs takes longer
     match tokio::time::timeout(limit, load).await {
@@ -112,16 +111,39 @@ pub(super) async fn reload(cdp: &Cdp, session: &str, limit: Duration) -> Result<
     }
 }
 
-/// When the page in the tab was loaded, each load has its own.
-async fn page_started(cdp: &Cdp, session: &str) -> Option<f64> {
-    cdp.call(
-        "Runtime.evaluate",
-        json!({ "expression": "performance.timeOrigin", "returnByValue": true }),
-        Some(session),
-    )
-    .await
-    .ok()?["result"]["value"]
-        .as_f64()
+/// the page may take this long to say it lives. Two times this is under FINISH_WAIT, else
+/// the waiting requests are let in a dead page just before it goes
+const ALIVE_WAIT: Duration = Duration::from_secs(4);
+
+/// Done when waiting for the requests in the page makes no sense: it gives no sign of life
+/// twice in a row, or it took LONGEST_WAIT.
+pub(super) async fn no_hope(cdp: &Cdp, session: &str) {
+    let look = async {
+        let mut silent = 0;
+        while silent < 2 {
+            if alive(cdp, session).await {
+                silent = 0;
+                tokio::time::sleep(FINISH_WAIT).await;
+            } else {
+                silent += 1;
+                tokio::time::sleep(LOAD_POLL).await;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(LONGEST_WAIT, look).await;
+}
+
+/// The page still works. With a timer: a frozen page answers a plain evaluate too, but its
+/// requests stand still.
+async fn alive(cdp: &Cdp, session: &str) -> bool {
+    let how = json!({
+        "expression": "new Promise(r => setTimeout(() => r(1), 0))",
+        "awaitPromise": true,
+        "returnByValue": true,
+    });
+    cdp.call_with_timeout("Runtime.evaluate", how, Some(session), ALIVE_WAIT)
+        .await
+        .is_ok_and(|v| v["result"]["value"] == 1)
 }
 
 /// Wait till the top page is of the wanted kind and done loading.

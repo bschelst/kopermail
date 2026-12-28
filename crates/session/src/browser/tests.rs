@@ -204,21 +204,32 @@ async fn a_fresh_cookie_survives_the_restart() {
 }
 
 /// By hand only: a request in the page still gets its answer when the page loads again
-/// for new tokens, and the next one runs in the new page. No network, own scratch profile
-/// in KOPERMAIL_CHECK_PROFILE.
+/// for new tokens, also a long one, and the next one runs in the new page. A frozen
+/// page loads again too. No network, own scratch profile in KOPERMAIL_CHECK_PROFILE.
 #[tokio::test]
 #[ignore = "starts the real browser"]
-async fn a_reload_for_tokens_leaves_the_running_request() {
+async fn a_reload_leaves_the_running_requests() {
     let profile = std::env::var("KOPERMAIL_CHECK_PROFILE").expect("set KOPERMAIL_CHECK_PROFILE to a scratch folder");
     let exe = find_browser(None).expect("no browser found");
     let page = "data:text/html,hi";
     let mut launched = launch(&exe, std::path::Path::new(&profile), true, page).await.unwrap();
-    let (cdp, _events) = launched.connect().unwrap();
+    let (cdp, mut events) = launched.connect().unwrap();
     let (session, _) = attach_page(&cdp).await.unwrap();
+    let (url_tx, url_rx) = watch::channel(String::new());
+    let loads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = loads.clone();
+    tokio::spawn(async move {
+        while let Some(ev) = events.recv().await {
+            if ev.method == "Page.frameNavigated" {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                url_tx.send_replace(ev.params["frame"]["url"].as_str().unwrap_or_default().to_owned());
+            }
+        }
+    });
     cdp.call("Page.navigate", json!({ "url": page }), Some(&session)).await.unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
     let parker = Parker::new("https://outlook.office.com/mail/");
-    let ask = |js: &'static str| {
+    let ask = |js: String| {
         let (cdp, session, parker) = (cdp.clone(), session.clone(), parker.clone());
         async move {
             let _in_page = parker.in_page().await;
@@ -226,18 +237,46 @@ async fn a_reload_for_tokens_leaves_the_running_request() {
             cdp.call("Runtime.evaluate", how, Some(&session)).await.map(|v| v["result"]["value"].clone())
         }
     };
-    let slow = tokio::spawn(ask("window.old = 1; new Promise(r => setTimeout(() => r('answer'), 1500))"));
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let (reloaded, next) = tokio::join!(parker.reload_for_tokens(&cdp, &session), async {
+    // the second one takes longer than new requests are held back
+    for ms in [1500, 14_000] {
+        let slow = tokio::spawn(ask(format!("window.old = 1; new Promise(r => setTimeout(() => r('answer'), {ms}))")));
         tokio::time::sleep(Duration::from_millis(300)).await;
-        ask("String(window.old)").await
-    });
-    let slow = slow.await.unwrap();
+        let (reloaded, next) = tokio::join!(parker.reload_for_tokens(&cdp, &session, &url_rx), async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            ask("String(window.old)".to_owned()).await
+        });
+        reloaded.unwrap();
+        assert_eq!(slow.await.unwrap().expect("the answer got lost"), "answer");
+        // behind the short one it waits for the new page, next to the long one it goes on
+        let want = if ms < 10_000 { "undefined" } else { "1" };
+        assert_eq!(next.expect("ran in the page that went away"), want);
+        assert_eq!(ask("String(window.old)".to_owned()).await.unwrap(), "undefined");
+    }
+    // two that want to load it at the same time: once is enough
+    let slow = tokio::spawn(ask("new Promise(r => setTimeout(() => r('answer'), 1500))".to_owned()));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let before = loads.load(std::sync::atomic::Ordering::SeqCst);
+    let (reloaded, ()) = tokio::join!(
+        parker.reload_for_tokens(&cdp, &session, &url_rx),
+        parker.reload_hung(&cdp, &session, &url_rx, Duration::ZERO, Instant::now()),
+    );
+    reloaded.unwrap();
+    assert_eq!(slow.await.unwrap().expect("the answer got lost"), "answer");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(loads.load(std::sync::atomic::Ordering::SeqCst) - before, 1);
+    cdp.call("Page.setWebLifecycleState", json!({ "state": "frozen" }), Some(&session)).await.unwrap();
+    let hangs = tokio::spawn(ask("window.old = 1; new Promise(r => setTimeout(() => r('late'), 100))".to_owned()));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let sent = Instant::now();
+    let after = tokio::spawn(ask("String(window.old)".to_owned()));
+    parker.reload_hung(&cdp, &session, &url_rx, Duration::ZERO, sent).await;
+    println!("hung page: back after {} ms", sent.elapsed().as_millis());
+    let fresh = ask("String(window.old)".to_owned()).await;
     let _ = cdp.call("Browser.close", json!({}), None).await;
     launched.wait_exit(QUIT_WAIT).await;
-    reloaded.unwrap();
-    assert_eq!(slow.expect("the answer got lost"), "answer");
-    assert_eq!(next.expect("ran in the page that went away"), "undefined");
+    assert!(hangs.await.unwrap().is_err());
+    assert_eq!(after.await.unwrap().expect("let in the dead page"), "undefined");
+    assert_eq!(fresh.expect("the hung page did not load again"), "undefined");
 }
 
 /// Answers every request, but the ones with `held` in the path stay open.
