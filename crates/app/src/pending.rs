@@ -202,14 +202,14 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
             Ok(_) => {
                 out.done += 1;
                 if op.removes() {
-                    s.removal_done(&row.target);
+                    server_took(&mut s, &row.target);
                 }
                 s.pending_sent(&row).map(|_| ())
             }
             Err(e) if gone_already(&op, &e) => {
                 out.done += 1;
                 if op.removes() {
-                    s.removal_done(&row.target);
+                    server_took(&mut s, &row.target);
                 }
                 s.pending_sent(&row).map(|_| ())
             }
@@ -249,6 +249,15 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
         }
     }
     out
+}
+
+/// The server moved or deleted this mail. True when the list has to be read again, a sync
+/// had put it back meanwhile.
+fn server_took(s: &mut Store, id: &str) -> bool {
+    s.removal_done(id).unwrap_or_else(|e| {
+        tracing::warn!("a mail that is gone can stay in the list till the next sync: {e}");
+        false
+    })
 }
 
 /// The server refused to move or delete these: back in the list. False when one is not
@@ -441,11 +450,15 @@ impl Shell {
                 }
             }
         }
+        let mut again = false;
         if !done.is_empty()
             && let Some(store) = self.store_for(account)
             && let Ok(mut s) = store.lock()
         {
-            done.iter().for_each(|id| s.removal_done(id));
+            again = done.iter().filter(|id| server_took(&mut s, id)).count() > 0;
+        }
+        if again {
+            self.refresh_lists(cx);
         }
         if !back.is_empty() {
             let all = self.store_for(account).is_some_and(|s| bring_back(&s, &back));

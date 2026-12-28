@@ -290,8 +290,8 @@ impl Shell {
         let Some(store) = self.store_for(account) else {
             return;
         };
-        match store.lock().map(|mut s| s.remove_message(id).map(|()| s.removal_done(id))) {
-            Ok(Ok(())) => {}
+        match store.lock().map(|mut s| s.remove_message(id).and_then(|()| s.removal_done(id))) {
+            Ok(Ok(_)) => {}
             Ok(Err(e)) => tracing::warn!("a discarded draft stays in the list till the next sync: {e}"),
             Err(_) => tracing::warn!("a discarded draft stays in the list: the cache is broken"),
         }

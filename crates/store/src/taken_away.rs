@@ -6,7 +6,7 @@
 //! server says no it comes back from here. A sync alone is not enough for that, it only
 //! looks at the newest mails of a folder.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use outlook_core::MessageSummary;
 use rusqlite::params;
@@ -25,35 +25,108 @@ struct Copy {
     counted: bool,
 }
 
+/// A mail that left a folder. This one stays after the answer of the server, for a page
+/// that was asked before it and comes in later.
+struct Left {
+    id: String,
+    folder: String,
+    /// the number of the last thing that happened: it left the cache, or the server took it
+    at: u64,
+    answered: bool,
+}
+
 /// The last mails that left the cache, oldest first.
 #[derive(Default)]
-pub(crate) struct Taken(VecDeque<Copy>);
+pub(crate) struct Taken {
+    copies: VecDeque<Copy>,
+    left: VecDeque<Left>,
+    /// goes one up with each removal and each answer, a clock can jump back
+    now: u64,
+}
 
 impl Taken {
     pub(crate) fn keep(&mut self, mail: MessageSummary) {
         self.forget(&mail.id);
-        if self.0.len() >= MAX_TAKEN {
-            self.0.pop_front();
+        self.is_back(&mail.id);
+        if self.copies.len() >= MAX_TAKEN {
+            self.copies.pop_front();
         }
-        self.0.push_back(Copy { mail, counted: false });
+        if self.left.len() >= MAX_TAKEN {
+            self.left.pop_front();
+        }
+        self.now += 1;
+        self.left.push_back(Left {
+            id: mail.id.clone(),
+            folder: mail.folder_id.clone(),
+            at: self.now,
+            answered: false,
+        });
+        self.copies.push_back(Copy { mail, counted: false });
+    }
+
+    /// The server took it. Gives the folder it left, only the first time: the same id can be
+    /// in that folder again later (pop3 keeps the id when a mail moves back).
+    fn answered(&mut self, id: &str) -> Option<String> {
+        self.forget(id);
+        let left = self.left.iter_mut().find(|l| l.id == id && !l.answered)?;
+        self.now += 1;
+        left.at = self.now;
+        left.answered = true;
+        Some(left.folder.clone())
+    }
+
+    /// The server refused it, the mail is in its folder again.
+    fn is_back(&mut self, id: &str) {
+        self.left.retain(|l| l.id != id);
+    }
+
+    /// What left a folder after `since`: (id, folder).
+    fn left_after(&self, since: u64) -> HashSet<(&str, &str)> {
+        self.left
+            .iter()
+            .filter(|l| l.at > since)
+            .map(|l| (l.id.as_str(), l.folder.as_str()))
+            .collect()
     }
 
     /// The folder has the count of the server now.
     pub(crate) fn counted(&mut self, folder: &str) {
-        for c in self.0.iter_mut().filter(|c| c.mail.folder_id == folder) {
+        for c in self.copies.iter_mut().filter(|c| c.mail.folder_id == folder) {
             c.counted = true;
         }
     }
 
     fn forget(&mut self, id: &str) {
-        self.0.retain(|c| c.mail.id != id);
+        self.copies.retain(|c| c.mail.id != id);
     }
 }
 
 impl Store {
-    /// The server took the move or delete: the copy is not needed anymore.
-    pub fn removal_done(&mut self, id: &str) {
-        self.taken.forget(id);
+    /// The server took the move or delete: the copy is not needed anymore. True when a sync
+    /// had put the mail back in its old folder meanwhile, it is taken out of there again.
+    pub fn removal_done(&mut self, id: &str) -> Result<bool> {
+        let Some(folder) = self.taken.answered(id) else { return Ok(false) };
+        Ok(self.drop_gone(&folder, &[id.to_owned()], None)? > 0)
+    }
+
+    /// Ask this before a page of a folder, `upsert_page` wants it back.
+    pub fn removals_so_far(&self) -> u64 {
+        self.taken.now
+    }
+
+    /// A page the server gave. What the user moved or deleted after it was asked (`since`)
+    /// is still in it, that does not come back.
+    pub fn upsert_page(&mut self, page: &[MessageSummary], since: u64) -> Result<()> {
+        let left = self.taken.left_after(since);
+        if left.is_empty() {
+            return self.upsert_messages(page);
+        }
+        let rows: Vec<MessageSummary> = page
+            .iter()
+            .filter(|m| !left.contains(&(m.id.as_str(), m.folder_id.as_str())))
+            .cloned()
+            .collect();
+        self.upsert_messages(&rows)
     }
 
     /// The server refused the move or delete of this mail: back in its folder, the unread
@@ -61,9 +134,10 @@ impl Store {
     pub fn put_back(&mut self, id: &str) -> Result<bool> {
         if self.message(id)?.is_some() {
             self.taken.forget(id);
+            self.taken.is_back(id);
             return Ok(true);
         }
-        let Some(Copy { mail, counted }) = self.taken.0.iter().find(|c| c.mail.id == id).cloned()
+        let Some(Copy { mail, counted }) = self.taken.copies.iter().find(|c| c.mail.id == id).cloned()
         else {
             return Ok(false);
         };
@@ -86,7 +160,8 @@ impl Store {
         tx.commit()?;
         if there {
             self.taken.forget(id);
-        } else if let Some(c) = self.taken.0.iter_mut().find(|c| c.mail.id == id) {
+            self.taken.is_back(id);
+        } else if let Some(c) = self.taken.copies.iter_mut().find(|c| c.mail.id == id) {
             // a waiting delete took it again, and one off the count. That one can be
             // refused too, so the copy stays
             c.counted = false;
@@ -195,7 +270,7 @@ mod tests {
     fn a_removal_the_server_took_leaves_no_copy() {
         let mut s = with_mails(&["a"]);
         s.remove_message("a").unwrap();
-        s.removal_done("a");
+        assert!(!s.removal_done("a").unwrap());
         assert!(!s.put_back("a").unwrap());
         assert!(s.message("a").unwrap().is_none());
     }
@@ -217,6 +292,67 @@ mod tests {
     }
 
     #[test]
+    fn a_page_from_before_the_removal_does_not_bring_it_back() {
+        let mut s = with_mails(&["a", "b"]);
+        let since = s.removals_so_far();
+        s.remove_message("a").unwrap();
+        s.upsert_page(&[mail("a"), mail("b")], since).unwrap();
+        assert!(s.message("a").unwrap().is_none());
+        assert!(s.message("b").unwrap().is_some());
+        // asked while the delete was on its way, written after the answer
+        let since = s.removals_so_far();
+        s.removal_done("a").unwrap();
+        s.upsert_page(&[mail("a")], since).unwrap();
+        assert!(s.message("a").unwrap().is_none());
+        // it went to an other folder with the same id, that is no old row
+        let moved = MessageSummary { folder_id: "other".into(), ..mail("a") };
+        s.upsert_page(&[moved], since).unwrap();
+        assert_eq!(s.message("a").unwrap().unwrap().folder_id, "other");
+    }
+
+    #[test]
+    fn a_page_asked_later_shows_what_the_server_has() {
+        let mut s = with_mails(&["a"]);
+        s.remove_message("a").unwrap();
+        s.removal_done("a").unwrap();
+        let since = s.removals_so_far();
+        s.upsert_page(&[mail("a")], since).unwrap();
+        assert!(s.message("a").unwrap().is_some());
+        // a second answer for the same id does not touch it
+        assert!(!s.removal_done("a").unwrap());
+        assert!(s.message("a").unwrap().is_some());
+    }
+
+    #[test]
+    fn the_answer_takes_out_what_a_sync_put_back() {
+        let mut s = with_mails(&["a", "b"]);
+        s.remove_message("a").unwrap();
+        let since = s.removals_so_far();
+        s.upsert_page(&[mail("a"), mail("b")], since).unwrap();
+        assert!(s.message("a").unwrap().is_some());
+        assert!(s.removal_done("a").unwrap());
+        assert!(s.message("a").unwrap().is_none());
+        assert!(s.message("b").unwrap().is_some());
+        // in its new folder already: stays
+        s.remove_message("b").unwrap();
+        let moved = MessageSummary { folder_id: "other".into(), ..mail("b") };
+        s.upsert_messages(&[moved]).unwrap();
+        assert!(!s.removal_done("b").unwrap());
+        assert!(s.message("b").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_refused_mail_stays_when_an_older_page_comes_in() {
+        let mut s = with_mails(&["a"]);
+        let since = s.removals_so_far();
+        s.remove_message("a").unwrap();
+        s.put_back("a").unwrap();
+        let read = MessageSummary { is_read: true, ..mail("a") };
+        s.upsert_page(&[read], since).unwrap();
+        assert!(s.message("a").unwrap().unwrap().is_read);
+    }
+
+    #[test]
     fn only_the_last_ones_are_kept() {
         let mut s = with_mails(&[]);
         for i in 0..=MAX_TAKEN {
@@ -224,5 +360,6 @@ mod tests {
         }
         assert!(!s.put_back("0").unwrap());
         assert!(s.put_back("1").unwrap());
+        assert!(s.taken.left.len() <= MAX_TAKEN);
     }
 }

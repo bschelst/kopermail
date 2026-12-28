@@ -322,3 +322,23 @@ fn only_refused_removals_come_back() {
     // not known here: the caller asks the server
     assert!(!bring_back(&store, &["x".to_owned()]));
 }
+
+#[test]
+fn a_list_asked_before_a_waiting_delete_was_sent_does_not_bring_the_mail_back() {
+    let mut s = Store::open_in_memory().unwrap();
+    let mail = outlook_core::MessageSummary {
+        id: "a".into(),
+        folder_id: "inbox".into(),
+        ..Default::default()
+    };
+    s.upsert_messages(std::slice::from_ref(&mail)).unwrap();
+    s.remove_message("a").unwrap();
+    s.pending_add(ACC, "a", &PendingOp::Delete { permanent: true }).unwrap();
+    let since = s.removals_so_far();
+    let store = Mutex::new(s);
+    assert_eq!(run(replay(&Script::new(&[Ok(None)]), &store, ACC)).done, 1);
+    // nothing waits anymore, so only the answer keeps it away
+    let mut s = store.lock().unwrap();
+    s.upsert_page(&[mail], since).unwrap();
+    assert!(s.message("a").unwrap().is_none());
+}
