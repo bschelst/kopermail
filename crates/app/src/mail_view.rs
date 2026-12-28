@@ -28,7 +28,7 @@ pub const MAIL_WIDTH: u32 = 820;
 const WIDTH_SLACK: u32 = 24;
 
 /// a narrower pane still gets the mail at its width, not cut off at the right
-const MIN_DRAW_WIDTH: u32 = 240;
+const MIN_DRAW_WIDTH: u32 = session::RENDER_MIN_WIDTH;
 
 /// The width to draw at for a measured pane width.
 /// the widest the mail is drawn, the renderer itself stops at 4000

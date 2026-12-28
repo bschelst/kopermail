@@ -264,6 +264,11 @@ impl Shell {
         }
     }
 
+    /// The mail next to the list stays readable, a wide list from the settings gives way.
+    fn reader_least(&self) -> gpui::Pixels {
+        px(reader_least(self.split_w.get(), crate::theme::text_scale()))
+    }
+
     fn mail_body(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         // a mail being written takes the place of list and reader, the folders stay
         let writing = self
@@ -284,7 +289,7 @@ impl Shell {
                                 .size_range(pane_range(Pane::ListRight))
                                 .child(list),
                         )
-                        .child(resizable_panel().child({
+                        .child(resizable_panel().size_range(self.reader_least()..gpui::Pixels::MAX).child({
                             let reader = self.reader_pane(p, cx);
                             self.with_focus_edge(reader, KeyPane::Reader, p, cx)
                         }))
@@ -311,7 +316,14 @@ impl Shell {
         let right = v_flex()
             .size_full()
             .children(self.folder_tab_strip(p, cx))
-            .child(div().flex_1().min_h_0().child(content))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(super::reader_head::probe(self.split_w.clone(), cx))
+                    .child(content),
+            )
             .children(self.compose_tab_bar(p, cx));
         let panes = if self.folders_shown() {
             h_resizable("mail-panes")
@@ -344,6 +356,18 @@ pub(crate) const TOP_BAR_H: f32 = 46.;
 const WORK_ACCOUNT_URL: &str = "https://myaccount.microsoft.com/";
 /// the account page of a personal microsoft account (outlook.com, live, hotmail)
 const PERSONAL_ACCOUNT_URL: &str = "https://account.microsoft.com/";
+
+/// a mail needs this much to be read: under it the header and the bars broke in pieces
+const READER_LEAST: f32 = 380.;
+/// what a pane has at least in the split of the kit
+const PANE_LEAST: f32 = 100.;
+
+/// The least width of the mail when list and mail have `both`. A small window: what the
+/// smallest list leaves, else the mail went out of the window. 0 is not measured yet.
+fn reader_least(both: f32, text_scale: f32) -> f32 {
+    let (_, list, _) = Pane::ListRight.range();
+    (READER_LEAST * text_scale).min(both - list).max(PANE_LEAST)
+}
 
 /// the smallest and biggest size of a split pane, from the settings
 fn pane_range(pane: Pane) -> std::ops::Range<gpui::Pixels> {
@@ -379,6 +403,15 @@ fn narrow_window() -> bool {
 #[cfg(test)]
 mod account_page_tests {
     use super::*;
+
+    #[test]
+    fn the_mail_keeps_room_but_never_more_than_there_is() {
+        assert_eq!(reader_least(1100., 1.), 380.);
+        assert_eq!(reader_least(1100., 1.5), 570.);
+        // the smallest list is 280
+        assert_eq!(reader_least(500., 1.), 220.);
+        assert_eq!(reader_least(0., 1.), PANE_LEAST);
+    }
 
     #[test]
     fn view_account_goes_to_the_right_page() {
