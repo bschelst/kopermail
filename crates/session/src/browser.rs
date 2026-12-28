@@ -816,7 +816,7 @@ const READY_WAIT: Duration = Duration::from_secs(90);
 const GRAPH_WAIT: Duration = Duration::from_secs(10);
 /// outlook asks graph only while it loads, behind the defender proxy ~25 s after the
 /// load (seen in the log). So the wait goes on till this long after the last load
-const GRAPH_AFTER_LOAD: Duration = Duration::from_secs(45);
+pub(crate) const GRAPH_AFTER_LOAD: Duration = Duration::from_secs(45);
 /// not more loads of outlook just for a graph token than this: it can stay away
 const GRAPH_RENEW_EVERY: Duration = Duration::from_secs(600);
 /// some accounts never get one. After one wait for nothing the next requests say no at

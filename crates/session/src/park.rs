@@ -44,6 +44,12 @@ const THAW_EVERY: Duration = Duration::from_secs(30);
 const PARK_PATHS: [&str; 2] = ["/owa/favicon.ico", "/mail/olkerror.html"];
 /// a wake that takes longer goes on anyway, the request then waits for its token
 const WAKE_WAIT: Duration = Duration::from_secs(45);
+/// a wake waits this long for the requests that still run in the parked page
+const FINISH_WAIT: Duration = Duration::from_secs(10);
+/// a wake gives new tokens too, so no reload for them this short after it. A second request
+/// with a 401 did that, and the ones that had waited for the wake lost their answer.
+/// Shorter than GRAPH_AFTER_LOAD, a graph token that did not come may ask a reload then
+const WAKE_RENEWS: Duration = Duration::from_secs(30);
 /// the park page must be there within this, else parking counts as failed
 const PARK_WAIT: Duration = Duration::from_secs(15);
 /// after a failed park the next try waits this long, times the failures in a row
@@ -60,6 +66,9 @@ pub(crate) struct Parker {
     clock: Arc<Mutex<ParkClock>>,
     /// one navigation (park or wake) at a time
     nav: Arc<tokio::sync::Mutex<()>>,
+    /// read: a request runs in the page. Write: a wake goes to an other page, that kills
+    /// every request in the old one
+    in_page: Arc<tokio::sync::RwLock<()>>,
     start_url: Arc<str>,
 }
 
@@ -84,6 +93,7 @@ impl Parker {
         Self {
             clock: Arc::new(Mutex::new(ParkClock::new(Instant::now()))),
             nav: Arc::new(tokio::sync::Mutex::new(())),
+            in_page: Arc::new(tokio::sync::RwLock::new(())),
             start_url: Arc::from(start_url),
         }
     }
@@ -212,6 +222,28 @@ impl Parker {
         }
     }
 
+    /// Hold this while a request runs in the page. Waits when the tab is waking up now.
+    pub(crate) async fn in_page(&self) -> tokio::sync::OwnedRwLockReadGuard<()> {
+        self.in_page.clone().read_owned().await
+    }
+
+    /// Go to an other page with `nav`: first the requests in the page finish, new ones wait
+    /// till it is there. After `limit` it goes anyway, one slow request may not stop it.
+    async fn with_page_free<T>(&self, limit: Duration, nav: impl Future<Output = T>) -> T {
+        let mut free = std::pin::pin!(self.in_page.write());
+        if let Ok(_free) = tokio::time::timeout(limit, free.as_mut()).await {
+            return nav.await;
+        }
+        tracing::info!("a request in the hidden outlook tab takes long, the page goes without it");
+        let mut nav = std::pin::pin!(nav);
+        // stay in the queue: when this gives up its place, the requests behind it start
+        // right in the page that goes away
+        tokio::select! {
+            out = nav.as_mut() => out,
+            _free = free.as_mut() => nav.await,
+        }
+    }
+
     fn is_parked(&self) -> bool {
         self.with_clock(|c| c.is_parked())
     }
@@ -243,8 +275,9 @@ impl Parker {
         let outcome = async {
             navigate(cdp, session, &target).await?;
             wait_for(cdp, session, url_rx, WAKE_WAIT, |k| k != PageKind::Parked).await
-        }
-        .await;
+        };
+        // a delete that ran in the parked page lost its answer in the wake
+        let outcome = self.with_page_free(FINISH_WAIT, outcome).await;
         match outcome {
             Ok(()) => tracing::info!(
                 "hidden outlook tab awake after {} ms",

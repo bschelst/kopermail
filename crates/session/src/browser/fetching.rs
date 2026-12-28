@@ -85,9 +85,13 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                 // at start the page is still loading: wait for it instead of failing.
                 // Only stale tokens there: the page loads again and makes new ones
                 let start = Instant::now();
-                let (host, bearer, loki_target) = loop {
-                    if let Some(found) = ready() {
-                        break found;
+                let (in_page, (host, bearer, loki_target)) = loop {
+                    if ready().is_some() {
+                        // it can wait here for a wake, so look again after it
+                        let in_page = parker.in_page().await;
+                        if let Some(found) = ready() {
+                            break (in_page, found);
+                        }
                     }
                     // presence waits for nothing: the page did not ask loki yet
                     if loki && page_host().is_some() {
@@ -108,9 +112,10 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                             bail!(NO_GRAPH_TOKEN);
                         }
                     }
+                    // after a 401 also with no token left at all, nobody else asks for one
                     if !graph
                         && !loki
-                        && page_host().is_some_and(|h| tokens.get_or_sibling(&h, &scope).is_some())
+                        && page_host().is_some_and(|h| attempt > 0 || tokens.get_or_sibling(&h, &scope).is_some())
                     {
                         renew_tokens(&cdp, &session, &parker, &url_rx).await;
                     }
@@ -132,7 +137,7 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                     bail!("nobody waits for this request anymore");
                 }
                 let (ready_in, sent) = (asked.elapsed(), Instant::now());
-                let resp = match fetch_in_page(
+                let answer = fetch_in_page(
                     &cdp,
                     &session,
                     &cmd.req,
@@ -140,8 +145,11 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                     &host,
                     loki_target.as_deref(),
                 )
-                .await
-                {
+                .await;
+                // before the reload of a hung page: that one can wake the tab and would
+                // wait for this request itself
+                drop(in_page);
+                let resp = match answer {
                     Ok(r) => r,
                     Err(e) => {
                         if is_hang(&e) {

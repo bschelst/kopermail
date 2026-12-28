@@ -85,6 +85,12 @@ pub(crate) fn http_status(e: &anyhow::Error) -> Option<u16> {
     None
 }
 
+/// The page went away while the request ran in it. The server can have done the work, only
+/// the answer is lost.
+pub(crate) fn answer_lost(e: &anyhow::Error) -> bool {
+    format!("{e:#}").contains("navigated or closed")
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
