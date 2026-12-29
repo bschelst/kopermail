@@ -20,7 +20,7 @@ session.workspace = true
 tokio.workspace = true
 store.workspace = true
 tracing.workspace = true
-html2text = "0.16"
+html2text = "0.17.5"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 ammonia = "4"
 regex = "1"
