@@ -367,9 +367,10 @@ impl Shell {
         cx.notify();
     }
 
-    pub fn ai_panel(&self, p: &Palette, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    /// There is a panel on this page, big or small.
+    fn ai_shown(&self) -> bool {
         if !self.ai_on() {
-            return None;
+            return false;
         }
         // always shown when the setting says so, else only after the AI button
         let always = matches!(
@@ -377,7 +378,7 @@ impl Shell {
             "right" | "bottom" | "floating"
         );
         if self.ai.dismissed || (!self.ai.open && !always) {
-            return None;
+            return false;
         }
         // mail without a mail open: nothing to ask about, the panel only took room.
         // Busy or with an answer it stays.
@@ -390,7 +391,11 @@ impl Shell {
             crate::state::View::Calendar => self.cal.open_event().is_none() && !self.ai.open,
             _ => false,
         };
-        if nothing_to_ask && idle {
+        !(nothing_to_ask && idle)
+    }
+
+    pub fn ai_panel(&self, p: &Palette, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        if !self.ai_shown() {
             return None;
         }
         // the calendar: the open event in stead of a mail

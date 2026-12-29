@@ -105,18 +105,14 @@ impl Shell {
             .collect::<Vec<_>>();
         // in the overlay of the next meeting it fills that panel, else 340 at the side
         let wide = self.meeting_panel.as_deref() == Some(e.id.as_str());
-        v_flex()
+        let text = v_flex()
             .id("cal-event-panel")
-            .when(wide, |d| d.w_full())
-            .when(!wide, |d| d.w(self.pane_size(settings::Pane::CalEvent)))
-            .flex_none()
-            .h_full()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .overflow_y_scroll()
             .p_5()
             .gap_3()
-            .bg(p.surface)
-            .border_l_1()
-            .border_color(p.border)
             .child(
                 h_flex()
                     .justify_between()
@@ -271,11 +267,25 @@ impl Shell {
                 d.child(div().text_xs().text_color(p.muted).child("People"))
                     .child(v_flex().gap_1().children(attendees))
             })
-            .child(div().flex_1())
+            // a long text can scroll above the assistant card
+            .when(!wide, |d| d.child(div().flex_none().h(gpui::px(self.float_event_room(!can_answer)))));
+        v_flex()
+            .when(wide, |d| d.w_full())
+            .when(!wide, |d| d.w(self.pane_size(settings::Pane::CalEvent)))
+            .flex_none()
+            .h_full()
+            .bg(p.surface)
+            .border_l_1()
+            .border_color(p.border)
+            .child(text)
+            // not in the scroll: under a long text the buttons were out of view
             // an invite has Remove up with the answers, the rest here
             .when(!can_answer, |d| {
                 d.child(
                     h_flex()
+                        .flex_none()
+                        .px_5()
+                        .pb_5()
                         .justify_end()
                         .gap_2()
                         .when(can_edit, |d| {

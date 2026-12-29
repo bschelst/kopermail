@@ -371,10 +371,13 @@ impl Shell {
                     )),
             );
         }
+        // the end of the mail can scroll above the assistant card
+        let room = self.float_room(f32::from(self.find.scroll.bounds().bottom()));
         let page = v_flex()
             .gap_4()
             .px_6()
-            .py_5()
+            .pt_5()
+            .pb(crate::theme::spx(20.) + gpui::px(room))
             // the whole pane like outlook, the drawn mail follows up to its own 1600
             .max_w(gpui::px(1600.))
             .child(subject)

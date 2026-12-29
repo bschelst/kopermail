@@ -48,6 +48,17 @@ pub(super) fn fallback_account_color(account: &str) -> gpui::Hsla {
     gpui::hsla(h, s, l, 1.)
 }
 
+/// a line of the row at the normal text size, and the gap between two
+const ROW_LINE: f32 = 23.;
+const ROW_GAP: f32 = 2.;
+
+/// How far the picture is from the top of the row: in the middle of the sender and the
+/// subject, in the wide row that is one line. It hung against the top edge before.
+fn face_top(pad: f32, face: f32, wide: bool, text_scale: f32) -> f32 {
+    let lines = if wide { ROW_LINE } else { 2. * ROW_LINE + ROW_GAP };
+    (pad + (lines * text_scale - face) / 2.).max(0.)
+}
+
 // one row has this many parts, a struct for them would only move the list
 #[allow(clippy::too_many_arguments)]
 pub(super) fn message_row(
@@ -249,11 +260,12 @@ pub(super) fn message_row(
     let group = SharedString::from(format!("row-{i}"));
     let check_id = m.id.clone();
     let face_size = if look.wide { 24. } else { 32. };
+    let pad = if look.wide { 6. } else if compact { 4. } else { 8. };
     let left = div()
         .relative()
         .flex_none()
         .size(px(face_size))
-        .mt_0p5()
+        .mt(px(face_top(pad, face_size, look.wide, crate::theme::line_scale())))
         .child(
             div()
                 .absolute()
@@ -713,4 +725,19 @@ pub(in crate::views) enum Frame {
     Columns,
     List,
     Child,
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_picture_is_in_the_middle_of_sender_and_subject() {
+        // normal row: text from 8 to 56, so the picture of 32 from 16 to 48
+        assert_eq!(super::face_top(8., 32., false, 1.), 16.);
+        assert_eq!(super::face_top(4., 32., false, 1.), 12.);
+        assert_eq!(super::face_top(6., 24., true, 1.), 5.5);
+        assert!(super::face_top(8., 32., false, 1.7) > 16.);
+        // small text (10): the two lines are 34 high, the picture goes up with them
+        let small = super::face_top(8., 32., false, 10. / 14.);
+        assert!((small - 9.1).abs() < 0.2, "{small}");
+    }
 }
