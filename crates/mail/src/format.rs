@@ -15,6 +15,7 @@ use pulldown_cmark::{Event, Options, Parser, html};
 const WRAP: usize = 160;
 const MAX_HTML: usize = 4 * 1024 * 1024;
 const MAX_URL: usize = 2048;
+const MAX_ROWSPAN: usize = 30;
 
 /// One run of text with the same style.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -108,7 +109,9 @@ pub fn html_to_rich(html: &str) -> Vec<RichLine> {
 
 /// Plain text for quoting, agents and the search, links as footnotes.
 pub fn html_to_text(html: &str) -> String {
-    let cfg = html2text::config::plain();
+    let cfg = html2text::config::with_decorator(crate::link_lines::LinkLines::new())
+        .do_decorate()
+        .link_footnotes(true);
     plain_scripts_tree(&cfg, html)
         .and_then(|t| cfg.render_to_string(t, WRAP))
         .unwrap_or_default()
@@ -145,11 +148,28 @@ fn unwrap_scripts(root: &html2text::Handle) {
                 }
                 continue;
             }
+            cap_rows(&kid);
             kid.parent.set(Some(std::rc::Rc::downgrade(&node)));
             todo.push(kid.clone());
             kept.push(kid);
         }
         *node.children.borrow_mut() = kept;
+    }
+}
+
+/// A cell over many rows makes a empty cell in every row under it. A mail of 90 KB with
+/// thousands of those took gigabytes of memory, so a cell goes over `MAX_ROWSPAN` rows at most.
+fn cap_rows(h: &html2text::Handle) {
+    let html2text::Element { attrs, .. } = &h.data else { return };
+    for a in attrs.borrow_mut().iter_mut().filter(|a| &*a.name.local == "rowspan") {
+        // too big for a number is too big too. What is no number (3px) html2text sees as one row
+        let big = match a.value.parse::<usize>() {
+            Ok(n) => n > MAX_ROWSPAN,
+            Err(_) => !a.value.is_empty() && a.value.chars().all(|c| c.is_ascii_digit()),
+        };
+        if big {
+            a.value = MAX_ROWSPAN.to_string().into();
+        }
     }
 }
 
@@ -402,6 +422,71 @@ pub fn insert_before_quote(ours: &str, quoted: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_can_not_bring_escape_codes_in_the_text() {
+        // the address of a link comes back as footnote, that one was not filtered
+        let t = html_to_text("<p><a href=\"https://example.com/&#27;]0;x&#7;y\">here</a></p>");
+        assert!(t.contains("here") && t.contains("https://example.com/"), "{t:?}");
+        assert!(!t.chars().any(|c| c.is_control() && c != '\n'), "{t:?}");
+    }
+
+    #[test]
+    fn a_normal_or_odd_rowspan_stays_like_it_is() {
+        for (is, want) in [("2", "2"), ("30", "30"), ("31", "30"), ("99999999999999999999999", "30"), ("3px", "3px"), ("", "")] {
+            let h = format!("<table><tr><td rowspan=\"{is}\">a</td></tr></table>");
+            let dom = html2text::config::plain().parse_html(h.as_bytes()).unwrap();
+            unwrap_scripts(&dom.document);
+            let mut todo = vec![dom.document.clone()];
+            let mut got = None;
+            while let Some(k) = todo.pop() {
+                if let html2text::Element { attrs, .. } = &k.data {
+                    got = got.or(attrs.borrow().first().map(|a| a.value.to_string()));
+                }
+                todo.extend(k.children.borrow().iter().cloned());
+            }
+            assert_eq!(got.as_deref(), Some(want), "{is}");
+        }
+    }
+
+    #[test]
+    fn a_table_of_tall_cells_stays_small() {
+        let n = 1000;
+        let cells = |f: &dyn Fn(usize) -> usize| -> String {
+            (0..n).map(|i| format!("<td rowspan={}>a</td>", f(i))).collect()
+        };
+        let under = format!("<table><tr>{}</tr></table>", cells(&|i| i + 2));
+        let empty_rows = "<tr></tr>".repeat(n);
+        let beside = format!("<table><tr>{}</tr>{empty_rows}</table>", cells(&|_| n));
+        for h in [under, beside] {
+            let dom = html2text::config::plain().parse_html(h.as_bytes()).unwrap();
+            unwrap_scripts(&dom.document);
+            let mut todo = vec![dom.document.clone()];
+            while let Some(k) = todo.pop() {
+                if let html2text::Element { attrs, .. } = &k.data {
+                    assert!(attrs.borrow().iter().all(|a| a.value.parse::<usize>().unwrap() <= MAX_ROWSPAN));
+                }
+                todo.extend(k.children.borrow().iter().cloned());
+            }
+            // without the cap this is thousands of times as long
+            assert!(html_to_text(&h).len() < 400 * h.len());
+        }
+    }
+
+    #[test]
+    fn a_link_with_a_question_mark_still_opens() {
+        let t = html_to_text("<p><a href=\"https://example.com/n?u=1&amp;c=a%20b#top\">here</a></p>");
+        assert!(t.ends_with("[1]: https://example.com/n?u=1&c=a%20b#top\n"), "{t:?}");
+    }
+
+    #[test]
+    fn a_table_with_crazy_spans_does_not_crash() {
+        for span in ["0", "18446744073709551615", "4294967295"] {
+            let h = format!("<table><tr><td colspan={span} rowspan={span}>a</td><td>b</td></tr></table>");
+            let _ = html_to_text(&h);
+            let _ = html_to_rich(&h);
+        }
+    }
 
     #[test]
     fn a_pasted_picture_with_its_size_in_its_style_keeps_its_shape() {
