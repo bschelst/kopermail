@@ -18,6 +18,15 @@ const SLOW_FETCH: Duration = Duration::from_secs(1);
 
 const NO_GRAPH_TOKEN: &str = "no graph token in this session, outlook did not finish loading the parts that use graph";
 
+/// The server said 401 to this token. A no of graph (the photo of a sender) says nothing
+/// about the mail: a personal account has one token for both, so every photo took the one of
+/// the mail away and the next mail waited up to 90 seconds for a new one.
+fn forget_refused(tokens: &TokenCache, host: &str, bearer: &Secret, graph: bool) {
+    if !graph {
+        tokens.forget(host, bearer);
+    }
+}
+
 pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<String>, cmd: Command) {
     let (cdp, session, parker) = (page.cdp.clone(), page.session.clone(), page.parker.clone());
     let loki_host = page.loki.clone();
@@ -211,7 +220,7 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                     return Ok(resp);
                 }
                 tracing::info!("http 401 on /{scope}: the token is over, a new one is asked");
-                tokens.forget(&host, &bearer);
+                forget_refused(&tokens, &host, &bearer, graph);
                 renew_tokens(&cdp, &session, &parker, &url_rx).await;
             }
             bail!("no working token for /{scope}")
@@ -228,4 +237,23 @@ where
     F::Output: Send + 'static,
 {
     tokio::spawn(future.in_current_span())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_no_of_graph_keeps_the_token_of_the_mail() {
+        let (mail, graph) = ("outlook.live.com", "graph.microsoft.com");
+        let tokens = TokenCache::default();
+        let same = Secret::new("one-ticket-for-both".into());
+        tokens.put(mail, "api", same.clone());
+        tokens.put(graph, "v1.0", same.clone());
+        forget_refused(&tokens, mail, &same, true);
+        assert!(tokens.get(mail, "api").is_some(), "a photo that was refused took the mail token");
+        // a no to the mail itself is a no
+        forget_refused(&tokens, mail, &same, false);
+        assert!(tokens.get(mail, "api").is_none());
+    }
 }
