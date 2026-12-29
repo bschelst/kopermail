@@ -93,16 +93,22 @@ impl Shell {
         layout::grouped(list, self.people.by_last)
     }
 
-    /// Up / down: the next contact on the People page, else the next mail.
+    /// Up / down: the next contact on the People page, the next mail when its list is there.
     pub(crate) fn step_page(&mut self, delta: isize, cx: &mut Context<Self>) {
         if matches!(self.view, crate::state::View::People) {
             self.people_step(delta, cx);
+        } else if self.view == crate::state::View::Mail && !self.list_has_keys() {
+            // a mail being written lies over the list: a other mail did open behind it
+            cx.propagate();
         } else if self.key_pane == crate::views::key_pane::KeyPane::Ai {
             self.ai_line_scroll(delta, cx);
         } else if self.thread_has_keys() {
             self.thread_step(delta, cx);
-        } else {
+        } else if self.list_has_keys() {
             self.step(delta, cx);
+        } else {
+            // the calendar and the other pages: no mail list there
+            cx.propagate();
         }
     }
 

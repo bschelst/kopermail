@@ -8,7 +8,7 @@
 use gpui::Context;
 use outlook_core::MessageSummary;
 
-use crate::state::{Shell, View};
+use crate::state::Shell;
 
 /// The first frame of the panel does not know yet how low it has to be, all mails fit then
 /// and nothing scrolls. The one after it has the real height.
@@ -46,7 +46,7 @@ fn has_open(thread: &[MessageSummary], open: Option<&str>) -> bool {
 impl Shell {
     pub(crate) fn thread_has_keys(&self) -> bool {
         self.keys_on_thread
-            && self.view == View::Mail
+            && self.list_has_keys()
             // without a reading pane the conversation is not on screen
             && self.settings.mail.reading_pane != settings::ReadingPane::Off
             && has_open(&self.thread, self.selected_message.as_deref())
