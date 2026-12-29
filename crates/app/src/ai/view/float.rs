@@ -34,7 +34,36 @@ fn start_in((right, bottom): (f32, f32), (page_w, page_h): (f32, f32)) -> (f32, 
     (fits(right, page_w, FLOAT_MIN_W), fits(bottom, page_h, FLOAT_MIN_H + FLOAT_MARGIN))
 }
 
+/// How much of a view, that ends at `view_bottom`, lies under the card.
+fn covered(view_bottom: f32, page_h: f32, card_bottom: f32, card_h: f32) -> f32 {
+    if page_h <= 0. {
+        return 0.;
+    }
+    (view_bottom - (page_h - card_bottom - card_h)).max(0.)
+}
+
 impl Shell {
+    /// The height of the card when it lies at its start, over the end of the text. None when
+    /// it is not there, or the user dragged it away.
+    fn float_over_text(&self) -> Option<f32> {
+        let there = self.ai_floating() && self.ai_shown() && !self.ai_small() && self.ai.float_at.is_none();
+        there.then(|| self.ai.float_card.get().1)
+    }
+
+    /// Room to put under a scrolling text, so its last lines can go above the card.
+    pub(crate) fn float_room(&self, view_bottom: f32) -> f32 {
+        let Some(card_h) = self.float_over_text() else {
+            return 0.;
+        };
+        covered(view_bottom, self.ai.float_page.get().1, self.float_place().1, card_h)
+    }
+
+    /// The same for the text of a open event, there the card starts above the buttons.
+    pub(crate) fn float_event_room(&self, buttons: bool) -> f32 {
+        let under = if buttons { 0. } else { FLOAT_OVER_BUTTONS * crate::theme::text_scale() };
+        self.float_over_text().map_or(0., |h| h + under)
+    }
+
     /// Where the card is: where the user dragged it to, else its start. One place for it,
     /// the drag began 28 px lower than the card was drawn before.
     pub(super) fn float_place(&self) -> (f32, f32) {
@@ -181,6 +210,14 @@ mod tests {
         // bigger text, bigger buttons
         assert!(start_place(true, 1.5).1 > high);
         assert_eq!(start_place(false, 1.5).1, low);
+    }
+
+    #[test]
+    fn the_text_gets_room_for_what_the_card_covers() {
+        // page 900 high, the card from 656 to 856
+        assert_eq!(covered(868., 900., 44., 200.), 212.);
+        assert_eq!(covered(600., 900., 44., 200.), 0., "the view ends above the card");
+        assert_eq!(covered(868., 0., 44., 200.), 0., "not measured yet");
     }
 
     #[test]

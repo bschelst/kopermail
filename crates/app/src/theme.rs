@@ -38,6 +38,11 @@ pub fn text_scale() -> f32 {
     f32::from_bits(TEXT_SCALE.load(std::sync::atomic::Ordering::Relaxed)).max(1.)
 }
 
+/// The same, but it does go under 1: for the place of something next to a line of text.
+pub fn line_scale() -> f32 {
+    f32::from_bits(TEXT_SCALE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// A fixed size that has text in it, it grows with the text size of the settings.
 pub fn spx(v: f32) -> gpui::Pixels {
     gpui::px(v * text_scale())
