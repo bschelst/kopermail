@@ -22,10 +22,14 @@ const BAR_H: f32 = 34.;
 
 impl ComposeView {
     /// The list of the main window has a mail before (-1) or after (1) the open one.
+    /// Never in a tab: the tab lies over the list, a other mail did open behind it and
+    /// nobody saw that.
     fn can_step(&self, delta: isize, cx: &gpui::App) -> bool {
-        self.shell
-            .upgrade()
-            .is_some_and(|s| s.read(cx).can_step(delta))
+        !self.embedded
+            && self
+                .shell
+                .upgrade()
+                .is_some_and(|s| s.read(cx).can_step(delta))
     }
 
     fn step_item(&mut self, delta: isize, cx: &mut Context<Self>) {
@@ -35,7 +39,7 @@ impl ComposeView {
         }
     }
 
-    /// The five small buttons.
+    /// The small buttons: five in a window of its own, in a tab without the two arrows.
     pub(super) fn quick_buttons(&self, cx: &mut Context<Self>) -> Div {
         let (undo, redo) = {
             let e = self.editor.read(cx);
@@ -68,14 +72,16 @@ impl ComposeView {
                     |v, _, _, cx| v.editor.update(cx, |e, cx| e.redo_step(cx)),
                 )),
             )
-            .child(
-                btn("qa-prev", IconName::ArrowUp, "Previous Item (Ctrl+,)", prev)
-                    .on_click(cx.listener(|v, _, _, cx| v.step_item(-1, cx))),
-            )
-            .child(
-                btn("qa-next", IconName::ArrowDown, "Next Item (Ctrl+.)", next)
-                    .on_click(cx.listener(|v, _, _, cx| v.step_item(1, cx))),
-            )
+            .when(!self.embedded, |row| {
+                row.child(
+                    btn("qa-prev", IconName::ArrowUp, "Previous Item (Ctrl+,)", prev)
+                        .on_click(cx.listener(|v, _, _, cx| v.step_item(-1, cx))),
+                )
+                .child(
+                    btn("qa-next", IconName::ArrowDown, "Next Item (Ctrl+.)", next)
+                        .on_click(cx.listener(|v, _, _, cx| v.step_item(1, cx))),
+                )
+            })
     }
 
     /// Ctrl+S, Ctrl+, and Ctrl+. like outlook. True when the key was ours.
