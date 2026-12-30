@@ -319,7 +319,8 @@ impl Store {
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(offline::OFFLINE_SCHEMA)?;
         migrate(&conn)?;
-        Ok(Self { conn, reader, taken: Default::default() })
+        let taken = taken_away::Taken::load(&conn)?;
+        Ok(Self { conn, reader, taken })
     }
 
     /// A small blob of the app (a cache of to do), encrypted like the rest of the

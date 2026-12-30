@@ -9,12 +9,21 @@
 use std::collections::{HashSet, VecDeque};
 
 use outlook_core::MessageSummary;
-use rusqlite::params;
+use rusqlite::{Connection, params};
 
 use crate::message_rows::upsert_rows;
 use crate::{Result, Store, pending};
 
-/// Only in memory and without the text (that is fetched again when the mail opens).
+/// The copies on disk, for a refusal that comes after a restart. A copy leaves when the
+/// server took the change or the mail is back.
+pub(crate) const TAKEN_TABLE: &str = "
+CREATE TABLE IF NOT EXISTS taken_copies (
+    id TEXT PRIMARY KEY,
+    mail TEXT NOT NULL
+);
+";
+
+/// Without the text (that is fetched again when the mail opens).
 const MAX_TAKEN: usize = 1000;
 
 #[derive(Clone)]
@@ -44,7 +53,51 @@ pub(crate) struct Taken {
     now: u64,
 }
 
+/// The copies on disk of what does not have to go to the server anymore.
+pub(crate) fn drop_unused(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "DELETE FROM taken_copies WHERE id NOT IN
+         (SELECT target FROM pending_ops UNION SELECT target FROM sending_ops)",
+        [],
+    )?;
+    Ok(())
+}
+
+fn drop_copy(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM taken_copies WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 impl Taken {
+    /// The copy of a mail goes on disk together with its move or delete.
+    pub(crate) fn save_copy(&self, conn: &Connection, id: &str) -> Result<()> {
+        let copy = self.copies.iter().find(|c| c.mail.id == id);
+        // when this does not work the copy in memory is there still
+        if let Some(json) = copy.and_then(|c| serde_json::to_string(&c.mail).ok()) {
+            conn.execute(
+                "INSERT OR REPLACE INTO taken_copies (id, mail) VALUES (?1, ?2)",
+                params![id, json],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// At the start: the copies of what still has to go to the server.
+    pub(crate) fn load(conn: &Connection) -> Result<Self> {
+        drop_unused(conn)?;
+        let mut st = conn.prepare("SELECT mail FROM taken_copies ORDER BY rowid DESC LIMIT ?1")?;
+        let limit = i64::try_from(MAX_TAKEN).unwrap_or(0);
+        let rows = st.query_map([limit], |r| r.get::<_, String>(0))?;
+        let mut out = Self::default();
+        for json in rows {
+            // one that can not be read is as good as no copy
+            if let Ok(mail) = serde_json::from_str(&json?) {
+                out.copies.push_front(Copy { mail, counted: false });
+            }
+        }
+        Ok(out)
+    }
+
     pub(crate) fn keep(&mut self, mail: MessageSummary) {
         self.forget(&mail.id);
         self.is_back(&mail.id);
@@ -110,6 +163,7 @@ impl Store {
     /// The server took the move or delete: the copy is not needed anymore. True when a sync
     /// had put the mail back in its old folder meanwhile, it is taken out of there again.
     pub fn removal_done(&mut self, id: &str) -> Result<bool> {
+        drop_copy(&self.conn, id)?;
         let Some(folder) = self.taken.answered(id) else { return Ok(false) };
         Ok(self.drop_gone(&folder, &[id.to_owned()], None)? > 0)
     }
@@ -163,6 +217,7 @@ impl Store {
     /// count also. False when it is not known here anymore, then only a sync can help.
     pub fn put_back(&mut self, id: &str) -> Result<bool> {
         if self.message(id)?.is_some() {
+            drop_copy(&self.conn, id)?;
             self.taken.forget(id);
             self.taken.is_back(id);
             return Ok(true);
@@ -187,6 +242,9 @@ impl Store {
             [id],
             |r| r.get(0),
         )?;
+        if there {
+            drop_copy(&tx, id)?;
+        }
         tx.commit()?;
         if there {
             self.taken.forget(id);
@@ -463,6 +521,90 @@ mod tests {
         let since = s.removals_so_far();
         s.remove_message("a").unwrap();
         assert_eq!(s.left_out(&[mail("a"), mail("b"), mail("a")], since), 1);
+    }
+
+    fn copies_on_disk(s: &Store) -> i64 {
+        s.conn.query_row("SELECT COUNT(*) FROM taken_copies", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_mail_refused_after_a_restart_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.db");
+        let inbox = Folder { id: "inbox".into(), name: "Inbox".into(), unread: 3, ..Default::default() };
+        let before;
+        {
+            let mut s = Store::open(&path).unwrap();
+            s.upsert_folders(&[inbox]).unwrap();
+            s.upsert_messages(&[mail("waits"), mail("on-its-way"), mail("never-sent")]).unwrap();
+            before = s.message("waits").unwrap();
+            for id in ["waits", "on-its-way", "never-sent"] {
+                s.remove_message(id).unwrap();
+            }
+            s.pending_add("acc", "waits", &PendingOp::Move(Place::Archive)).unwrap();
+            s.sending_add("acc", [("on-its-way", &PendingOp::Delete { permanent: false })]).unwrap();
+        }
+        let mut s = Store::open(&path).unwrap();
+        assert_eq!(copies_on_disk(&s), 2);
+        s.sending_recover("acc").unwrap();
+        // still waiting: opening the cache alone does not show it
+        assert!(s.message("waits").unwrap().is_none());
+        for row in s.pending("acc").unwrap() {
+            s.pending_sent(&row).unwrap();
+            assert!(s.put_back(&row.target).unwrap());
+        }
+        assert_eq!(s.message("waits").unwrap(), before);
+        assert!(s.message("on-its-way").unwrap().is_some());
+        assert_eq!(s.folders().unwrap()[0].unread, 2);
+        assert!(!s.put_back("never-sent").unwrap());
+        assert_eq!(copies_on_disk(&s), 0);
+    }
+
+    #[test]
+    fn what_the_server_took_after_a_restart_leaves_no_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.db");
+        {
+            let mut s = Store::open(&path).unwrap();
+            s.upsert_messages(&[mail("a")]).unwrap();
+            s.remove_message("a").unwrap();
+            s.pending_add("acc", "a", &PendingOp::Move(Place::Archive)).unwrap();
+        }
+        let mut s = Store::open(&path).unwrap();
+        s.removal_done("a").unwrap();
+        assert_eq!(copies_on_disk(&s), 0);
+        assert!(!s.put_back("a").unwrap());
+    }
+
+    #[test]
+    fn a_broken_copy_does_not_stop_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.db");
+        {
+            let mut s = Store::open(&path).unwrap();
+            s.pending_add("acc", "a", &PendingOp::Move(Place::Archive)).unwrap();
+            s.conn.execute("INSERT INTO taken_copies (id, mail) VALUES ('a', 'no json')", []).unwrap();
+        }
+        let mut s = Store::open(&path).unwrap();
+        assert!(!s.put_back("a").unwrap());
+    }
+
+    #[test]
+    fn only_what_waits_for_the_server_is_on_disk() {
+        let mut s = with_mails(&["a", "b", "c"]);
+        for id in ["a", "b", "c"] {
+            s.remove_message(id).unwrap();
+        }
+        assert_eq!(copies_on_disk(&s), 0);
+        s.pending_add("acc", "a", &PendingOp::Move(Place::Archive)).unwrap();
+        s.sending_add("acc", [("b", &PendingOp::Delete { permanent: true })]).unwrap();
+        assert_eq!(copies_on_disk(&s), 2);
+        // thrown away by the user
+        s.pending_clear("acc").unwrap();
+        assert_eq!(copies_on_disk(&s), 0);
+        s.pending_add("acc", "a", &PendingOp::Move(Place::Archive)).unwrap();
+        s.clear().unwrap();
+        assert_eq!(copies_on_disk(&s), 0);
     }
 
     #[test]

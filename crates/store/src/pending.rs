@@ -271,6 +271,9 @@ impl Store {
                 Added::Row(tx.last_insert_rowid())
             }
         };
+        if op.removes() {
+            self.taken.save_copy(&tx, target)?;
+        }
         tx.commit()?;
         Ok(added)
     }
@@ -335,6 +338,7 @@ impl Store {
         for t in targets.iter().filter(|t| !still.contains_key(*t)) {
             self.taken.not_sent(t);
         }
+        crate::taken_away::drop_unused(&self.conn)?;
         Ok(())
     }
 

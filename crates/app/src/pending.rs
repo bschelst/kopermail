@@ -9,7 +9,9 @@
 //! once more and then dropped (the server wins, a sync shows its state again).
 //! Sending mail is not here, the outbox does that.
 
+use std::cell::RefCell;
 use std::future::Future;
+use std::rc::Rc;
 use std::sync::Mutex;
 
 use gpui::Context;
@@ -46,6 +48,31 @@ pub(crate) struct Sent {
     pub refused: Vec<(String, String)>,
     /// kept for later, no connection
     pub queued: usize,
+}
+
+/// The answers of more accounts as one, `then` waits for the last.
+struct Together<F> {
+    left: usize,
+    sent: Sent,
+    then: Option<F>,
+}
+
+impl<F> Together<F> {
+    fn new(accounts: usize, then: F) -> Self {
+        Self { left: accounts, sent: Sent::default(), then: Some(then) }
+    }
+
+    /// One account answered. Gives `then` and everything together after the last one.
+    /// Not the new ids: the caller uses those on the open account, these mails are not there.
+    fn answer(&mut self, one: Sent) -> Option<(F, Sent)> {
+        self.left = self.left.saturating_sub(1);
+        self.sent.refused.extend(one.refused);
+        self.sent.queued += one.queued;
+        if self.left > 0 {
+            return None;
+        }
+        Some((self.then.take()?, std::mem::take(&mut self.sent)))
+    }
 }
 
 pub(crate) fn place_of(t: &MoveTarget) -> Place {
@@ -352,15 +379,28 @@ impl Shell {
                 None => mine.push(c),
             }
         }
-        let had_others = !others.is_empty();
+        // all for other accounts: the caller gets its call back when those have answered
+        if mine.is_empty() && !others.is_empty() {
+            let all = Rc::new(RefCell::new(Together::new(others.len(), then)));
+            for (owner, list) in others {
+                let all = all.clone();
+                self.send_changes_for(
+                    owner,
+                    what,
+                    list,
+                    move |s, sent, cx| {
+                        let last = all.borrow_mut().answer(sent);
+                        if let Some((then, sent)) = last {
+                            then(s, sent, cx);
+                        }
+                    },
+                    cx,
+                );
+            }
+            return;
+        }
         for (owner, list) in others {
             self.send_changes_for(owner, what, list, |_, _, _| {}, cx);
-        }
-        // all for other accounts: the caller still gets its call back (next mail
-        // selected and the like), else it waited for nothing
-        if mine.is_empty() && had_others {
-            then(self, Sent::default(), cx);
-            return;
         }
         let account = self.active_id.clone();
         self.send_changes_for(account, what, mine, then, cx);
