@@ -32,8 +32,10 @@ impl QuickStep {
     }
 }
 
-fn is_read(store: &store::Store, id: &str) -> bool {
-    store.message(id).ok().flatten().is_some_and(|m| m.is_read)
+/// `shown_unread`: the row on the screen says unread. A search on the server can know that
+/// earlier than the cache, then the cache is the old one.
+fn is_read(store: &store::Store, id: &str, shown_unread: bool) -> bool {
+    !shown_unread && store.message(id).ok().flatten().is_some_and(|m| m.is_read)
 }
 
 impl Shell {
@@ -46,7 +48,10 @@ impl Shell {
         // first read (and flag), then the move: a moved mail has an other id after it
         // not the ones that are read already: when that is refused they became unread
         for (id, t) in ids.iter().zip(&on) {
-            let read = self.store_for(&t.account).is_some_and(|s| s.lock().is_ok_and(|s| is_read(&s, &t.id)));
+            let unread = self.visible_messages().iter().any(|m| m.id == *id && !m.is_read);
+            let read = self
+                .store_for(&t.account)
+                .is_some_and(|s| s.lock().is_ok_and(|s| is_read(&s, &t.id, unread)));
             if !read {
                 self.set_read(id, true, cx);
             }
@@ -74,7 +79,8 @@ mod tests {
         let mut s = store::Store::open_in_memory().unwrap();
         let mail = |id: &str, is_read| outlook_core::MessageSummary { id: id.into(), is_read, ..Default::default() };
         s.upsert_messages(&[mail("a", true), mail("b", false)]).unwrap();
-        assert!(is_read(&s, "a"));
-        assert!(!is_read(&s, "b") && !is_read(&s, "unknown"));
+        assert!(is_read(&s, "a", false));
+        assert!(!is_read(&s, "b", false) && !is_read(&s, "unknown", false));
+        assert!(!is_read(&s, "a", true), "the server said unread, the cache is older");
     }
 }
