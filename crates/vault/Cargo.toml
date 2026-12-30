@@ -9,11 +9,21 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-argon2 = "0.5"
-keyring.workspace = true
+# std: the salt of the pin needs the random numbers of the system
+argon2 = { version = "0.5", features = ["std"] }
+keyring-core.workspace = true
 rand = "0.9"
 thiserror.workspace = true
 tracing.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = "1"
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 
 [dev-dependencies]
 tempfile.workspace = true
