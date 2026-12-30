@@ -34,6 +34,26 @@ fn is_final(status: u16, attempt: u32, req: &FetchRequest) -> bool {
     status != 401 || attempt > 0 || req.chunk.is_some() || crate::page::is_graph_photo(&req.path)
 }
 
+/// What a presence lookup without region does after its wait for the page.
+#[derive(Debug, PartialEq)]
+enum AfterWait {
+    /// the region came in while it waited: once more, to that host
+    OtherHost,
+    /// ask the config. Without a fresh token with the one it had, that is good for some
+    /// seconds more, and when not the config only says no
+    AskRegion,
+    Stop,
+}
+
+fn after_wait(on_outlook: bool, region_known: bool, can_ask: bool) -> AfterWait {
+    match (on_outlook, region_known, can_ask) {
+        // the second try wakes the tab and looks up host and token itself
+        (true, true, _) => AfterWait::OtherHost,
+        (true, false, true) => AfterWait::AskRegion,
+        _ => AfterWait::Stop,
+    }
+}
+
 pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<String>, cmd: Command) {
     let (cdp, session, parker) = (page.cdp.clone(), page.session.clone(), page.parker.clone());
     let loki_host = page.loki.clone();
@@ -202,19 +222,23 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                     let conf = FetchRequest::get(crate::page::LOKI_CONFIG);
                     let got = {
                         let _in_page = parker.in_page().await;
-                        // that can take a minute: the token can be over by now, or the tab
-                        // is parked where this can not run
-                        match ready().filter(|_| woke.is_some() || !parked_behind_proxy()) {
-                            // an other request found the region already: straight to that host
-                            Some((now_on, _, Some(target)))
-                                if now_on == host && crate::page::is_regional_loki(&target) =>
-                            {
-                                continue;
+                        // that can take a minute, so look again at all of it
+                        let now_on = page_host();
+                        let region_known = now_on
+                            .as_deref()
+                            .and_then(|h| loki_host.for_page(h))
+                            .is_some_and(|h| crate::page::is_regional_loki(&h));
+                        let can_run = woke.is_some() || !parked_behind_proxy();
+                        let same_page = now_on.as_deref() == Some(host.as_str());
+                        match after_wait(now_on.is_some(), region_known, same_page && can_run) {
+                            AfterWait::OtherHost => continue,
+                            AfterWait::AskRegion => {
+                                // only one that goes with this same host
+                                let fresh = ready().filter(|(_, _, t)| t.as_ref() == Some(target)).map(|(_, b, _)| b);
+                                let token = fresh.as_ref().unwrap_or(&bearer);
+                                fetch_in_page(&cdp, &session, &conf, token.expose(), &host, Some(target)).await
                             }
-                            Some((now_on, bearer, Some(target))) if now_on == host => {
-                                fetch_in_page(&cdp, &session, &conf, bearer.expose(), &host, Some(&target)).await
-                            }
-                            _ => Err(anyhow::anyhow!("not asked, the page or its token is gone")),
+                            AfterWait::Stop => Err(anyhow::anyhow!("not asked, the page is gone")),
                         }
                     };
                     match got.map(|c| crate::page::regional_loki_in(&c.body, &host)) {
@@ -274,6 +298,127 @@ mod tests {
             assert!(is_final(401, 1, &get(path)), "{path}");
             assert!(is_final(200, 0, &get(path)), "{path}");
         }
+    }
+
+    #[test]
+    fn after_the_wait_the_known_region_goes_first() {
+        // on outlook, region known, can ask
+        for (now, want) in [
+            ((true, true, true), AfterWait::OtherHost),
+            // parked or on an other host: the second try looks it all up again
+            ((true, true, false), AfterWait::OtherHost),
+            ((true, false, true), AfterWait::AskRegion),
+            ((true, false, false), AfterWait::Stop),
+            ((false, true, false), AfterWait::Stop),
+            ((false, false, false), AfterWait::Stop),
+        ] {
+            assert_eq!(after_wait(now.0, now.1, now.2), want, "{now:?}");
+        }
+    }
+
+    /// One presence lookup against a browser that wants a region. `meanwhile` runs before the
+    /// first no is given back. Gives the status and what the page was asked, with which token.
+    async fn presence_lookup(
+        page_url: &str,
+        meanwhile: impl Fn(&TokenCache, &LokiHost, &watch::Sender<String>) + Send + 'static,
+    ) -> (Option<u16>, Vec<String>) {
+        use std::io::{BufRead as _, Write as _};
+        let (ours, mut to_app) = std::io::pipe().unwrap();
+        let (from_app, theirs) = std::io::pipe().unwrap();
+        let (cdp, _events) = Cdp::over_pipe(ours, theirs);
+        let (tokens, loki) = (TokenCache::default(), LokiHost::default());
+        let host = Url::parse(page_url).unwrap().host_str().unwrap().to_owned();
+        let base = crate::page::loki_base_host(&host);
+        tokens.put(&base, "api", Secret::new("token-one".into()));
+        let (url_tx, url_rx) = watch::channel(page_url.to_owned());
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (log, now_tokens, now_loki) = (asked.clone(), tokens.clone(), loki.clone());
+        std::thread::spawn(move || {
+            for msg in std::io::BufReader::new(from_app).split(0) {
+                let Ok(msg) = msg else { break };
+                let msg: Value = serde_json::from_slice(&msg).unwrap();
+                let code = msg["params"]["expression"].as_str().unwrap_or_default();
+                let config = code.contains("livepersonacard");
+                let value = if config || code.contains("/api/v2/presence") {
+                    let regional = code.contains("gbr.loki.delve");
+                    let token = if code.contains("token-two") { "two" } else { "one" };
+                    let what = if config { "config" } else if regional { "region" } else { "base" };
+                    log.lock().unwrap().push(format!("{what} {token}"));
+                    if config {
+                        // outlook has a new token by the time of the second try
+                        now_tokens.put(&base, "api", Secret::new("token-two".into()));
+                        json!({ "status": 200, "body": "https://gbr.loki.delve.office.com/" })
+                    } else if regional {
+                        json!({ "status": 200, "body": "{}" })
+                    } else {
+                        meanwhile(&now_tokens, &now_loki, &url_tx);
+                        json!({ "status": 403, "body": crate::page::LOKI_NEEDS_REGION })
+                    }
+                } else {
+                    json!("complete")
+                };
+                let answer = json!({ "id": msg["id"], "result": { "result": { "value": value } } });
+                if to_app.write_all((answer.to_string() + "\0").as_bytes()).is_err() {
+                    break;
+                }
+            }
+        });
+        let page = PageCtx {
+            cdp,
+            session: "s".into(),
+            account_hint: None,
+            own_window: false,
+            parker: Parker::new(page_url),
+            loki,
+        };
+        let (reply, answer) = oneshot::channel();
+        let req = FetchRequest::get(format!("{}smtp=a%40b.be", crate::page::LOKI));
+        spawn_fetch(&page, tokens, url_rx, Command { req, reply, personal: Default::default() });
+        let status = tokio::time::timeout(Duration::from_secs(20), answer).await.unwrap().unwrap();
+        let asked = asked.lock().unwrap().clone();
+        (status.ok().map(|r| r.status), asked)
+    }
+
+    #[tokio::test]
+    async fn presence_finds_its_region_whatever_changes_while_it_waits() {
+        const MAIL: &str = "https://outlook.office.com/mail/";
+        let new_token = || Secret::new("token-two".into());
+        // nothing changed
+        let got = presence_lookup(MAIL, |_, _, _| {}).await;
+        assert_eq!(got, (Some(200), vec!["base one".into(), "config one".into(), "region two".into()]));
+        // the token is almost over and no new one yet: the old one still asks the region
+        let got = presence_lookup(MAIL, |t, _, _| t.clear()).await;
+        assert_eq!(got, (Some(200), vec!["base one".into(), "config one".into(), "region two".into()]));
+        // a new token came in: that one
+        let got = presence_lookup(MAIL, move |t, _, _| {
+            t.put("loki.delve.office.com", "api", new_token());
+        })
+        .await;
+        assert_eq!(got, (Some(200), vec!["base one".into(), "config two".into(), "region two".into()]));
+        // an other request found the region: no config anymore
+        let got = presence_lookup(MAIL, |_, l, _| {
+            l.learn("gbr.loki.delve.office.com");
+        })
+        .await;
+        assert_eq!(got, (Some(200), vec!["base one".into(), "region one".into()]));
+        // the tab went to the sign-in: nothing is sent from there
+        let got = presence_lookup(MAIL, |_, _, url| {
+            let _ = url.send("https://login.microsoftonline.com/".into());
+        })
+        .await;
+        assert_eq!(got, (Some(403), vec!["base one".into()]));
+        // to an other host of outlook: the token of the old one does not go there
+        let got = presence_lookup(MAIL, |_, _, url| {
+            let _ = url.send("https://outlook.cloud.microsoft/mail/".into());
+        })
+        .await;
+        assert_eq!(got, (Some(403), vec!["base one".into()]));
+        // parked behind the defender proxy, where every request hangs
+        let got = presence_lookup("https://outlook.office.com.mcas.ms/mail/", |_, _, url| {
+            let _ = url.send("https://outlook.office.com.mcas.ms/mail/olkerror.html".into());
+        })
+        .await;
+        assert_eq!(got, (Some(403), vec!["base one".into()]));
     }
 
     #[test]
