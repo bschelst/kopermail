@@ -61,6 +61,16 @@ impl UndoState {
         self.next
     }
 
+    /// The number of the last card, for `newer_undo`.
+    pub(crate) fn last(&self) -> u64 {
+        self.next
+    }
+
+    /// A card with a undo came after `since` and is on screen now.
+    pub(crate) fn newer_undo(&self, since: u64) -> bool {
+        self.toast.as_ref().is_some_and(|t| t.id > since && t.action.is_some())
+    }
+
     /// Gone after its time, but only when it is still the same card.
     fn expire(&mut self, id: u64) -> bool {
         if self.toast.as_ref().is_some_and(|t| t.id == id) {
@@ -256,5 +266,19 @@ mod tests {
         );
         assert!(u.take_action().is_some());
         assert!(u.take_action().is_none());
+    }
+
+    #[test]
+    fn a_late_card_knows_of_a_newer_undo() {
+        let undo = || UndoAction::Notifications { items: VecDeque::new(), unseen: 0 };
+        let mut u = UndoState::default();
+        u.show("one".into(), Some(undo()));
+        let since = u.last();
+        // that one was there already when the late one started
+        assert!(!u.newer_undo(since));
+        u.show("two".into(), Some(undo()));
+        assert!(u.newer_undo(since));
+        u.show("three".into(), None);
+        assert!(!u.newer_undo(since));
     }
 }

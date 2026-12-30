@@ -364,3 +364,17 @@ fn a_list_asked_before_a_waiting_delete_was_sent_does_not_bring_the_mail_back() 
     s.upsert_page(&[mail], since).unwrap();
     assert!(s.message("a").unwrap().is_none());
 }
+
+#[test]
+fn more_accounts_answer_once_and_after_the_last() {
+    let mut all = Together::new(2, "then");
+    let one = Sent { moved: vec!["new".into()], refused: vec![("a".into(), "no".into())], queued: 0 };
+    assert!(all.answer(one).is_none());
+    let (then, sent) = all.answer(Sent { queued: 2, ..Default::default() }).unwrap();
+    assert_eq!(then, "then");
+    assert_eq!(sent.refused, [("a".to_owned(), "no".to_owned())]);
+    assert_eq!(sent.queued, 2);
+    // the open account can not move these back
+    assert!(sent.moved.is_empty());
+    assert!(all.answer(Sent::default()).is_none());
+}

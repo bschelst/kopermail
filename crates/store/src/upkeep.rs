@@ -82,6 +82,8 @@ pub(super) fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(pending::PENDING_TABLE)?;
     // moves and deletes on their way, for when the app stops before the answer
     conn.execute_batch(sending::SENDING_TABLE)?;
+    // and the mails of those, for when the server says no
+    conn.execute_batch(crate::taken_away::TAKEN_TABLE)?;
     // focus and rules done here for imap and pop mails
     conn.execute_batch(local_marks::LOCAL_MARKS_TABLE)?;
     // person photos kept between starts (since 0.4.16)
@@ -183,7 +185,7 @@ impl Store {
         // only what the server gives again. Proposals of agents, pins and snoozes and
         // the local marks are only here, they stay (like the outbox and local drafts)
         self.conn.execute_batch(
-            "DELETE FROM att_files; DELETE FROM att_lists; DELETE FROM bodies; DELETE FROM messages; DELETE FROM folders; DELETE FROM photos;",
+            "DELETE FROM att_files; DELETE FROM att_lists; DELETE FROM bodies; DELETE FROM messages; DELETE FROM folders; DELETE FROM photos; DELETE FROM taken_copies;",
         )?;
         self.compact()
     }

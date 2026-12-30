@@ -43,6 +43,7 @@ impl Store {
             for (target, op) in changes.into_iter().filter(|(_, op)| op.removes()) {
                 PendingOp::check_target(account, target)?;
                 rows.push(st.insert(params![account, op.kind(), target, op.params()?])?);
+                self.taken.save_copy(&tx, target)?;
             }
         }
         tx.commit()?;

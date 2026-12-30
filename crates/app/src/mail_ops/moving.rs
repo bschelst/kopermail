@@ -99,11 +99,12 @@ impl Shell {
             return;
         };
         let account = self.active_id.clone();
+        let since = self.undo.last();
         self.remove_selected(
             "Archiving",
             PendingOp::Move(Place::Archive),
             cx,
-            move |s, new_ids, cx| s.archived(account, new_ids, folder, 1, cx),
+            move |s, new_ids, cx| s.archived(account, new_ids, folder, 1, since, cx),
         );
     }
 
@@ -115,8 +116,13 @@ impl Shell {
         ids: Vec<String>,
         folder: String,
         n: usize,
+        since: u64,
         cx: &mut Context<Self>,
     ) {
+        // a slow answer without a undo does not take the undo of a newer archive away
+        if ids.is_empty() && self.undo.newer_undo(since) {
+            return;
+        }
         let text = if n == 1 {
             "Archived".to_owned()
         } else {
@@ -201,7 +207,7 @@ impl Shell {
         };
         let account = self.active_id.clone();
         // the answer and the undo are only about the open account, so the card counts those.
-        // All of other accounts: there is no answer here, then it is just all of them
+        // All of other accounts: those answer together, without a undo
         let n = match on.iter().filter(|t| t.account == account).count() {
             0 => on.len(),
             own => own,
@@ -212,6 +218,7 @@ impl Shell {
         self.body = None;
         self.refresh_lists(cx);
         let back = folder.clone();
+        let since = self.undo.last();
         let changes = changes_for(&on, &PendingOp::Move(Place::Archive));
         // the ones that did move can still come back, the undo takes those
         self.send_changes(
@@ -220,7 +227,7 @@ impl Shell {
             move |s, sent, cx| {
                 let n = n.saturating_sub(sent.refused.len());
                 if n > 0 {
-                    s.archived(account, sent.moved, back, n, cx);
+                    s.archived(account, sent.moved, back, n, since, cx);
                 }
             },
             cx,
