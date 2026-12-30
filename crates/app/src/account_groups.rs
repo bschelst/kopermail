@@ -126,6 +126,7 @@ impl Shell {
         let text = self.search.read(cx).value().trim().to_owned();
         if !text.is_empty() {
             self.server_search = false;
+            self.gone_hits.clear();
             self.search_in_background(text, None, cx);
         }
         cx.notify();

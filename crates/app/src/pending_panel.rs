@@ -137,7 +137,12 @@ impl Shell {
         if let Some(st) = self.store_of(account)
             && let Ok(mut s) = st.lock()
         {
-            let _ = s.pending_remove(id);
+            let mails = crate::search_gone::waiting_removals(&s, account, Some(id));
+            let thrown = s.pending_remove(id).unwrap_or(false);
+            drop(s);
+            if thrown {
+                self.hits_back(account, &mails, cx);
+            }
         }
         self.refresh_pending();
         if self.ready_handle(account).is_some() {

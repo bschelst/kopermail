@@ -371,17 +371,6 @@ impl Shell {
                     )),
             );
         }
-        // the end of the mail can scroll above the assistant card
-        let room = self.float_room(f32::from(self.find.scroll.bounds().bottom()));
-        let page = v_flex()
-            .gap_4()
-            .px_6()
-            .pt_5()
-            .pb(crate::theme::spx(20.) + gpui::px(room))
-            // the whole pane like outlook, the drawn mail follows up to its own 1600
-            .max_w(gpui::px(1600.))
-            .child(subject)
-            .child(content);
         // the conversation under the mail, always on the same place: in the scroll it
         // came after the mail, so it jumped up and down with every mail length (and
         // after a long one it was out of view)
@@ -402,6 +391,7 @@ impl Shell {
             v_flex()
                 .relative()
                 .flex_none()
+                .child(self.ai.float_free.thread_probe(cx.entity().downgrade()))
                 .border_t_1()
                 .border_color(p.border)
                 .bg(p.bg)
@@ -434,6 +424,18 @@ impl Shell {
                 })
                 .child(self.thread_grip(p, cx))
         });
+        // the end of the mail can scroll above the assistant card. After the conversation,
+        // the card starts higher with that one
+        let room = self.float_room(f32::from(self.find.scroll.bounds().bottom()));
+        let page = v_flex()
+            .gap_4()
+            .px_6()
+            .pt_5()
+            .pb(crate::theme::spx(20.) + gpui::px(room))
+            // the whole pane like outlook, the drawn mail follows up to its own 1600
+            .max_w(gpui::px(1600.))
+            .child(subject)
+            .child(content);
 
         // the find bar stays above the mail: inside the scroll it went out of view as
         // soon as a hit further down was shown
@@ -454,6 +456,9 @@ impl Shell {
                 .w_full()
                 .flex_1()
                 .min_h_0()
+                // the place of the card comes from this height: without a new drawing it
+                // stayed on the old one after the find bar was closed
+                .child(self.ai.float_free.mail_probe(cx.entity().downgrade()))
                 .child(
             div()
                 .id("reader")

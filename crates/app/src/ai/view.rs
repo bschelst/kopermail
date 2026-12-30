@@ -20,6 +20,8 @@ use crate::theme::Palette;
 
 mod float;
 
+pub use float::FloatFree;
+
 /// distance of the floating card to the edges of the page
 const FLOAT_MARGIN: f32 = 16.;
 /// the low row at the bottom of the page with the floating panel made small (a pill)

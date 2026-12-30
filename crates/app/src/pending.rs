@@ -383,6 +383,7 @@ impl Shell {
             .collect();
         if !gone.is_empty() {
             self.tabs_forget(&account, &gone, cx);
+            self.hits_leave(&account, &gone);
         }
         if self.demo || changes.is_empty() {
             return;
@@ -488,6 +489,7 @@ impl Shell {
         {
             again = done.iter().filter(|id| server_took(&mut s, id)).count() > 0;
         }
+        self.hits_done(account, &done);
         if again {
             self.refresh_lists(cx);
         }
@@ -501,6 +503,7 @@ impl Shell {
         if back.is_empty() {
             return;
         }
+        self.hits_back(account, back, cx);
         if self.store_for(account).is_some_and(|s| bring_back(&s, back)) {
             self.lists_changed(account, cx);
         } else {
@@ -639,6 +642,11 @@ impl Shell {
         if r.dropped.is_empty() && r.done > 0 && let Some(why) = &r.stopped {
             self.notice = Some(format!("Some changes could not be sent yet and wait: {why}"));
         }
+        if !r.dropped.is_empty() {
+            // the refused ones are in the cache already, the sync of an other account does not
+            // look at the found mails
+            self.hits_in_cache_again(cx);
+        }
         if r.done > 0 || !r.dropped.is_empty() {
             // the server has them now: counts and new places of moved mails from there
             self.resync_account(account, cx);
@@ -684,19 +692,22 @@ impl Shell {
             if self.pending_replaying.contains(&account) {
                 continue;
             }
-            if let Ok(mut s) = store.lock()
-                && let Ok(n) = s.pending_clear(&account)
-                && n > 0
-            {
+            if let Ok(mut s) = store.lock() {
+                let mails = crate::search_gone::waiting_removals(&s, &account, None);
+                let Ok(n) = s.pending_clear(&account) else { continue };
+                if n == 0 {
+                    continue;
+                }
                 gone += n;
-                touched.push(account);
+                touched.push((account, mails));
             }
         }
         self.refresh_pending();
         self.notice = Some(format!(
             "{gone} waiting change(s) thrown away, the next sync shows the server again"
         ));
-        for account in touched {
+        for (account, mails) in touched {
+            self.hits_back(&account, &mails, cx);
             if self.ready_handle(&account).is_some() {
                 self.resync_account(&account, cx);
             }

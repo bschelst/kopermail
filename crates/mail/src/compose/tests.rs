@@ -1283,6 +1283,10 @@ fn a_draft_with_a_new_id_remembers_the_mail_it_came_from() {
     ]);
     let (_, r) = block_on(load_draft(&api, "old")).unwrap();
     assert_eq!((r.id.as_str(), r.opened_from.as_deref()), ("new", Some("old")));
+    // both go when it is thrown away, the new id is not known after a restart
+    assert_eq!(r.ids(), ["old", "new"]);
+    let saved = crate::DraftRef { id: "new".into(), ..Default::default() };
+    assert_eq!(saved.ids(), ["new"]);
 }
 
 /// A personal account: a rest call is refused, owa answers with `code`.

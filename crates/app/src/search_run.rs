@@ -17,6 +17,7 @@ use settings::SearchScope;
 use store::{ReaderSpec, Store};
 
 use crate::row_owner::{real_id, row_of, rows_after_switch};
+use crate::search_gone::split_gone;
 use crate::state::Shell;
 
 /// quiet time after the last key before the cache is searched
@@ -187,6 +188,7 @@ impl Shell {
         let combined = self.combined_open();
         self.others
             .iter()
+            .filter(|o| !self.hidden_account(&o.id))
             .filter(|o| if combined { self.in_combined(&o.id) } else { self.in_group_scope(&o.id) })
             .map(|o| o.id.clone())
             .collect()
@@ -245,10 +247,11 @@ impl Shell {
                         return;
                     }
                     // without what was deleted or moved there while its server looked
-                    let hits = match shell.store_for(&id).as_ref().map(|s| s.lock()) {
-                        Some(Ok(s)) => still_there(&s, hits, since),
-                        _ => hits,
+                    let (hits, gone) = match shell.store_for(&id).as_ref().map(|s| s.lock()) {
+                        Some(Ok(s)) => split_gone(&s, hits, since),
+                        _ => (hits, Vec::new()),
                     };
+                    shell.hits_left_out(&id, gone);
                     tracing::info!("Search: {} found on the server of an other account", hits.len());
                     let rows: Vec<MessageSummary> =
                         hits.into_iter().map(|m| row_of(&id, &open, m)).collect();
@@ -301,6 +304,7 @@ impl Shell {
         let text = self.search.read(cx).value().trim().to_owned();
         if !text.is_empty() {
             self.server_search = false;
+            self.gone_hits.clear();
             self.search_in_background(text, None, cx);
         }
         cx.notify();
@@ -355,6 +359,7 @@ impl Shell {
         };
         // the switch empties the results, so they wait here
         let (results, server) = (self.search_results.take(), self.server_search);
+        let gone = std::mem::take(&mut self.gone_hits);
         let combined = self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES);
         let was = self.active_id.clone();
         self.switch_account(&owner, cx);
@@ -365,6 +370,7 @@ impl Shell {
         }
         self.show_results(results.map(|r| rows_after_switch(r, &was, &self.active_id)));
         self.server_search = server;
+        self.gone_hits = gone;
         self.open_message_here(real_id(id).to_owned(), cx);
         true
     }
@@ -374,6 +380,7 @@ impl Shell {
     pub(crate) fn leave_search_state(&mut self) {
         self.search_ticket.next();
         self.show_results(None);
+        self.gone_hits.clear();
         self.server_search = false;
         self.server_searching = None;
         self.server_outcome = None;
@@ -399,6 +406,7 @@ impl Shell {
         // the panel of people and meetings gets only the plain words
         self.global_search(&crate::search_ops::plain_words(&text));
         self.server_search = false;
+        self.gone_hits.clear();
         // the line of the server is for the text it was asked, typing makes it old
         self.server_outcome = None;
         // an edit makes the AI line a normal search again
@@ -475,6 +483,8 @@ impl Shell {
                 if s.search_ticket.is_current(ticket) && !s.server_search && same {
                     // an other account can be open by now
                     let hits = rows_after_switch(hits, &account, &s.active_id);
+                    // what left the rows of before is not for these, the cache has it when it is back
+                    s.gone_hits.clear();
                     s.show_results(Some(hits));
                     cx.notify();
                 }

@@ -290,25 +290,24 @@ impl Shell {
 
     /// Discard of a draft that is on the server: it goes like a normal delete, so out of the
     /// list at once, kept for later without a connection and back when the server says no.
-    pub(crate) fn discard_server_draft(&mut self, account: &str, id: String, cx: &mut Context<Self>) {
+    /// More than one id: the mail it was opened from too, see `DraftRef::ids`.
+    pub(crate) fn discard_server_draft(&mut self, account: &str, ids: Vec<String>, cx: &mut Context<Self>) {
         let drafts = match self.store_for(account).as_ref().map(|s| s.lock()) {
             Some(Ok(mut s)) => {
-                if let Err(e) = s.remove_message(&id) {
-                    tracing::warn!("a discarded draft stays in the list till the next sync: {e}");
+                for id in &ids {
+                    if let Err(e) = s.remove_message(id) {
+                        tracing::warn!("a discarded draft stays in the list till the next sync: {e}");
+                    }
                 }
                 s.folder_by_rank(crate::storage::DRAFTS_RANK).ok().flatten()
             }
             _ => None,
         };
         if self.active_id == account {
-            if self.selected_message.as_deref() == Some(id.as_str()) {
+            if self.selected_message.as_ref().is_some_and(|open| ids.contains(open)) {
                 self.selected_message = None;
                 self.body = None;
                 self.drop_rich();
-            }
-            // the hits of a server search are not read again from the cache
-            if let Some(hits) = self.search_results.take() {
-                self.show_results(Some(hits.into_iter().filter(|m| m.id != id).collect()));
             }
         }
         self.refresh_lists(cx);
@@ -316,7 +315,7 @@ impl Shell {
         self.send_changes_for(
             account.to_owned(),
             "Discarding the draft",
-            vec![Change::new(&id, PendingOp::Delete { permanent: false })],
+            ids.iter().map(|id| Change::new(id, PendingOp::Delete { permanent: false })).collect(),
             move |shell, sent, cx| {
                 // the count next to Drafts was one too high till the whole folder list was read
                 if sent.queued == 0

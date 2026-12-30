@@ -117,11 +117,23 @@ pub fn html_to_text(html: &str) -> String {
         .unwrap_or_default()
 }
 
+thread_local! {
+    static DRAWING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// For a panic hook: this crash is of the html of a mail and it is caught, see `drawn`.
+pub fn is_drawing() -> bool {
+    DRAWING.get()
+}
+
 /// html2text can crash on a table with odd cells, and anybody can send one. Then once more
 /// without the tables, the text is what counts.
 fn drawn<T>(draw: impl Fn(usize) -> Result<T, html2text::Error>) -> Option<T> {
     [MAX_GRID, 0].into_iter().find_map(|room| {
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| draw(room))) {
+        DRAWING.set(true);
+        let drawing = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| draw(room)));
+        DRAWING.set(false);
+        match drawing {
             Ok(Ok(t)) => Some(t),
             Ok(Err(e)) => {
                 tracing::debug!("html render failed: {e}");
@@ -169,6 +181,10 @@ fn unwrap_scripts(root: &html2text::Handle, mut room: usize) {
                 continue;
             }
             cap_spans(&kid);
+            if foot_in_body(&kid) {
+                // there are more rows now, and the ones of the foot were not looked at
+                cap_spans(&kid);
+            }
             let grid = grid_of(&kid);
             if grid > room {
                 for g in out_of_the_table(&kid).into_iter().rev() {
@@ -189,8 +205,32 @@ fn is_tag(h: &html2text::Handle, names: &[&str]) -> bool {
     matches!(&h.data, html2text::Element { name, .. } if names.contains(&&*name.local))
 }
 
+/// html2text leaves the foot of a table out, and the total of an invoice is there. Its rows
+/// go at the end of the body. True when there was one.
+fn foot_in_body(table: &html2text::Handle) -> bool {
+    if !is_tag(table, &["table"]) {
+        return false;
+    }
+    let mut kids = table.children.borrow_mut();
+    let (feet, mut rest): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut *kids).into_iter().partition(|k| is_tag(k, &["tfoot"]));
+    let rows: Vec<_> = feet.iter().flat_map(|f| std::mem::take(&mut *f.children.borrow_mut())).collect();
+    if let Some(body) = rest.iter().rfind(|k| is_tag(k, &["tbody", "thead"])) {
+        body.children.borrow_mut().extend(rows);
+    } else if !rows.is_empty() {
+        // only a foot: a body for it
+        if let Some(body) = made("<table><tbody><tr></table>", "tbody") {
+            *body.children.borrow_mut() = rows;
+            rest.push(body);
+        }
+    }
+    *kids = rest;
+    !feet.is_empty()
+}
+
 /// The rows of a table in their order. Not of the tables inside it, they are looked at on
-/// their own. And not the ones of a tfoot, html2text does not read them.
+/// their own. And not the ones of a tfoot, html2text does not read them,
+/// see `foot_in_body`.
 fn rows_of(table: &html2text::Handle) -> Vec<html2text::Handle> {
     let mut rows = Vec::new();
     for kid in table.children.borrow().iter() {
@@ -254,7 +294,7 @@ fn span_of(cell: &html2text::Handle, name: &str) -> usize {
 /// What is in the cells of a table, without the table. Nobody reads one with that many
 /// columns, and a mail with a few MB of them took all memory.
 fn out_of_the_table(table: &html2text::Handle) -> Vec<html2text::Handle> {
-    let br = line_break();
+    let br = made("<br>", "br");
     // the text before the table keeps its own line
     let mut out: Vec<_> = br.iter().cloned().collect();
     let mut todo = std::mem::take(&mut *table.children.borrow_mut());
@@ -274,12 +314,12 @@ fn out_of_the_table(table: &html2text::Handle) -> Vec<html2text::Handle> {
     out
 }
 
-/// A `<br>`, html2text has no way to make a node.
-fn line_break() -> Option<html2text::Handle> {
-    let dom = html2text::config::plain().parse_html("<br>".as_bytes()).ok()?;
+/// The first `tag` in this html, html2text has no way to make a node.
+fn made(html: &str, tag: &str) -> Option<html2text::Handle> {
+    let dom = html2text::config::plain().parse_html(html.as_bytes()).ok()?;
     let mut todo = vec![dom.document.clone()];
     while let Some(k) = todo.pop() {
-        if is_tag(&k, &["br"]) {
+        if is_tag(&k, &[tag]) {
             return Some(k);
         }
         todo.extend(k.children.borrow().iter().cloned());
@@ -653,6 +693,40 @@ mod tests {
             todo.extend(k.children.borrow().iter().cloned());
         }
         assert_eq!(most, 2);
+    }
+
+    #[test]
+    fn the_foot_of_a_table_is_shown_as_its_last_row() {
+        let row = |t: &str| format!("<tr><td>{t}</td><td>{t}</td></tr>");
+        let html = format!("<table><tfoot>{}</tfoot><tbody>{}</tbody></table>", row("total"), row("screws"));
+        let text = html_to_text(&html);
+        assert!(text.find("screws").unwrap() < text.find("total").unwrap(), "{text}");
+        assert_eq!(text.matches("total").count(), 2);
+        // a foot alone, and one under a head
+        assert!(html_to_text("<table><tfoot><tr><td>only</table>").contains("only"));
+        assert!(html_to_text("<table><thead><tr><th>h</thead><tfoot><tr><td>sum</table>").contains("sum"));
+        // a tall cell of the body stops where the body stops
+        let tall = "<table><tbody><tr><td rowspan=9>a</tbody><tfoot><tr><td>sum</table>";
+        let dom = html2text::config::plain().parse_html(tall.as_bytes()).unwrap();
+        unwrap_scripts(&dom.document, MAX_GRID);
+        let mut todo = vec![dom.document.clone()];
+        while let Some(k) = todo.pop() {
+            assert!(span_of(&k, "rowspan") == 1);
+            todo.extend(k.children.borrow().iter().cloned());
+        }
+    }
+
+    #[test]
+    fn only_a_crash_of_the_drawing_is_known_as_that() {
+        assert!(!is_drawing());
+        // looked at outside, a assert in there is caught too
+        let seen = std::cell::RefCell::new(Vec::new());
+        let crashed = drawn(|_| -> Result<(), html2text::Error> {
+            seen.borrow_mut().push(is_drawing());
+            panic!("odd html")
+        });
+        assert!(crashed.is_none() && !is_drawing());
+        assert_eq!(seen.into_inner(), [true, true]);
     }
 
     #[test]

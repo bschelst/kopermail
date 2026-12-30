@@ -92,6 +92,7 @@ impl Shell {
         let text = text.to_owned();
         let asked = text.trim().to_owned();
         let before = self.server_search_start(&asked);
+        let ticket = self.server_gen;
         let account = self.active_id.clone();
         let failed = asked.clone();
         let ask = q.clone();
@@ -101,6 +102,10 @@ impl Shell {
             "Search",
             move |h| async move { mail::kql::search(&h, &text, &ask, imap, 100, folder.as_deref()).await },
             move |shell, hits: Vec<MessageSummary>, cx| {
+                // a answer of a earlier Enter with the same text: the new one comes still
+                if shell.server_gen != ticket {
+                    return;
+                }
                 // a search that is over (box cleared or changed) does not come back
                 if shell.search.read(cx).value().trim() != asked || shell.active_id != account {
                     shell.server_search_end(&asked, Ok((hits.len(), 0)));
@@ -125,9 +130,10 @@ impl Shell {
                     .filter(|m| mail::kql::keeps(m, &q, &folder, &pinned))
                     .collect();
                 let mut hits = hits;
+                let mut gone = Vec::new();
                 if let Ok(mut s) = shell.store.lock() {
                     // without what was deleted or moved while the server looked
-                    hits = crate::search_run::still_there(&s, hits, since);
+                    (hits, gone) = crate::search_gone::split_gone(&s, hits, since);
                     // only hits of folders we know go in the cache
                     let known: Vec<_> = hits
                         .iter()
@@ -136,6 +142,7 @@ impl Shell {
                         .collect();
                     let _ = s.upsert_messages(&known);
                 }
+                shell.hits_left_out(&account, gone);
                 let hits = shell.scoped_server_hits(hits);
                 let new = hits.iter().filter(|m| !before.contains(&m.id)).count();
                 shell.server_search_end(&asked, Ok((hits.len(), new)));
@@ -143,7 +150,12 @@ impl Shell {
                 shell.show_results(Some(hits));
                 shell.server_search = true;
             },
-            move |shell, e| shell.server_search_end(&failed, Err(e)),
+            move |shell, e| {
+                // the newer search with this text says how it went
+                if shell.server_gen == ticket {
+                    shell.server_search_end(&failed, Err(e));
+                }
+            },
             cx,
         );
         true
