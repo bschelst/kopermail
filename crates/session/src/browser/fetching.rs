@@ -205,6 +205,12 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                         // that can take a minute: the token can be over by now, or the tab
                         // is parked where this can not run
                         match ready().filter(|_| woke.is_some() || !parked_behind_proxy()) {
+                            // an other request found the region already: straight to that host
+                            Some((now_on, _, Some(target)))
+                                if now_on == host && crate::page::is_regional_loki(&target) =>
+                            {
+                                continue;
+                            }
                             Some((now_on, bearer, Some(target))) if now_on == host => {
                                 fetch_in_page(&cdp, &session, &conf, bearer.expose(), &host, Some(&target)).await
                             }
