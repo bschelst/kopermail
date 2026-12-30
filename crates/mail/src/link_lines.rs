@@ -4,7 +4,7 @@
 
 //! The "[1]: https://..." lines under a mail as plain text. html2text writes the address
 //! with every ? = & and # as %3F, a link of a newsletter does not open any more then.
-//! Here they come like they are in the mail, only without control characters. All the rest
+//! Here they come like they are in the mail, only without control and hidden characters. All the rest
 //! is the plain decorator of html2text.
 
 use html2text::render::{PlainDecorator, TaggedLine, TextDecorator};
@@ -19,7 +19,8 @@ impl LinkLines {
 }
 
 /// The address like it was before html2text encoded it. A escape code in it would go to
-/// a terminal, so no control characters.
+/// a terminal, so no control characters. And nothing that turns the text around or can not
+/// be seen, with that a address looks like an other one.
 fn address(encoded: &str) -> String {
     let hex = |b: Option<&u8>| b.and_then(|b| char::from(*b).to_digit(16));
     let raw = encoded.as_bytes();
@@ -37,7 +38,14 @@ fn address(encoded: &str) -> String {
             }
         }
     }
-    String::from_utf8_lossy(&out).chars().filter(|c| !c.is_control()).collect()
+    let hidden = |c: char| {
+        matches!(c, '\u{ad}' | '\u{34f}' | '\u{180e}' | '\u{200b}'..='\u{200d}' | '\u{2028}' | '\u{2029}'
+            | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+    };
+    String::from_utf8_lossy(&out)
+        .chars()
+        .filter(|c| !c.is_control() && !crate::attachments::turns_text(*c) && !hidden(*c))
+        .collect()
 }
 
 impl TextDecorator for LinkLines {
@@ -113,6 +121,9 @@ mod tests {
         assert_eq!(address("https://e.com/a%2520b"), "https://e.com/a%20b");
         assert_eq!(address("https://e.com/%C3%A9"), "https://e.com/\u{e9}");
         assert_eq!(address("https://e.com/%1B%5D0%3Bx%07%0A%C2%9B"), "https://e.com/]0;x");
+        // turned around or not to be seen
+        assert_eq!(address("https://e.com/%E2%80%AEmoc.knab%E2%81%A9%E2%80%8B%EF%BB%BF"), "https://e.com/moc.knab");
+        assert_eq!(address("https://e.com/a%C2%ADb%E2%80%A8c%F3%A0%81%81d"), "https://e.com/abcd");
         // never made by html2text, still no crash
         assert_eq!(address("%"), "%");
         assert_eq!(address("a%4"), "a%4");

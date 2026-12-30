@@ -322,6 +322,8 @@ fn a_delete_that_is_refused_twice_brings_the_mail_back() {
     let api = Script::new(&[Err("http 403: no"), Err("http 403: no"), Ok(None)]);
     let r = run(replay(&api, &store, ACC));
     assert_eq!((r.done, r.dropped.len()), (1, 1));
+    // for the found mails, also when the cache never had it
+    assert_eq!(r.back, ["a"]);
     let s = store.lock().unwrap();
     assert!(s.message("a").unwrap().is_some());
     // this one the server did take
