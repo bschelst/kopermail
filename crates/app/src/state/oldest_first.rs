@@ -18,6 +18,11 @@ impl Shell {
         self.selected_folder.as_ref().is_some_and(|f| self.whole_folders.contains(&self.whole_key(f)))
     }
 
+    /// The oldest mail of the list on screen is on its way.
+    pub(crate) fn oldest_on_its_way(&self) -> bool {
+        if self.combined_open() { self.fetching_oldest_all } else { self.fetching_oldest }
+    }
+
     /// All inboxes is of no account.
     fn whole_key(&self, folder: &str) -> (String, String) {
         let combined = folder == crate::accounts::ALL_INBOXES;
@@ -60,10 +65,16 @@ impl Shell {
         let Some(asked) = self.selected_folder.as_ref().map(|f| self.whole_key(f)) else {
             return;
         };
-        if targets.is_empty() || self.fetching_oldest {
+        if targets.is_empty() || self.oldest_on_its_way() {
             return;
         }
-        self.fetching_oldest = true;
+        let all = self.combined_open();
+        if all {
+            self.fetching_oldest_all = true;
+        } else {
+            self.fetching_oldest = true;
+        }
+        let account = self.account_gen;
         let known = self.whole_folders.clone();
         let task = self.rt.spawn(async move {
             let mut whole = Vec::new();
@@ -89,7 +100,15 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let out = task.await;
             let _ = this.update(cx, |shell, cx| {
-                shell.fetching_oldest = false;
+                if all {
+                    shell.fetching_oldest_all = false;
+                } else if shell.account_gen == account {
+                    shell.fetching_oldest = false;
+                } else {
+                    // of the account that was open before. Its mails are in its own cache,
+                    // the rest is about a list that is gone, see forget_open_parts
+                    return;
+                }
                 match out {
                     Ok((whole, rest)) => {
                         shell.whole_folders.extend(whole);

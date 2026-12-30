@@ -343,6 +343,7 @@ impl Shell {
             fetching_older_all: false,
             no_older: Default::default(),
             fetching_oldest: false,
+            fetching_oldest_all: false,
             whole_folders: Default::default(),
             older_presses: Default::default(),
             filled: std::collections::HashSet::new(),

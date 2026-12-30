@@ -507,6 +507,8 @@ pub struct Shell {
     pub(crate) no_older: std::collections::HashSet<String>,
     /// the page of "Oldest on top" is on its way
     pub(crate) fetching_oldest: bool,
+    /// the same for All inboxes, on its own like fetching_older_all
+    pub(crate) fetching_oldest_all: bool,
     /// account and folder that are here from the first to the newest mail, see
     /// oldest_first.rs. Two imap accounts have the same id for their inbox
     pub(crate) whole_folders: std::collections::HashSet<(String, String)>,
