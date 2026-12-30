@@ -4,8 +4,8 @@
 
 //! The "[1]: https://..." lines under a mail as plain text. html2text writes the address
 //! with every ? = & and # as %3F, a link of a newsletter does not open any more then.
-//! Here they come like they are in the mail, only without control and hidden characters. All the rest
-//! is the plain decorator of html2text.
+//! Here they come like they are in the mail, only control and hidden characters stay a code. All
+//! the rest is the plain decorator of html2text.
 
 use html2text::render::{PlainDecorator, TaggedLine, TextDecorator};
 
@@ -18,9 +18,21 @@ impl LinkLines {
     }
 }
 
-/// The address like it was before html2text encoded it. A escape code in it would go to
-/// a terminal, so no control characters. And nothing that turns the text around or can not
-/// be seen, with that a address looks like an other one.
+/// Can not be seen, or only as a blank: with that a address looks like an other one. The
+/// list of unicode (Default_Ignorable_Code_Point), and every kind of space.
+fn hidden(c: char) -> bool {
+    c.is_control()
+        || c.is_whitespace()
+        || crate::attachments::turns_text(c)
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200d}' | '\u{2060}'..='\u{206f}' | '\u{2800}'
+            | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+            | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// The address like it was before html2text encoded it. What is hidden stays a %XX code: a
+/// escape code never goes to a terminal, and the link still opens the same page. Taken out
+/// it could be an other domain. Tabs and line ends do go, a browser drops those too.
 fn address(encoded: &str) -> String {
     let hex = |b: Option<&u8>| b.and_then(|b| char::from(*b).to_digit(16));
     let raw = encoded.as_bytes();
@@ -38,14 +50,20 @@ fn address(encoded: &str) -> String {
             }
         }
     }
-    let hidden = |c: char| {
-        matches!(c, '\u{ad}' | '\u{34f}' | '\u{180e}' | '\u{200b}'..='\u{200d}' | '\u{2028}' | '\u{2029}'
-            | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
-    };
-    String::from_utf8_lossy(&out)
-        .chars()
-        .filter(|c| !c.is_control() && !crate::attachments::turns_text(*c) && !hidden(*c))
-        .collect()
+    let text = String::from_utf8_lossy(&out);
+    let mut shown = String::with_capacity(text.len());
+    // the ends without blanks and control characters, also like a browser
+    for c in text.trim_matches(|c: char| c <= ' ').chars() {
+        match c {
+            '\t' | '\n' | '\r' => {}
+            c if hidden(c) => {
+                let mut buf = [0; 4];
+                shown.extend(c.encode_utf8(&mut buf).bytes().map(|b| format!("%{b:02X}")));
+            }
+            c => shown.push(c),
+        }
+    }
+    shown
 }
 
 impl TextDecorator for LinkLines {
@@ -120,10 +138,23 @@ mod tests {
         // a %20 of the mail itself is encoded once more, and stays %20
         assert_eq!(address("https://e.com/a%2520b"), "https://e.com/a%20b");
         assert_eq!(address("https://e.com/%C3%A9"), "https://e.com/\u{e9}");
-        assert_eq!(address("https://e.com/%1B%5D0%3Bx%07%0A%C2%9B"), "https://e.com/]0;x");
-        // turned around or not to be seen
-        assert_eq!(address("https://e.com/%E2%80%AEmoc.knab%E2%81%A9%E2%80%8B%EF%BB%BF"), "https://e.com/moc.knab");
-        assert_eq!(address("https://e.com/a%C2%ADb%E2%80%A8c%F3%A0%81%81d"), "https://e.com/abcd");
+        // a escape code never gets out
+        assert_eq!(address("https://e.com/%1B%5D0%3Bx%07%C2%9By"), "https://e.com/%1B]0;x%07%C2%9By");
+        // the ends and the line breaks go, like in a browser
+        assert_eq!(address("%20%0Ahttps://e.com/a%0D%0A%09b%1B%20"), "https://e.com/ab");
+        // turned around, not to be seen, or a blank: to be seen now, and still the same link
+        for code in [
+            "%E2%80%AE", "%E2%81%A9", "%E2%80%8B", "%EF%BB%BF", "%C2%AD", "%E2%80%A8", "%F3%A0%81%81",
+            "%E3%85%A4", "%EF%BE%A0", "%E1%85%9F", "%E1%A0%8B", "%EF%B8%8F", "%E2%81%AA", "%E2%A0%80",
+            "%E3%80%80", "%C2%A0", "%F3%A0%84%80", "%F0%9D%85%B3", "%F0%9B%B2%A0",
+        ] {
+            let link = format!("https://a{code}b.example/x{code}y");
+            assert_eq!(address(&link), link);
+        }
+        // a space in the middle of a link
+        assert_eq!(address("https://e.com/a%20b"), "https://e.com/a%20b");
+        // persian and indic names need these two, without them it is an other domain
+        assert_eq!(address("https://%D9%86%E2%80%8C%D8%A7.example"), "https://\u{646}%E2%80%8C\u{627}.example");
         // never made by html2text, still no crash
         assert_eq!(address("%"), "%");
         assert_eq!(address("a%4"), "a%4");

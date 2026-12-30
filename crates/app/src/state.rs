@@ -454,6 +454,8 @@ pub struct Shell {
     pub server_search: bool,
     /// found mails that the user moved or deleted, till the server took it
     pub gone_hits: crate::search_gone::GoneHits,
+    /// the last read or unread click of a mail that has no answer yet
+    pub(crate) read_clicks: crate::actions::ReadClicks,
     /// the text of the server search that runs on the moment
     pub server_searching: Option<String>,
     /// how the last server search ended: the text, then (found, new) or the failure

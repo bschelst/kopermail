@@ -316,6 +316,7 @@ impl Shell {
             bell_filter: Default::default(),
             server_search: false,
             gone_hits: Default::default(),
+            read_clicks: Default::default(),
             server_searching: None,
             server_outcome: None,
             server_more: None,

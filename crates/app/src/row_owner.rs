@@ -67,7 +67,7 @@ pub(crate) fn rows_after_switch(
 
 /// One mail an action is for. Made before anything changes: the open account can be an
 /// other one by the time the server is asked.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Target {
     pub account: String,
     pub id: String,

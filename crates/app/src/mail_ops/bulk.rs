@@ -52,6 +52,7 @@ impl Shell {
         let counted = progress.clone();
         // the cache of this account, an other one can be open when it is done
         let cache = self.store.clone();
+        let account = self.active_id.clone();
         self.watch_bulk(what, progress.clone(), count_folder.clone(), removes, cx);
         self.server(
             what,
@@ -68,6 +69,10 @@ impl Shell {
                 // folder ids repeat too, the count is only for the account it ran in
                 if std::sync::Arc::ptr_eq(&shell.store, &cache) {
                     shell.recount(count_folder, cx);
+                } else {
+                    // most mails of a big folder are not in the cache, only a sync knows how
+                    // many are unread now
+                    shell.resync_account(&account, cx);
                 }
                 let done = r.done.clone();
                 let kept = in_cache(&cache, &done, |s, id| {
@@ -86,11 +91,27 @@ impl Shell {
                     tracing::warn!("{what}: {} failed, the first: {}", r.failed, crate::actions::log_safe(e));
                     tracing::debug!("{what}: the first error: {e}");
                 }
+                if removes || marks_read {
+                    shell.bulk_done_on(&account, &done, removes);
+                }
                 shell.notice = Some(outcome(what, r.done.len(), r.failed, r.cut_off));
                 shell.refresh_lists(cx);
             },
             cx,
         );
+    }
+
+    /// The server did these: the found mails follow, and the number next to the account when
+    /// an other one is open by now.
+    fn bulk_done_on(&mut self, account: &str, ids: &[String], removes: bool) {
+        if removes {
+            self.hits_leave(account, ids);
+            self.hits_done(account, ids);
+        } else if self.search_results.is_some() {
+            let read: Vec<_> = ids.iter().map(|id| Change::new(id, PendingOp::Read(true))).collect();
+            self.hits_follow(account, &read);
+        }
+        self.recount_other(account);
     }
 
     /// "Empty folder: 300 of 1245" in the status bar while a bulk action runs, once a
@@ -105,6 +126,7 @@ impl Shell {
     ) {
         use std::sync::atomic::Ordering;
         let cache = self.store.clone();
+        let account = self.active_id.clone();
         cx.spawn(async move |this, cx| {
             // a run that failed never says it is done: stop when nothing moved for a while
             const STILL_TICKS: u32 = 300;
@@ -167,6 +189,7 @@ impl Shell {
                             let left = now.saturating_sub(unread_gone);
                             s.with_store(|st| st.set_unread(&folder, left));
                         }
+                        s.bulk_done_on(&account, &fresh, removes);
                         s.refresh_lists(cx);
                     }
                     if total > 0 {
