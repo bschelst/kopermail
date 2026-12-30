@@ -244,6 +244,7 @@ impl Shell {
             tracing::debug!("flag not cleared in the store: {e}");
         }
         cx.notify();
+        let mail = id.clone();
         let task = self
             .rt
             .spawn(async move { mail::set_flag(&h, &id, mail::FlagState::Complete).await });
@@ -257,6 +258,8 @@ impl Shell {
                 };
                 if let Some(e) = failed {
                     s.notice = Some(format!("Flag not completed: {e}"));
+                } else {
+                    s.hits_follow(&acct, &[crate::pending::Change::new(&mail, store::PendingOp::Flag(false))]);
                 }
                 s.refresh_lists(cx);
                 cx.notify();

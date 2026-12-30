@@ -405,6 +405,7 @@ impl Shell {
     /// window, that knows it self its mail can change.
     pub(crate) fn set_read_now(&mut self, id: &str, read: bool, cx: &mut Context<Self>) {
         let on = [self.target_of(id)];
+        let click = self.read_clicks.click(&on[0]);
         self.local_each(&on, |s, id| s.set_read(id, read));
         self.refresh_lists(cx);
         let changes = changes_for(&on, &PendingOp::Read(read));
@@ -412,6 +413,10 @@ impl Shell {
             "Marking read",
             changes,
             move |shell, sent, cx| {
+                // clicked again meanwhile: the answer of that one decides
+                if !on.iter().all(|t| shell.read_clicks.answered(t, click)) {
+                    return;
+                }
                 // refused by the server: the cache says what the server has again, else the
                 // list and the count of the folder do not agree. Not the ones that did go
                 let no: Vec<_> =
@@ -611,6 +616,31 @@ impl Shell {
     }
 }
 
+/// The last read or unread click per mail, with a number. Read, unread and read again: when
+/// only the first one is refused that says nothing about the last one, with the same state.
+#[derive(Default)]
+pub(crate) struct ReadClicks {
+    count: u64,
+    last: std::collections::HashMap<crate::row_owner::Target, u64>,
+}
+
+impl ReadClicks {
+    fn click(&mut self, on: &crate::row_owner::Target) -> u64 {
+        self.count += 1;
+        self.last.insert(on.clone(), self.count);
+        self.count
+    }
+
+    /// The answer of this click is there. False when a newer one came after it.
+    fn answered(&mut self, on: &crate::row_owner::Target, click: u64) -> bool {
+        let newest = self.last.get(on) == Some(&click);
+        if newest {
+            self.last.remove(on);
+        }
+        newest
+    }
+}
+
 /// The server refused this read mark. Only back when the mail still has it: the user can have
 /// changed it again while the server was busy.
 fn read_refused(s: &mut store::Store, id: &str, read: bool) -> store::Result<()> {
@@ -670,6 +700,18 @@ mod log_safe_tests {
 #[cfg(test)]
 mod read_tests {
     use super::read_refused;
+
+    #[test]
+    fn only_the_last_click_of_a_mail_decides() {
+        let on = |account: &str| crate::row_owner::Target { account: account.into(), id: "1".into() };
+        let mut c = super::ReadClicks::default();
+        let (first, second, other) = (c.click(&on("a")), c.click(&on("a")), c.click(&on("b")));
+        assert!(!c.answered(&on("a"), first));
+        assert!(c.answered(&on("a"), second));
+        // the same id of an other account is an other mail
+        assert!(c.answered(&on("b"), other));
+        assert!(c.last.is_empty(), "nothing stays behind");
+    }
 
     #[test]
     fn a_refused_read_mark_does_not_undo_a_newer_one() {
