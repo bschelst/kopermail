@@ -105,8 +105,10 @@ impl Shell {
                 } else if shell.account_gen == account {
                     shell.fetching_oldest = false;
                 } else {
-                    // of the account that was open before. Its mails are in its own cache,
-                    // the rest is about a list that is gone, see forget_open_parts
+                    // of the account that was open before, see forget_open_parts. Its mails are
+                    // in its own cache, and that one can be on screen again: only read it
+                    shell.reload_from_store();
+                    cx.notify();
                     return;
                 }
                 match out {
