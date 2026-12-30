@@ -11,6 +11,7 @@ use gpui::Context;
 use outlook_core::MessageSummary;
 use store::{PendingOp, Place};
 
+use crate::row_owner::Target;
 use crate::pending::Change;
 use crate::state::Shell;
 
@@ -27,6 +28,12 @@ fn to_delete(mails: &[MessageSummary], keep: &dyn Fn(&str) -> bool) -> Vec<Strin
 
 fn pick<'a>(mails: impl Iterator<Item = (&'a str, &'a str)>, keep: &dyn Fn(&str) -> bool) -> Vec<String> {
     mails.filter(|(_, f)| !keep(f)).map(|(id, _)| id.to_owned()).collect()
+}
+
+/// Is the open mail one of these? With its account: imap and pop count their mails, the same
+/// id can be an other mail there.
+fn went(open: &Target, account: &str, changes: &[Change]) -> bool {
+    open.account == account && changes.iter().any(|c| c.id == open.id)
 }
 
 impl Shell {
@@ -128,7 +135,7 @@ impl Shell {
         }
         let n = changes.len();
         // the open mail went too: empty reading pane, not a mail that is not there anymore
-        if self.selected_message.as_ref().is_some_and(|id| changes.iter().any(|c| &c.id == id)) {
+        if self.selected_message.as_ref().is_some_and(|row| went(&self.target_of(row), account, &changes)) {
             self.body = None;
             self.drop_rich();
             self.selected_message = None;
@@ -168,6 +175,15 @@ mod tests {
         let mails = [("a", "inbox"), ("b", "sent"), ("c", "deleted"), ("d", "work")];
         let keep = |f: &str| matches!(f, "sent" | "deleted");
         assert_eq!(pick(mails.into_iter(), &keep), ["a", "d"]);
+    }
+
+    #[test]
+    fn the_same_id_of_an_other_account_stays_open() {
+        let open = Target { account: "a".into(), id: "m.5".into() };
+        let gone = [Change::new("m.5", PendingOp::Move(Place::DeletedItems))];
+        assert!(went(&open, "a", &gone));
+        assert!(!went(&open, "b", &gone));
+        assert!(!went(&open, "a", &[]));
     }
 
     #[test]

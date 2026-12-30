@@ -330,6 +330,7 @@ impl Shell {
         if out.queued > 0 {
             if !out.gone.is_empty() {
                 self.tabs_forget(&account, &out.gone, cx);
+                self.hits_leave(&account, &out.gone);
             }
             self.refresh_pending();
             self.ensure_pending_timer(cx);
