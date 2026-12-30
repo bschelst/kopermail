@@ -272,10 +272,12 @@ async fn a_reload_leaves_the_running_requests() {
     parker.reload_hung(&cdp, &session, &url_rx, Duration::ZERO, sent).await;
     println!("hung page: back after {} ms", sent.elapsed().as_millis());
     let fresh = ask("String(window.old)".to_owned()).await;
+    // before the browser closes, else its answer is lost sometimes
+    let after = after.await.unwrap();
     let _ = cdp.call("Browser.close", json!({}), None).await;
     launched.wait_exit(QUIT_WAIT).await;
     assert!(hangs.await.unwrap().is_err());
-    assert_eq!(after.await.unwrap().expect("let in the dead page"), "undefined");
+    assert_eq!(after.expect("let in the dead page"), "undefined");
     assert_eq!(fresh.expect("the hung page did not load again"), "undefined");
 }
 

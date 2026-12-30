@@ -87,7 +87,8 @@ pub(super) async fn navigate(cdp: &Cdp, session: &str, url: &str) -> Result<()> 
 }
 
 /// Load the page again and wait till the new one is there. The address stays the same, but
-/// the browser says it again for every page that comes in the tab.
+/// the browser says it again for every page that comes in the tab. That can also be a late
+/// word about the page of before, so the birth time of the page has to be a other one too.
 pub(super) async fn reload(
     cdp: &Cdp,
     session: &str,
@@ -95,10 +96,15 @@ pub(super) async fn reload(
     limit: Duration,
 ) -> Result<()> {
     let load = async {
+        // None: this page says nothing, then the word of the browser is all there is
+        let old = born(cdp, session).await;
         let mut page = url_rx.clone();
         page.mark_unchanged();
         cdp.call("Page.reload", json!({}), Some(session)).await?;
         page.changed().await?;
+        while old.is_some() && born(cdp, session).await.is_none_or(|t| Some(t) == old) {
+            tokio::time::sleep(LOAD_POLL).await;
+        }
         while !document_complete(cdp, session).await {
             tokio::time::sleep(LOAD_POLL).await;
         }
@@ -111,26 +117,34 @@ pub(super) async fn reload(
     }
 }
 
+/// a page that hangs does not say when it was born, the reload may not wait long for that
+const BORN_WAIT: Duration = Duration::from_secs(2);
+
+/// When this page came in the tab, a other time for every load of the same address. The
+/// loader id of the browser says the same, but a gateway does not let that question trough.
+async fn born(cdp: &Cdp, session: &str) -> Option<f64> {
+    let how = json!({ "expression": "performance.timeOrigin", "returnByValue": true });
+    let said = cdp.call_with_timeout("Runtime.evaluate", how, Some(session), BORN_WAIT).await.ok()?;
+    said["result"]["value"].as_f64()
+}
+
 /// the page may take this long to say it lives. Two times this is under FINISH_WAIT, else
 /// the waiting requests are let in a dead page just before it goes
 const ALIVE_WAIT: Duration = Duration::from_secs(4);
 
 /// Done when waiting for the requests in the page makes no sense: it gives no sign of life
-/// twice in a row, or it took LONGEST_WAIT.
-pub(super) async fn no_hope(cdp: &Cdp, session: &str) {
-    let look = async {
-        let mut silent = 0;
-        while silent < 2 {
-            if alive(cdp, session).await {
-                silent = 0;
-                tokio::time::sleep(FINISH_WAIT).await;
-            } else {
-                silent += 1;
-                tokio::time::sleep(LOAD_POLL).await;
-            }
+/// twice in a row.
+pub(super) async fn no_sign_of_life(cdp: &Cdp, session: &str) {
+    let mut silent = 0;
+    while silent < 2 {
+        if alive(cdp, session).await {
+            silent = 0;
+            tokio::time::sleep(FINISH_WAIT).await;
+        } else {
+            silent += 1;
+            tokio::time::sleep(LOAD_POLL).await;
         }
-    };
-    let _ = tokio::time::timeout(LONGEST_WAIT, look).await;
+    }
 }
 
 /// The page still works. With a timer: a frozen page answers a plain evaluate too, but its

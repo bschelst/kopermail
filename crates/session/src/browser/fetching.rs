@@ -27,6 +27,13 @@ fn forget_refused(tokens: &TokenCache, host: &str, bearer: &Secret, graph: bool)
     }
 }
 
+/// The app takes this answer. If not, outlook loads again for a new token and the request
+/// goes once more. A photo of a sender is not worth that, the initials show and the next
+/// request that matters asks for the token.
+fn is_final(status: u16, attempt: u32, req: &FetchRequest) -> bool {
+    status != 401 || attempt > 0 || req.chunk.is_some() || crate::page::is_graph_photo(&req.path)
+}
+
 pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Receiver<String>, cmd: Command) {
     let (cdp, session, parker) = (page.cdp.clone(), page.session.clone(), page.parker.clone());
     let loki_host = page.loki.clone();
@@ -75,7 +82,7 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
             if graph && ready().is_none() && page_host().is_some() && parker.graph_missed_within(GRAPH_MISSED_FOR) {
                 bail!(NO_GRAPH_TOKEN);
             }
-            for attempt in 0..2 {
+            for attempt in 0..2u32 {
                 // no fresh token, or it was refused (401): the outlook app must run for
                 // a new one. That keeps it awake for the quiet period after
                 // Behind the defender proxy the parked page (olkerror.html) can not
@@ -195,7 +202,14 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                     let conf = FetchRequest::get(crate::page::LOKI_CONFIG);
                     let got = {
                         let _in_page = parker.in_page().await;
-                        fetch_in_page(&cdp, &session, &conf, bearer.expose(), &host, Some(target)).await
+                        // that can take a minute: the token can be over by now, or the tab
+                        // is parked where this can not run
+                        match ready().filter(|_| woke.is_some() || !parked_behind_proxy()) {
+                            Some((now_on, bearer, Some(target))) if now_on == host => {
+                                fetch_in_page(&cdp, &session, &conf, bearer.expose(), &host, Some(&target)).await
+                            }
+                            _ => Err(anyhow::anyhow!("not asked, the page or its token is gone")),
+                        }
                     };
                     match got.map(|c| crate::page::regional_loki_in(&c.body, &host)) {
                         Ok(Some(regional)) if loki_host.learn(&regional) => {
@@ -216,7 +230,7 @@ pub(super) fn spawn_fetch(page: &PageCtx, tokens: TokenCache, url_rx: watch::Rec
                     }
                     return Ok(resp);
                 }
-                if resp.status != 401 || attempt == 1 || cmd.req.chunk.is_some() {
+                if is_final(resp.status, attempt, &cmd.req) {
                     return Ok(resp);
                 }
                 tracing::info!("http 401 on /{scope}: the token is over, a new one is asked");
@@ -242,6 +256,19 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_photo_does_not_load_outlook_again() {
+        let get = |path: &str| FetchRequest::get(path);
+        let photo = get("https://graph.microsoft.com/v1.0/users/a%40b.be/photos/96x96/$value");
+        assert!(is_final(401, 0, &photo));
+        // the rest gets a new token and one more try
+        for path in ["https://graph.microsoft.com/v1.0/me/todo/lists", "/api/beta/me/messages/x"] {
+            assert!(!is_final(401, 0, &get(path)), "{path}");
+            assert!(is_final(401, 1, &get(path)), "{path}");
+            assert!(is_final(200, 0, &get(path)), "{path}");
+        }
+    }
 
     #[test]
     fn a_no_of_graph_keeps_the_token_of_the_mail() {
