@@ -183,6 +183,8 @@ pub(crate) struct Replayed {
     pub dropped: Vec<(String, String)>,
     /// the mails of a move or delete in `dropped`
     pub back: Vec<String>,
+    /// read marks, flags and the like that the server took, oldest first
+    pub marked: Vec<Change>,
     /// stopped on a connection or sign-in error, or some changes did not work now: those
     /// wait for the next round
     pub stopped: Option<String>,
@@ -232,6 +234,8 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
                 out.done += 1;
                 if op.removes() {
                     server_took(&mut s, &row.target);
+                } else {
+                    out.marked.push(Change::new(&row.target, op.clone()));
                 }
                 s.pending_sent(&row).map(|_| ())
             }
@@ -574,7 +578,7 @@ impl Shell {
     }
 
     /// The heading of an account that is not open has its own count.
-    fn recount_other(&mut self, account: &str) {
+    pub(crate) fn recount_other(&mut self, account: &str) {
         if let Some(o) = self.others.iter_mut().find(|o| o.id == account) {
             o.unread_count = o.unread();
             o.refresh_folders(&self.settings.general.folder_labels, &mut self.folder_real);
@@ -697,6 +701,7 @@ impl Shell {
         if r.dropped.is_empty() && r.done > 0 && let Some(why) = &r.stopped {
             self.notice = Some(format!("Some changes could not be sent yet and wait: {why}"));
         }
+        self.hits_follow(account, &r.marked);
         // also a found mail that was never in the cache
         self.hits_back(account, &r.back, cx);
         if !r.dropped.is_empty() {

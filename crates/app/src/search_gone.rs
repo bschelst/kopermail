@@ -26,6 +26,14 @@ impl GoneHits {
         }
     }
 
+    /// A quick step marks read and then moves: when the move is refused the row comes back,
+    /// and has to be read then.
+    fn follow(&mut self, account: &str, took: &[Change], cache: Option<&Store>) {
+        for (_, m) in self.0.iter_mut().filter(|(a, _)| a == account) {
+            follow(std::slice::from_mut(m), account, account, took, cache);
+        }
+    }
+
     /// Takes the ones out that `back` says yes to.
     fn take(&mut self, back: impl Fn(&str, &MessageSummary) -> bool) -> Vec<(String, MessageSummary)> {
         let (back, stay) = std::mem::take(&mut self.0).into_iter().partition(|(a, m)| back(a, m));
@@ -136,6 +144,7 @@ impl Shell {
         let Some(rows) = &mut self.search_results else { return };
         let cache = store.as_ref().and_then(|s| s.lock().ok());
         follow(rows, &self.active_id, account, took, cache.as_deref());
+        self.gone_hits.follow(account, took, cache.as_deref());
     }
 
     /// The user moves or deletes these: out of the found mails at once.
@@ -233,6 +242,22 @@ mod tests {
         s.set_read("1", true).unwrap();
         follow(&mut rows, "a", "a", &took(PendingOp::Read(true)), Some(&s));
         assert_eq!(read(&rows), [true, true, false]);
+    }
+
+    #[test]
+    fn a_hit_that_left_gets_the_read_mark_too() {
+        let mut g = GoneHits::default();
+        g.keep("a", mail("1"));
+        g.keep("b", mail("1"));
+        g.follow("a", &[Change::new("1", PendingOp::Read(true))], None);
+        let read: Vec<bool> = g.take(|_, _| true).iter().map(|(_, m)| m.is_read).collect();
+        assert_eq!(read, [true, false], "the same id of an other account stays unread");
+        // unread again by the user before the answer came: that one goes first
+        let mut s = Store::open_in_memory().unwrap();
+        s.upsert_messages(&[mail("1")]).unwrap();
+        g.keep("a", mail("1"));
+        g.follow("a", &[Change::new("1", PendingOp::Read(true))], Some(&s));
+        assert!(!g.take(|_, _| true)[0].1.is_read);
     }
 
     #[test]

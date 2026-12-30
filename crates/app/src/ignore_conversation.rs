@@ -134,6 +134,8 @@ impl Shell {
             self.selected_message = None;
         }
         if n > 0 {
+            // after a sync the number was taken before these went
+            self.recount_other(account);
             self.refresh_lists(cx);
             self.send_changes_for(account.to_owned(), "Ignoring a conversation", changes, |_, _, _| {}, cx);
         }

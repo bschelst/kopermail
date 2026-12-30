@@ -303,6 +303,8 @@ fn one_change_that_never_works_does_not_block_the_others() {
     let order: Vec<String> = api.asked().into_iter().map(|a| a.0).collect();
     assert_eq!(order, vec!["a", "b"]);
     assert_eq!(left(&store), vec!["a", "a"]);
+    // only what the server took, for the found mails
+    assert!(matches!(&r.marked[..], [c] if c.id == "b" && c.op == PendingOp::Read(true)));
 }
 
 #[test]
