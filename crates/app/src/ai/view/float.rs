@@ -5,6 +5,7 @@
 //! The floating AI card: its size, the place on the page and dragging it around.
 
 use std::cell::Cell;
+use std::rc::Rc;
 
 use super::*;
 
@@ -37,11 +38,11 @@ fn start_in((right, bottom): (f32, f32), (page_w, page_h): (f32, f32)) -> (f32, 
 }
 
 /// How much of a view, that ends at `view_bottom`, lies under the card.
-fn covered(view_bottom: f32, page_h: f32, card_bottom: f32, card_h: f32) -> f32 {
-    if page_h <= 0. {
+fn covered(view_bottom: f32, page_end: f32, card_bottom: f32, card_h: f32) -> f32 {
+    if page_end <= 0. {
         return 0.;
     }
-    (view_bottom - (page_h - card_bottom - card_h)).max(0.)
+    (view_bottom - (page_end - card_bottom - card_h)).max(0.)
 }
 
 /// so high the card is with its buttons and the question field, and nothing in it yet
@@ -57,6 +58,9 @@ pub struct FloatFree {
     thread_here: Cell<bool>,
     /// the mail above it, only so that a other height draws the page again
     mail: crate::ui::SizeCell,
+    /// where the page ends in the window. Not its height: a window that is not maximized has
+    /// a shadow around the page
+    page_end: Rc<Cell<f32>>,
 }
 
 impl FloatFree {
@@ -73,15 +77,45 @@ impl FloatFree {
         crate::ui::size_probe(self.mail.clone(), owner)
     }
 
+    /// Over the whole page, a other end draws it again.
+    fn page_probe(&self, owner: gpui::WeakEntity<Shell>) -> gpui::Canvas<()> {
+        let end = self.page_end.clone();
+        gpui::canvas(
+            move |bounds, _, cx| {
+                let now = f32::from(bounds.bottom());
+                if (end.replace(now) - now).abs() > 0.5 {
+                    cx.defer(move |cx| {
+                        let _ = owner.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
     fn thread_h(&self) -> f32 {
         if self.thread_here.get() { self.thread.get().1 } else { 0. }
     }
 }
 
-/// How much higher the card starts for a conversation of `thread_h` that begins at `mail_end`.
-/// Not when `need` does not fit in the mail above it, that starts at `mail_top`.
-fn above_thread(thread_h: f32, (mail_top, mail_end): (f32, f32), need: f32) -> f32 {
-    if mail_end - mail_top - FLOAT_MARGIN >= need { thread_h } else { 0. }
+/// How far from the bottom of the page the card starts: above the conversation, that begins at
+/// `mail_end`, so also above a bar under it (the tabs of open mails). Not when `need` does
+/// not fit in the mail above it, that starts at `mail_top`, then it stays at `bottom`.
+fn above_thread(
+    bottom: f32,
+    thread_h: f32,
+    (mail_top, mail_end): (f32, f32),
+    page_end: f32,
+    need: f32,
+) -> f32 {
+    if thread_h <= 0. || page_end <= 0. || mail_end - mail_top - FLOAT_MARGIN < need {
+        return bottom;
+    }
+    bottom.max(page_end - mail_end + FLOAT_MARGIN)
 }
 
 impl Shell {
@@ -103,7 +137,7 @@ impl Shell {
         let Some(card_h) = self.float_over_text() else {
             return 0.;
         };
-        covered(view_bottom, self.ai.float_page.get().1, self.float_place().1, card_h)
+        covered(view_bottom, self.ai.float_free.page_end.get(), self.float_place().1, card_h)
     }
 
     /// The same for the text of a open event, there the card starts above the buttons.
@@ -123,8 +157,10 @@ impl Shell {
                 // the conversation can not scroll above the card like the mail
                 let mail = self.find.scroll.bounds();
                 let mail = (f32::from(mail.top()), f32::from(mail.bottom()));
-                let up = above_thread(self.ai.float_free.thread_h(), mail, self.float_need());
-                start_in((right, bottom + up), self.ai.float_page.get())
+                let free = &self.ai.float_free;
+                let end = free.page_end.get();
+                let bottom = above_thread(bottom, free.thread_h(), mail, end, self.float_need());
+                start_in((right, bottom), self.ai.float_page.get())
             }
         }
     }
@@ -202,6 +238,7 @@ impl Shell {
                 .size_full()
                 // the window size, the card stays in it
                 .child(crate::ui::size_probe(self.ai.float_page.clone(), owner.clone()))
+                .child(self.ai.float_free.page_probe(owner.clone()))
                 .child(self.float_drag_layer(cx))
                 .child(
                     div()
@@ -277,10 +314,16 @@ mod tests {
 
     #[test]
     fn the_card_goes_above_the_conversation_only_with_room_for_it() {
-        assert_eq!(above_thread(90., (200., 700.), 320.), 90.);
-        assert_eq!(above_thread(90., (200., 460.), 320.), 0.);
-        assert_eq!(above_thread(90., (200., 460.), 180.), 90.);
-        assert_eq!(above_thread(0., (0., 0.), 180.), 0., "no conversation, not measured yet");
+        // page 818 high: the mail till 700, a conversation of 90, the status bar of 28
+        assert_eq!(above_thread(44., 90., (200., 700.), 818., 320.), 134.);
+        assert_eq!(above_thread(44., 90., (200., 460.), 578., 320.), 44.);
+        assert_eq!(above_thread(44., 90., (200., 460.), 578., 180.), 134.);
+        assert_eq!(above_thread(44., 0., (0., 0.), 818., 180.), 44., "no conversation");
+        assert_eq!(above_thread(44., 90., (200., 700.), 0., 320.), 44., "not measured yet");
+        // a shadow of 20 around the page moves both, the card stays on the same place
+        assert_eq!(above_thread(44., 90., (220., 720.), 838., 320.), 134.);
+        // with a bar of 45 for the open mails between the conversation and the status bar
+        assert_eq!(above_thread(44., 90., (200., 700.), 863., 320.), 179.);
     }
 
     #[test]
