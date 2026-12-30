@@ -7,6 +7,7 @@
 //! week.
 
 use super::*;
+use std::sync::Weak;
 
 impl Shell {
     pub(crate) fn oldest_on_top(&self) -> bool {
@@ -75,6 +76,10 @@ impl Shell {
             self.fetching_oldest = true;
         }
         let account = self.account_gen;
+        // weak: the removal of an account waits till nobody has its store anymore
+        let stores: Vec<_> =
+            targets.iter().map(|(id, _, store, _)| (id.clone(), Arc::downgrade(store))).collect();
+        let life = self.first_life;
         let known = self.whole_folders.clone();
         let task = self.rt.spawn(async move {
             let mut whole = Vec::new();
@@ -100,33 +105,36 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let out = task.await;
             let _ = this.update(cx, |shell, cx| {
+                // an other account can be open by now, see forget_open_parts: what came in is
+                // still true for its own account, the rest is about a list that is gone
+                let open = all || shell.account_gen == account;
                 if all {
                     shell.fetching_oldest_all = false;
-                } else if shell.account_gen == account {
+                } else if open {
                     shell.fetching_oldest = false;
-                } else {
-                    // of the account that was open before, see forget_open_parts. Its mails are
-                    // in its own cache, and that one can be on screen again: only read it
-                    shell.reload_from_store();
-                    cx.notify();
-                    return;
                 }
                 match out {
                     Ok((whole, rest)) => {
-                        shell.whole_folders.extend(whole);
+                        // the first account keeps its id and store after a removal, its life not
+                        let gone = replaced(&stores, |id| {
+                            let same = id != crate::accounts::PRIMARY || shell.first_life == life;
+                            shell.store_for(id).filter(|_| same)
+                        });
+                        shell.whole_folders.extend(whole.into_iter().filter(|(id, _)| !gone.contains(id)));
                         match rest {
                             // every one is whole, so the list of all of them too
-                            None => {
+                            None if gone.is_empty() => {
                                 shell.whole_folders.insert(asked);
                             }
-                            Some(Some(e)) => {
+                            Some(Some(e)) if open => {
                                 shell.notice = Some(format!("Oldest mail not loaded: {e}"));
                             }
-                            Some(None) => {}
+                            _ => {}
                         }
                         shell.reload_from_store();
                     }
-                    Err(e) => shell.notice = Some(format!("Oldest mail not loaded: {e}")),
+                    Err(e) if open => shell.notice = Some(format!("Oldest mail not loaded: {e}")),
+                    Err(_) => {}
                 }
                 cx.notify();
             });
@@ -134,6 +142,16 @@ impl Shell {
         .detach();
         cx.notify();
     }
+}
+
+/// The accounts that are removed since the load began, also when a new one has the same id:
+/// that one has an other store. A switch of account takes the store along.
+fn replaced<T>(began: &[(String, Weak<T>)], now: impl Fn(&str) -> Option<Arc<T>>) -> Vec<String> {
+    began
+        .iter()
+        .filter(|(id, store)| !now(id).is_some_and(|n| Weak::ptr_eq(&Arc::downgrade(&n), store)))
+        .map(|(id, _)| id.clone())
+        .collect()
 }
 
 /// The rows of a folder for the list, from the side the sort starts at.
@@ -170,6 +188,22 @@ pub(crate) fn cut_oldest(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_answer_counts_only_for_the_account_it_was_asked_for() {
+        let (one, two, new) = (Arc::new(1), Arc::new(2), Arc::new(1));
+        let began = [("one".to_owned(), Arc::downgrade(&one)), ("two".to_owned(), Arc::downgrade(&two))];
+        // remove_first waits for this
+        assert_eq!(Arc::strong_count(&one), 1);
+        let look = |now: Vec<(&'static str, Arc<i32>)>| {
+            replaced(&began, |id| now.iter().find(|(i, _)| *i == id).map(|(_, s)| s.clone()))
+        };
+        // the order says which one is open, a switch changes nothing
+        assert!(look(vec![("two", two.clone()), ("one", one.clone())]).is_empty());
+        assert_eq!(look(vec![("one", one)]), ["two"]);
+        // removed, and a new account got the same id
+        assert_eq!(look(vec![("one", new), ("two", two)]), ["one"]);
+    }
 
     #[test]
     fn the_combined_list_stops_at_the_first_hole() {
