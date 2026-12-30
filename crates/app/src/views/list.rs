@@ -517,7 +517,7 @@ impl Shell {
         }
         let can_load_more = self.can_load_more();
         let oldest = self.oldest_on_top();
-        let busy = if oldest { self.fetching_oldest } else { self.older_on_its_way() };
+        let busy = if oldest { self.oldest_on_its_way() } else { self.older_on_its_way() };
         if can_load_more && self.all_loaded() {
             // the empty list says it already
             if self.visible_messages().is_empty() {
@@ -578,7 +578,7 @@ impl Shell {
     /// "Load older mail", None when there is nothing to get or it is on its way.
     pub(super) fn older_button(&self, cx: &mut Context<Self>) -> Option<Button> {
         let oldest = self.oldest_on_top();
-        let busy = if oldest { self.fetching_oldest } else { self.older_on_its_way() };
+        let busy = if oldest { self.oldest_on_its_way() } else { self.older_on_its_way() };
         if !self.can_load_more() || self.all_loaded() || busy || self.no_account() {
             return None;
         }

@@ -373,3 +373,65 @@ fn a_long_awake_tab_says_why_once() {
         None
     );
 }
+
+/// A browser that has the new page `loads_in` after Page.reload. It does not tell when
+/// its page was born when `tells` is false.
+fn fake_browser(loads_in: Duration, tells: bool) -> Cdp {
+    use std::io::{BufRead as _, Write as _};
+    let (ours, mut to_app) = std::io::pipe().unwrap();
+    let (from_app, theirs) = std::io::pipe().unwrap();
+    let (cdp, _) = Cdp::over_pipe(ours, theirs);
+    std::thread::spawn(move || {
+        let mut reloaded: Option<Instant> = None;
+        for msg in std::io::BufReader::new(from_app).split(0) {
+            let Ok(msg) = msg else { break };
+            let msg: serde_json::Value = serde_json::from_slice(&msg).unwrap();
+            let result = match msg["method"].as_str().unwrap() {
+                "Runtime.evaluate" if msg["params"]["expression"] == "performance.timeOrigin" => {
+                    if !tells {
+                        continue;
+                    }
+                    let new = reloaded.is_some_and(|t| t.elapsed() >= loads_in);
+                    json!({ "result": { "value": if new { 1767000001000.5 } else { 1767000000000.5 } } })
+                }
+                "Page.reload" => {
+                    reloaded = Some(Instant::now());
+                    json!({})
+                }
+                _ => json!({ "result": { "value": "complete" } }),
+            };
+            let answer = json!({ "id": msg["id"], "result": result }).to_string() + "\0";
+            if to_app.write_all(answer.as_bytes()).is_err() {
+                break;
+            }
+        }
+    });
+    cdp
+}
+
+#[tokio::test]
+async fn a_late_word_about_the_old_page_is_not_the_new_one() {
+    let loads_in = Duration::from_millis(800);
+    let page = "https://outlook.office.com/mail/";
+    for (tells, limit, back) in [
+        (true, Duration::from_secs(10), true),
+        // the new page never comes: the late word alone is no page
+        (true, Duration::from_millis(700), false),
+        // no time from this page: the word of the browser counts, like before
+        (false, Duration::from_secs(10), true),
+    ] {
+        let cdp = fake_browser(loads_in, tells);
+        let (url_tx, url_rx) = watch::channel(page.to_owned());
+        let start = Instant::now();
+        let late = async {
+            // after the question for the time, that one can take its whole time
+            tokio::time::sleep(if tells { Duration::from_millis(400) } else { Duration::from_secs(3) }).await;
+            url_tx.send_replace(page.to_owned());
+        };
+        let (out, ()) = tokio::join!(pages::reload(&cdp, "s", &url_rx, limit), late);
+        assert_eq!(out.is_ok(), back, "{out:?}");
+        if tells && back {
+            assert!(start.elapsed() >= loads_in, "the old page was taken for the new one");
+        }
+    }
+}

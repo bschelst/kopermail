@@ -97,13 +97,16 @@ impl Gate {
 
     /// Run `nav`, that takes the page away, when no request runs. New ones wait then, but
     /// not longer than `long` before it goes: when a running one takes longer they go on,
-    /// and it waits for the end of that one. `hopeless` ends all waiting. With `at_once` new
-    /// ones wait from the start, for a page that looks dead.
+    /// and it waits for the end of that one, but never longer than `longest`. The last `long`
+    /// of that nobody comes in anymore, else a request that just started is cut off.
+    /// `dead` ends all waiting. With `at_once` new ones wait from the start, for a page that
+    /// looks dead.
     pub(super) async fn leave<T>(
         &self,
         long: Duration,
+        longest: Duration,
         at_once: bool,
-        hopeless: impl Future<Output = ()>,
+        dead: impl Future<Output = ()>,
         nav: impl Future<Output = T>,
     ) -> T {
         let _turn = self.turn.lock().await;
@@ -114,18 +117,32 @@ impl Gate {
             s.settle();
         });
         let mut rx = self.state.subscribe();
-        let mut hopeless = std::pin::pin!(hopeless);
+        let end = tokio::time::Instant::now() + longest;
+        let last_call = end - long.min(longest);
+        let mut dead = std::pin::pin!(dead);
         loop {
             tokio::select! {
                 biased;
                 () = until(&mut rx, |s| s.closed) => {}
-                () = &mut hopeless => break,
+                () = &mut dead => break,
+                () = tokio::time::sleep_until(last_call) => {
+                    self.state.send_modify(|s| s.closed = true);
+                }
             }
+            let now = tokio::time::Instant::now();
+            let by = if now < last_call { now + long } else { end };
             tokio::select! {
                 biased;
                 () = until(&mut rx, |s| s.running.is_empty()) => return nav.await,
-                () = &mut hopeless => break,
-                () = tokio::time::sleep(long) => {}
+                () = &mut dead => break,
+                () = tokio::time::sleep_until(by) => {}
+            }
+            if by == end {
+                break;
+            }
+            // to late to open it for the others, it stays closed till the end
+            if tokio::time::Instant::now() >= last_call {
+                continue;
             }
             tracing::info!("a long request runs in the hidden outlook tab, the page waits for it");
             self.state.send_modify(|s| {
@@ -146,6 +163,7 @@ mod tests {
     use tokio::time::{sleep, timeout};
 
     const LONG: Duration = Duration::from_millis(1000);
+    const LONGEST: Duration = Duration::from_millis(4000);
     const SOON: Duration = Duration::from_millis(60);
     const SURE: Duration = Duration::from_secs(10);
 
@@ -153,7 +171,7 @@ mod tests {
     fn go(
         gate: &Gate,
         at_once: bool,
-        hopeless: impl Future<Output = ()> + Send + 'static,
+        dead: impl Future<Output = ()> + Send + 'static,
     ) -> (Arc<AtomicBool>, tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
         let (gate, went) = (gate.clone(), Arc::new(AtomicBool::new(false)));
         let (there, page) = tokio::sync::oneshot::channel::<()>();
@@ -163,7 +181,7 @@ mod tests {
                 w.store(true, Ordering::SeqCst);
                 let _ = page.await;
             };
-            gate.leave(LONG, at_once, hopeless, nav).await;
+            gate.leave(LONG, LONGEST, at_once, dead, nav).await;
         });
         (went, there, task)
     }
@@ -228,6 +246,28 @@ mod tests {
             task.await.unwrap();
             assert!(timeout(SURE, gate.enter()).await.is_ok());
         }
+    }
+
+    #[tokio::test]
+    async fn a_short_request_just_before_the_limit_is_not_cut_off() {
+        let gate = Gate::default();
+        let start = Instant::now();
+        let _never_ends = gate.enter().await;
+        let (went, there, task) = go(&gate, false, std::future::pending());
+        // open for the others next to the long one, till the last part
+        sleep(LONGEST - LONG - SOON * 8).await;
+        let short = timeout(SOON, gate.enter()).await.expect("held up to early");
+        sleep(SOON * 12).await;
+        assert!(timeout(SOON, gate.enter()).await.is_err(), "let in just before the page goes");
+        assert!(!went.load(Ordering::SeqCst), "the short one is cut off");
+        drop(short);
+        // and the limit is still the limit
+        gone(&went).await;
+        let took = start.elapsed();
+        assert!(took >= LONGEST && took < LONGEST + LONG / 2, "{took:?}");
+        there.send(()).unwrap();
+        task.await.unwrap();
+        assert!(timeout(SURE, gate.enter()).await.is_ok());
     }
 
     #[tokio::test]

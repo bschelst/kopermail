@@ -16,7 +16,7 @@ pub(crate) use clock::ParkClock;
 pub(crate) use gate::InPage;
 use gate::Gate;
 pub(crate) use pages::{PageKind, page_kind, park_url, wake_url};
-use pages::{navigate, no_hope, page_on_screen, reload, wait_for};
+use pages::{navigate, no_sign_of_life, page_on_screen, reload, wait_for};
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -146,8 +146,8 @@ impl Parker {
         tracing::warn!("outlook page did not answer, it loads again");
         // others can still run fine, then it waits for them. New ones wait for the new page
         let load = self.load_again(cdp, session, url, asked);
-        let dead = no_hope(cdp, session);
-        if let Err(e) = self.gate.leave(FINISH_WAIT, true, dead, load).await {
+        let dead = no_sign_of_life(cdp, session);
+        if let Err(e) = self.gate.leave(FINISH_WAIT, LONGEST_WAIT, true, dead, load).await {
             tracing::warn!("reload of the hanging page failed: {e:#}");
         }
     }
@@ -241,7 +241,7 @@ impl Parker {
 
     /// Go to an other page with `nav`, when the requests in the page are done.
     async fn leave_page<T>(&self, cdp: &Cdp, session: &str, nav: impl Future<Output = T>) -> T {
-        self.gate.leave(FINISH_WAIT, false, no_hope(cdp, session), nav).await
+        self.gate.leave(FINISH_WAIT, LONGEST_WAIT, false, no_sign_of_life(cdp, session), nav).await
     }
 
     /// The page goes soon, it waits for its requests.

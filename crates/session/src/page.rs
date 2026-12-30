@@ -240,6 +240,12 @@ pub fn graph_path(path: &str) -> Option<&str> {
         .map(|rest| &path[GRAPH.len() - 1..GRAPH.len() + rest.len()])
 }
 
+/// The photo of somebody over graph: ".../v1.0/users/<address>/photos/96x96/$value".
+pub(crate) fn is_graph_photo(path: &str) -> bool {
+    let person = graph_path(path).and_then(|p| p.strip_prefix("/v1.0/users/"));
+    person.is_some_and(|p| matches!(p.split('/').collect::<Vec<_>>()[..], [_, "photos", _, "$value"]))
+}
+
 /// A path that starts like this is a teams presence question to loki (delve). Only
 /// this one path, the query is built by the mail crate and checked here again.
 pub const LOKI: &str = "https://loki.delve.office.com/api/v2/presence?";
@@ -1063,6 +1069,16 @@ mod tests {
         assert!(!graph_method_allowed("/v1.0/me/mailFolders/a/messages/b", Method::Delete));
         assert!(!graph_method_allowed("/v1.0/me/mailFolders/searchfolders", Method::Delete));
         assert!(!graph_method_allowed("/v1.0/me/mailFolders/AAMk", Method::Patch));
+    }
+
+    #[test]
+    fn a_graph_photo_is_only_the_photo_of_a_person() {
+        let on = |rest: &str| is_graph_photo(&format!("{GRAPH}v1.0/{rest}"));
+        assert!(on("users/a%40b.be/photos/96x96/$value"));
+        assert!(!on("users/a%40b.be/photos/96x96"));
+        assert!(!on("users/a%40b.be/manager"));
+        assert!(!on("me/drive/root:/photos/96x96/$value"));
+        assert!(!is_graph_photo("/api/beta/users/a%40b.be/photos/96x96/$value"));
     }
 
     #[test]
