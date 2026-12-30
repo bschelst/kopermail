@@ -568,6 +568,7 @@ pub async fn fetch_oldest(
         "{API}/mailfolders/{}?$select=Id,TotalItemCount",
         encode_segment(folder_id)
     );
+    let since = lock(store)?.removals_so_far();
     let body = api.get_json(&path).await?;
     let total = body
         .as_object()
@@ -610,7 +611,7 @@ pub async fn fetch_oldest(
         after += PAGE;
         msgs.extend(more);
     }
-    Ok(lock(store)?.add_oldest(folder_id, &msgs, total, skip == 0)?)
+    Ok(lock(store)?.add_oldest(folder_id, &msgs, total, skip == 0, since)?)
 }
 
 /// How many days the n-th "Load older mail" of a folder asks: first one day, then
@@ -1018,6 +1019,36 @@ mod tests {
         // the button goes by days
         block_on(fetch_older_days(&DeletesMeanwhile(&store), &store, "in/box=", before, 1, 1000)).unwrap();
         assert!(!there());
+    }
+
+    #[test]
+    fn a_mail_deleted_while_the_oldest_mail_loads_stays_away() {
+        /// like DeletesMeanwhile, with the count of the folder. `true`: gone while that
+        /// one is asked already, and the page still has it
+        struct Counts<'a>(DeletesMeanwhile<'a>, bool);
+        impl MailApi for Counts<'_> {
+            async fn get_json(&self, path: &str) -> Result<Value> {
+                if path.contains("TotalItemCount") && !path.contains("/messages") {
+                    if self.1 {
+                        self.0.0.lock().unwrap().remove_message("m1").unwrap();
+                    }
+                    return Ok(json!({"TotalItemCount": 1}));
+                }
+                if self.1 {
+                    return Fake.get_json(path).await;
+                }
+                self.0.get_json(path).await
+            }
+        }
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let there = || store.lock().unwrap().message("m1").unwrap().is_some();
+        for early in [false, true] {
+            block_on(sync(&Fake, &store, SyncLimits::default())).unwrap();
+            assert!(there());
+            let api = Counts(DeletesMeanwhile(&store), early);
+            assert!(block_on(fetch_oldest(&api, &store, "in/box=")).unwrap());
+            assert!(!there(), "early: {early}");
+        }
     }
 
     #[test]

@@ -9,6 +9,8 @@ use super::*;
 impl Shell {
     pub(super) fn home_strip(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let selected = self.selected().cloned();
+        // a draft is not answered, like in the reading pane
+        let can_answer = selected.as_ref().is_some_and(|m| !m.is_draft);
         let has = selected.is_some();
         // delete, move, archive and More also work on a ctrl/shift selection
         let any = has || self.selection.len() > 1;
@@ -231,7 +233,7 @@ impl Shell {
                             focused,
                             folder: folder.clone(),
                             hidden: hidden.clone(),
-                            one: has,
+                            one: can_answer,
                             msg: msg.clone(),
                             unread,
                             flagged,
@@ -248,7 +250,7 @@ impl Shell {
                      kind: fn(String) -> ComposeKind| {
             let msg = selected.as_ref().map(|m| m.id.clone());
             ribbon::button(id, icon, label)
-                .disabled(!has)
+                .disabled(!can_answer)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(id) = msg.clone() {
                         this.open_compose(kind(id), cx);
@@ -258,7 +260,7 @@ impl Shell {
         };
         let meeting = ribbon::sized("tb-meeting", IconName::CalendarPlus, "Meeting", true)
             .tooltip("Reply with a meeting invite to the people of this mail")
-            .disabled(!has)
+            .disabled(!can_answer)
             .on_click(cx.listener(|this, _, window, cx| this.reply_with_meeting(window, cx)))
             .into_any_element();
         main();

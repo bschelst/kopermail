@@ -604,12 +604,10 @@ impl Shell {
                             IconName::FileText,
                             cx,
                         ))
-                        .child(task_button(
-                            "ai-draft",
-                            AiTask::DraftReply,
-                            IconName::Reply,
-                            cx,
-                        ))
+                        // a draft is not answered
+                        .when(!self.draft_selected(), |d| {
+                            d.child(task_button("ai-draft", AiTask::DraftReply, IconName::Reply, cx))
+                        })
                         .child(task_button(
                             "ai-todo",
                             AiTask::Actions,

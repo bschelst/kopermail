@@ -210,9 +210,10 @@ impl Shell {
         self.live_tab(next).0.map(|t| t.id)
     }
 
-    /// Ctrl+W and Ctrl+Tab work when the strip is there and no text field has the focus.
+    /// Ctrl+W and Ctrl+Tab work when the strip is there and no text field has the focus. Not
+    /// behind a mail being written, nobody sees which tab goes then.
     pub(crate) fn mail_tab_keys_free(&self, window: &Window, cx: &Context<Self>) -> bool {
-        self.mail_tabs_on() && (window.focused(cx).is_none() || self.focus.is_focused(window))
+        self.mail_tabs_on() && self.list_has_keys() && (window.focused(cx).is_none() || self.focus.is_focused(window))
     }
 
     /// The slim strip of tabs above the reader, only from two tabs on.

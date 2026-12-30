@@ -140,12 +140,13 @@ async fn list_page(
     skip: u32,
 ) -> Result<(usize, usize)> {
     let path = format!("{}&$skip={skip}", messages_path(folder_id, PAGE));
+    let since = lock(store)?.removals_so_far();
     let body = list_json(api, &path).await?;
     let msgs = parse_messages(&body, folder_id)?;
     let ids: Vec<String> = msgs.iter().map(|m| m.id.clone()).collect();
     let mut st = lock(store)?;
     let known = st.known_ids(&ids)?;
-    st.upsert_messages(&msgs)?;
+    st.upsert_page(&msgs, since)?;
     Ok((msgs.len(), known))
 }
 
@@ -329,6 +330,25 @@ mod tests {
             content_id: None,
             link: None,
         }
+    }
+
+    /// Deletes a mail while the page is on its way, the answer has it still.
+    struct DeletesMeanwhile<'a>(&'a Mutex<Store>);
+
+    impl MailApi for DeletesMeanwhile<'_> {
+        async fn get_json(&self, _: &str) -> Result<serde_json::Value> {
+            self.0.lock().unwrap().remove_message("a")?;
+            Ok(serde_json::json!({"value": [{"Id": "a", "Subject": "a"}, {"Id": "b", "Subject": "b"}]}))
+        }
+    }
+
+    #[test]
+    fn a_mail_deleted_during_the_fill_stays_away() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let mail = outlook_core::MessageSummary { id: "a".into(), folder_id: "f".into(), ..Default::default() };
+        store.lock().unwrap().upsert_messages(&[mail]).unwrap();
+        crate::actions::tests::block_on(list_page(&DeletesMeanwhile(&store), &store, "f", 0)).unwrap();
+        assert_eq!(store.lock().unwrap().message_ids("f").unwrap(), ["b"]);
     }
 
     #[test]

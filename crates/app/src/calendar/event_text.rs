@@ -31,11 +31,28 @@ pub struct EventText {
     ask: u64,
     /// the events were loaded again, so this one can be changed
     stale: bool,
+    /// the last try did not work, a next time the event opens it is asked again
+    failed: bool,
+    /// its event is on screen
+    open: bool,
 }
 
 impl EventText {
     pub(super) fn mark_stale(&mut self) {
         self.stale = true;
+    }
+
+    /// `id` is the event on screen now. A text that failed is not asked again with each frame
+    /// while it is open, a server that says no would get hundreds of requests.
+    fn seen(&mut self, id: Option<&str>) {
+        self.open = id == Some(self.id.as_str());
+        self.stale |= self.failed && !self.open;
+    }
+
+    /// The answer came. It can be closed meanwhile, and open again before the next frame.
+    fn answered(&mut self, ok: bool) {
+        self.failed = !ok;
+        self.stale |= self.failed && !self.open;
     }
 }
 
@@ -184,9 +201,11 @@ impl Shell {
     pub(crate) fn want_event_text(&mut self, cx: &mut Context<Self>) {
         // the next meeting lies over the calendar
         let meeting = self.meeting_panel.as_deref().and_then(|id| self.bell.coming(id));
-        let Some(e) = meeting.or_else(|| self.cal.open_event()) else {
-            return;
-        };
+        let on_screen = meeting.or_else(|| self.cal.open_event()).cloned();
+        if let Some(t) = self.cal.text.as_mut() {
+            t.seen(on_screen.as_ref().map(|e| e.id.as_str()));
+        }
+        let Some(e) = on_screen.as_ref() else { return };
         let known = self.cal.text.as_ref().filter(|t| t.id == e.id);
         if self.demo || known.is_some_and(|t| !t.stale) {
             return;
@@ -194,7 +213,7 @@ impl Shell {
         // the one of before stays on screen while the new one comes
         let old = known.and_then(|t| t.text.clone());
         let ask = self.cal.text.as_ref().map_or(0, |t| t.ask.wrapping_add(1));
-        let entry = |text| Some(EventText { id: e.id.clone(), text, ask, stale: false });
+        let entry = |text| Some(EventText { id: e.id.clone(), text, ask, stale: false, failed: false, open: true });
         if crate::caldav::is_dav(&e.calendar_id) {
             let text = self.dav_description(e, true);
             self.cal.text = entry(text);
@@ -218,6 +237,7 @@ impl Shell {
                 let Some(t) = shell.cal.text.as_mut().filter(|t| t.ask == ask) else {
                     return;
                 };
+                t.answered(matches!(got, Ok(Ok(_))));
                 match got {
                     Ok(Ok(html)) => t.text = Some(with_addresses(&html)),
                     // the start of the text is still there
@@ -234,6 +254,32 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_that_failed_is_asked_again_when_the_event_opens_again() {
+        let new = || EventText { id: "e".into(), text: None, ask: 0, stale: false, failed: false, open: true };
+        let mut t = new();
+        t.answered(false);
+        t.seen(Some("e"));
+        assert!(!t.stale, "not while it is open");
+        t.seen(None);
+        assert!(t.stale);
+        // an other event lies over it
+        let mut under = new();
+        under.answered(false);
+        under.seen(Some("other"));
+        assert!(under.stale);
+        // closed first, then the answer
+        let mut late = new();
+        late.seen(None);
+        assert!(!late.stale);
+        late.answered(false);
+        assert!(late.stale);
+        let mut good = new();
+        good.answered(true);
+        good.seen(None);
+        assert!(!good.stale);
+    }
 
     #[test]
     fn every_line_stays_a_line() {

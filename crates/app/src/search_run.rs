@@ -172,6 +172,14 @@ pub(crate) fn merge_hits(
     all
 }
 
+/// The hits of a server without what the user moved or deleted, see Store::still_there.
+pub(crate) fn still_there(store: &store::Store, hits: Vec<MessageSummary>, since: u64) -> Vec<MessageSummary> {
+    store.still_there(&hits, since).unwrap_or_else(|e| {
+        tracing::warn!("a deleted mail can show in the search: {e}");
+        hits
+    })
+}
+
 impl Shell {
     /// The other accounts a search with scope All mailboxes looks in: with a group
     /// picked only its accounts, in All inboxes the accounts that list shows
@@ -218,6 +226,10 @@ impl Shell {
         for (id, handle) in targets {
             let (text, asked, open) = (asked.to_owned(), asked.to_owned(), open.clone());
             let (failed, name) = (asked.clone(), self.account_name(&id));
+            let since = self
+                .store_for(&id)
+                .and_then(|s| s.lock().ok().map(|s| s.removals_so_far()))
+                .unwrap_or(u64::MAX);
             self.server_via_or(
                 handle,
                 "Search in an other mailbox",
@@ -232,6 +244,11 @@ impl Shell {
                         shell.other_server_answer(ticket, &asked, Some((0, 0)));
                         return;
                     }
+                    // without what was deleted or moved there while its server looked
+                    let hits = match shell.store_for(&id).as_ref().map(|s| s.lock()) {
+                        Some(Ok(s)) => still_there(&s, hits, since),
+                        _ => hits,
+                    };
                     tracing::info!("Search: {} found on the server of an other account", hits.len());
                     let rows: Vec<MessageSummary> =
                         hits.into_iter().map(|m| row_of(&id, &open, m)).collect();

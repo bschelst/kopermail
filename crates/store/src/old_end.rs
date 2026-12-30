@@ -45,19 +45,23 @@ impl Store {
     /// A page of the oldest mails came. `total` is the count of the server: with as many
     /// here, and the dates that meet, there is no hole any more and that gives true. Only looking if the dates
     /// meet was not enough, one old search hit in the cache closed the hole then.
-    /// `whole`: the page went up to the newest mail.
+    /// `whole`: the page went up to the newest mail. `since` is what `removals_so_far` gave
+    /// before the count and the page were asked.
     pub fn add_oldest(
         &mut self,
         folder_id: &str,
         msgs: &[MessageSummary],
         total: u64,
         whole: bool,
+        since: u64,
     ) -> Result<bool> {
         // before the new ones go in, else they count as the normal part
         let normal = self.oldest(folder_id)?;
         let end = msgs.iter().map(|m| m.received).max();
         let end = end.max(self.old_end(folder_id)?);
-        self.upsert_messages(msgs)?;
+        // deleted here while the page was on its way: not in the list, and one less to have
+        let total = total.saturating_sub(self.left_out(msgs, since) as u64);
+        self.upsert_page(msgs, since)?;
         // both: rows that are deleted on the server already make the count too high
         let met = end.is_some_and(|e| normal > 0 && normal <= e)
             && u64::from(self.old_count(folder_id, i64::MAX)?) >= total;
@@ -108,7 +112,7 @@ mod tests {
     fn the_hole_stays_out_of_the_normal_list() {
         let mut s = Store::open_in_memory().unwrap();
         s.upsert_messages(&[mail("n2", 1000), mail("n1", 900)]).unwrap();
-        assert!(!s.add_oldest("f", &[mail("a", 1), mail("b", 2)], 1000, false).unwrap());
+        assert!(!s.add_oldest("f", &[mail("a", 1), mail("b", 2)], 1000, false, 0).unwrap());
         assert_eq!(ids(s.messages("f", 10).unwrap()), ["n2", "n1"]);
         // load older goes on from the newest part
         assert_eq!(s.oldest("f").unwrap(), 900);
@@ -129,13 +133,25 @@ mod tests {
     fn a_page_that_meets_the_newest_closes_the_hole() {
         let mut s = Store::open_in_memory().unwrap();
         s.upsert_messages(&[mail("n", 900)]).unwrap();
-        assert!(!s.add_oldest("f", &[mail("a", 1)], 3, false).unwrap());
-        assert!(s.add_oldest("f", &[mail("b", 2), mail("n", 900)], 3, false).unwrap());
+        assert!(!s.add_oldest("f", &[mail("a", 1)], 3, false, 0).unwrap());
+        assert!(s.add_oldest("f", &[mail("b", 2), mail("n", 900)], 3, false, 0).unwrap());
         assert_eq!(s.old_end("f").unwrap(), None);
         // all of the folder at once
         let mut s = Store::open_in_memory().unwrap();
-        assert!(s.add_oldest("f", &[mail("a", 1)], 1, true).unwrap());
+        assert!(s.add_oldest("f", &[mail("a", 1)], 1, true, 0).unwrap());
         assert_eq!(s.messages("f", 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_mail_deleted_while_the_oldest_load_stays_away() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.upsert_messages(&[mail("n", 900), mail("b", 2)]).unwrap();
+        let since = s.removals_so_far();
+        s.remove_message("b").unwrap();
+        // three on the server when it was asked, the two that are left are both here
+        let page = [mail("a", 1), mail("b", 2), mail("n", 900)];
+        assert!(s.add_oldest("f", &page, 3, false, since).unwrap());
+        assert_eq!(ids(s.messages("f", 10).unwrap()), ["n", "a"]);
     }
 
     #[test]
@@ -143,7 +159,7 @@ mod tests {
         let mut s = Store::open_in_memory().unwrap();
         s.upsert_messages(&[mail("n", 900), mail("hit", 2)]).unwrap();
         let page = [mail("a", 1), mail("hit", 2), mail("b", 3)];
-        assert!(!s.add_oldest("f", &page, 1000, false).unwrap());
+        assert!(!s.add_oldest("f", &page, 1000, false, 0).unwrap());
         assert_eq!(s.old_end("f").unwrap(), Some(3));
         assert_eq!(ids(s.messages_oldest("f", Focus::All, 10).unwrap()), ["b", "hit", "a"]);
         assert_eq!(s.oldest("f").unwrap(), 900);
@@ -154,7 +170,7 @@ mod tests {
         let mut s = Store::open_in_memory().unwrap();
         s.upsert_messages(&[mail("n3", 903), mail("n2", 902), mail("n1", 901)]).unwrap();
         // the server has 4, two of ours are gone there
-        assert!(!s.add_oldest("f", &[mail("a", 1)], 4, false).unwrap());
+        assert!(!s.add_oldest("f", &[mail("a", 1)], 4, false, 0).unwrap());
         assert_eq!(s.old_end("f").unwrap(), Some(1));
     }
 
@@ -162,7 +178,7 @@ mod tests {
     fn an_old_part_that_was_cleaned_up_is_no_hole() {
         let mut s = Store::open_in_memory().unwrap();
         s.upsert_messages(&[mail("n", 900)]).unwrap();
-        s.add_oldest("f", &[mail("a", 1)], 1000, false).unwrap();
+        s.add_oldest("f", &[mail("a", 1)], 1000, false, 0).unwrap();
         s.conn
             .execute("DELETE FROM messages WHERE id = 'a'", [])
             .unwrap();

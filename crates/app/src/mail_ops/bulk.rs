@@ -18,8 +18,12 @@ fn in_cache(
 }
 
 /// What the user reads after a bulk action. The error itself is for the log only.
-fn outcome(what: &str, done: usize, failed: usize) -> String {
-    if failed == 0 {
+fn outcome(what: &str, done: usize, failed: usize, cut_off: bool) -> String {
+    if cut_off && failed > 0 {
+        format!("{what}: {done} done and {failed} did not work, then it stopped. Try again for the rest")
+    } else if cut_off {
+        format!("{what}: {done} done, then it stopped. Try again for the rest")
+    } else if failed == 0 {
         format!("{what}: {done} done")
     } else {
         format!("{what}: {done} done, {failed} did not work. Try again")
@@ -82,7 +86,7 @@ impl Shell {
                     tracing::warn!("{what}: {} failed, the first: {}", r.failed, crate::actions::log_safe(e));
                     tracing::debug!("{what}: the first error: {e}");
                 }
-                shell.notice = Some(outcome(what, r.done.len(), r.failed));
+                shell.notice = Some(outcome(what, r.done.len(), r.failed, r.cut_off));
                 shell.refresh_lists(cx);
             },
             cx,
@@ -241,8 +245,10 @@ mod tests {
 
     #[test]
     fn a_bulk_action_ends_in_plain_words() {
-        assert_eq!(outcome("Sweep", 12, 0), "Sweep: 12 done");
-        let some = outcome("Empty folder", 685, 1);
+        assert_eq!(outcome("Sweep", 12, 0, false), "Sweep: 12 done");
+        assert!(outcome("Empty folder", 500, 0, true).starts_with("Empty folder: 500 done, then it stopped"));
+        assert!(outcome("Empty folder", 498, 2, true).contains("2 did not work, then it stopped"));
+        let some = outcome("Empty folder", 685, 1, false);
         assert_eq!(some, "Empty folder: 685 done, 1 did not work. Try again");
         // still a red line that stays
         assert!(crate::views::shell::is_problem(&some));

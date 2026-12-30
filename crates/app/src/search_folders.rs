@@ -16,6 +16,7 @@ use outlook_core::clock::unix_now as now;
 use settings::{AccountKind, SearchFolder, SearchKind};
 use store::LocalFilter;
 
+use crate::search_run::still_there;
 use crate::state::Shell;
 
 /// selected_folder of a search folder: this and the id of its definition
@@ -36,6 +37,8 @@ pub struct SearchFolderState {
     pub error: Option<String>,
     /// the last answer of the server for the shown folder
     pub server_list: Vec<MessageSummary>,
+    /// `removals_so_far` from before that answer was asked
+    pub server_since: u64,
     /// the server could not be read: the shown folder runs on the cache this time
     pub local_view: bool,
 }
@@ -163,17 +166,7 @@ impl Shell {
             return;
         };
         self.messages = if def.server_id.is_some() && !self.search_folders.local_view {
-            self.search_folders
-                .server_list
-                .iter()
-                .map(|m| {
-                    store
-                        .message(&m.id)
-                        .ok()
-                        .flatten()
-                        .unwrap_or_else(|| m.clone())
-                })
-                .collect()
+            server_rows(&store, self.search_folders.server_list.clone(), self.search_folders.server_since)
         } else {
             match local_filter(&def, &self.my_address(), now()) {
                 Some(f) => store.filtered(&f, self.shown_limit()).unwrap_or_else(|e| {
@@ -219,6 +212,7 @@ impl Shell {
         };
         self.search_folders.loading = true;
         let shown = format!("{PREFIX}{}", def.id);
+        let since = self.removals_so_far();
         let task = self
             .rt
             .spawn(async move { server::messages(&h, &sid, SERVER_TOP).await });
@@ -239,8 +233,13 @@ impl Shell {
                             .filter(|m| !m.folder_id.is_empty())
                             .cloned()
                             .collect();
-                        s.with_store(|st| st.upsert_messages(&known));
+                        s.with_store(|st| {
+                            // also not what is still on its way out
+                            let known = still_there(st, known, since);
+                            st.upsert_messages(&known)
+                        });
                         s.search_folders.server_list = list;
+                        s.search_folders.server_since = since;
                         s.reload_from_store();
                     }
                     Err(e) if server::gone(&e) && may_remake => {
@@ -477,9 +476,42 @@ impl Shell {
     }
 }
 
+/// The answer of the server as the list shows it: like the cache has the mails now, and
+/// without what was moved or deleted. The cache first, a moved mail can be there already in
+/// its new folder.
+fn server_rows(store: &store::Store, list: Vec<MessageSummary>, since: u64) -> Vec<MessageSummary> {
+    let now = list
+        .into_iter()
+        .map(|m| store.message(&m.id).ok().flatten().unwrap_or(m))
+        .collect();
+    still_there(store, now, since)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_server_list_follows_the_cache() {
+        let mail = |id: &str, folder: &str| MessageSummary {
+            id: id.into(),
+            folder_id: folder.into(),
+            ..Default::default()
+        };
+        let mut s = store::Store::open_in_memory().unwrap();
+        let answer = vec![mail("a", "inbox"), mail("b", "inbox"), mail("c", "inbox")];
+        s.upsert_messages(&answer).unwrap();
+        let since = s.removals_so_far();
+        // a is deleted, b moved and synced in its new folder, c is not in the cache
+        for id in ["a", "b", "c"] {
+            s.remove_message(id).unwrap();
+            s.removal_done(id).unwrap();
+        }
+        s.upsert_messages(&[mail("b", "other")]).unwrap();
+        let rows = server_rows(&s, [answer, vec![mail("d", "inbox")]].concat(), since);
+        let got: Vec<_> = rows.iter().map(|m| (m.id.as_str(), m.folder_id.as_str())).collect();
+        assert_eq!(got, [("b", "other"), ("d", "inbox")]);
+    }
 
     fn def(kind: SearchKind) -> SearchFolder {
         SearchFolder {

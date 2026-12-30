@@ -191,21 +191,9 @@ impl Shell {
             .on_action(
                 cx.listener(|this, _: &NewMail, _, cx| this.open_compose(ComposeKind::New, cx)),
             )
-            .on_action(cx.listener(|this, _: &Reply, _, cx| {
-                if let Some(k) = this.reply_kind(ComposeKind::Reply) {
-                    this.open_compose(k, cx)
-                }
-            }))
-            .on_action(cx.listener(|this, _: &ReplyAll, _, cx| {
-                if let Some(k) = this.reply_kind(ComposeKind::ReplyAll) {
-                    this.open_compose(k, cx)
-                }
-            }))
-            .on_action(cx.listener(|this, _: &Forward, _, cx| {
-                if let Some(k) = this.reply_kind(ComposeKind::Forward) {
-                    this.open_compose(k, cx)
-                }
-            }))
+            .on_action(cx.listener(|this, _: &Reply, _, cx| this.reply_key(ComposeKind::Reply, cx)))
+            .on_action(cx.listener(|this, _: &ReplyAll, _, cx| this.reply_key(ComposeKind::ReplyAll, cx)))
+            .on_action(cx.listener(|this, _: &Forward, _, cx| this.reply_key(ComposeKind::Forward, cx)))
             .on_action(cx.listener(|this, _: &Delete, _, cx| this.delete_key(false, cx)))
             .on_action(
                 cx.listener(|this, _: &DeletePermanently, _, cx| this.delete_key(true, cx)),
@@ -243,7 +231,7 @@ impl Shell {
                 this.copy_mail_text(cx)
             }))
             .on_action(
-                cx.listener(|this, _: &SelectAllMailText, _, cx| this.select_all_mail_text(cx)),
+                cx.listener(|this, _: &SelectAllMailText, _, cx| this.mail_key(cx, |s, cx| s.select_all_mail_text(cx))),
             )
             .on_action(cx.listener(|this, _: &PrintMail, _, cx| {
                 this.print_shortcut(cx);
@@ -338,16 +326,16 @@ impl Shell {
                     return;
                 }
                 let done = match this.view {
+                    // the open mail and the list are not on screen behind a mail being
+                    // written, nothing moves there
+                    crate::state::View::Mail if this.compose_active.is_some() => false,
                     crate::state::View::Mail if this.thread_has_keys() => this.thread_page_key(key, cx),
                     crate::state::View::Mail if !this.keys_on_list && this.mail_in_view() => {
                         this.reader_key(key, cx)
                     }
                     // the list has the focus (a click in it): a page of mails further, like
                     // outlook, and not the open mail. A click in the mail gives them back
-                    // behind a mail being written the list is not on screen, nothing moves
-                    crate::state::View::Mail if this.compose_active.is_none() => {
-                        this.list_page_key(key, cx)
-                    }
+                    crate::state::View::Mail => this.list_page_key(key, cx),
                     crate::state::View::Calendar => {
                         let s = this.cal.scroll.clone();
                         super::super::find::page_scroll(&s, key, cx)

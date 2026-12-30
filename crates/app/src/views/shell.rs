@@ -241,7 +241,15 @@ impl Shell {
     }
 
     fn reply_kind(&self, make: fn(String) -> ComposeKind) -> Option<ComposeKind> {
+        if self.draft_selected() {
+            return None;
+        }
         self.selected_message.clone().map(make)
+    }
+
+    /// The open mail is a draft: you go on writing it and don't answer it.
+    pub(crate) fn draft_selected(&self) -> bool {
+        self.selected().is_some_and(|m| m.is_draft)
     }
 
     /// Folder pane visible in the mail view. A narrow window hides it by itself, else

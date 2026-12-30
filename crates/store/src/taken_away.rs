@@ -75,9 +75,14 @@ impl Taken {
         Some(left.folder.clone())
     }
 
-    /// The server refused it, the mail is in its folder again.
-    fn is_back(&mut self, id: &str) {
+    /// The server refused it or never gets it, the mail is in its folder again.
+    pub(crate) fn is_back(&mut self, id: &str) {
         self.left.retain(|l| l.id != id);
+    }
+
+    /// Its change was thrown away. When the server took an earlier one the mail is really gone.
+    pub(crate) fn not_sent(&mut self, id: &str) {
+        self.left.retain(|l| l.id != id || l.answered);
     }
 
     /// What left a folder after `since`: (id, folder).
@@ -129,6 +134,31 @@ impl Store {
         self.upsert_messages(&rows)
     }
 
+    /// The rows of a server search without what the user moved or deleted, for a list that
+    /// goes on screen as it is. `since` like for `upsert_page`. A move or delete the server
+    /// did not get yet is looked up in the queue: thrown away there, the mail shows again.
+    /// A mail that was found in the folder it moved to stays.
+    pub fn still_there(&self, hits: &[MessageSummary], since: u64) -> Result<Vec<MessageSummary>> {
+        let left = self.taken.left_after(since);
+        let waiting = pending::leaving(&self.conn)?;
+        let gone = |m: &MessageSummary| {
+            left.contains(&(m.id.as_str(), m.folder_id.as_str()))
+                || waiting.get(&m.id).is_some_and(|to| to.as_ref() != Some(&m.folder_id))
+        };
+        Ok(hits.iter().filter(|m| !gone(m)).cloned().collect())
+    }
+
+    /// How many mails of this page `upsert_page` leaves out. The same mail can be in it
+    /// twice when new mail came in between, that is one.
+    pub(crate) fn left_out(&self, page: &[MessageSummary], since: u64) -> usize {
+        let left = self.taken.left_after(since);
+        page.iter()
+            .map(|m| (m.id.as_str(), m.folder_id.as_str()))
+            .filter(|m| left.contains(m))
+            .collect::<HashSet<_>>()
+            .len()
+    }
+
     /// The server refused the move or delete of this mail: back in its folder, the unread
     /// count also. False when it is not known here anymore, then only a sync can help.
     pub fn put_back(&mut self, id: &str) -> Result<bool> {
@@ -175,7 +205,7 @@ mod tests {
     use outlook_core::{Folder, MessageSummary};
 
     use super::MAX_TAKEN;
-    use crate::{PendingOp, Place, Store};
+    use crate::{Added, PendingOp, Place, Store};
 
     fn mail(id: &str) -> MessageSummary {
         MessageSummary {
@@ -350,6 +380,89 @@ mod tests {
         let read = MessageSummary { is_read: true, ..mail("a") };
         s.upsert_page(&[read], since).unwrap();
         assert!(s.message("a").unwrap().unwrap().is_read);
+    }
+
+    #[test]
+    fn a_search_does_not_show_what_is_deleted() {
+        let mut s = with_mails(&["a", "b", "c"]);
+        let ids = |l: Vec<MessageSummary>| l.into_iter().map(|m| m.id).collect::<Vec<_>>();
+        // the server did not say yes yet when the search was asked
+        let gone = PendingOp::Delete { permanent: false };
+        s.remove_message("a").unwrap();
+        let on_its_way = s.sending_add("acc", [("a", &gone)]).unwrap();
+        let since = s.removals_so_far();
+        // and this one goes while it looks
+        s.remove_message("b").unwrap();
+        s.removal_done("b").unwrap();
+        let hits = [mail("a"), mail("b"), mail("c")];
+        assert_eq!(ids(s.still_there(&hits, since).unwrap()), ["c"]);
+        // found in the folder it moved to
+        let moved = MessageSummary { folder_id: "other".into(), ..mail("b") };
+        assert_eq!(ids(s.still_there(&[moved], since).unwrap()), ["b"]);
+        // refused: it is there again
+        s.put_back("a").unwrap();
+        s.sending_done(&on_its_way).unwrap();
+        assert_eq!(ids(s.still_there(&hits, since).unwrap()), ["a", "c"]);
+        // a new search knows better than an old delete
+        let since = s.removals_so_far();
+        assert_eq!(ids(s.still_there(&hits, since).unwrap()), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_search_shows_a_mail_again_when_its_waiting_change_is_thrown_away() {
+        let mut s = with_mails(&["a", "b", "c"]);
+        let ids = |l: Vec<MessageSummary>| l.into_iter().map(|m| m.id).collect::<Vec<_>>();
+        let hits = [mail("a"), mail("b"), mail("c")];
+        // a list of before the deletes that stays on screen
+        let old = s.removals_so_far();
+        s.remove_message("a").unwrap();
+        let gone = PendingOp::Delete { permanent: false };
+        let Added::Row(row) = s.pending_add("acc", "a", &gone).unwrap() else { panic!("no row") };
+        s.remove_message("b").unwrap();
+        s.pending_add("acc", "b", &PendingOp::Move(Place::Folder("other".into()))).unwrap();
+        // a read that waits hides nothing
+        s.pending_add("acc", "c", &PendingOp::Read(true)).unwrap();
+        // a search after it, also after a new start: nothing in memory then
+        let since = s.removals_so_far();
+        assert_eq!(ids(s.still_there(&hits, since).unwrap()), ["c"]);
+        let taken = std::mem::take(&mut s.taken);
+        assert_eq!(ids(s.still_there(&hits, 0).unwrap()), ["c"]);
+        s.taken = taken;
+        let moved = MessageSummary { folder_id: "other".into(), ..mail("b") };
+        assert_eq!(ids(s.still_there(&[moved], 0).unwrap()), ["b"]);
+        assert!(s.pending_remove(row).unwrap() && !s.pending_remove(row).unwrap());
+        assert_eq!(ids(s.still_there(&hits, old).unwrap()), ["a", "c"]);
+        s.pending_clear("acc").unwrap();
+        assert_eq!(ids(s.still_there(&hits, old).unwrap()), ["a", "b", "c"]);
+        // first moved, that is on its way, and then to an other folder
+        let to = |f: &str| PendingOp::Move(Place::Folder(f.into()));
+        s.sending_add("acc", [("a", &to("one"))]).unwrap();
+        s.pending_add("acc", "a", &to("two")).unwrap();
+        let moved = MessageSummary { folder_id: "two".into(), ..mail("a") };
+        assert_eq!(ids(s.still_there(&[moved], old).unwrap()), ["a"]);
+    }
+
+    #[test]
+    fn a_flag_that_is_thrown_away_does_not_bring_a_moved_mail_back() {
+        let mut s = with_mails(&["a"]);
+        let old = s.removals_so_far();
+        s.remove_message("a").unwrap();
+        s.removal_done("a").unwrap();
+        // the flag waits still, the move went
+        let Added::Row(row) = s.pending_add("acc", "a", &PendingOp::Flag(true)).unwrap() else { panic!("no row") };
+        assert!(s.pending_remove(row).unwrap());
+        assert!(s.still_there(&[mail("a")], old).unwrap().is_empty());
+        s.pending_add("acc", "a", &PendingOp::Flag(true)).unwrap();
+        s.pending_clear("acc").unwrap();
+        assert!(s.still_there(&[mail("a")], old).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_same_mail_twice_in_a_page_is_left_out_once() {
+        let mut s = with_mails(&["a", "b"]);
+        let since = s.removals_so_far();
+        s.remove_message("a").unwrap();
+        assert_eq!(s.left_out(&[mail("a"), mail("b"), mail("a")], since), 1);
     }
 
     #[test]
