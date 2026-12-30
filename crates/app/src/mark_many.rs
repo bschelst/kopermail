@@ -82,21 +82,15 @@ impl Shell {
             return;
         }
         // each one in the cache of its own account
-        self.local_each(&on_mails, |s, id| match what {
-            Mark::Read => s.set_read(id, on),
-            Mark::Flag => s.set_flagged(id, on),
-        });
-        self.refresh_lists(cx);
-        let label = match what {
-            Mark::Read => "Marking read",
-            Mark::Flag => "Flagging",
-        };
-        let op = match what {
-            Mark::Read => PendingOp::Read(on),
-            Mark::Flag => PendingOp::Flag(on),
-        };
-        let changes = changes_for(&on_mails, &op);
-        self.send_changes(label, changes, |_, _, _| {}, cx);
+        match what {
+            Mark::Read => self.mark_read_on(&on_mails, on, cx),
+            Mark::Flag => {
+                self.local_each(&on_mails, |s, id| s.set_flagged(id, on));
+                self.refresh_lists(cx);
+                let changes = changes_for(&on_mails, &PendingOp::Flag(on));
+                self.send_changes("Flagging", changes, |_, _, _| {}, cx);
+            }
+        }
         if matches!(what, Mark::Read)
             && let Some(f) = self.selected_folder.clone()
         {

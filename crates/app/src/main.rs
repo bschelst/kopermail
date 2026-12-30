@@ -153,6 +153,7 @@ mod smime_ui;
 mod print;
 mod quick_steps;
 mod reactions_note;
+mod read_clicks;
 mod receipt;
 mod remind;
 mod reply_remind;

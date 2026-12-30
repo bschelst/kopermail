@@ -405,29 +405,7 @@ impl Shell {
     /// window, that knows it self its mail can change.
     pub(crate) fn set_read_now(&mut self, id: &str, read: bool, cx: &mut Context<Self>) {
         let on = [self.target_of(id)];
-        let click = self.read_clicks.click(&on[0]);
-        self.local_each(&on, |s, id| s.set_read(id, read));
-        self.refresh_lists(cx);
-        let changes = changes_for(&on, &PendingOp::Read(read));
-        self.send_changes(
-            "Marking read",
-            changes,
-            move |shell, sent, cx| {
-                // clicked again meanwhile: the answer of that one decides
-                if !on.iter().all(|t| shell.read_clicks.answered(t, click)) {
-                    return;
-                }
-                // refused by the server: the cache says what the server has again, else the
-                // list and the count of the folder do not agree. Not the ones that did go
-                let no: Vec<_> =
-                    on.into_iter().filter(|t| sent.refused.iter().any(|(id, _)| *id == t.id)).collect();
-                if !no.is_empty() {
-                    shell.local_each(&no, |s, id| read_refused(s, id, read));
-                    shell.refresh_lists(cx);
-                }
-            },
-            cx,
-        );
+        self.mark_read_on(&on, read, cx);
     }
 
     pub fn toggle_read(&mut self, cx: &mut Context<Self>) {
@@ -613,40 +591,9 @@ impl Shell {
             self.search_again(cx);
             self.hits_in_cache_again(cx);
         }
-    }
-}
-
-/// The last read or unread click per mail, with a number. Read, unread and read again: when
-/// only the first one is refused that says nothing about the last one, with the same state.
-#[derive(Default)]
-pub(crate) struct ReadClicks {
-    count: u64,
-    last: std::collections::HashMap<crate::row_owner::Target, u64>,
-}
-
-impl ReadClicks {
-    fn click(&mut self, on: &crate::row_owner::Target) -> u64 {
-        self.count += 1;
-        self.last.insert(on.clone(), self.count);
-        self.count
-    }
-
-    /// The answer of this click is there. False when a newer one came after it.
-    fn answered(&mut self, on: &crate::row_owner::Target, click: u64) -> bool {
-        let newest = self.last.get(on) == Some(&click);
-        if newest {
-            self.last.remove(on);
-        }
-        newest
-    }
-}
-
-/// The server refused this read mark. Only back when the mail still has it: the user can have
-/// changed it again while the server was busy.
-fn read_refused(s: &mut store::Store, id: &str, read: bool) -> store::Result<()> {
-    match s.message(id)? {
-        Some(m) if m.is_read == read => s.set_read(id, !read),
-        _ => Ok(()),
+        // after a key nothing else asks for a new picture, it only came with the answer of
+        // the server
+        cx.notify();
     }
 }
 
@@ -694,42 +641,5 @@ mod log_safe_tests {
     fn the_server_text_stays_out_of_the_log() {
         assert_eq!(super::log_safe("POST /contacts gave http 400: {\"error\":\"a@b.com\"}"), "POST /contacts gave http 400");
         assert_eq!(super::log_safe("timeout: the page did not answer"), "timeout: the page did not answer");
-    }
-}
-
-#[cfg(test)]
-mod read_tests {
-    use super::read_refused;
-
-    #[test]
-    fn only_the_last_click_of_a_mail_decides() {
-        let on = |account: &str| crate::row_owner::Target { account: account.into(), id: "1".into() };
-        let mut c = super::ReadClicks::default();
-        let (first, second, other) = (c.click(&on("a")), c.click(&on("a")), c.click(&on("b")));
-        assert!(!c.answered(&on("a"), first));
-        assert!(c.answered(&on("a"), second));
-        // the same id of an other account is an other mail
-        assert!(c.answered(&on("b"), other));
-        assert!(c.last.is_empty(), "nothing stays behind");
-    }
-
-    #[test]
-    fn a_refused_read_mark_does_not_undo_a_newer_one() {
-        let mut s = store::Store::open_in_memory().unwrap();
-        s.upsert_messages(&[outlook_core::MessageSummary { id: "a".into(), ..Default::default() }]).unwrap();
-        let is_read = |s: &store::Store| s.message("a").unwrap().unwrap().is_read;
-        s.set_read("a", true).unwrap();
-        read_refused(&mut s, "a", true).unwrap();
-        assert!(!is_read(&s));
-        // read, then unread: the no for the first one changes nothing anymore
-        s.set_read("a", true).unwrap();
-        s.set_read("a", false).unwrap();
-        read_refused(&mut s, "a", true).unwrap();
-        assert!(!is_read(&s));
-        // unread, then read
-        s.set_read("a", true).unwrap();
-        read_refused(&mut s, "a", false).unwrap();
-        assert!(is_read(&s));
-        read_refused(&mut s, "unknown", true).unwrap();
     }
 }

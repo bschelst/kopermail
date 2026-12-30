@@ -15,6 +15,7 @@ use mail::MoveTarget;
 
 use crate::bell::BellTarget;
 use crate::pending::Change;
+use crate::row_owner::Target;
 use crate::state::Shell;
 use store::PendingOp;
 
@@ -199,16 +200,19 @@ impl Shell {
             self.remove_message_id(id.clone(), target, cx);
             return;
         }
+        if click == Click::Read {
+            let on: Vec<_> =
+                ids.iter().map(|id| Target { account: account.to_owned(), id: id.clone() }).collect();
+            self.mark_read_on(&on, true, cx);
+            cx.notify();
+            return;
+        }
         let Some(store) = self.store_for(account) else {
             return;
         };
         if let Ok(mut s) = store.lock() {
             for id in ids {
-                let done = match click {
-                    Click::Read => s.set_read(id, true),
-                    _ => s.remove_message(id),
-                };
-                if let Err(e) = done {
+                if let Err(e) = s.remove_message(id) {
                     self.notice = Some(format!("Cache: {e}"));
                 }
             }
