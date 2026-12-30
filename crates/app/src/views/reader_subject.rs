@@ -69,7 +69,6 @@ impl Shell {
         h_flex()
             .flex_wrap()
             .max_w_full()
-            .ml_auto()
             .gap_1()
             .child(
                 Button::new("show-pictures")

@@ -125,6 +125,7 @@ mod onboarding;
 mod search_ai;
 mod search_folders;
 mod search_ops;
+mod search_gone;
 mod search_run;
 mod session_lost;
 mod row_owner;
@@ -609,6 +610,11 @@ fn main() -> Result<()> {
     // a crash lands in the log with where it happened, not only on the terminal
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // a mail with odd html, that is caught. Not the message, it can have text of the mail
+        if mail::format::is_drawing() {
+            tracing::warn!("the html library crashed at {:?}", info.location());
+            return;
+        }
         let trace = std::backtrace::Backtrace::force_capture();
         tracing::error!("crash: {info}\n{trace}");
         default_hook(info);

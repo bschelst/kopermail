@@ -4,6 +4,8 @@
 
 //! The floating AI card: its size, the place on the page and dragging it around.
 
+use std::cell::Cell;
+
 use super::*;
 
 /// the floating AI panel: a card at the bottom right, over the page
@@ -42,7 +44,53 @@ fn covered(view_bottom: f32, page_h: f32, card_bottom: f32, card_h: f32) -> f32 
     (view_bottom - (page_h - card_bottom - card_h)).max(0.)
 }
 
+/// so high the card is with its buttons and the question field, and nothing in it yet
+const FLOAT_IDLE_H: f32 = 180.;
+/// less than this and a answer can not be read
+const FLOAT_ANSWER_H: f32 = 320.;
+
+/// The part of the reading pane the card may not lie over at its start.
+#[derive(Default)]
+pub struct FloatFree {
+    /// the conversation under the mail: its size, and was it drawn this frame
+    thread: crate::ui::SizeCell,
+    thread_here: Cell<bool>,
+    /// the mail above it, only so that a other height draws the page again
+    mail: crate::ui::SizeCell,
+}
+
+impl FloatFree {
+    pub(crate) fn new_frame(&self) {
+        self.thread_here.set(false);
+    }
+
+    pub(crate) fn thread_probe(&self, owner: gpui::WeakEntity<Shell>) -> gpui::Canvas<()> {
+        self.thread_here.set(true);
+        crate::ui::size_probe(self.thread.clone(), owner)
+    }
+
+    pub(crate) fn mail_probe(&self, owner: gpui::WeakEntity<Shell>) -> gpui::Canvas<()> {
+        crate::ui::size_probe(self.mail.clone(), owner)
+    }
+
+    fn thread_h(&self) -> f32 {
+        if self.thread_here.get() { self.thread.get().1 } else { 0. }
+    }
+}
+
+/// How much higher the card starts for a conversation of `thread_h` that begins at `mail_end`.
+/// Not when `need` does not fit in the mail above it, that starts at `mail_top`.
+fn above_thread(thread_h: f32, (mail_top, mail_end): (f32, f32), need: f32) -> f32 {
+    if mail_end - mail_top - FLOAT_MARGIN >= need { thread_h } else { 0. }
+}
+
 impl Shell {
+    /// The height the card needs for what is in it now.
+    fn float_need(&self) -> f32 {
+        let idle = self.ai.answer.is_none() && self.ai.results.is_none() && !self.ai.busy;
+        (if idle { FLOAT_IDLE_H } else { FLOAT_ANSWER_H }) * crate::theme::text_scale()
+    }
+
     /// The height of the card when it lies at its start, over the end of the text. None when
     /// it is not there, or the user dragged it away.
     fn float_over_text(&self) -> Option<f32> {
@@ -70,7 +118,14 @@ impl Shell {
         let event = self.view == crate::state::View::Calendar && self.cal.open_event().is_some();
         match self.ai.float_at {
             Some(at) => self.float_clamped(at),
-            None => start_in(start_place(event, crate::theme::text_scale()), self.ai.float_page.get()),
+            None => {
+                let (right, bottom) = start_place(event, crate::theme::text_scale());
+                // the conversation can not scroll above the card like the mail
+                let mail = self.find.scroll.bounds();
+                let mail = (f32::from(mail.top()), f32::from(mail.bottom()));
+                let up = above_thread(self.ai.float_free.thread_h(), mail, self.float_need());
+                start_in((right, bottom + up), self.ai.float_page.get())
+            }
         }
     }
 
@@ -218,6 +273,25 @@ mod tests {
         assert_eq!(covered(868., 900., 44., 200.), 212.);
         assert_eq!(covered(600., 900., 44., 200.), 0., "the view ends above the card");
         assert_eq!(covered(868., 0., 44., 200.), 0., "not measured yet");
+    }
+
+    #[test]
+    fn the_card_goes_above_the_conversation_only_with_room_for_it() {
+        assert_eq!(above_thread(90., (200., 700.), 320.), 90.);
+        assert_eq!(above_thread(90., (200., 460.), 320.), 0.);
+        assert_eq!(above_thread(90., (200., 460.), 180.), 90.);
+        assert_eq!(above_thread(0., (0., 0.), 180.), 0., "no conversation, not measured yet");
+    }
+
+    #[test]
+    fn a_conversation_that_is_not_drawn_takes_no_room() {
+        let f = FloatFree::default();
+        f.thread.set((500., 90.));
+        assert_eq!(f.thread_h(), 0.);
+        f.thread_here.set(true);
+        assert_eq!(f.thread_h(), 90.);
+        f.new_frame();
+        assert_eq!(f.thread_h(), 0.);
     }
 
     #[test]

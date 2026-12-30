@@ -606,6 +606,7 @@ impl Shell {
         if self.search_results.is_some() {
             // on a worker, a big cache made the window hang after each sync
             self.search_again(cx);
+            self.hits_in_cache_again(cx);
         }
     }
 }

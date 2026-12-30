@@ -415,6 +415,12 @@ pub struct DraftRef {
 }
 
 impl DraftRef {
+    /// What has to go from the server with this draft. First the mail it was opened from:
+    /// the id of the draft itself is not known anymore after a restart (imap), this one is.
+    pub fn ids(self) -> Vec<String> {
+        self.opened_from.into_iter().chain([self.id]).filter(|id| !id.is_empty()).collect()
+    }
+
     /// On the remove list, it goes at the next save. A file without id can not be deleted
     /// (the owa route gives none), it stays on the draft and in the list
     pub fn is_going(&self, u: &UploadedAttachment) -> bool {

@@ -195,6 +195,13 @@ fn run(start: Start) -> Result<()> {
     app.switch(start.account);
     // init also puts a panic hook in place that gives the terminal back
     let terminal = ratatui::init();
+    // not for a mail with odd html, that crash is caught and the screen stays
+    let give_back = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !mail::format::is_drawing() {
+            give_back(info);
+        }
+    }));
     // asked once, before the loop reads the keys: the answer comes on stdin
     app.faces.picker = faces::picker();
     // a paste comes as one piece, not as keys (a new line in it is no enter)

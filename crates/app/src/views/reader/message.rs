@@ -66,6 +66,9 @@ impl Shell {
                 .border_1()
                 .border_color(p.border)
                 .child(div().text_color(p.muted).child(IconName::Info))
+                // the two buttons stay together. In front of the text: at the right the
+                // assistant card lay over them
+                .child(self.picture_buttons(can_trust, cx))
                 .child(
                     div()
                         .flex_1()
@@ -73,10 +76,7 @@ impl Shell {
                         .min_w(gpui::px(120.))
                         .text_color(p.muted)
                         .child("Pictures from the internet are blocked to protect your privacy."),
-                )
-                // the two buttons stay together, at 1100 px the second one went alone
-                // to a line of its own. Narrow they go under the text as one group
-                .child(self.picture_buttons(can_trust, cx));
+                );
         }
         // "Show as plain text" is in the "..." of the header, here only the way back
         if view.text_only {

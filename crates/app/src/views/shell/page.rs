@@ -156,6 +156,7 @@ impl Shell {
         self.want_event_text(cx);
         // with_ai sets it again when the page has the floating card
         self.ai.float_here.set(false);
+        self.ai.float_free.new_frame();
         let body = match self.view {
             View::Mail => self.mail_body(&p, cx),
             View::Calendar => self.calendar_body(&p, cx),

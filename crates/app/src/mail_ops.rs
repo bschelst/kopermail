@@ -311,6 +311,8 @@ impl Shell {
             // imap or pop open: no outlook server here, but with scope All the
             // work accounts in the group are asked still
             if !self.demo {
+                // the answer of a search of before does not count anymore, so nor its spinner
+                self.server_searching = None;
                 self.other_search_start();
                 self.search_other_servers(text.trim(), cx);
             }
@@ -348,9 +350,10 @@ impl Shell {
                     return;
                 }
                 let mut hits = hits;
+                let mut gone = Vec::new();
                 if let Ok(mut s) = shell.store.lock() {
                     // without what was deleted or moved while the server looked
-                    hits = crate::search_run::still_there(&s, hits, since);
+                    (hits, gone) = crate::search_gone::split_gone(&s, hits, since);
                     // only hits of folders we know go in the cache
                     let known: Vec<_> = hits
                         .iter()
@@ -359,6 +362,7 @@ impl Shell {
                         .collect();
                     let _ = s.upsert_messages(&known);
                 }
+                shell.hits_left_out(&account, gone);
                 let hits = shell.scoped_server_hits(hits);
                 // only the own rows: the hits of the other servers that came in
                 // before are counted in server_more already
@@ -372,7 +376,12 @@ impl Shell {
                 shell.show_results(Some(hits));
                 shell.server_search = true;
             },
-            move |shell, e| shell.server_search_end(&failed, Err(e)),
+            move |shell, e| {
+                // the newer search with this text says how it went
+                if shell.server_gen == ticket {
+                    shell.server_search_end(&failed, Err(e));
+                }
+            },
             cx,
         );
     }

@@ -652,7 +652,8 @@ impl ComposeView {
         if self.draft(cx).encrypts()
             && let Some(r) = dref.take()
         {
-            leaving.push(r.id);
+            // the mail it was opened from is readable too
+            leaving.extend(r.ids());
         }
         if !leaving.is_empty() {
             let (account, shell) = (self.account.clone(), self.shell.clone());
@@ -665,7 +666,7 @@ impl ComposeView {
         if let (Some(r), true, false) = (dref, self.handle.is_some(), self.demo) {
             let (account, shell) = (self.account.clone(), self.shell.clone());
             cx.defer(move |cx| {
-                let _ = shell.update(cx, |s, cx| s.discard_server_draft(&account, r.id, cx));
+                let _ = shell.update(cx, |s, cx| s.discard_server_draft(&account, r.ids(), cx));
             });
         }
         match window {
