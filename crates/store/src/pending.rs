@@ -6,6 +6,8 @@
 //! already, here they wait until the account is online again and the server gets them.
 //! Oldest first, one account per cache. Sending mail is not here, that is the outbox.
 
+use std::collections::HashMap;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -315,12 +317,25 @@ impl Store {
         Ok(usize::try_from(n).unwrap_or(0))
     }
 
-    /// Done on the server (or dropped): gone from the queue.
+    /// The user dropped it (or this version can not send it): gone from the queue. The
+    /// server keeps the mail, so a search may show it again.
     pub fn pending_remove(&mut self, id: i64) -> Result<bool> {
-        Ok(self
+        let target: Option<String> = self
             .conn
-            .execute("DELETE FROM pending_ops WHERE id = ?1", [id])?
-            > 0)
+            .query_row("DELETE FROM pending_ops WHERE id = ?1 RETURNING target", [id], |r| r.get(0))
+            .optional()?;
+        self.not_leaving(target.as_slice())?;
+        Ok(target.is_some())
+    }
+
+    /// These wait no more. What has an other move or delete that waits or is on its way
+    /// stays away, and what the server took already too.
+    fn not_leaving(&mut self, targets: &[String]) -> Result<()> {
+        let still = leaving(&self.conn)?;
+        for t in targets.iter().filter(|t| !still.contains_key(*t)) {
+            self.taken.not_sent(t);
+        }
+        Ok(())
     }
 
     /// Like `pending_remove`, but only when it is still the change that was sent: a newer
@@ -359,10 +374,13 @@ impl Store {
     /// The user threw the waiting changes away. The next sync shows the server again.
     /// Also what is on its way, else that comes back at the next start.
     pub fn pending_clear(&mut self, account: &str) -> Result<usize> {
+        let rows = self.pending(account)?;
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM sending_ops WHERE account = ?1", [account])?;
         let n = tx.execute("DELETE FROM pending_ops WHERE account = ?1", [account])?;
         tx.commit()?;
+        let targets: Vec<String> = rows.into_iter().map(|r| r.target).collect();
+        self.not_leaving(&targets)?;
         Ok(n)
     }
 
@@ -390,6 +408,31 @@ pub(crate) fn reapply(conn: &Connection) -> Result<()> {
         apply(conn, &row.target, &op)?;
     }
     Ok(())
+}
+
+/// The mails with a move or delete the server did not get yet, waiting or on its way, and
+/// the folder they go to when that is known.
+pub(crate) fn leaving(conn: &Connection) -> Result<HashMap<String, Option<String>>> {
+    // what waits comes after what is on its way, the last one says where the mail goes
+    let mut st = conn.prepare(
+        "SELECT target, kind, params, 0 AS late, id FROM sending_ops
+         UNION ALL SELECT target, kind, params, 1, id FROM pending_ops
+         ORDER BY late, id",
+    )?;
+    let rows = st.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+    })?;
+    let mut out = HashMap::new();
+    for row in rows {
+        let (target, kind, params) = row?;
+        // a row this version does not know hides nothing
+        match PendingOp::from_row(&kind, &params) {
+            Ok(PendingOp::Move(Place::Folder(to))) => out.insert(target, Some(to)),
+            Ok(op) if op.removes() => out.insert(target, None),
+            _ => continue,
+        };
+    }
+    Ok(out)
 }
 
 fn apply(conn: &Connection, id: &str, op: &PendingOp) -> Result<()> {

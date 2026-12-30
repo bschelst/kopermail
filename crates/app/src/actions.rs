@@ -147,6 +147,11 @@ impl Shell {
         .detach();
     }
 
+    /// Ask this before a server search, `still_there` of the store wants it back.
+    pub(crate) fn removals_so_far(&self) -> u64 {
+        self.store.lock().map_or(u64::MAX, |s| s.removals_so_far())
+    }
+
     pub(crate) fn with_store(&mut self, f: impl FnOnce(&mut store::Store) -> store::Result<()>) {
         let result = match self.store.lock() {
             Ok(mut s) => f(&mut s),
@@ -407,10 +412,12 @@ impl Shell {
             "Marking read",
             changes,
             move |shell, sent, cx| {
-                if !sent.refused.is_empty() {
-                    // refused by the server: the cache says what the server has again,
-                    // else the list and the count of the folder do not agree
-                    shell.local_each(&on, |s, id| s.set_read(id, !read));
+                // refused by the server: the cache says what the server has again, else the
+                // list and the count of the folder do not agree. Not the ones that did go
+                let no: Vec<_> =
+                    on.into_iter().filter(|t| sent.refused.iter().any(|(id, _)| *id == t.id)).collect();
+                if !no.is_empty() {
+                    shell.local_each(&no, |s, id| s.set_read(id, !read));
                     shell.refresh_lists(cx);
                 }
             },

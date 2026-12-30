@@ -14,7 +14,10 @@ use mail::{ComposeKind, Draft, DraftRef};
 use outlook_core::clock::unix_now as now;
 use serde::{Deserialize, Serialize};
 
+use store::PendingOp;
+
 use crate::compose::{ComposeView, stays_here};
+use crate::pending::Change;
 use crate::state::Shell;
 
 /// while local drafts wait: try the accounts again this often (a closed compose
@@ -285,17 +288,47 @@ impl Shell {
         self.local.open.push((account.to_owned(), row, view));
     }
 
-    /// The server threw a draft away: it goes from the list now, not only with the next sync.
-    pub(crate) fn draft_discarded(&mut self, account: &str, id: &str) {
-        let Some(store) = self.store_for(account) else {
-            return;
+    /// Discard of a draft that is on the server: it goes like a normal delete, so out of the
+    /// list at once, kept for later without a connection and back when the server says no.
+    pub(crate) fn discard_server_draft(&mut self, account: &str, id: String, cx: &mut Context<Self>) {
+        let drafts = match self.store_for(account).as_ref().map(|s| s.lock()) {
+            Some(Ok(mut s)) => {
+                if let Err(e) = s.remove_message(&id) {
+                    tracing::warn!("a discarded draft stays in the list till the next sync: {e}");
+                }
+                s.folder_by_rank(crate::storage::DRAFTS_RANK).ok().flatten()
+            }
+            _ => None,
         };
-        match store.lock().map(|mut s| s.remove_message(id).and_then(|()| s.removal_done(id))) {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => tracing::warn!("a discarded draft stays in the list till the next sync: {e}"),
-            Err(_) => tracing::warn!("a discarded draft stays in the list: the cache is broken"),
+        if self.active_id == account {
+            if self.selected_message.as_deref() == Some(id.as_str()) {
+                self.selected_message = None;
+                self.body = None;
+                self.drop_rich();
+            }
+            // the hits of a server search are not read again from the cache
+            if let Some(hits) = self.search_results.take() {
+                self.show_results(Some(hits.into_iter().filter(|m| m.id != id).collect()));
+            }
         }
-        self.reload_from_store();
+        self.refresh_lists(cx);
+        let of = account.to_owned();
+        self.send_changes_for(
+            account.to_owned(),
+            "Discarding the draft",
+            vec![Change::new(&id, PendingOp::Delete { permanent: false })],
+            move |shell, sent, cx| {
+                // the count next to Drafts was one too high till the whole folder list was read
+                if sent.queued == 0
+                    && shell.active_id == of
+                    && let Some(f) = drafts
+                {
+                    shell.recount(f, cx);
+                }
+            },
+            cx,
+        );
+        cx.notify();
     }
 
     /// Gone: it reached the server Drafts, was sent, discarded or deleted.

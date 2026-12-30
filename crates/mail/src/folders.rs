@@ -167,6 +167,8 @@ pub struct BulkReport {
     pub done: Vec<String>,
     pub failed: usize,
     pub first_error: Option<String>,
+    /// the list for a next round did not come: there can be more to do
+    pub cut_off: bool,
 }
 
 /// How far a bulk action is, for the status bar: done (or failed) and the total.
@@ -290,8 +292,17 @@ pub async fn bulk_counted(
     // MAX_BULK at a time, again until nothing is left: an empty folder of 8000 mails
     // is 16 rounds, not one of 500
     let mut report = BulkReport::default();
-    for _ in 0..MAX_ROUNDS {
-        let ids = message_ids(api, folder, pick).await?;
+    for round in 0..MAX_ROUNDS {
+        let ids = match message_ids(api, folder, pick).await {
+            Ok(ids) => ids,
+            Err(e) if round == 0 => return Err(e),
+            // the rounds before this one are done, the caller has to know which mails
+            Err(e) => {
+                report.first_error.get_or_insert_with(|| format!("{e:#}"));
+                report.cut_off = true;
+                break;
+            }
+        };
         if ids.is_empty() {
             break;
         }
@@ -470,6 +481,42 @@ mod tests {
         };
         let r = block_on(bulk(&api, "inbox", &Pick::Unread, &BulkAction::MarkRead)).unwrap();
         assert_eq!(r.done, ["a", "b"]);
+    }
+
+    /// One round of mails, after that the list does not come anymore.
+    #[derive(Default)]
+    struct OneRound {
+        given: std::sync::atomic::AtomicUsize,
+        broken: bool,
+    }
+
+    impl MailApi for OneRound {
+        async fn get_json(&self, path: &str) -> Result<Value> {
+            if !path.contains("$skip=") {
+                return Ok(Value::Null);
+            }
+            let from = self.given.fetch_add(PAGE as usize, std::sync::atomic::Ordering::Relaxed);
+            if self.broken || from >= MAX_BULK {
+                bail!("no connection");
+            }
+            let page: Vec<Value> = (from..from + PAGE as usize).map(|i| json!({"Id": format!("m{i}")})).collect();
+            Ok(json!({ "value": page }))
+        }
+
+        async fn request(&self, _req: FetchRequest) -> Result<Option<Value>> {
+            Ok(None)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_next_round_that_fails_keeps_what_was_done() {
+        let delete = BulkAction::Delete { permanent: true };
+        let r = bulk(&OneRound::default(), "inbox", &Pick::All, &delete).await.unwrap();
+        assert_eq!((r.done.len(), r.failed, r.cut_off), (MAX_BULK, 0, true));
+        assert!(r.first_error.unwrap().contains("no connection"));
+        // the first list already: nothing was done, that is an error
+        let broken = OneRound { broken: true, ..Default::default() };
+        assert!(bulk(&broken, "inbox", &Pick::All, &delete).await.is_err());
     }
 
     /// Gives these errors one by one, after that every request works.

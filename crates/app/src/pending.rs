@@ -121,9 +121,9 @@ fn gone_already(op: &PendingOp, e: &anyhow::Error) -> bool {
     match op {
         PendingOp::Delete { .. } => mail::delete_found_nothing(e),
         // Inbox, Archive and the like are always there, so it is the mail that is gone. For a
-        // own folder it is not sure
+        // own folder it is only sure when the answer says so
         PendingOp::Move(to) if !matches!(to, Place::Folder(_)) => mail::delete_found_nothing(e),
-        _ => op.removes() && format!("{e:#}").contains("http 404"),
+        _ => op.removes() && mail_is_gone(op, e),
     }
 }
 
@@ -135,7 +135,7 @@ fn mail_is_gone(op: &PendingOp, e: &anyhow::Error) -> bool {
         return mail::delete_found_nothing(e);
     }
     let why = format!("{e:#}");
-    why.contains("http 404") && why.contains("Item '")
+    mail::owa_mail_gone(e) || (why.contains("http 404") && why.contains("Item '"))
 }
 
 /// how many changes one round leaves behind before it stops
@@ -277,6 +277,27 @@ fn bring_back(store: &Mutex<Store>, ids: &[String]) -> bool {
     all
 }
 
+/// Changes in the queue: how many rows wait for them, and what could not be kept with why.
+fn keep_all(store: Option<&Mutex<Store>>, account: &str, changes: Vec<Change>) -> (usize, Vec<(Change, String)>) {
+    let mut s = match store.map(|s| s.lock()) {
+        Some(Ok(s)) => s,
+        _ => {
+            let why = "the mail cache is unavailable";
+            return (0, changes.into_iter().map(|c| (c, why.to_owned())).collect());
+        }
+    };
+    let mut kept = 0;
+    let mut lost = Vec::new();
+    for c in changes {
+        match s.pending_add(account, &c.id, &c.op) {
+            Ok(Added::Row(_) | Added::Merged(_)) => kept += 1,
+            Ok(Added::Cancelled) => {}
+            Err(e) => lost.push((c, e.to_string())),
+        }
+    }
+    (kept, lost)
+}
+
 /// Run a batch now, in pairs on the bulk lane for more than one: (change, result).
 async fn run_all(
     h: SessionHandle,
@@ -369,19 +390,19 @@ impl Shell {
         let waiting = self.pending_count_of(&account) > 0;
         let handle = self.ready_handle(&account);
         let Some(h) = handle.filter(|_| !waiting) else {
-            let n = self.keep_changes(&account, &changes, cx);
-            if n > 0 {
+            let mut sent = Sent::default();
+            let back = self.keep_changes(&account, changes, &mut sent, cx);
+            if sent.queued > 0 {
                 self.notice = Some(format!(
                     "{what}: offline, the change is kept and goes to the server when you are online"
                 ));
             }
+            self.back_in_list(&account, &back, cx);
+            self.say_refused(what, &sent);
             self.replay_pending(&account, cx);
             then(
                 self,
-                Sent {
-                    queued: n,
-                    ..Sent::default()
-                },
+                sent,
                 cx,
             );
             return;
@@ -401,9 +422,7 @@ impl Shell {
                         return;
                     }
                 };
-                let sent = shell.sort_results(&account, what, results, cx);
-                // after it: what goes later waits in the queue first
-                shell.changes_answered(&account, &written);
+                let sent = shell.sort_results(&account, what, results, &written, cx);
                 then(shell, sent, cx);
                 cx.notify();
             });
@@ -417,6 +436,7 @@ impl Shell {
         account: &str,
         what: &str,
         results: Vec<(Change, anyhow::Result<Option<String>>)>,
+        written: &[i64],
         cx: &mut Context<Self>,
     ) -> Sent {
         let mut sent = Sent::default();
@@ -450,6 +470,17 @@ impl Shell {
                 }
             }
         }
+        if !later.is_empty() {
+            back.extend(self.keep_changes(account, later, &mut sent, cx));
+            if sent.queued > 0 {
+                self.notice = Some(format!(
+                    "{what}: the connection broke, the change is kept and goes later"
+                ));
+            }
+        }
+        // after what goes later, that waits in the queue first. Before the list is read again:
+        // a refused mail that is still on its way is not shown
+        self.changes_answered(account, written);
         let mut again = false;
         if !done.is_empty()
             && let Some(store) = self.store_for(account)
@@ -460,25 +491,39 @@ impl Shell {
         if again {
             self.refresh_lists(cx);
         }
-        if !back.is_empty() {
-            let all = self.store_for(account).is_some_and(|s| bring_back(&s, &back));
-            // the heading of an account that is not open has its own count
-            if let Some(o) = self.others.iter_mut().find(|o| o.id == account) {
-                o.unread_count = o.unread();
-                o.refresh_folders(&self.settings.general.folder_labels, &mut self.folder_real);
-            }
-            if all {
-                self.refresh_lists(cx);
-            } else {
-                self.resync_account(account, cx);
-            }
+        self.back_in_list(account, &back, cx);
+        self.say_refused(what, &sent);
+        sent
+    }
+
+    /// Moved or deleted mails that did not go through, in their folder again.
+    fn back_in_list(&mut self, account: &str, back: &[String], cx: &mut Context<Self>) {
+        if back.is_empty() {
+            return;
         }
-        if !later.is_empty() {
-            sent.queued = self.keep_changes(account, &later, cx);
-            self.notice = Some(format!(
-                "{what}: the connection broke, the change is kept and goes later"
-            ));
+        if self.store_for(account).is_some_and(|s| bring_back(&s, back)) {
+            self.lists_changed(account, cx);
+        } else {
+            self.recount_other(account);
+            self.resync_account(account, cx);
         }
+    }
+
+    /// The cache of an account changed: its counts and the list on screen.
+    fn lists_changed(&mut self, account: &str, cx: &mut Context<Self>) {
+        self.recount_other(account);
+        self.refresh_lists(cx);
+    }
+
+    /// The heading of an account that is not open has its own count.
+    fn recount_other(&mut self, account: &str) {
+        if let Some(o) = self.others.iter_mut().find(|o| o.id == account) {
+            o.unread_count = o.unread();
+            o.refresh_folders(&self.settings.general.folder_labels, &mut self.folder_real);
+        }
+    }
+
+    fn say_refused(&mut self, what: &str, sent: &Sent) {
         if let Some((_, why)) = sent.refused.first() {
             self.notice = Some(if sent.refused.len() == 1 {
                 format!("{what} failed: {why}")
@@ -486,36 +531,32 @@ impl Shell {
                 format!("{what}: {} mails failed: {why}", sent.refused.len())
             });
         }
-        sent
     }
 
-    /// Into the queue of the account, returns how many rows wait now for these.
+    /// Into the queue of the account, `sent` gets how many rows wait now for these. What can
+    /// not be kept (disk full) never goes: that is in `refused`, and the moved and deleted
+    /// mails of it come back, they have to be in the list again.
     fn keep_changes(
         &mut self,
         account: &str,
-        changes: &[Change],
+        changes: Vec<Change>,
+        sent: &mut Sent,
         cx: &mut Context<Self>,
-    ) -> usize {
-        let Some(store) = self.store_for(account) else {
-            self.notice = Some("No cache for this account, the change is only local".into());
-            return 0;
-        };
-        let mut kept = 0;
-        if let Ok(mut s) = store.lock() {
-            for c in changes {
-                match s.pending_add(account, &c.id, &c.op) {
-                    Ok(Added::Row(_) | Added::Merged(_)) => kept += 1,
-                    Ok(Added::Cancelled) => {}
-                    Err(e) => {
-                        tracing::warn!("change not kept: {e}");
-                        self.notice = Some(format!("Cache: {e}"));
-                    }
-                }
+    ) -> Vec<String> {
+        let store = self.store_for(account);
+        let (kept, lost) = keep_all(store.as_deref(), account, changes);
+        sent.queued += kept;
+        let mut back = Vec::new();
+        for (c, why) in lost {
+            tracing::warn!("change not kept: {why}");
+            if c.op.removes() {
+                back.push(c.id.clone());
             }
+            sent.refused.push((c.id, format!("no connection, and it can not wait on this computer: {why}")));
         }
         self.refresh_pending();
         self.ensure_pending_timer(cx);
-        kept
+        back
     }
 
     pub(crate) fn pending_count_of(&self, account: &str) -> usize {
@@ -664,8 +705,9 @@ impl Shell {
 
     /// At start, or a new account: what waited in its cache from before.
     pub(crate) fn load_pending(&mut self, account: &str, cx: &mut Context<Self>) {
-        if !self.demo {
-            self.recover_cut_off(account);
+        // a sync can have put such a mail back before the app stopped, the list was read with it
+        if !self.demo && self.recover_cut_off(account) {
+            self.lists_changed(account, cx);
         }
         self.refresh_pending();
         if self.demo {

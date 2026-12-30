@@ -346,7 +346,13 @@ pub fn delete_found_nothing(e: &anyhow::Error) -> bool {
     let why = format!("{e:#}");
     // a normal delete is a move to Deleted Items
     let service = ["DeleteItem", "MoveItem"].iter().any(|a| why.contains(&format!("owa {a} gave http ")));
-    !service && (crate::api::http_status(e) == Some(404) || why.contains("owa refused it: ErrorItemNotFound"))
+    !service && (crate::api::http_status(e) == Some(404) || owa_mail_gone(e))
+}
+
+/// A personal account says the mail itself is not there. Also sure for a move: a target
+/// folder that is gone has its own code, ErrorToFolderNotFound.
+pub fn owa_mail_gone(e: &anyhow::Error) -> bool {
+    format!("{e:#}").contains("owa refused it: ErrorItemNotFound")
 }
 
 #[cfg(test)]

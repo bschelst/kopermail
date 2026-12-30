@@ -232,11 +232,18 @@ fn a_replayed_move_that_was_done_already_is_no_refusal() {
     for to in [Place::Inbox, Place::Archive, Place::Junk, Place::DeletedItems] {
         assert!(gone_already(&PendingOp::Move(to), &e()));
     }
-    // an own folder: not sure what is missing, that stays an error
-    assert!(!gone_already(&PendingOp::Move(Place::Folder("f".into())), &e()));
+    // an own folder too, when that one is missing the server has an other code
+    let own = PendingOp::Move(Place::Folder("f".into()));
+    let no_folder = anyhow::anyhow!("owa MoveItem: owa refused it: ErrorToFolderNotFound ");
+    assert!(gone_already(&own, &e()) && mail_is_gone(&own, &e()));
+    assert!(!gone_already(&own, &no_folder) && !mail_is_gone(&own, &no_folder));
     // and the service itself is no mail
     let no_service = anyhow::anyhow!("owa MoveItem gave http 404: <html>");
     assert!(!gone_already(&PendingOp::Move(Place::Archive), &no_service));
+    assert!(!gone_already(&own, &no_service));
+    // work account: the mail is gone, or the folder is
+    assert!(gone_already(&own, &anyhow::anyhow!("http 404: Item 'AAMk' doesn't exist.")));
+    assert!(!gone_already(&own, &anyhow::anyhow!("http 404: The specified folder could not be found")));
 }
 
 /// A big batch on a personal account killed half way: the first half was done
@@ -254,6 +261,21 @@ fn a_batch_that_was_cut_off_goes_on_without_refusals() {
     assert_eq!((r.done, r.dropped.len(), r.stopped), (200, 0, None));
     assert_eq!(api.asked().len(), 200);
     assert!(left(&store).is_empty());
+}
+
+#[test]
+fn what_can_not_be_kept_is_told_and_the_rest_waits() {
+    let s = Mutex::new(Store::open_in_memory().unwrap());
+    let delete = || PendingOp::Delete { permanent: false };
+    // the empty id is refused by the cache, like a full disk would
+    let batch = || vec![Change::new("a", delete()), Change::new("", delete())];
+    let (kept, lost) = keep_all(Some(&s), ACC, batch());
+    assert_eq!((kept, lost.len()), (1, 1));
+    assert_eq!(lost[0].0.id, "");
+    assert_eq!(s.lock().unwrap().pending_count(ACC).unwrap(), 1);
+    // no cache at all: nothing waits
+    let (kept, lost) = keep_all(None, ACC, batch());
+    assert_eq!((kept, lost.len()), (0, 2));
 }
 
 #[test]

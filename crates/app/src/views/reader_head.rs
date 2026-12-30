@@ -121,6 +121,21 @@ pub(super) fn probe(cell: Rc<Cell<f32>>, cx: &mut Context<Shell>) -> impl IntoEl
     .inset_0()
 }
 
+/// A language in the AI menu: the open mail goes in it, None asks which one first.
+fn translate_pick(shell: gpui::WeakEntity<Shell>) -> crate::langs::picker::PickLang {
+    Rc::new(move |idx, window, cx| {
+        let _ = shell.update(cx, |s, cx| match idx {
+            Some(i) => s.ai_run_shown(crate::ai::AiTask::Translate(i), window, cx),
+            None => {
+                if !s.ai.open || s.ai.dismissed || s.ai_small() {
+                    s.toggle_ai(window, cx);
+                }
+                s.open_lang_pick(window, cx);
+            }
+        });
+    })
+}
+
 impl Shell {
     /// Reply, reply all and forward at the top of the mail, like outlook.
     /// The buttons above a mail, like the reading pane of outlook: reply, reply all,
@@ -228,20 +243,7 @@ impl Shell {
                         },
                     ));
                 }
-                let t = this.clone();
-                let pick: crate::langs::picker::PickLang =
-                    std::rc::Rc::new(move |idx, window, cx| {
-                        let _ = t.update(cx, |s, cx| match idx {
-                            Some(i) => s.ai_run_shown(AiTask::Translate(i), window, cx),
-                            None => {
-                                if !s.ai.open || s.ai.dismissed || s.ai_small() {
-                                    s.toggle_ai(window, cx);
-                                }
-                                s.open_lang_pick(window, cx);
-                            }
-                        });
-                    });
-                crate::langs::picker::translate_menu(menu.separator(), &langs, pick)
+                crate::langs::picker::translate_menu(menu.separator(), &langs, translate_pick(this.clone()))
             })
     }
 
@@ -264,6 +266,7 @@ impl Shell {
         let flag = if m.flagged { "Clear flag" } else { "Flag" };
         // only with a translation service set, nothing goes out before the click
         let mt = self.mt_ready().then(|| self.mt_label());
+        let langs = self.settings.agents.translate_into.clone();
         let plain = if self.mail_view.text_only {
             "Show formatted"
         } else {
@@ -273,7 +276,7 @@ impl Shell {
             .icon(IconName::Ellipsis)
             .ghost()
             .tooltip("More: read, flag, find, plain text, print, PDF, new window")
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, window, cx| {
                 let item = |label: &'static str,
                             icon: IconName,
                             f: fn(&mut Shell, &mut gpui::Window, &mut Context<Shell>)| {
@@ -312,6 +315,14 @@ impl Shell {
                             s.ai_run_shown(AiTask::DraftReply, w, cx)
                         }));
                     }
+                    let (langs, t) = (langs.clone(), this.clone());
+                    menu = menu
+                        .item(item("AI: action points", IconName::Sparkles, |s, w, cx| {
+                            s.ai_run_shown(AiTask::Actions, w, cx)
+                        }))
+                        .submenu_with_icon(Some(IconName::Languages.into()), "AI: translate", window, cx, move |m, _, _| {
+                            crate::langs::picker::translate_menu(m, &langs, translate_pick(t.clone()))
+                        });
                 }
                 if gone.any() {
                     menu = menu.separator();

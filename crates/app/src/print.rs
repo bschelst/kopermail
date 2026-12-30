@@ -264,7 +264,8 @@ impl Shell {
     pub(crate) fn print_shortcut(&mut self, cx: &mut Context<Self>) {
         match self.view {
             View::Stats => self.print_stats(cx),
-            View::Mail => self.print_mail(cx),
+            // not the mail behind the one you write
+            View::Mail if self.list_has_keys() => self.print_mail(cx),
             _ => {}
         }
     }

@@ -44,18 +44,23 @@ fn take_off(store: &Mutex<Store>, rows: &[i64]) {
 }
 
 /// Once for each account in a run of the app: later on there can be changes that are
-/// really on their way, and those would go twice.
-fn recover_once(done: &mut HashSet<String>, store: Option<&Mutex<Store>>, account: &str) {
+/// really on their way, and those would go twice. True when there were any, then mails can
+/// be gone from the cache.
+fn recover_once(done: &mut HashSet<String>, store: Option<&Mutex<Store>>, account: &str) -> bool {
     if !done.insert(account.to_owned()) {
-        return;
+        return false;
     }
-    let Some(store) = store else { return };
+    let Some(store) = store else { return false };
     match store.lock().map(|mut s| s.sending_recover(account)) {
         Ok(Ok(0)) => {}
-        Ok(Ok(n)) => tracing::info!("{n} move(s) or delete(s) were cut off last time, they go again"),
+        Ok(Ok(n)) => {
+            tracing::info!("{n} move(s) or delete(s) were cut off last time, they go again");
+            return true;
+        }
         Ok(Err(e)) => tracing::warn!("changes that were cut off stay written: {e}"),
         Err(_) => tracing::warn!("changes that were cut off not read, the cache is broken"),
     }
+    false
 }
 
 impl Shell {
@@ -69,9 +74,9 @@ impl Shell {
         }
     }
 
-    pub(crate) fn recover_cut_off(&mut self, account: &str) {
+    pub(crate) fn recover_cut_off(&mut self, account: &str) -> bool {
         let store = self.store_for(account);
-        recover_once(&mut self.pending_recovered, store.as_deref(), account);
+        recover_once(&mut self.pending_recovered, store.as_deref(), account)
     }
 }
 
@@ -116,12 +121,14 @@ mod tests {
         let s = cache();
         let mut done = HashSet::new();
         write_down(&s, ACC, &[Change::new("a", PendingOp::Move(Place::Junk))]);
-        recover_once(&mut done, Some(&s), ACC);
+        assert!(recover_once(&mut done, Some(&s), ACC), "the list has to be read again");
         assert_eq!(s.lock().unwrap().pending_count(ACC).unwrap(), 1);
         write_down(&s, ACC, &[Change::new("b", PendingOp::Move(Place::Junk))]);
-        recover_once(&mut done, Some(&s), ACC);
+        assert!(!recover_once(&mut done, Some(&s), ACC));
         assert_eq!(s.lock().unwrap().pending_count(ACC).unwrap(), 1);
         assert_eq!(recovered(&s), 1, "b is still written");
+        // nothing was cut off
+        assert!(!recover_once(&mut HashSet::new(), Some(&cache()), ACC));
     }
 
     #[test]

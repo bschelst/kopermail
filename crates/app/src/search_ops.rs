@@ -96,6 +96,7 @@ impl Shell {
         let failed = asked.clone();
         let ask = q.clone();
         let folder = self.server_scope_folder();
+        let since = self.removals_so_far();
         self.server_or(
             "Search",
             move |h| async move { mail::kql::search(&h, &text, &ask, imap, 100, folder.as_deref()).await },
@@ -123,7 +124,10 @@ impl Shell {
                     .into_iter()
                     .filter(|m| mail::kql::keeps(m, &q, &folder, &pinned))
                     .collect();
+                let mut hits = hits;
                 if let Ok(mut s) = shell.store.lock() {
+                    // without what was deleted or moved while the server looked
+                    hits = crate::search_run::still_there(&s, hits, since);
                     // only hits of folders we know go in the cache
                     let known: Vec<_> = hits
                         .iter()

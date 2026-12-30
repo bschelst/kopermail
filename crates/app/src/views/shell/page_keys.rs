@@ -44,6 +44,15 @@ impl Shell {
         }
     }
 
+    /// Not while you write in a tab over it: Ctrl+R answered a mail you did not see.
+    pub(super) fn reply_key(&mut self, make: fn(String) -> ComposeKind, cx: &mut Context<Self>) {
+        self.mail_key(cx, |s, cx| {
+            if let Some(k) = s.reply_kind(make) {
+                s.open_compose(k, cx);
+            }
+        });
+    }
+
     pub(super) fn delete_key(&mut self, permanent: bool, cx: &mut Context<Self>) {
         match delete_of(&self.view, self.compose_active.is_some(), self.people.open.as_deref()) {
             DeleteOf::Mail => self.delete_targets(permanent, cx),

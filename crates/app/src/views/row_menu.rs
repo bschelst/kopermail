@@ -44,7 +44,7 @@ pub(super) fn row_menu(
     let Some(shell) = this.upgrade() else {
         return menu;
     };
-    let (many, unread, flagged, pinned, folders, cats, chosen, tab_ok) = {
+    let (many, unread, flagged, pinned, folders, cats, chosen, tab_ok, draft) = {
         let s = shell.read(cx);
         // the mail the actions go by, the open one can be an other than the ticked one
         let m = s.lead();
@@ -73,6 +73,7 @@ pub(super) fn row_menu(
             s.categories.clone(),
             m.map(|m| m.categories.clone()).unwrap_or_default(),
             tab_ok,
+            m.is_some_and(|m| m.is_draft),
         )
     };
     // in a Focused/Other inbox: this sender always to the one or the other, like outlook
@@ -89,8 +90,8 @@ pub(super) fn row_menu(
         }
     };
     let mut menu = menu;
-    // answering is about one mail
-    if !many {
+    // answering is about one mail, and never a draft
+    if !many && !draft {
         menu = menu
             .item(item(
                 this,
@@ -109,7 +110,10 @@ pub(super) fn row_menu(
                 "Forward",
                 Some(IconName::Forward),
                 reply_kind(ComposeKind::Forward),
-            ))
+            ));
+    }
+    if !many {
+        menu = menu
             .item(item(
                 this,
                 "Forward as attachment",

@@ -52,6 +52,17 @@ fn wait_for_fills(job: &Job) {
     }
 }
 
+/// the rank of the Drafts folder, see folder_by_rank
+pub(crate) const DRAFTS_RANK: u32 = 1;
+
+/// The folders the cleanup leaves alone: also Drafts. A draft of years ago is still not
+/// sent, and it left the list after each sync.
+fn with_drafts(s: &Store, keep: &[String]) -> Result<Vec<String>, String> {
+    let drafts = s.folder_by_rank(DRAFTS_RANK).map_err(|e| e.to_string())?;
+    let new = drafts.filter(|d| !keep.contains(d));
+    Ok(keep.iter().cloned().chain(new).collect())
+}
+
 fn run(store: &Mutex<Store>, job: Job) -> Result<(Option<PruneReport>, StorageStats), String> {
     wait_for_fills(&job);
     let mut s = store
@@ -64,6 +75,7 @@ fn run(store: &Mutex<Store>, job: Job) -> Result<(Option<PruneReport>, StorageSt
             compact,
             keep,
         } => {
+            let keep = with_drafts(&s, &keep)?;
             let r = s
                 .prune_except(keep_since, max_bodies, &keep)
                 .map_err(|e| e.to_string())?;
@@ -88,6 +100,7 @@ fn run(store: &Mutex<Store>, job: Job) -> Result<(Option<PruneReport>, StorageSt
             for f in &folders {
                 s.drop_offline_files(f).map_err(|e| e.to_string())?;
             }
+            let keep = with_drafts(&s, &keep)?;
             let r = s
                 .prune_except(keep_since, max_bodies, &keep)
                 .map_err(|e| e.to_string())?;
@@ -392,6 +405,37 @@ fn clear_cache_text(stats: Option<&StorageStats>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cleanup_takes_old_mail_but_no_old_draft() {
+        let folder = |id: &str| outlook_core::Folder { id: id.into(), ..Default::default() };
+        let mail = |id: &str, folder: &str, received| outlook_core::MessageSummary {
+            id: id.into(),
+            folder_id: folder.into(),
+            received,
+            ..Default::default()
+        };
+        let mut s = Store::open_in_memory().unwrap();
+        s.upsert_folders(&[folder("inbox"), folder("drafts")]).unwrap();
+        s.set_folder_ranks(&[("inbox".into(), 0), ("drafts".into(), DRAFTS_RANK)]).unwrap();
+        s.upsert_messages(&[mail("old", "inbox", 10), mail("new", "inbox", 500), mail("draft", "drafts", 10)])
+            .unwrap();
+        let s = Mutex::new(s);
+        let there = |id: &str| s.lock().unwrap().message(id).unwrap().is_some();
+        let job = Job::Cleanup { keep_since: 100, max_bodies: 10, compact: false, keep: Vec::new() };
+        assert_eq!(run(&s, job).unwrap().0.unwrap().messages, 1);
+        assert!(!there("old") && there("new") && there("draft"));
+        // the same when "available offline" goes off
+        let job = Job::OfflineOff {
+            folders: Vec::new(),
+            fills: Vec::new(),
+            keep_since: 600,
+            max_bodies: 10,
+            keep: Vec::new(),
+        };
+        run(&s, job).unwrap();
+        assert!(!there("new") && there("draft"));
+    }
 
     #[test]
     fn clear_text_without_stats() {

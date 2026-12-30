@@ -590,7 +590,13 @@ impl ComposeView {
         const TITLE: &str = "Discard this mail?";
         // signed in or out since this mail was opened
         self.refresh_handle(cx);
-        let on_server = self.dref.is_some() && !self.draft(cx).encrypts();
+        let on_server = match (self.dref.is_some(), self.draft(cx).encrypts()) {
+            (true, false) => OnServer::Draft,
+            (true, true) => OnServer::Readable,
+            _ if !self.leaving.is_empty() => OnServer::Readable,
+            (false, false) if self.busy && !self.sending => OnServer::Saving,
+            _ => OnServer::Nothing,
+        };
         let text = discard_text(on_server, self.handle.is_some() || self.demo);
         let me = cx.entity().downgrade();
         if self.embedded {
@@ -656,25 +662,11 @@ impl ComposeView {
             });
         }
         self.drop_local_row(cx);
-        if let (Some(r), Some(h), false) = (dref, self.handle.clone(), self.demo) {
-            let id = r.id.clone();
-            let task = self.rt.spawn(async move { mail::discard(&h, &r.id).await });
+        if let (Some(r), true, false) = (dref, self.handle.is_some(), self.demo) {
             let (account, shell) = (self.account.clone(), self.shell.clone());
-            cx.spawn(async move |_, cx| {
-                let why = match task.await {
-                    Ok(Ok(())) => None,
-                    Ok(Err(e)) => Some(format!("{e:#}")),
-                    Err(e) => Some(format!("crashed: {e}")),
-                };
-                let _ = shell.update(cx, |s, cx| {
-                    match why {
-                        None => s.draft_discarded(&account, &id),
-                        Some(e) => s.notice = Some(format!("The draft could not be removed: {e}")),
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
+            cx.defer(move |cx| {
+                let _ = shell.update(cx, |s, cx| s.discard_server_draft(&account, r.id, cx));
+            });
         }
         match window {
             Some(window) => self.close_view(window, cx),
@@ -683,27 +675,55 @@ impl ComposeView {
     }
 }
 
+/// What the server has of a mail that is thrown away.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OnServer {
+    Nothing,
+    Draft,
+    /// the first save is on its way
+    Saving,
+    /// a readable one of a mail that is encrypted now
+    Readable,
+}
+
 /// What Discard does. A draft that is on the server goes to Deleted Items there, only what
 /// was typed after the last save is really gone.
-fn discard_text(on_server: bool, signed_in: bool) -> &'static str {
-    if on_server && !signed_in {
-        "You are not signed in, so the saved draft stays in Drafts on the server. What you typed after the last save is lost."
-    } else if on_server {
-        "The saved draft goes to Deleted Items. What you typed after the last save is lost."
-    } else {
-        "What you wrote is thrown away. This can not be undone."
+fn discard_text(on_server: OnServer, signed_in: bool) -> &'static str {
+    match (on_server, signed_in) {
+        (OnServer::Draft, false) => {
+            "You are not signed in, so the saved draft stays in Drafts on the server. What you typed after the last save is lost."
+        }
+        (OnServer::Draft, true) => {
+            "The saved draft goes to Deleted Items. What you typed after the last save is lost."
+        }
+        (OnServer::Saving, true) => {
+            "This mail is being saved to Drafts now. That copy goes to Deleted Items, what you typed after it is lost. When the save does not work everything is lost."
+        }
+        (OnServer::Readable, true) => {
+            "What you wrote is thrown away, and the copy without encryption is deleted from the server. This can not be undone."
+        }
+        (OnServer::Readable, false) => {
+            "What you wrote is thrown away. The copy without encryption on the server is deleted when you are signed in again. This can not be undone."
+        }
+        (OnServer::Nothing | OnServer::Saving, _) => "What you wrote is thrown away. This can not be undone.",
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::discard_text;
+    use super::{OnServer, discard_text};
 
     #[test]
     fn discard_only_says_gone_for_good_when_it_is() {
-        assert!(discard_text(true, true).contains("Deleted Items"));
+        assert!(discard_text(OnServer::Draft, true).contains("Deleted Items"));
         // nobody can move it there without a session
-        assert!(discard_text(true, false).contains("stays in Drafts"));
-        assert!(discard_text(false, false).contains("can not be undone"));
+        assert!(discard_text(OnServer::Draft, false).contains("stays in Drafts"));
+        assert!(discard_text(OnServer::Nothing, false).contains("can not be undone"));
+        assert!(discard_text(OnServer::Saving, true).contains("Deleted Items"));
+        assert!(!discard_text(OnServer::Saving, false).contains("Deleted Items"));
+        for signed_in in [true, false] {
+            let t = discard_text(OnServer::Readable, signed_in);
+            assert!(t.contains("server") && t.contains("can not be undone"));
+        }
     }
 }
