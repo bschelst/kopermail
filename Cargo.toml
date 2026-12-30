@@ -21,7 +21,9 @@ encoding_rs = "0.8"
 gpui-kit = "=0.7.1"
 # sqlcipher with its own openssl: the cache is encrypted and needs no system libs
 rusqlite = { version = "0.43", features = ["bundled-sqlcipher-vendored-openssl"] }
-keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
+# not the keyring crate itself: that one opens the store once per run, and after a restart of
+# the keyring service nothing could be read anymore. See crates/vault/src/ring.rs
+keyring-core = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

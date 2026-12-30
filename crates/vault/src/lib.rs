@@ -131,7 +131,7 @@ pub fn cache_key(key_file: &Path) -> Result<(CacheKey, KeySource), VaultError> {
 
 /// The key under the earlier app name, if there is a valid one.
 fn take_old_key() -> Option<CacheKey> {
-    let entry = keyring::Entry::new(OLD_SERVICE, ACCOUNT).ok()?;
+    let entry = ring::entry(OLD_SERVICE, ACCOUNT).ok()?;
     let text = entry.get_password().ok()?;
     match CacheKey::parse(&text) {
         Ok(k) => Some(k),
@@ -143,7 +143,7 @@ fn take_old_key() -> Option<CacheKey> {
 }
 
 fn forget_old_key() {
-    if let Ok(entry) = keyring::Entry::new(OLD_SERVICE, ACCOUNT) {
+    if let Ok(entry) = ring::entry(OLD_SERVICE, ACCOUNT) {
         match entry.delete_credential() {
             Ok(()) => tracing::info!("cache key moved to the new keyring name"),
             Err(e) => tracing::warn!("old keyring key not removed: {e}"),
@@ -152,10 +152,10 @@ fn forget_old_key() {
 }
 
 fn from_keyring() -> Result<CacheKey, String> {
-    let entry = keyring::Entry::new(SERVICE, ACCOUNT).map_err(|e| e.to_string())?;
+    let entry = ring::entry(SERVICE, ACCOUNT).map_err(|e| e.to_string())?;
     match entry.get_password() {
         Ok(text) => CacheKey::parse(&text).map_err(|e| e.to_string()),
-        Err(keyring::Error::NoEntry) => {
+        Err(keyring_core::Error::NoEntry) => {
             // after the rename the key is still under the old name, without it the
             // cache can not be opened anymore
             let old = take_old_key();
@@ -252,12 +252,15 @@ const SECRET_SERVICE: &str = "kopermail-secret";
 /// Keep a secret in the system keyring. Never in a file: without a keyring this fails
 /// and the caller tells the user.
 pub fn secret_set(name: &str, value: &str) -> Result<(), String> {
-    let entry = keyring::Entry::new(SECRET_SERVICE, name).map_err(|e| e.to_string())?;
-    entry.set_password(value).map_err(|e| e.to_string())
+    // a new google token is kept from async code, the keyring did panic there
+    ring::on_own_thread(|| {
+        let entry = ring::entry(SECRET_SERVICE, name).map_err(|e| e.to_string())?;
+        entry.set_password(value).map_err(|e| e.to_string())
+    })?
 }
 
 pub fn secret_get(name: &str) -> Option<String> {
-    keyring::Entry::new(SECRET_SERVICE, name)
+    ring::entry(SECRET_SERVICE, name)
         .ok()?
         .get_password()
         .ok()
@@ -265,8 +268,8 @@ pub fn secret_get(name: &str) -> Option<String> {
 
 /// True only when the keyring says it has nothing under this name, not when it is locked
 pub fn secret_absent(name: &str) -> bool {
-    let got = keyring::Entry::new(SECRET_SERVICE, name).and_then(|e| e.get_password());
-    matches!(got, Err(keyring::Error::NoEntry))
+    let got = ring::entry(SECRET_SERVICE, name).and_then(|e| e.get_password());
+    matches!(got, Err(keyring_core::Error::NoEntry))
 }
 
 pub fn secret_delete(name: &str) {
@@ -275,9 +278,9 @@ pub fn secret_delete(name: &str) {
 
 /// Like `secret_delete`. False: it can still be there, the keyring did not take it
 pub fn secret_remove(name: &str) -> bool {
-    let gone = keyring::Entry::new(SECRET_SERVICE, name).and_then(|e| e.delete_credential());
+    let gone = ring::entry(SECRET_SERVICE, name).and_then(|e| e.delete_credential());
     match gone {
-        Ok(()) | Err(keyring::Error::NoEntry) => true,
+        Ok(()) | Err(keyring_core::Error::NoEntry) => true,
         Err(e) => {
             tracing::warn!("a secret could not be removed from the keyring: {e}");
             false
@@ -286,6 +289,7 @@ pub fn secret_remove(name: &str) -> bool {
 }
 
 pub mod pin;
+mod ring;
 
 #[cfg(test)]
 mod tests {
