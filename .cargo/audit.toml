@@ -12,8 +12,10 @@ ignore = [
     "RUSTSEC-2026-0620",
     # crypto-bigint 0.5 timing variance, same as rsa, only local operations
     "RUSTSEC-2026-0387",
-    # zbus 4 and 5: a program on the same computer can cut the app off from the desktop bus,
-    # no mail can be read with it. 6 is updated. 4 comes from keyring 3, 5 from accesskit_unix
-    # that has no newer one. Take this away when both are gone, it hides zbus 6 too
+    # zbus 4 and his zvariant 4: another program on the same computer can crash the app, eat memory
+    # or cut it off from the desktop bus, no mail can be read with it. 5 and 6 are updated, only
+    # keyring 3 still wants 4. Take these away when keyring 3 is gone, they hide zbus 5 and 6 too
     "RUSTSEC-2026-0724",
+    "RUSTSEC-2026-0740",
+    "RUSTSEC-2026-0741",
 ]
