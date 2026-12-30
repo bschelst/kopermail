@@ -8,8 +8,9 @@
 use gpui::Context;
 use outlook_core::MessageSummary;
 use settings::SearchScope;
-use store::Store;
+use store::{PendingOp, Store};
 
+use crate::pending::Change;
 use crate::row_owner::{owner, real_id, row_of};
 use crate::search_run::{merge_hits, still_there};
 use crate::state::Shell;
@@ -22,6 +23,14 @@ impl GoneHits {
     fn keep(&mut self, account: &str, mail: MessageSummary) {
         if !self.0.iter().any(|(a, m)| a == account && m.id == mail.id) {
             self.0.push((account.to_owned(), mail));
+        }
+    }
+
+    /// A quick step marks read and then moves: when the move is refused the row comes back,
+    /// and has to be read then.
+    fn follow(&mut self, account: &str, took: &[Change], cache: Option<&Store>) {
+        for (_, m) in self.0.iter_mut().filter(|(a, _)| a == account) {
+            follow(std::slice::from_mut(m), account, account, took, cache);
         }
     }
 
@@ -49,6 +58,23 @@ fn without(
     });
     let gone = gone.into_iter().map(|m| MessageSummary { id: real_id(&m.id).to_owned(), ..m });
     (stay, gone.collect())
+}
+
+/// The server took these read marks and flags: the rows of those mails get them too. What the
+/// cache says goes first, the user can have changed it again meanwhile.
+fn follow(rows: &mut [MessageSummary], open: &str, account: &str, took: &[Change], cache: Option<&Store>) {
+    for c in took {
+        let mut of_mail = rows
+            .iter_mut()
+            .filter(|m| owner(&m.id).unwrap_or(open) == account && real_id(&m.id) == c.id);
+        let Some(row) = of_mail.next() else { continue };
+        let now = cache.and_then(|s| s.message(&c.id).ok().flatten());
+        match c.op {
+            PendingOp::Read(read) => row.is_read = now.map_or(read, |m| m.is_read),
+            PendingOp::Flag(flag) => row.flagged = now.map_or(flag, |m| m.flagged),
+            _ => {}
+        }
+    }
 }
 
 /// The hits of a server, and apart the ones the user moved or deleted.
@@ -111,6 +137,16 @@ impl Shell {
         }
     }
 
+    /// The hits of a server do not come from the cache, so they stayed like they were. Only
+    /// after the answer: a refused one keeps what the server has.
+    pub(crate) fn hits_follow(&mut self, account: &str, took: &[Change]) {
+        let store = self.store_for(account);
+        let Some(rows) = &mut self.search_results else { return };
+        let cache = store.as_ref().and_then(|s| s.lock().ok());
+        follow(rows, &self.active_id, account, took, cache.as_deref());
+        self.gone_hits.follow(account, took, cache.as_deref());
+    }
+
     /// The user moves or deletes these: out of the found mails at once.
     pub(crate) fn hits_leave(&mut self, account: &str, ids: &[String]) {
         let Some(hits) = self.search_results.take() else {
@@ -166,8 +202,6 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use store::PendingOp;
-
     use super::*;
 
     fn mail(id: &str) -> MessageSummary {
@@ -188,6 +222,42 @@ mod tests {
         let (stay, gone) = without(hits, "a", "a", &["1".into()]);
         assert_eq!(owner(&stay[0].id), Some("b"));
         assert_eq!((stay.len(), ids(&gone)), (2, vec!["1"]));
+    }
+
+    #[test]
+    fn a_row_follows_what_the_server_took() {
+        let read = |rows: &[MessageSummary]| rows.iter().map(|m| m.is_read).collect::<Vec<_>>();
+        let took = |op| [Change::new("1", op)];
+        let mut rows = vec![mail("1"), row_of("b", "a", mail("1")), mail("2")];
+        // the mail with that id of the other account, not in the cache
+        follow(&mut rows, "a", "b", &took(PendingOp::Read(true)), None);
+        assert_eq!(read(&rows), [false, true, false]);
+        follow(&mut rows, "a", "a", &took(PendingOp::Flag(true)), None);
+        assert_eq!(rows.iter().map(|m| m.flagged).collect::<Vec<_>>(), [true, false, false]);
+        // read, and unread again before the answer
+        let mut s = Store::open_in_memory().unwrap();
+        s.upsert_messages(&[mail("1")]).unwrap();
+        follow(&mut rows, "a", "a", &took(PendingOp::Read(true)), Some(&s));
+        assert_eq!(read(&rows), [false, true, false]);
+        s.set_read("1", true).unwrap();
+        follow(&mut rows, "a", "a", &took(PendingOp::Read(true)), Some(&s));
+        assert_eq!(read(&rows), [true, true, false]);
+    }
+
+    #[test]
+    fn a_hit_that_left_gets_the_read_mark_too() {
+        let mut g = GoneHits::default();
+        g.keep("a", mail("1"));
+        g.keep("b", mail("1"));
+        g.follow("a", &[Change::new("1", PendingOp::Read(true))], None);
+        let read: Vec<bool> = g.take(|_, _| true).iter().map(|(_, m)| m.is_read).collect();
+        assert_eq!(read, [true, false], "the same id of an other account stays unread");
+        // unread again by the user before the answer came: that one goes first
+        let mut s = Store::open_in_memory().unwrap();
+        s.upsert_messages(&[mail("1")]).unwrap();
+        g.keep("a", mail("1"));
+        g.follow("a", &[Change::new("1", PendingOp::Read(true))], Some(&s));
+        assert!(!g.take(|_, _| true)[0].1.is_read);
     }
 
     #[test]

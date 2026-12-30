@@ -121,6 +121,12 @@ impl Shell {
                 self.notice = Some(format!("Cache: {e}"));
             }
         }
+        // the number next to a account that is not open only followed with the next sync
+        let accounts: std::collections::BTreeSet<&str> =
+            targets.iter().map(|t| t.account.as_str()).collect();
+        for account in accounts {
+            self.recount_other(account);
+        }
     }
 
     /// What is kept per mail id goes before `next` opens, when one of the two counts its

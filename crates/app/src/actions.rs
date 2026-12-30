@@ -417,7 +417,7 @@ impl Shell {
                 let no: Vec<_> =
                     on.into_iter().filter(|t| sent.refused.iter().any(|(id, _)| *id == t.id)).collect();
                 if !no.is_empty() {
-                    shell.local_each(&no, |s, id| s.set_read(id, !read));
+                    shell.local_each(&no, |s, id| read_refused(s, id, read));
                     shell.refresh_lists(cx);
                 }
             },
@@ -611,6 +611,15 @@ impl Shell {
     }
 }
 
+/// The server refused this read mark. Only back when the mail still has it: the user can have
+/// changed it again while the server was busy.
+fn read_refused(s: &mut store::Store, id: &str, read: bool) -> store::Result<()> {
+    match s.message(id)? {
+        Some(m) if m.is_read == read => s.set_read(id, !read),
+        _ => Ok(()),
+    }
+}
+
 /// A folder of the server, not one the app makes itself (combined inbox, search folder,
 /// in-place archive): those have their own prefix.
 fn is_server_folder(id: &str) -> bool {
@@ -655,5 +664,30 @@ mod log_safe_tests {
     fn the_server_text_stays_out_of_the_log() {
         assert_eq!(super::log_safe("POST /contacts gave http 400: {\"error\":\"a@b.com\"}"), "POST /contacts gave http 400");
         assert_eq!(super::log_safe("timeout: the page did not answer"), "timeout: the page did not answer");
+    }
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::read_refused;
+
+    #[test]
+    fn a_refused_read_mark_does_not_undo_a_newer_one() {
+        let mut s = store::Store::open_in_memory().unwrap();
+        s.upsert_messages(&[outlook_core::MessageSummary { id: "a".into(), ..Default::default() }]).unwrap();
+        let is_read = |s: &store::Store| s.message("a").unwrap().unwrap().is_read;
+        s.set_read("a", true).unwrap();
+        read_refused(&mut s, "a", true).unwrap();
+        assert!(!is_read(&s));
+        // read, then unread: the no for the first one changes nothing anymore
+        s.set_read("a", true).unwrap();
+        s.set_read("a", false).unwrap();
+        read_refused(&mut s, "a", true).unwrap();
+        assert!(!is_read(&s));
+        // unread, then read
+        s.set_read("a", true).unwrap();
+        read_refused(&mut s, "a", false).unwrap();
+        assert!(is_read(&s));
+        read_refused(&mut s, "unknown", true).unwrap();
     }
 }

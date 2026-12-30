@@ -303,6 +303,8 @@ fn one_change_that_never_works_does_not_block_the_others() {
     let order: Vec<String> = api.asked().into_iter().map(|a| a.0).collect();
     assert_eq!(order, vec!["a", "b"]);
     assert_eq!(left(&store), vec!["a", "a"]);
+    // only what the server took, for the found mails
+    assert!(matches!(&r.marked[..], [c] if c.id == "b" && c.op == PendingOp::Read(true)));
 }
 
 #[test]
@@ -322,6 +324,8 @@ fn a_delete_that_is_refused_twice_brings_the_mail_back() {
     let api = Script::new(&[Err("http 403: no"), Err("http 403: no"), Ok(None)]);
     let r = run(replay(&api, &store, ACC));
     assert_eq!((r.done, r.dropped.len()), (1, 1));
+    // for the found mails, also when the cache never had it
+    assert_eq!(r.back, ["a"]);
     let s = store.lock().unwrap();
     assert!(s.message("a").unwrap().is_some());
     // this one the server did take

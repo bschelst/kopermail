@@ -181,6 +181,10 @@ pub(crate) struct Replayed {
     pub done: usize,
     /// refused twice, dropped: (what, why)
     pub dropped: Vec<(String, String)>,
+    /// the mails of a move or delete in `dropped`
+    pub back: Vec<String>,
+    /// read marks, flags and the like that the server took, oldest first
+    pub marked: Vec<Change>,
     /// stopped on a connection or sign-in error, or some changes did not work now: those
     /// wait for the next round
     pub stopped: Option<String>,
@@ -230,6 +234,8 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
                 out.done += 1;
                 if op.removes() {
                     server_took(&mut s, &row.target);
+                } else {
+                    out.marked.push(Change::new(&row.target, op.clone()));
                 }
                 s.pending_sent(&row).map(|_| ())
             }
@@ -260,6 +266,9 @@ pub(crate) async fn replay(runner: &impl Runner, store: &Mutex<Store>, account: 
                     Ok(n) if n >= 2 => {
                         tracing::warn!("waiting change {} refused twice: {why}", row.id);
                         out.dropped.push((op.label().to_owned(), why));
+                        if op.removes() {
+                            out.back.push(row.target.clone());
+                        }
                         // out of the queue first, else it is taken away again
                         s.pending_sent(&row).and_then(|_| {
                             if op.removes() { s.put_back(&row.target).map(|_| ()) } else { Ok(()) }
@@ -380,7 +389,7 @@ impl Shell {
             }
         }
         // all for other accounts: the caller gets its call back when those have answered
-        if mine.is_empty() && !others.is_empty() {
+        if mine.is_empty() && !others.is_empty() && !self.demo {
             let all = Rc::new(RefCell::new(Together::new(others.len(), then)));
             for (owner, list) in others {
                 let all = all.clone();
@@ -399,8 +408,14 @@ impl Shell {
             }
             return;
         }
+        let had_others = !others.is_empty();
         for (owner, list) in others {
             self.send_changes_for(owner, what, list, |_, _, _| {}, cx);
+        }
+        // the demo has no server that answers
+        if mine.is_empty() && had_others {
+            then(self, Sent::default(), cx);
+            return;
         }
         let account = self.active_id.clone();
         self.send_changes_for(account, what, mine, then, cx);
@@ -484,11 +499,14 @@ impl Shell {
         let mut later = Vec::new();
         let mut back = Vec::new();
         let mut done = Vec::new();
+        let mut marked = Vec::new();
         for (change, r) in results {
             match r {
                 Ok(new_id) => {
                     if change.op.removes() {
                         done.push(change.id);
+                    } else {
+                        marked.push(change);
                     }
                     sent.moved.extend(new_id);
                 }
@@ -530,6 +548,7 @@ impl Shell {
             again = done.iter().filter(|id| server_took(&mut s, id)).count() > 0;
         }
         self.hits_done(account, &done);
+        self.hits_follow(account, &marked);
         if again {
             self.refresh_lists(cx);
         }
@@ -559,7 +578,7 @@ impl Shell {
     }
 
     /// The heading of an account that is not open has its own count.
-    fn recount_other(&mut self, account: &str) {
+    pub(crate) fn recount_other(&mut self, account: &str) {
         if let Some(o) = self.others.iter_mut().find(|o| o.id == account) {
             o.unread_count = o.unread();
             o.refresh_folders(&self.settings.general.folder_labels, &mut self.folder_real);
@@ -682,6 +701,9 @@ impl Shell {
         if r.dropped.is_empty() && r.done > 0 && let Some(why) = &r.stopped {
             self.notice = Some(format!("Some changes could not be sent yet and wait: {why}"));
         }
+        self.hits_follow(account, &r.marked);
+        // also a found mail that was never in the cache
+        self.hits_back(account, &r.back, cx);
         if !r.dropped.is_empty() {
             // the refused ones are in the cache already, the sync of an other account does not
             // look at the found mails

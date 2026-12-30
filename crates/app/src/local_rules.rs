@@ -325,6 +325,7 @@ impl Shell {
         if out.changes.is_empty() && out.queued == 0 {
             return;
         }
+        self.recount_other(&account);
         self.refresh_lists(cx);
         if out.queued > 0 {
             if !out.gone.is_empty() {
