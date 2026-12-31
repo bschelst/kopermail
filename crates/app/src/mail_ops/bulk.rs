@@ -30,6 +30,13 @@ fn outcome(what: &str, done: usize, failed: usize, cut_off: bool) -> String {
     }
 }
 
+/// The mails for the last round in the cache. Removed ones all again: a sync that ran at the
+/// same time can have put one back. Read marks only for what the watcher did not take yet, a
+/// mail the user marked unread again meanwhile stays unread.
+fn at_the_end(removes: bool, done: &[String], not_taken: Vec<String>) -> Vec<String> {
+    if removes { done.to_vec() } else { not_taken }
+}
+
 impl Shell {
     pub(crate) fn run_bulk(
         &mut self,
@@ -74,8 +81,8 @@ impl Shell {
                     // many are unread now
                     shell.resync_account(&account, cx);
                 }
-                let done = r.done.clone();
-                let kept = in_cache(&cache, &done, |s, id| {
+                let rest = at_the_end(removes, &r.done, progress.take_fresh());
+                let kept = in_cache(&cache, &rest, |s, id| {
                     if removes {
                         s.remove_message(id)
                     } else if marks_read {
@@ -92,7 +99,7 @@ impl Shell {
                     tracing::debug!("{what}: the first error: {e}");
                 }
                 if removes || marks_read {
-                    shell.bulk_done_on(&account, &done, removes);
+                    shell.bulk_done_on(&account, &rest, removes);
                 }
                 shell.notice = Some(outcome(what, r.done.len(), r.failed, r.cut_off));
                 shell.refresh_lists(cx);
@@ -264,7 +271,19 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::outcome;
+    use super::{at_the_end, outcome};
+
+    #[test]
+    fn mark_all_read_does_not_touch_a_mail_twice() {
+        let progress = mail::folders::BulkProgress::default();
+        let done = ["a".to_owned(), "b".to_owned()];
+        progress.fresh.lock().unwrap().push("a".into());
+        // the watcher takes this one, after it the user can mark it unread
+        assert_eq!(progress.take_fresh(), ["a"]);
+        progress.fresh.lock().unwrap().push("b".into());
+        assert_eq!(at_the_end(false, &done, progress.take_fresh()), ["b"]);
+        assert_eq!(at_the_end(true, &done, progress.take_fresh()), done);
+    }
 
     #[test]
     fn a_bulk_action_ends_in_plain_words() {
