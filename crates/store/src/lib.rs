@@ -6,6 +6,7 @@
 
 mod folder_rows;
 mod message_rows;
+mod new_senders;
 mod old_end;
 mod people;
 mod upkeep;
@@ -30,6 +31,7 @@ mod stats;
 mod taken_away;
 pub use local_drafts::MAX_LOCAL_DRAFT_BYTES;
 pub use local_marks::MAX_LOCAL_PASS;
+pub use new_senders::NewSender;
 pub use offline::{MAX_OFFLINE_FILE, OfflineCount};
 pub use outbox::MAX_OUTBOX_BYTES;
 pub use photos::{CachedPhoto, KEEP_PHOTO_SECS, MAX_PHOTO_ADDRESS, MAX_PHOTO_BYTES};

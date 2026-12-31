@@ -219,3 +219,15 @@ fn lock_settings_are_kept_sane() {
     let s: Settings = serde_json::from_str::<Settings>(raw).unwrap().sanitized();
     assert!(!s.lock.has_pattern());
 }
+
+#[test]
+fn senders_that_were_let_in_stay_after_a_reset() {
+    let raw = r#"{"mail": {"hold_new_senders": true, "let_in": ["Ann@X.example", "root@localhost", "ann@x.example"]}}"#;
+    let s: Settings = serde_json::from_str::<Settings>(raw).unwrap().sanitized();
+    assert_eq!(s.mail.let_in, ["ann@x.example"]);
+    let r = s.reset_keeping_accounts();
+    assert_eq!(r.mail.let_in, ["ann@x.example"]);
+    assert!(!r.mail.hold_new_senders);
+    // an old file has none of it
+    assert!(!serde_json::from_str::<Settings>("{}").unwrap().mail.hold_new_senders);
+}

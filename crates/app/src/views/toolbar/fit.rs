@@ -14,6 +14,8 @@ pub(super) struct MoreInput {
     pub(super) pinned: bool,
     pub(super) focused: bool,
     pub(super) folder: Option<String>,
+    /// the list shows only the new senders of that folder
+    pub(super) in_new: bool,
     /// big ribbon groups that did not fit, their buttons come on top of the menu
     pub(super) hidden: Vec<BigGroup>,
     /// one mail open (reply needs one, not a selection)
@@ -176,19 +178,21 @@ pub(super) fn more_menu(
             s.move_targets(MoveTarget::Inbox, cx)
         }))
         .separator();
+    // the new senders are a part of the inbox, these two would take all of it
+    let whole = folder.is_some() && !i.in_new;
     let f1 = folder.clone();
     let f2 = folder.clone();
     menu.item(act(
         this,
         "Mark all in folder as read",
-        folder.is_some(),
+        whole,
         move |s, cx| {
             if let Some(f) = f1.clone() {
                 s.mark_folder_read(f, cx)
             }
         },
     ))
-    .item(act(this, "Empty folder", folder.is_some(), move |s, cx| {
+    .item(act(this, "Empty folder", whole, move |s, cx| {
         if let Some(f) = f2.clone() {
             s.empty_folder(f, cx)
         }

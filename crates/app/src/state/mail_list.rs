@@ -49,6 +49,9 @@ impl Shell {
 
     fn reload_rows(&mut self) {
         self.empty_why = None;
+        let was_open = self.new_senders_open();
+        // only the inbox below has them, any other list has no such line
+        self.new_senders.show(Vec::new(), false);
         // an archive folder is not in the cache, its list comes from the server
         if self.in_archive() {
             return;
@@ -116,21 +119,26 @@ impl Shell {
         if self.selected_folder.is_none() {
             self.selected_folder = self.folders.first().map(|f| f.id.clone());
         }
+        let waiting = self.find_new_senders(&store);
+        self.new_senders.show(waiting, was_open);
         let focus = self.list_focus();
         // on Focused: the unread of Other, for its line on top of the list
         self.other_summary = match (&self.selected_folder, focus) {
             (Some(id), store::Focus::Focused) => {
-                store.other_unread(id).ok().filter(|(n, _)| *n > 0)
+                self.other_line_of(&store, id)
             }
             _ => None,
         };
         self.messages = match &self.selected_folder {
             Some(id) => {
-                let oldest = self.oldest_on_top();
+                // new senders are in the newest mail, the sort turns them round after
+                let oldest = self.oldest_on_top() && !self.new_senders_open();
                 oldest_first::rows_of(&store, id, focus, self.shown_limit(), oldest)
             }
             None => Vec::new(),
         };
+        // before the conversations, else a waiting mail counts in a row of the inbox
+        self.messages = self.new_senders.split(std::mem::take(&mut self.messages));
         self.thread_counts.clear();
         self.conv_children.clear();
         // open conversations are of one folder, a other folder starts closed
@@ -162,7 +170,12 @@ impl Shell {
             let (list, children) = crate::views::conv::expand_conversations(
                 std::mem::take(&mut self.messages),
                 &self.expanded_convs,
-                |conv| store.conversation_newest(conv).unwrap_or_default(),
+                |conv| {
+                    let mut mails = store.conversation_newest(conv).unwrap_or_default();
+                    // a mail that waits does not come in the inbox under its conversation
+                    mails.retain(|m| self.new_senders_open() || self.in_this_list(m));
+                    mails
+                },
             );
             self.messages = list;
             self.conv_children = children;
@@ -191,7 +204,7 @@ impl Shell {
     /// How many mails the list reads from the cache. With a sender or subject filter
     /// all of the folder, else a filter on the first page of 100 shows only a few.
     pub(crate) fn shown_limit(&self) -> u32 {
-        if self.list_text_filter.is_some() {
+        if self.list_text_filter.is_some() || self.new_senders_open() {
             store::MAX_LIST
         } else {
             self.list_limit
@@ -225,6 +238,10 @@ impl Shell {
 
     /// Focused/Other only applies to the inbox and only with the setting on.
     pub fn list_focus(&self) -> store::Focus {
+        // the new senders are one list, of both tabs
+        if self.new_senders_open() {
+            return store::Focus::All;
+        }
         // All inboxes is an inbox too: Focused and Other there as well
         let in_inbox = (self.inbox_id.is_some() && self.selected_folder == self.inbox_id)
             || self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES);
@@ -281,6 +298,7 @@ impl Shell {
         self.list_limit = PAGE;
         // a sender or subject filter is about the mails of the folder it was set in
         self.list_text_filter = None;
+        self.close_new_senders();
         // a folder click leaves the search, the box empties on the next frame
         self.leave_search_state();
         self.search_ai.clear_box = true;

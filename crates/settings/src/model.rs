@@ -15,7 +15,7 @@ pub use accounts::{AccountKind, ExtraAccount, MAX_POP_KEEP_DAYS, MailAuth, PopLe
 use accounts::clean_client_id;
 pub use general::{ACCOUNT_COLORS, AccountColor, AccountLabel, AccountMute, DAY_MINUTES, DEFAULT_WORK_END, DEFAULT_WORK_START, General, MAX_ACCOUNT_LABEL, MAX_CLIENT_NAME, clean_account_label, clean_client_name, clean_work_days, clean_work_hours, host_name};
 pub use looks::{Appearance, MAX_TITLE, Notifications, POPUP_SECS_CHOICES, REMIND_BEFORE_CHOICES, REMIND_EVERY_CHOICES, REMIND_REPEAT_CHOICES, SOUND_CHOICES, Shade, clean_title, nearest_choice, sound_for_os};
-pub use mail::{EXACT_SIGNATURE_MARK, MAX_EXACT_SIGNATURE_BYTES, MAX_RECENT_EMOJI, MAX_SNIPPETS, MAX_SNIPPET_BYTES, MAX_TRUSTED_SENDERS, Mail, ReadingPane, ReceiptAnswer, SearchScope, Signature, SignatureDefault, is_exact_signature, signature_fits, snippet_for};
+pub use mail::{EXACT_SIGNATURE_MARK, MAX_EXACT_SIGNATURE_BYTES, MAX_RECENT_EMOJI, MAX_SNIPPETS, MAX_SNIPPET_BYTES, MAX_TRUSTED_SENDERS, Mail, ReadingPane, ReceiptAnswer, SearchScope, Signature, SignatureDefault, is_exact_signature, is_sender_address, signature_fits, snippet_for};
 use mail::{MAX_SYNC_MINS, MAX_UNDO_SECS, recent_emoji, trusted};
 pub(crate) use mail::{clean_accounts, fits, snippet_name};
 pub use regional::{DateStyle, Regional, TimeFormat, WeekStart};
@@ -312,6 +312,7 @@ impl Mail {
                 .take(2000)
                 .collect(),
             trusted_senders: trusted(self.trusted_senders),
+            let_in: trusted(self.let_in),
             verified_senders: trusted(self.verified_senders),
             emoji_recent: recent_emoji(self.emoji_recent),
             speech_model: short_code(self.speech_model),
@@ -514,6 +515,7 @@ impl Settings {
                 signatures: self.mail.signatures.clone(),
                 templates: self.mail.templates.clone(),
                 trusted_senders: self.mail.trusted_senders.clone(),
+                let_in: self.mail.let_in.clone(),
                 verified_senders: self.mail.verified_senders.clone(),
                 ..Mail::default()
             },

@@ -130,6 +130,8 @@ pub(crate) fn apply(
         && (from.translate.provider != here.translate.provider || from.translate.libre_url != here.translate.libre_url);
     out.mail.auto_copies = copies(here, from, new_accounts, &mut g);
     out.mail.trusted_senders = trusted(here, from, &mut g);
+    // the ones of here first, a double goes out when the settings are cleaned
+    out.mail.let_in = here.mail.let_in.iter().chain(&from.mail.let_in).cloned().collect();
     // never from a file: a made backup could hide the warning for a faked sender
     out.mail.verified_senders = here.mail.verified_senders.clone();
     g

@@ -57,6 +57,7 @@ impl Shell {
             None if self.selected_folder.as_deref() == Some(crate::accounts::LOCAL_DRAFTS) => {
                 "Local drafts".into()
             }
+            None if self.new_senders_open() => "New senders".into(),
             None if self.in_search_folder() => self
                 .search_folder_title()
                 .unwrap_or_else(|| "Search folder".into()),
@@ -268,6 +269,9 @@ impl Shell {
         let mut items = Vec::with_capacity(list.len() + 8);
         // an empty Focused says it in the middle, with a button: not twice
         let said = list.is_empty() && matches!(self.empty_why, Some(super::empty_why::EmptyWhy::OtherTab { .. }));
+        if self.search_results.is_none() && self.has_new_senders() {
+            items.push(ListItem::NewSenders);
+        }
         if self.other_summary.is_some() && !said {
             items.push(ListItem::Other);
         }
@@ -316,6 +320,7 @@ impl Shell {
         self.search_results.is_some().hash(&mut scope);
         self.server_search.hash(&mut scope);
         std::mem::discriminant(&self.focus_tab).hash(&mut scope);
+        self.new_senders_open().hash(&mut scope);
         let mut shape = std::collections::hash_map::DefaultHasher::new();
         (columns, look.compact, look.preview, look.wide, look.show_to).hash(&mut shape);
         // bigger text makes every row higher
@@ -373,6 +378,7 @@ impl Shell {
     ) -> gpui::AnyElement {
         let i = match item {
             ListItem::Other => return self.other_line(p, cx).into_any_element(),
+            ListItem::NewSenders => return self.new_senders_line(p, cx).into_any_element(),
             ListItem::Empty => return self.empty_state(busy, p, cx).into_any_element(),
             ListItem::Group { ix, label, hidden } => {
                 return group_header(*ix, label, *hidden, p, cx).into_any_element();
@@ -562,7 +568,9 @@ impl Shell {
             !(self.in_local_box() || self.in_archive() || self.in_pst() || self.in_search_folder());
         on_server
             && self.search_results.is_none()
-            && (self.handle.is_some() || self.messages.len() as u32 >= self.list_limit)
+            // older mail is never of a new sender
+            && !self.new_senders_open()
+            && (self.handle.is_some() || self.rows_read() as u32 >= self.list_limit)
     }
 
     /// All mail of the folder is in the list.
@@ -572,7 +580,7 @@ impl Shell {
         } else {
             self.selected_folder.as_ref().is_some_and(|f| self.no_older.contains(f))
         };
-        at_end && (self.messages.len() as u32) < self.list_limit
+        at_end && (self.rows_read() as u32) < self.list_limit
     }
 
     /// "Load older mail", None when there is nothing to get or it is on its way.
@@ -641,6 +649,8 @@ fn row_face<'a>(item: &ListItem, list: &'a [MessageSummary], show_to: bool) -> O
 pub(crate) enum ListItem {
     /// the "Other mails" line on top of Focused
     Other,
+    /// who mailed for the first time, on top of the inbox
+    NewSenders,
     /// no mail: the hint (or the busy line)
     Empty,
     /// a day group (or sort group) header, `ix` is its first mail

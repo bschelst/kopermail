@@ -350,6 +350,8 @@ pub struct Shell {
     pub undo: crate::undo::UndoState,
     /// unread mail in Other and its newest senders, shown on top of Focused
     pub other_summary: Option<(u32, Vec<String>)>,
+    /// who mailed for the first time and waits on top of the inbox
+    pub(crate) new_senders: crate::new_senders::NewSenders,
     /// the list is empty but there is mail: on the other tab or behind a filter
     pub empty_why: Option<crate::views::empty_why::EmptyWhy>,
     /// the glow of the logo in the empty reader, it breathes while the window is in front

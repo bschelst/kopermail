@@ -14,7 +14,8 @@ use store::Store;
 use crate::settings::Section;
 use crate::state::Shell;
 
-pub(crate) const MODES: [&str; 4] = ["imap-focus", "imap-other", "imap-rules", "imap-rule-edit"];
+pub(crate) const MODES: [&str; 5] =
+    ["imap-focus", "imap-new", "imap-other", "imap-rules", "imap-rule-edit"];
 
 const ACCOUNT: &str = crate::demo_accounts::IMAP_ID;
 const INBOX: &str = "i-inbox";
@@ -303,6 +304,10 @@ pub(crate) fn setup(s: &mut Shell, open: &str, cx: &mut Context<Shell>) {
     }
     // the next sync: the new ones get their focus and the rules run on them
     s.after_local_sync(ACCOUNT, cx);
+    if open == "imap-new" {
+        s.settings.mail.hold_new_senders = true;
+        s.settings.mail.hold_since = now - 2 * 86_400;
+    }
     if open == "imap-other" {
         s.focus_tab = store::Focus::Other;
     }

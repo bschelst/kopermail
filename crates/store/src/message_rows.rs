@@ -213,21 +213,36 @@ impl Store {
     /// Unread mail in Other of a folder: how many, and the newest few senders (each
     /// once), for the "Other mails" line on top of Focused.
     pub fn other_unread(&self, folder_id: &str) -> Result<(u32, Vec<String>)> {
+        self.other_unread_without(folder_id, &[])
+    }
+
+    /// The same without the mail of the addresses in `skip` (lower case).
+    pub fn other_unread_without(
+        &self,
+        folder_id: &str,
+        skip: &[&str],
+    ) -> Result<(u32, Vec<String>)> {
+        // a char that is in no address, so a part of one never fits
+        let skip = format!("{SEP}{}{SEP}", skip.join(&SEP.to_string()));
+        // a mail without a address is always counted
+        let kept = format!(
+            "(m.from_address = '' OR instr(?2, '{SEP}' || lower(m.from_address) || '{SEP}') = 0)"
+        );
         let count: u32 = self.conn.query_row(
             &format!(
                 "SELECT COUNT(*) FROM messages m LEFT JOIN local_state l ON l.id = m.id
-                 WHERE m.folder_id = ?1 AND m.focused = 0 AND m.is_read = 0 AND {VISIBLE}"
+                 WHERE m.folder_id = ?1 AND m.focused = 0 AND m.is_read = 0 AND {VISIBLE} AND {kept}"
             ),
-            params![folder_id],
+            params![folder_id, skip],
             |r| r.get(0),
         )?;
         let mut st = self.conn.prepare(&format!(
             "SELECT m.sender FROM messages m LEFT JOIN local_state l ON l.id = m.id
-             WHERE m.folder_id = ?1 AND m.focused = 0 AND m.is_read = 0 AND {VISIBLE}
+             WHERE m.folder_id = ?1 AND m.focused = 0 AND m.is_read = 0 AND {VISIBLE} AND {kept}
              ORDER BY m.received DESC LIMIT 20"
         ))?;
         let mut senders: Vec<String> = Vec::new();
-        for name in st.query_map(params![folder_id], |r| r.get::<_, String>(0))? {
+        for name in st.query_map(params![folder_id, skip], |r| r.get::<_, String>(0))? {
             let name = name?;
             if !name.is_empty() && !senders.contains(&name) {
                 senders.push(name);
