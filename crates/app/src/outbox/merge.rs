@@ -41,6 +41,11 @@ impl MergeRun {
         self.first.map_or(Duration::ZERO, |t| t.saturating_duration_since(now))
     }
 
+    /// Nothing goes before `until`. A longer break that runs already stays.
+    fn pause(&mut self, until: Instant) {
+        self.not_before = self.not_before.max(Some(until));
+    }
+
     fn end_break(&mut self) {
         self.not_before = None;
         self.refused = 0;
@@ -295,7 +300,7 @@ impl Shell {
 
     /// The server was not there: the others would break too and lose their tries.
     pub(super) fn merge_broke(&mut self) {
-        self.merge_run.not_before = Some(Instant::now() + RETRY_EVERY);
+        self.merge_run.pause(Instant::now() + RETRY_EVERY);
     }
 
     /// One was refused. A few in a row: the limit of the server, so it takes a break.
@@ -305,7 +310,7 @@ impl Shell {
         let card = self.merge_run.card(left);
         if self.merge_run.refused >= REFUSED_IN_A_ROW && left > 0 {
             tracing::warn!("mail merge: {} refused in a row, it waits an hour", self.merge_run.refused);
-            self.merge_run.not_before = Some(Instant::now() + LONG_BREAK);
+            self.merge_run.pause(Instant::now() + LONG_BREAK);
         }
         card
     }
@@ -430,6 +435,16 @@ mod tests {
         assert_eq!(run.undo_left(now), LONG_BREAK);
         assert_eq!(run.undo_left(now + LONG_BREAK), Duration::ZERO);
         assert_eq!((run.on_way, run.stopped), (row.clone(), row));
+    }
+
+    #[test]
+    fn a_short_pause_does_not_end_a_long_one() {
+        let now = Instant::now();
+        let mut run = MergeRun::default();
+        run.pause(now + RETRY_EVERY);
+        run.pause(now + LONG_BREAK);
+        run.pause(now + RETRY_EVERY);
+        assert_eq!(run.not_before, Some(now + LONG_BREAK));
     }
 
     #[test]

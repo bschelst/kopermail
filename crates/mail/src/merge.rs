@@ -6,6 +6,7 @@
 //! in for each of them. No I/O here, the app reads the file and does the sending.
 
 use crate::bare_address;
+use crate::link_lines::hidden;
 use crate::mime_out::valid_address;
 
 /// a list of people is small, a bigger file is something else
@@ -28,6 +29,9 @@ const EMAIL_NAMES: [&str; 8] = [
 const MAX_NAME: usize = 100;
 /// the same as bytes in html, &quot; is one character
 const MAX_FIELD: usize = MAX_NAME * 7;
+
+/// `fill` got over its maximum
+pub const TOO_LONG: &str = "The mail gets too long with the text of the list";
 
 /// The people of the file, each with a address that can be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,8 +130,10 @@ fn split_rows(text: &str) -> Result<Vec<Vec<String>>, String> {
     let text = text.trim_start_matches(['\r', '\n']);
     // excel puts "sep=;" on top of some files
     let first = text.split(['\r', '\n']).next().unwrap_or("");
-    let told = first.trim_end_matches(' ').strip_prefix("sep=").filter(|s| s.chars().count() == 1);
-    let (text, sep) = match told.and_then(|s| s.chars().next()) {
+    // blanks can come after it, and a tab is a separator itself
+    let mut told = first.strip_prefix("sep=").unwrap_or("").chars();
+    let told = told.next().filter(|&c| c != ' ' && told.all(char::is_whitespace));
+    let (text, sep) = match told {
         Some(c) => (text.get(first.len()..).unwrap_or(""), c),
         None => (text, separator(text)),
     };
@@ -149,8 +155,7 @@ fn split_rows(text: &str) -> Result<Vec<Vec<String>>, String> {
             }
             continue;
         }
-        if c == '"' && !was_quoted && cell.trim().is_empty() {
-            cell.clear();
+        if c == '"' && !was_quoted && cell.is_empty() {
             (quoted, was_quoted) = (true, true);
         } else if c == sep || c == '\n' || c == '\r' {
             push_cell(&mut row, &mut cell)?;
@@ -161,7 +166,8 @@ fn split_rows(text: &str) -> Result<Vec<Vec<String>>, String> {
         } else if was_quoted && !c.is_whitespace() {
             // a stray " can pull the next person in this cell
             return Err(format!("Line {}: there is text right after a closing \"", rows.len() + 1));
-        } else {
+        } else if !cell.is_empty() || !c.is_whitespace() {
+            // no blanks in front, so a quote after them still sees a empty cell
             cell.push(c);
         }
     }
@@ -203,7 +209,29 @@ fn usable(cell: &str) -> Option<&str> {
     if name.contains('<') || (name.contains('@') && name.contains([',', ';'])) {
         return None;
     }
+    // a character you can not see makes it look like the address of somebody else, and so
+    // does a other address as the name
+    let to = has_address(cell).filter(|a| !a.chars().any(hidden))?;
+    let ends = |c: char| c.is_whitespace() || matches!(c, '"' | '(' | ')' | '[' | ']' | '\u{201c}' | '\u{201d}');
+    // the wide @ of asian keyboards looks the same
+    let name = name.replace(['\u{ff20}', '\u{fe6b}'], "@");
+    let other = |w: &str| {
+        // 't.hof@.. can start with a quote itself
+        let bare = w.trim_matches(['.', ':', '\'', ',', ';', '\u{2018}', '\u{2019}']);
+        bare.split_once('@').is_some_and(|(u, d)| !u.is_empty() && d.contains('.'))
+            && ![w, bare].iter().any(|x| x.eq_ignore_ascii_case(to))
+    };
+    (!name.split(ends).any(other)).then_some(to)
+}
+
+fn has_address(cell: &str) -> Option<&str> {
     bare_address(cell).filter(|a| valid_address(a))
+}
+
+/// Meant as a address, also when `usable` says no to it. A normal space stays in, "call @ 9.30"
+/// is only text.
+fn meant_as_address(cell: &str) -> bool {
+    has_address(&cell.replace(|c| c != ' ' && hidden(c), "")).is_some()
 }
 
 fn make_list(mut rows: Vec<Vec<String>>) -> Result<MergeList, String> {
@@ -219,9 +247,12 @@ fn make_list(mut rows: Vec<Vec<String>>) -> Result<MergeList, String> {
         ));
     }
     // a address in the first line: there are no column names
-    let head = if rows[0].iter().any(|c| usable(c).is_some()) { Vec::new() } else { rows.remove(0) };
+    let head = if rows[0].iter().any(|c| meant_as_address(c)) { Vec::new() } else { rows.remove(0) };
     if let Some(i) = head.iter().position(|h| h.chars().count() > MAX_NAME) {
         return Err(format!("The name of column {} has more than {MAX_NAME} characters", i + 1));
+    }
+    if let Some(h) = head.iter().find(|h| h.contains(['{', '}'])) {
+        return Err(format!("The column \"{h}\" has a {{ or }} in its name, that can not be a field. Give it another name"));
     }
     let columns: Vec<String> = (0..width)
         .map(|i| match head.get(i).map(|h| h.split_whitespace().collect::<Vec<_>>().join(" ")) {
@@ -234,7 +265,8 @@ fn make_list(mut rows: Vec<Vec<String>>) -> Result<MergeList, String> {
             return Err(format!("Two columns have the name \"{c}\". Give each its own name"));
         }
     }
-    let count = |col: usize| rows.iter().filter(|r| r.get(col).is_some_and(|c| usable(c).is_some())).count();
+    // also the ones that are left out later: else the column of somebody else can win
+    let count = |col: usize| rows.iter().filter(|r| r.get(col).is_some_and(|c| meant_as_address(c))).count();
     let named = |i: usize| EMAIL_NAMES.contains(&same(&columns[i]).as_str());
     // never the next best one then: that can be the address of somebody else
     if let Some(i) = (0..width).find(|&i| named(i))
@@ -259,6 +291,9 @@ fn make_list(mut rows: Vec<Vec<String>>) -> Result<MergeList, String> {
             Some(_) => people.push(r),
         }
     }
+    if people.is_empty() {
+        return Err(format!("No address in the column \"{}\" can be used", columns[email]));
+    }
     if people.len() > MAX_PEOPLE {
         return Err(format!(
             "The file has {} people, a mail merge takes {MAX_PEOPLE} at most. Split it in more files",
@@ -280,7 +315,7 @@ pub enum Text {
 /// The names of the {{fields}} in `src`, in order, a name can be there more than once.
 pub fn fields(src: &str, kind: Text) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
-    fill(src, kind, |name| {
+    fill(src, kind, usize::MAX, |name| {
         out.push(name.to_owned());
         Some(String::new())
     })?;
@@ -288,13 +323,22 @@ pub fn fields(src: &str, kind: Text) -> Result<Vec<String>, String> {
 }
 
 /// `src` with each {{field}} replaced by its value. A field `value` does not know is a
-/// error: a mail with {{Frist name}} in it must never go out.
-pub fn fill(src: &str, kind: Text, mut value: impl FnMut(&str) -> Option<String>) -> Result<String, String> {
+/// error: a mail with {{Frist name}} in it must never go out. It stops with TOO_LONG as soon
+/// as there are more than `max` bytes.
+pub fn fill(
+    src: &str,
+    kind: Text,
+    max: usize,
+    mut value: impl FnMut(&str) -> Option<String>,
+) -> Result<String, String> {
     let html = kind == Text::Html;
     let mut out = String::with_capacity(src.len());
     let mut rest = src;
     let mut found = 0;
     while let Some(c) = rest.chars().next() {
+        if out.len() > max {
+            return Err(TOO_LONG.into());
+        }
         if html && c == '<' {
             let tag = tag_at(rest);
             no_field_in(tag)?;
@@ -318,6 +362,9 @@ pub fn fill(src: &str, kind: Text, mut value: impl FnMut(&str) -> Option<String>
     // "{" and "{" with a tag in between looks like a field to the writer
     if html && without_tags(src).matches("{{").count() != found {
         return Err("A field has other formatting in the middle of its {{ }}. Type it again".into());
+    }
+    if out.len() > max {
+        return Err(TOO_LONG.into());
     }
     Ok(out)
 }
@@ -432,6 +479,10 @@ fn safe(v: &str, kind: Text) -> String {
 mod tests {
     use super::*;
 
+    fn fill(src: &str, kind: Text, value: impl FnMut(&str) -> Option<String>) -> Result<String, String> {
+        super::fill(src, kind, usize::MAX, value)
+    }
+
     fn list(s: &str) -> MergeList {
         read_list(s.as_bytes()).unwrap()
     }
@@ -481,6 +532,9 @@ mod tests {
             assert_eq!((l.len(), l.value(0, "Name")), (1, Some("Ann")), "{end:?}");
             let l = list(&["sep=\t", "Name\tMail\tTown", "Ann\tann@example.com\tGent", ""].join(end));
             assert_eq!(l.value(0, "Town"), Some("Gent"), "{end:?}");
+            // blanks after it, that is no part of the separator
+            let l = list(&["sep=;\t ", "Name;Mail;Town", "Ann;ann@example.com;Gent", ""].join(end));
+            assert_eq!(l.value(0, "Town"), Some("Gent"), "{end:?}");
             // a empty line on top
             let l = list(&["", "Name;Mail", "\"Ann\";ann@example.com"].join(end));
             assert_eq!(l.len(), 1, "{end:?}");
@@ -519,6 +573,90 @@ mod tests {
     }
 
     #[test]
+    fn a_address_that_looks_like_an_other_one_is_left_out() {
+        let l = list(concat!(
+            "Mail\n",
+            "ann@example.com <x@evil.example>\n",
+            "\"\"\"ann@example.com\"\" <x@evil.example>\"\n",
+            "Ann (ann@example.com) <x@evil.example>\n",
+            "ann@\u{200b}example.com <x@evil.example>\n",
+            "ann@exa\u{200b}mple.com\n",
+            "\u{202e}moc.elpmaxe@nna.example\n",
+            "Bob <bob@example.com>\n",
+            "Bob@Example.com. <bob2@example.com>\n",
+            "\"\"\"C@example.com\"\" <c@example.com>\"\n",
+            "Dee @ Work <d@example.com>\n",
+        ));
+        let to: Vec<_> = (0..l.len()).filter_map(|i| l.address(i)).collect();
+        assert_eq!((to, l.bad), (vec!["bob@example.com", "c@example.com", "d@example.com"], 7));
+        // on the first line it is a person too, not the name of a column
+        for first in ["ann@example.com <x@evil.example>", "ann@exam\u{a0}ple.com"] {
+            let l = list(&format!("{first}\nb@example.com\n"));
+            assert_eq!((l.len(), l.bad), (1, 1), "{first}");
+        }
+    }
+
+    #[test]
+    fn a_name_with_an_address_in_it() {
+        let ok = |c: &str| usable(c).is_some();
+        assert!(ok("_info@example.com <_info@example.com>"));
+        assert!(ok("'ann@example.com' <ann@example.com>"));
+        assert!(ok("Jan@Acme <jan@example.com>"));
+        assert!(ok("\u{2018}ann@example.com\u{2019} <ann@example.com>"));
+        assert!(ok("\u{201c}ann@example.com\u{201d} <ann@example.com>"));
+        assert!(ok("'t.hof@example.com <'t.hof@example.com>"));
+        assert!(!ok("_ann@example.com <ann@example.com>"));
+        assert!(!ok("ann@example.com@ <x@evil.example>"));
+        assert!(!ok("ann\u{ff20}example.com <x@evil.example>"));
+    }
+
+    #[test]
+    fn text_with_an_at_sign_is_no_address() {
+        let l = list("Contact;Mail remarks;Guest @ Dec. meeting\nann@example.com;call @ 9.30;yes\n;call @ 10.30;no\n");
+        assert_eq!((l.columns[0].as_str(), l.email_column()), ("Contact", "Contact"));
+        assert_eq!((l.len(), l.bad, l.address(0)), (1, 1, Some("ann@example.com")));
+    }
+
+    #[test]
+    fn a_column_with_only_wrong_addresses_never_gives_the_one_next_to_it() {
+        for cell in ["ann@exa\u{200b}mple.com", "ann@example.com <x@evil.example>", "ann@exam\u{a0}ple.com"] {
+            for head in ["Work mail;Manager mail", "Work;Manager"] {
+                let e = read_list(format!("{head}\n{cell};boss@example.com\n").as_bytes()).unwrap_err();
+                assert!(e.contains("\"Work"), "{head} {cell:?}: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn blanks_with_many_quotes_are_read_in_one_go() {
+        let half = MAX_FILE_BYTES as usize / 2 - 10;
+        let text = format!("{}a{}", " ".repeat(half), "\"".repeat(half));
+        let start = std::time::Instant::now();
+        assert!(read_list(text.as_bytes()).unwrap_err().contains("characters"));
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+        // blanks around quotes are still nothing
+        let l = list("Name;Mail\n  \"Doe; Jo\"  ; jo@example.com \n");
+        assert_eq!((l.value(0, "name"), l.address(0)), (Some("Doe; Jo"), Some("jo@example.com")));
+    }
+
+    #[test]
+    fn fill_stops_at_the_maximum() {
+        let x = |_: &str| Some("&".repeat(10));
+        assert_eq!(super::fill("ab{{x}}", Text::Plain, 12, x).unwrap().len(), 12);
+        assert_eq!(super::fill("ab{{x}}c", Text::Plain, 12, x).unwrap_err(), TOO_LONG);
+        assert_eq!(super::fill("ab{{x}}", Text::Html, 12, x).unwrap_err(), TOO_LONG);
+        // not first all of them
+        let mut asked = 0;
+        let many = "{{x}}".repeat(1000);
+        super::fill(&many, Text::Plain, 25, |n| {
+            asked += 1;
+            x(n)
+        })
+        .unwrap_err();
+        assert_eq!(asked, 3);
+    }
+
+    #[test]
     fn says_no_to_other_files() {
         let no = |b: &[u8]| read_list(b).unwrap_err();
         assert!(no(b"PK\x03\x04").contains("CSV"));
@@ -528,6 +666,7 @@ mod tests {
         assert!(no(b"Name;Mail\n\"Ann;ann@example.com\n").contains("never closed"));
         assert!(no(&vec![b'a'; MAX_FILE_BYTES as usize + 1]).contains("too big"));
         assert!(no(b"Mail,Name,Sum\nann@example.com,Smith, Ann,500\n").contains("Line 2"));
+        assert!(no(b"Mail;Sum}}USD\na@example.com;4\n").contains("\"Sum}}USD\""));
         assert!(no(b"Mail;Name;name\na@example.com;x;y\n").contains("Two columns"));
         assert!(no(b"Mail;Name\na@example.com;\"x\" y\n").contains("Line 2"));
         assert!(no(format!("Mail;{}\na@example.com;x\n", "x".repeat(MAX_NAME + 1)).as_bytes()).contains("column 2"));

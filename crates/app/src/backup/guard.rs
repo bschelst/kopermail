@@ -35,6 +35,8 @@ pub(crate) struct Guarded {
     pub commands: usize,
     /// trusted senders added to the ones of here
     pub new_trusted: usize,
+    /// new senders let in by the backup, added to the ones of here
+    pub new_let_in: usize,
     /// addresses that get a copy of all mail of a new account
     pub new_copies: Vec<String>,
     /// accounts of here (or the first one) with other copy addresses in the backup, not
@@ -129,9 +131,8 @@ pub(crate) fn apply(
     g.translate_left_out = from.translate.provider != TranslateProvider::Off
         && (from.translate.provider != here.translate.provider || from.translate.libre_url != here.translate.libre_url);
     out.mail.auto_copies = copies(here, from, new_accounts, &mut g);
-    out.mail.trusted_senders = trusted(here, from, &mut g);
-    // the ones of here first, a double goes out when the settings are cleaned
-    out.mail.let_in = here.mail.let_in.iter().chain(&from.mail.let_in).cloned().collect();
+    (out.mail.trusted_senders, g.new_trusted) = added(&here.mail.trusted_senders, &from.mail.trusted_senders);
+    (out.mail.let_in, g.new_let_in) = added(&here.mail.let_in, &from.mail.let_in);
     // never from a file: a made backup could hide the warning for a faked sender
     out.mail.verified_senders = here.mail.verified_senders.clone();
     g
@@ -204,18 +205,18 @@ fn profiles(
 }
 
 /// the ones of here, then the ones of the backup that are not in yet
-fn trusted(here: &Settings, from: &Settings, g: &mut Guarded) -> Vec<String> {
-    let mut list = here.mail.trusted_senders.clone();
-    for a in &from.mail.trusted_senders {
+fn added(here: &[String], from: &[String]) -> (Vec<String>, usize) {
+    let mut list = here.to_vec();
+    for a in from {
         if list.len() >= MAX_TRUSTED_SENDERS {
             break;
         }
         if !list.iter().any(|x| x.eq_ignore_ascii_case(a)) {
             list.push(a.clone());
-            g.new_trusted += 1;
         }
     }
-    list
+    let new = list.len() - here.len();
+    (list, new)
 }
 
 /// Every mail of an account goes to these too: a file can not set them for an account
@@ -273,6 +274,12 @@ pub(crate) fn text(g: &Guarded) -> String {
     }
     if g.new_trusted > 0 {
         t.push_str(&format!(" {} trusted sender(s) added.", g.new_trusted));
+    }
+    if g.new_let_in > 0 {
+        t.push_str(&format!(
+            " {} new sender(s) let in, the junk filter of this computer skips them too.",
+            g.new_let_in
+        ));
     }
     if !g.new_copies.is_empty() {
         t.push_str(&format!(

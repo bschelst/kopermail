@@ -15,7 +15,7 @@ use gpui::{
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
-use mail::merge::{MAX_FILE_BYTES, MergeList, Text, fields, fill};
+use mail::merge::{MAX_FILE_BYTES, MergeList, TOO_LONG, Text, fields, fill};
 use mail::{ComposeKind, Draft};
 
 use super::focus_field::Field;
@@ -72,11 +72,14 @@ fn mail_for(d: &Draft, list: &MergeList, i: usize) -> Result<Draft, String> {
     let to = list.address(i).ok_or("A person in the list has no mail address")?;
     let value = |name: &str| list.value(i, name).map(str::to_owned);
     let kind = if d.html { Text::Html } else { Text::Plain };
-    let subject = fill(&d.subject, Text::Line, value)?;
-    let body = fill(&d.body, kind, value)?;
     // looked at for all before the first one goes, else the list is sent for a part
-    if subject.chars().count() > mail::MAX_SUBJECT_CHARS || body.len() > mail::MAX_BODY_BYTES {
-        return Err(format!("The mail to {to} gets too long with the text of the list"));
+    let long = || format!("The mail to {to} gets too long with the text of the list");
+    let which = |e: String| if e == TOO_LONG { long() } else { e };
+    // a character is 4 bytes at most
+    let subject = fill(&d.subject, Text::Line, mail::MAX_SUBJECT_CHARS * 4, value).map_err(which)?;
+    let body = fill(&d.body, kind, mail::MAX_BODY_BYTES, value).map_err(which)?;
+    if subject.chars().count() > mail::MAX_SUBJECT_CHARS {
+        return Err(long());
     }
     Ok(Draft {
         to: vec![to.to_owned()],
@@ -108,7 +111,7 @@ fn all_mails(d: &Draft, list: &MergeList, max: usize) -> Result<Vec<Draft>, Stri
 /// What to know before a yes: who gets it, the first mail, and what looks forgotten.
 fn question(d: &Draft, text: &str, list: &MergeList, warn: &[&str]) -> Result<Vec<String>, String> {
     let first = mail_for(d, list, 0)?;
-    let text = fill(text, Text::Plain, |n| list.value(0, n).map(str::to_owned))?;
+    let text = fill(text, Text::Plain, mail::MAX_BODY_BYTES, |n| list.value(0, n).map(str::to_owned))?;
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let more = if text.chars().count() > PREVIEW { "..." } else { "" };
     let short: String = text.chars().take(PREVIEW).collect();
