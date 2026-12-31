@@ -24,6 +24,7 @@ pub mod mailbox;
 pub mod mailtips;
 pub mod mbox;
 pub mod mbox_paths;
+pub mod merge;
 mod mime_out;
 pub mod offline;
 pub mod onedrive;
@@ -60,6 +61,7 @@ pub use actions::{
 };
 pub use api::MailApi;
 pub use compose::{
+    MAX_BODY_BYTES, MAX_SUBJECT_CHARS,
     Attachment, ComposeKind, CopyKind, Draft, DraftRef, Importance, ItemCopies, LinkAttachment, LocalFile, MAX_ATTACHMENT_BYTES, MissingFile, OriginalFiles,
     MAX_TOTAL_ATTACHMENT_BYTES, PgpMode, Sensitivity, SmimeMode, UploadedAttachment, bare_address, create,
     can_leave_server, let_go_of_server, discard, discard_all, discard_for_good, draft_fields, img_cid, load_draft, only_on_server, pairs, text_has_cid, reply_recipients, save, send, send_draft, send_mime,

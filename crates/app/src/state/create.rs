@@ -216,6 +216,7 @@ impl Shell {
             sending_rows: Default::default(),
             mailbox_storage: Default::default(),
             outbox_timer: None,
+            merge_run: Default::default(),
             update: Default::default(),
             pending_ops: Vec::new(),
             pending_replaying: Default::default(),

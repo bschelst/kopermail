@@ -590,7 +590,7 @@ pub(crate) fn patch_json(d: &Draft, r: &DraftRef) -> Result<Value> {
     let subject = if d.subject.trim().is_empty() && !r.server_subject.is_empty() {
         r.server_subject.clone()
     } else {
-        d.subject.chars().take(MAX_SUBJECT).collect()
+        d.subject.chars().take(MAX_SUBJECT_CHARS).collect()
     };
     let mut props = vec![json!({
         "PropertyId": "Integer 0x0036",

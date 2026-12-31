@@ -11,10 +11,11 @@
 //! send that worked, or when the server refused the mail for good.
 
 mod failure;
+pub(crate) mod merge;
 mod rows;
 mod sending;
 
-pub(crate) use failure::{CheckFailure, CheckStep, Failure, after_check, check_failure, classify, maybe_out, refused_text, refused_title};
+pub(crate) use failure::{CheckFailure, CheckStep, Failure, after_check, check_failure, classify, maybe_out, refused_text, refused_title, said};
 use failure::{WENT_BEFORE, WENT_BEFORE_FILES, ambiguous, unconfirmed};
 use rows::ensure_mark;
 use sending::{fresh, send_pgp};
@@ -53,6 +54,8 @@ pub struct Queued {
     /// the server said no while its account was not the open one: it waits here until
     /// the user opens it (the bell or a switch to the account), with the reason
     pub refused: Option<String>,
+    /// one mail of a mail merge, it goes on the clock of outbox/merge.rs
+    pub merge: bool,
 }
 
 impl Queued {
@@ -128,10 +131,11 @@ fn take_for(
         .partition(|q| q.account == account && q.refused.is_none() && !later(q))
 }
 
-/// The refused mails of `account` and the rest.
+/// The refused mails of `account` and the rest. Those of a mail merge stay: a list with
+/// thirty wrong addresses would open thirty tabs.
 fn take_refused(list: Vec<Queued>, account: &str) -> (Vec<Queued>, Vec<Queued>) {
     list.into_iter()
-        .partition(|q| q.account == account && q.refused.is_some())
+        .partition(|q| q.account == account && q.refused.is_some() && !q.merge)
 }
 
 /// A mail for later that Kopermail keeps itself: only on a `local` account (imap, pop3,
@@ -393,7 +397,7 @@ impl Shell {
         // a mail for later of a imap, pop3 or gmail account waits here till its time
         let clock = chrono::Utc::now().timestamp();
         let list = std::mem::take(&mut self.outbox);
-        let (now, rest) = take_for(list, account, |q| self.held_here(&q.account, &q.draft, clock));
+        let (now, rest) = take_for(list, account, |q| q.merge || self.held_here(&q.account, &q.draft, clock));
         self.outbox = rest;
         if now.is_empty() {
             return;
@@ -538,12 +542,17 @@ impl Shell {
         if self.sender_removed(&q, cx) {
             return;
         }
+        if q.merge {
+            self.merge_broke();
+        }
         let saved = self.save_row(&mut q);
         if let Err(e) = &saved {
             tracing::warn!("outbox: mail of {} kept in memory only: {e:#}", q.account);
         }
+        let on_disk = q.row.is_some();
         self.outbox.push(q);
         self.ensure_outbox_timer(cx);
+        self.resume_merge(cx);
         let n = self.outbox.len();
         let head = why.unwrap_or_else(|| "Offline".into());
         // honest: only a saved mail survives a restart
@@ -551,6 +560,8 @@ impl Shell {
             Ok(()) => {
                 format!("{head}: {n} mail(s) in the Local outbox, they go out when the account is online")
             }
+            // its row of before is still there
+            Err(_) if on_disk => format!("{head}: {n} mail(s) in the Local outbox"),
             Err(_) => format!(
                 "{head}: {n} mail(s) in the Local outbox, but this one could not be saved and is lost when the app closes"
             ),
@@ -759,11 +770,16 @@ mod tests {
         assert_eq!(now[0].draft.subject, "1");
         // and keeps no timer going
         assert_eq!(waiting_accounts(&rest), ["a"]);
+        let merge = Queued { merge: true, refused: Some("no".into()), ..queued("b", "m") };
+        assert_eq!(take_refused(vec![merge], "b").0.len(), 0);
         let (mine, rest) = take_refused(rest, "b");
         assert_eq!(mine.len(), 1);
         assert_eq!(mine[0].refused.as_deref(), Some("bad address"));
         assert_eq!(rest.len(), 1);
         assert_eq!(refused_title("bad address"), "1 mail not sent: bad address");
+        let smtp = r#"/api/x gave http 422: {"error":{"code":"imap","message":"permanent error (550): no such user"}}"#;
+        assert_eq!(refused_title(smtp), "1 mail not sent: permanent error (550): no such user");
+        assert_eq!(said("x {broken"), "x {broken");
         assert_eq!(
             refused_title("createreply gave http 403: ErrorAccessDenied"),
             "1 mail not sent: the server refused access"
@@ -866,5 +882,7 @@ mod tests {
         assert!(matches!(classify(&gone), Failure::Rejected));
         // a plain send timeout is still a maybe
         assert!(ambiguous(&anyhow::anyhow!("send timed out")));
+        assert!(ambiguous(&anyhow::anyhow!("fetch in page failed: TypeError: Failed to fetch")));
+        assert!(ambiguous(&anyhow::anyhow!("browser connection closed during Runtime.evaluate")));
     }
 }

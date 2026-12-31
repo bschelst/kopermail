@@ -38,9 +38,9 @@ pub const MAX_ATTACHMENT_BYTES: usize = 3 * 1024 * 1024;
 /// All files of one mail together, exchange usually refuses more than this anyway.
 pub const MAX_TOTAL_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
 const MAX_RECIPIENTS: usize = 500;
-const MAX_SUBJECT: usize = 255;
+pub const MAX_SUBJECT_CHARS: usize = 255;
 const MAX_ADDRESS: usize = 254;
-const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 const MAX_CATEGORIES: usize = 25;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]

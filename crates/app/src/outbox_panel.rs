@@ -32,13 +32,14 @@ pub(crate) fn status_text(q: &Queued) -> String {
     let later = q.draft.send_at.filter(|&at| at > chrono::Utc::now().timestamp());
     match (&q.refused, q.tries) {
         (Some(why), _) if crate::outbox::maybe_out(why) => format!("Waits for you: {why}"),
-        (Some(why), _) => format!("Not sent: {why}"),
+        (Some(why), _) => format!("Not sent: {}", crate::outbox::said(why)),
         // before the tries: this one tells why it does not just go again
         (None, _) if q.check => "May have gone out already, Sent is checked before it goes again".to_owned(),
         (None, _) if later.is_some() => format!(
             "Scheduled for {}",
             crate::mailbox_ui::format_local(later.unwrap_or_default())
         ),
+        (None, 0) if q.merge => "Waits for its turn in the mail merge".to_owned(),
         (None, 0) => "Waits until the account is online".to_owned(),
         (None, 1) => "Tried once, tries again soon".to_owned(),
         (None, n) => format!("Tried {n} times, tries again soon"),
@@ -142,8 +143,13 @@ impl Shell {
     }
 
     fn outbox_send_now(&mut self, account: String, row: Option<i64>, subject: String, cx: &mut Context<Self>) {
+        let at = find(&self.outbox, &account, row, &subject);
+        if let Some(i) = at.filter(|&i| self.outbox[i].merge) {
+            self.merge_now(i, cx);
+            return;
+        }
         // Send now on a mail for later: its time is dropped, it goes like any other
-        if let Some(i) = find(&self.outbox, &account, row, &subject)
+        if let Some(i) = at
             && self.outbox[i].draft.send_at.is_some()
         {
             let mut q = self.outbox.remove(i);
@@ -248,7 +254,7 @@ impl Shell {
                     .text_color(if refused { p.danger } else { p.muted })
                     // a clock in front of a mail for later, so it is not taken for a stuck one
                     .when(later.is_some() && !refused, |d| d.child(IconName::Clock))
-                    .child(status_text(q)),
+                    .child(div().flex_1().min_w_0().child(status_text(q))),
             )
             .into_any_element()
     }
@@ -554,6 +560,7 @@ mod tests {
             tries,
             check: false,
             refused: refused.map(str::to_owned),
+            merge: false,
         }
     }
 

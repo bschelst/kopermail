@@ -55,7 +55,7 @@ impl ComposeView {
         match self.keep_local(cx) {
             Ok(()) => {
                 tracing::info!("draft kept on this computer, not saved to Drafts: {why}");
-                if close {
+                if close && !self.merge_keeps_open(cx) {
                     self.close_view(window, cx);
                 }
             }

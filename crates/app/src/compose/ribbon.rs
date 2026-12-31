@@ -215,7 +215,10 @@ impl ComposeView {
                 }
                 strip = strip
                     .children(ribbon::flat(self.importance_buttons(cx), p))
-                    .children(ribbon::flat(vec![m.template, self.var_button(cx)], p))
+                    .children(ribbon::flat(
+                        [m.template, self.var_button(cx)].into_iter().chain(self.merge_button(cx)).collect(),
+                        p,
+                    ))
                     .when(dictate::AVAILABLE, |d| d.children(ribbon::flat(vec![self.dictate_button(cx)], p)));
             }
             Tab::Insert => {
@@ -229,7 +232,7 @@ impl ComposeView {
                 }
                 strip = strip.children(ribbon::flat(vec![self.emoji_button(cx)], p));
                 strip = strip.children(ribbon::flat(
-                    vec![m.signature, m.template, self.var_button(cx)],
+                    [m.signature, m.template, self.var_button(cx)].into_iter().chain(self.merge_button(cx)).collect(),
                     p,
                 ));
             }
@@ -530,7 +533,7 @@ impl ComposeView {
                     .child(ribbon::big_group(
                         "Templates",
                         vec![],
-                        vec![m.template, self.var_button(cx)],
+                        [m.template, self.var_button(cx)].into_iter().chain(self.merge_button(cx)).collect(),
                         p,
                     ))
                     .when(dictate::AVAILABLE, |d| {
@@ -550,6 +553,7 @@ impl ComposeView {
                 if let Some(f) = f {
                     small.insert(0, f.link);
                 }
+                small.extend(self.merge_button(cx));
                 strip = strip.child(ribbon::big_group("Include", big, small, p));
             }
             Tab::Format => {

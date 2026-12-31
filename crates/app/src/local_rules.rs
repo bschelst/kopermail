@@ -29,6 +29,9 @@ use crate::junk_filter::JunkPass;
 use crate::pending::Change;
 use crate::state::Shell;
 
+/// What the moves of the rules and the junk filter are called.
+pub(crate) const RUNNING_RULES: &str = "Running rules";
+
 /// a body is fetched for a rule only up to this size, a bigger mail uses its preview
 const MAX_RULE_FETCH: u64 = 2 * 1024 * 1024;
 /// bodies fetched for rules in one pass at most
@@ -350,7 +353,7 @@ impl Shell {
         if out.changes.is_empty() {
             return;
         }
-        self.send_changes_for(account, "Running rules", out.changes, |_, _, _| {}, cx);
+        self.send_changes_for(account, RUNNING_RULES, out.changes, |_, _, _| {}, cx);
     }
 
     /// A Focused/Other or category change by hand on mails of an imap or pop account:

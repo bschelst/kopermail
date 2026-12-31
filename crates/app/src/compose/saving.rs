@@ -224,6 +224,9 @@ impl ComposeView {
 
     /// The x on its tab: save what was typed, then close. Nothing to save: close.
     pub(crate) fn close_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.merge_keeps_open(cx) {
+            return;
+        }
         // opened offline and signed in after: the old handle said "not signed in"
         self.refresh_handle(cx);
         let d = self.draft(cx);
@@ -365,9 +368,9 @@ impl ComposeView {
                         }
                         // typed on during the save: keep the window, that text is not saved yet
                         let changed = fingerprint(&v.draft(cx)) != print;
-                        if close && !changed {
+                        if close && !changed && !v.merge_keeps_open(cx) {
                             v.close_view(window, cx);
-                        } else if close {
+                        } else if close && changed {
                             v.status =
                                 Some("Saved, but you changed it meanwhile, save again".into());
                         }
@@ -390,6 +393,10 @@ impl ComposeView {
     }
 
     pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.merging() {
+            self.merge_ask(cx);
+            return;
+        }
         // a save that runs does not hold Send: the outbox sends it, with the draft of
         // the save when that one is back before the pictures are done
         if self.sending || self.send_waits_for_uploads(false, cx) {
@@ -424,6 +431,12 @@ impl ComposeView {
 
     /// Send without the questions, after Send anyway.
     pub(crate) fn send_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // a list was picked after the question of a normal Send: that one has its own
+        if self.merging() {
+            self.send_warn = None;
+            self.merge_ask(cx);
+            return;
+        }
         // Send anyway comes here direct: also that one waits for files still coming
         self.originals_to_outbox = false;
         if self.sending || self.send_waits_for_uploads(true, cx) {
@@ -556,7 +569,7 @@ impl ComposeView {
     }
 
     /// No account to send it from: the mail stays open, and saved on this computer.
-    fn waits_for_account(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn waits_for_account(&mut self, cx: &mut Context<Self>) -> bool {
         let account = self.account.clone();
         let Ok(Some((why, next))) = self.shell.update(cx, |s, cx| s.sender_missing(&account, cx))
         else {

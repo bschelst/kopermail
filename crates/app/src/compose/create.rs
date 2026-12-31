@@ -342,6 +342,7 @@ impl ComposeView {
             schedule,
             show_bcc: !recips_bcc_empty,
             send_warn: None,
+            merge: Default::default(),
             tab: if init.demo && std::env::args().any(|a| a == "--demo-open=compose-draw") {
                 ribbon::Tab::Draw
             } else if init.demo && std::env::args().any(|a| a == "--demo-open=compose-table") {

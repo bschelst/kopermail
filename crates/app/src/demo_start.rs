@@ -141,6 +141,30 @@ pub(super) fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
             };
             s.open_compose_with(mail::ComposeKind::New, Some((draft, None)), cx);
         }
+        // a mail merge with a made-up list, Send asks the question
+        "compose-merge" => {
+            let draft = mail::Draft {
+                subject: "Invitation for {{First name}}".into(),
+                body: "<div>Hi {{First name}},</div><div><br></div><div>You are welcome at our open day in \
+                    {{Town}}.</div><div><br></div><div>Kind regards</div>"
+                    .into(),
+                html: true,
+                ..mail::Draft::default()
+            };
+            let list = "First name;Last name;E-mail;Town\nAnn;Peeters;ann@example.com;Gent\n\
+                Bob;Maes;bob@example.com;\nCarla;Jacobs;carla@example.com;Aalst\nDirk;Claes;not known;Gent\n";
+            s.open_compose_with(mail::ComposeKind::New, Some((draft, None)), cx);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(1500)).await;
+                let tab = this.update(cx, |s, _| s.compose_tabs.last().cloned()).ok().flatten();
+                if let Some(tab) = tab {
+                    tab.update(cx, |v, cx| {
+                        v.set_merge("Open day.csv".into(), mail::merge::read_list(list.as_bytes()), cx);
+                    });
+                }
+            })
+            .detach();
+        }
         // a picture in the text, --demo-picfx=b3;c0f6cbd;s;3d;r;z75 gives it a format
         "compose-picture" => {
             let fx = std::env::args()
@@ -395,6 +419,7 @@ pub(super) fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
         other if crate::settings::gateway_demo::run(s, other, cx) => {}
         // a mail the server refused, its card with Open again and Retry
         "outbox-refused" => s.demo_refused(cx),
+        "merge-run" => s.demo_merge_run(),
         "outbox-drawing" => s.demo_outbox_drawing(cx),
         // drafts kept on this computer, the row in the folder pane and its panel open
         "local-drafts" => s.demo_local_drafts(3, cx),

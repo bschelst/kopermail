@@ -64,6 +64,7 @@ pub(super) fn fresh(account: String, kind: ComposeKind, mut draft: Draft, dref: 
         tries: 0,
         check,
         refused: None,
+        merge: false,
     }
 }
 
@@ -138,10 +139,16 @@ impl Shell {
         // Saved with the check on: after a restart it looks in Sent Items first, this
         // try may have gone out already
         let check_now = std::mem::replace(&mut q.check, true);
-        if let Err(e) = self.save_row(&mut q) {
-            tracing::warn!("outbox: mail not saved before the send, a restart now loses it: {e:#}");
-        }
+        let saved = self.save_row(&mut q);
         q.check = check_now;
+        if let Err(e) = saved {
+            tracing::warn!("outbox: mail not saved before the send, a restart now loses it: {e:#}");
+            // its row says it did not go yet, after a restart it would go a second time
+            if q.merge {
+                self.park(q, Some("The Local outbox can not be saved, the mail merge waits".into()), cx);
+                return;
+            }
+        }
         if let Some(r) = q.row {
             self.sending_rows.insert((q.account.clone(), r));
         }
@@ -154,6 +161,7 @@ impl Shell {
             tries,
             check,
             refused: _,
+            merge,
         } = q;
         // after a unclear failure: first look if it went out anyway
         let mark = check.then(|| draft.outbox_id.clone()).flatten();
@@ -209,13 +217,13 @@ impl Shell {
                         draft.maybe_sent = None;
                         draft.outbox_id = None;
                         // the server draft of the first try is gone, a new one is made
-                        let q = Queued { row, ..fresh(account, kind, draft, None) };
+                        let q = Queued { row, merge, ..fresh(account, kind, draft, None) };
                         shell.refused(q, why.to_owned(), cx);
                     }
                     Ok((Step::NotKnown, kind, mut draft, dref)) => {
                         draft.maybe_sent = None;
                         draft.outbox_id = None;
-                        let q = Queued { row, tries, ..fresh(account, kind, draft, dref) };
+                        let q = Queued { row, tries, merge, ..fresh(account, kind, draft, dref) };
                         shell.refused(q, imapmail::MAYBE_SENT.to_owned(), cx);
                     }
                     Ok((Step::WentBefore(gone), kind, draft, _)) => {
@@ -226,7 +234,11 @@ impl Shell {
                             "outbox: a mail of {account} was in Sent Items already, not sent again ({gone} leftover draft(s) removed)"
                         );
                         shell.forget_row(&account, row);
-                        shell.notice = Some(format!("Sent (it went out before the retry){late}"));
+                        if merge {
+                            shell.merge_sent(&account, row, &late, cx);
+                        } else {
+                            shell.notice = Some(format!("Sent (it went out before the retry){late}"));
+                        }
                     }
                     Ok((Step::CheckFailed(e), kind, draft, dref)) => {
                         let q = Queued {
@@ -238,6 +250,7 @@ impl Shell {
                             tries,
                             check: true,
                             refused: None,
+                            merge,
                         };
                         shell.check_failed(q, e, cx);
                     }
@@ -254,6 +267,11 @@ impl Shell {
                                 if scheduled { "scheduled" } else { "sent" },
                             );
                             crate::devlog::append_sent(&shell.log_dir(), &line);
+                        }
+                        if merge {
+                            shell.merge_sent(&account, row, &late, cx);
+                            cx.notify();
+                            return;
                         }
                         let left = left_here.lock().map(|l| l.clone()).unwrap_or_default();
                         let said: String = match (scheduled, left.is_empty()) {
@@ -281,6 +299,7 @@ impl Shell {
                             tries,
                             check,
                             refused: None,
+                            merge,
                         };
                         shell.send_failed(q, e, cx);
                     }
@@ -302,6 +321,11 @@ impl Shell {
     /// that can not answer it at all (a refused list, or it keeps failing while the
     /// session is there) goes without the check, like before, with a warning.
     fn check_failed(&mut self, mut q: Queued, e: anyhow::Error, cx: &mut Context<Self>) {
+        if let Some(why) = self.merge_stopped_why(&q) {
+            q.check = true;
+            self.refused(q, why, cx);
+            return;
+        }
         let blind = match check_failure(&e, q.tries) {
             CheckFailure::Wait => {
                 tracing::info!("outbox: Sent Items not checked, the mail keeps waiting: {e:#}");
@@ -315,7 +339,8 @@ impl Shell {
                 );
                 false
             }
-            CheckFailure::GoBlind if self.is_local_account(&q.account) => {
+            // one of a mail merge neither, nobody looks at each of those
+            CheckFailure::GoBlind if q.merge || self.is_local_account(&q.account) => {
                 self.refused(q, imapmail::MAYBE_SENT.to_owned(), cx);
                 return;
             }
@@ -332,9 +357,17 @@ impl Shell {
     }
 
     fn send_failed(&mut self, mut q: Queued, e: anyhow::Error, cx: &mut Context<Self>) {
+        if let Some(why) = self.merge_stopped_why(&q) {
+            tracing::warn!("mail merge: the mail on its way at Stop broke: {e:#}");
+            q.check = true;
+            self.refused(q, why, cx);
+            return;
+        }
         let failure = match classify(&e) {
             Failure::Transient if q.tries + 1 >= MAX_TRIES => {
                 tracing::warn!("outbox: {MAX_TRIES} tries for one mail, it stops here");
+                // the last try can be the one that went out, Retry has to know
+                q.check = q.check || ambiguous(&e);
                 Failure::Rejected
             }
             f => f,
@@ -354,7 +387,7 @@ impl Shell {
                         "outbox: the server may have taken it anyway, Sent Items is checked before the retry"
                     );
                 }
-                self.park(q, Some(format!("Sending failed ({e:#})")), cx);
+                self.park(q, Some(format!("Sending failed ({})", said(&format!("{e:#}")))), cx);
             }
             Failure::Rejected if unconfirmed(&e) => {
                 q.check = true;
@@ -381,9 +414,12 @@ impl Shell {
         if let Err(e) = self.save_row(&mut q) {
             tracing::warn!("outbox: refused mail kept in memory only: {e:#}");
         }
+        let card = !q.merge || self.merge_refused();
         let account = q.account.clone();
         self.outbox.push(q);
-        self.bell_refused(&account, &why, cx);
+        if card {
+            self.bell_refused(&account, &why, cx);
+        }
         let from = self.notice_address(&account);
         self.notice = Some(format!("{} (from {from})", refused_title(&why)));
         cx.notify();
@@ -404,10 +440,16 @@ impl Shell {
         self.toast(item, None, None, cx);
     }
 
-    /// The refused mails of `account` open again in a compose each, their rows go.
+    /// The refused mails of `account` open again in a compose each, their rows go. Those of a
+    /// mail merge show in the list of the Local outbox.
     pub(crate) fn open_refused_for(&mut self, account: &str, cx: &mut Context<Self>) {
         let (mine, rest) = take_refused(std::mem::take(&mut self.outbox), account);
         self.outbox = rest;
+        if self.outbox.iter().any(|q| q.account == account && q.merge && q.refused.is_some()) {
+            self.outbox_panel = true;
+            self.local.panel = false;
+            cx.notify();
+        }
         let mut last = None;
         for q in mine {
             last = q.refused.clone();
