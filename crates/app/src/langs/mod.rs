@@ -98,13 +98,24 @@ pub fn by_code(code: &str) -> Option<&'static Lang> {
     LANGS.iter().find(|l| l.code == code)
 }
 
+/// "pt" of "pt-BR".
+pub(crate) fn base(code: &str) -> &str {
+    code.split('-').next().unwrap_or(code)
+}
+
+/// The country of the flag for a language of the app: "pt-BR" has the one of Brazil.
+pub(crate) fn country_of(code: &str) -> Option<&'static str> {
+    let own = code.split('-').nth(1).map(str::to_lowercase);
+    own.and_then(|c| FLAGS.iter().find(|f| **f == c).copied()).or_else(|| by_code(base(code))?.flag)
+}
+
 /// The place of a language in LANGS, what AiTask::Translate carries.
 pub fn index_of(code: &str) -> Option<u8> {
     LANGS.iter().position(|l| l.code == code).map(|i| i as u8)
 }
 
 /// Lowercase without the common accents, so "francais" finds Français.
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     s.chars()
         .flat_map(char::to_lowercase)
         .map(|c| match c {
@@ -174,25 +185,28 @@ pub fn chosen(setting: &[String], system: Option<&str>) -> Vec<&'static Lang> {
     codes.iter().filter_map(|c| by_code(c)).collect()
 }
 
-/// The svg of a flag, built in.
-fn flag_svg(country: &str) -> Option<&'static [u8]> {
-    macro_rules! flags {
-        ($($c:literal),*) => {
+macro_rules! flags {
+    ($($c:literal),* $(,)?) => {
+        /// The countries with a flag.
+        const FLAGS: &[&str] = &[$($c),*];
+
+        /// The svg of a flag, built in.
+        fn flag_svg(country: &str) -> Option<&'static [u8]> {
             match country {
                 $($c => Some(include_bytes!(concat!("../../../../assets/flags/", $c, ".svg")).as_slice()),)*
                 _ => None,
             }
-        };
-    }
-    flags!(
-        "gb", "nl", "fr", "de", "es", "it", "pt", "pl", "se", "dk", "no", "fi", "is", "cz", "sk",
-        "hu", "ro", "bg", "hr", "rs", "si", "gr", "tr", "ru", "ua", "ee", "lv", "lt", "ie", "mt",
-        "sa", "il", "ir", "in", "bd", "pk", "cn", "jp", "kr", "th", "vn", "id", "my", "ph", "ke",
-        "za", "at", "ch", "au", "ca", "us", "ar", "bo", "cl", "co", "cr", "cu", "do", "ec", "gq",
-        "gt", "hn", "mx", "ni", "pa", "pe", "pr", "py", "sv", "uy", "ve", "by", "ba", "iq", "mn",
-        "np", "lk", "al", "tz", "la", "br", "gb-sct"
-    )
+        }
+    };
 }
+flags!(
+    "gb", "nl", "fr", "de", "es", "it", "pt", "pl", "se", "dk", "no", "fi", "is", "cz", "sk",
+    "hu", "ro", "bg", "hr", "rs", "si", "gr", "tr", "ru", "ua", "ee", "lv", "lt", "ie", "mt",
+    "sa", "il", "ir", "in", "bd", "pk", "cn", "jp", "kr", "th", "vn", "id", "my", "ph", "ke",
+    "za", "at", "ch", "au", "ca", "us", "ar", "bo", "cl", "co", "cr", "cu", "do", "ec", "gq",
+    "gt", "hn", "mx", "ni", "pa", "pe", "pr", "py", "sv", "uy", "ve", "by", "ba", "iq", "mn",
+    "np", "lk", "al", "tz", "la", "br", "gb-sct"
+);
 
 /// A flag of this country is built in.
 #[cfg(test)]
@@ -268,6 +282,17 @@ mod tests {
         assert_eq!(by_code("ar").unwrap().flag, Some("sa"));
         assert_eq!(by_code("pt").unwrap().flag, Some("pt"));
         assert_eq!(by_code("zh").unwrap().flag, Some("cn"));
+    }
+
+    #[test]
+    fn a_language_of_a_country_has_that_flag() {
+        assert_eq!(country_of("nl"), Some("nl"));
+        assert_eq!(country_of("en"), Some("gb"));
+        assert_eq!(country_of("pt-BR"), Some("br"));
+        // no flag of that part: the one of the language, or none
+        assert_eq!(country_of("zh-Hant"), Some("cn"));
+        assert_eq!(country_of("eo"), None);
+        assert_eq!(country_of(""), None);
     }
 
     #[test]
