@@ -5,6 +5,7 @@
 //! The "In-Place Archive" node under a microsoft 365 account in the folder pane. Its
 //! folders come when it is opened, sub folders when their arrow is clicked.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div, prelude::*, px,
 };
@@ -53,7 +54,7 @@ impl Shell {
                     .text_color(p.muted)
                     .child(IconName::Archive),
             )
-            .child(div().truncate().child("In-Place Archive"));
+            .child(div().truncate().child(tr!("In-Place Archive")));
         let mut col = gpui_kit::component::v_flex().child(head);
         if !open {
             return Some(col.into_any_element());
@@ -69,15 +70,15 @@ impl Shell {
                 .child(t)
         };
         let Some(tree) = tree else {
-            return Some(col.child(note("Loading...".into())).into_any_element());
+            return Some(col.child(note(tr!("Loading...").into())).into_any_element());
         };
         if let Some(e) = &tree.error {
             col = col.child(note(e.clone()));
         }
         if tree.loading.contains("") {
-            col = col.child(note("Loading the folders...".into()));
+            col = col.child(note(tr!("Loading the folders...").into()));
         } else if tree.folders.is_empty() && tree.error.is_none() {
-            col = col.child(note("No folders in the archive.".into()));
+            col = col.child(note(tr!("No folders in the archive.").into()));
         }
         let rows = super::folders::tree(&tree.folders);
         // children only under an opened folder
@@ -159,7 +160,7 @@ impl Shell {
             col = col.child(row);
             if expanded && tree.loading.contains(&f.id) {
                 col = col.child(
-                    note("Loading...".into()).pl(px(24. + INDENT * (*depth as f32 + 2.) + ARROW)),
+                    note(tr!("Loading...").into()).pl(px(24. + INDENT * (*depth as f32 + 2.) + ARROW)),
                 );
             }
         }

@@ -443,7 +443,7 @@ fn quote_html(
         }
     };
     field("From", &from);
-    field("Sent", &crate::views::full_date(m.received, fmt));
+    field("Sent", &crate::views::full_date_sent(m.received, fmt));
     field("To", &b.to.join("; "));
     field("Cc", &b.cc.join("; "));
     field("Subject", &m.subject);

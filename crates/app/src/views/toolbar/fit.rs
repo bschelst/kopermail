@@ -4,6 +4,7 @@
 
 //! What fits in the ribbon, and the menu for the rest.
 
+use lang::tr;
 use super::*;
 
 pub(super) struct MoreInput {
@@ -92,11 +93,11 @@ pub(super) fn more_menu(
     let menu = menu
         .item(act(
             this,
-            if i.pinned { "Unpin" } else { "Pin (local)" },
+            if i.pinned { tr!("Unpin") } else { tr!("Pin (local)") },
             has,
             |s, cx| s.toggle_pin(cx),
         ))
-        .submenu("Snooze (local)", window, cx, move |m, _, _| {
+        .submenu(tr!("Snooze (local)"), window, cx, move |m, _, _| {
             let t = snooze_this.clone();
             let at = |label: &'static str, secs: Option<i64>| {
                 act(&t, label, has, move |s, cx| match secs {
@@ -108,15 +109,15 @@ pub(super) fn more_menu(
                     }
                 })
             };
-            m.item(at("1 hour", Some(crate::mail_ops::SNOOZE_HOUR)))
-                .item(at("4 hours", Some(4 * crate::mail_ops::SNOOZE_HOUR)))
-                .item(at("Tomorrow 08:00", None))
-                .item(at("Next week", Some(7 * 24 * crate::mail_ops::SNOOZE_HOUR)))
+            m.item(at(tr!("1 hour"), Some(crate::mail_ops::SNOOZE_HOUR)))
+                .item(at(tr!("4 hours"), Some(4 * crate::mail_ops::SNOOZE_HOUR)))
+                .item(at(tr!("Tomorrow 08:00"), None))
+                .item(at(tr!("Next week"), Some(7 * 24 * crate::mail_ops::SNOOZE_HOUR)))
         })
-        .submenu("Categorize", window, cx, move |m, _, _| {
+        .submenu(tr!("Categorize"), window, cx, move |m, _, _| {
             if cats.is_empty() {
                 return m.item(
-                    PopupMenuItem::new("No categories yet, they load after a sync").disabled(true),
+                    PopupMenuItem::new(tr!("No categories yet, they load after a sync")).disabled(true),
                 );
             }
             cats.iter().fold(crate::ui::long_menu(m), |m, c| {
@@ -141,9 +142,9 @@ pub(super) fn more_menu(
         .item(act(
             this,
             if focused {
-                "Move to Other"
+                tr!("Move to Other")
             } else {
-                "Move to Focused"
+                tr!("Move to Focused")
             },
             has,
             move |s, cx| s.set_focus_of_selected(!focused, false, cx),
@@ -151,30 +152,30 @@ pub(super) fn more_menu(
         .item(act(
             this,
             if focused {
-                "Always move sender to Other"
+                tr!("Always move sender to Other")
             } else {
-                "Always move sender to Focused"
+                tr!("Always move sender to Focused")
             },
             has,
             move |s, cx| s.set_focus_of_selected(!focused, true, cx),
         ))
         .separator()
-        .submenu("Sweep this sender", window, cx, move |m, _, _| {
+        .submenu(tr!("Sweep this sender"), window, cx, move |m, _, _| {
             let t = sweep_this.clone();
-            m.item(act(&t, "Delete all their mail here", has, |s, cx| {
+            m.item(act(&t, tr!("Delete all their mail here"), has, |s, cx| {
                 s.sweep(BulkAction::Delete { permanent: false }, cx)
             }))
-            .item(act(&t, "Archive all their mail here", has, |s, cx| {
+            .item(act(&t, tr!("Archive all their mail here"), has, |s, cx| {
                 s.sweep(BulkAction::Move(MoveTarget::Archive), cx)
             }))
-            .item(act(&t, "Move all their mail to Junk", has, |s, cx| {
+            .item(act(&t, tr!("Move all their mail to Junk"), has, |s, cx| {
                 s.sweep(BulkAction::Move(MoveTarget::Junk), cx)
             }))
         })
-        .item(act(this, "Junk", has, |s, cx| {
+        .item(act(this, tr!("Junk"), has, |s, cx| {
             s.move_targets(MoveTarget::Junk, cx)
         }))
-        .item(act(this, "Not junk (to Inbox)", has, |s, cx| {
+        .item(act(this, tr!("Not junk (to Inbox)"), has, |s, cx| {
             s.move_targets(MoveTarget::Inbox, cx)
         }))
         .separator();
@@ -184,7 +185,7 @@ pub(super) fn more_menu(
     let f2 = folder.clone();
     menu.item(act(
         this,
-        "Mark all in folder as read",
+        tr!("Mark all in folder as read"),
         whole,
         move |s, cx| {
             if let Some(f) = f1.clone() {
@@ -192,14 +193,14 @@ pub(super) fn more_menu(
             }
         },
     ))
-    .item(act(this, "Empty folder", whole, move |s, cx| {
+    .item(act(this, tr!("Empty folder"), whole, move |s, cx| {
         if let Some(f) = f2.clone() {
             s.empty_folder(f, cx)
         }
     }))
     .separator()
-    .item(act(this, "Save as .eml", has, |s, cx| s.save_as_eml(cx)))
-    .item(act(this, "Delete permanently", has, |s, cx| {
+    .item(act(this, tr!("Save as .eml"), has, |s, cx| s.save_as_eml(cx)))
+    .item(act(this, tr!("Delete permanently"), has, |s, cx| {
         s.delete_targets(true, cx)
     }))
 }
@@ -235,30 +236,30 @@ pub(super) fn big_widths(compact: bool) -> Vec<f32> {
             .fold(0., f32::max)
     };
     vec![
-        ribbon::est_group(&[large("New mail", false)]),
+        ribbon::est_group(&[large(tr!("New mail"), false)]),
         ribbon::est_group(&[
-            large("Delete", false),
-            large("Archive", false),
-            col(&[("Report", true), ("Sweep", true)]),
+            large(tr!("Delete"), false),
+            large(tr!("Archive"), false),
+            col(&[(tr!("Report"), true), (tr!("Sweep"), true)]),
         ]),
         ribbon::est_group(&[
-            col(&[("Reply", false), ("Reply all", false), ("Forward", false)]),
-            large("Meeting", false),
+            col(&[(tr!("Reply"), false), (tr!("Reply all"), false), (tr!("Forward"), false)]),
+            large(tr!("Meeting"), false),
         ]),
-        ribbon::est_group(&[large("Move to", true)]),
+        ribbon::est_group(&[large(tr!("Move to"), true)]),
         ribbon::est_group(&[
-            large("Unread", false),
-            large("Mark all as read", false),
+            large(tr!("Unread"), false),
+            large(tr!("Mark all as read"), false),
             col(&[
-                ("Categorize", true),
-                ("Clear flag", false),
-                ("Unpin", false),
+                (tr!("Categorize"), true),
+                (tr!("Clear flag"), false),
+                (tr!("Unpin"), false),
             ]),
         ]),
-        ribbon::est_group(&[large("Quick steps", true)]),
-        ribbon::est_group(&[large("Snooze", true)]),
-        ribbon::est_group(&[large("Sync", false)]),
-        ribbon::est_group(&[large("Move to Focused", false), large("Save as .eml", false)]),
+        ribbon::est_group(&[large(tr!("Quick steps"), true)]),
+        ribbon::est_group(&[large(tr!("Snooze"), true)]),
+        ribbon::est_group(&[large(tr!("Sync"), false)]),
+        ribbon::est_group(&[large(tr!("Move to Focused"), false), large(tr!("Save as .eml"), false)]),
     ]
 }
 
@@ -279,28 +280,28 @@ pub(super) fn line_labels(avail: f32) -> usize {
         (ribbon::est_group(&with), ribbon::est_group(&without))
     };
     let groups = [
-        group(&[("New mail", false, true)]),
+        group(&[(tr!("New mail"), false, true)]),
         group(&[
-            ("Delete", false, true),
-            ("Archive", false, false),
-            ("Report", true, false),
-            ("Sweep", true, false),
-            ("Move to", true, false),
+            (tr!("Delete"), false, true),
+            (tr!("Archive"), false, false),
+            (tr!("Report"), true, false),
+            (tr!("Sweep"), true, false),
+            (tr!("Move to"), true, false),
         ]),
         group(&[
-            ("Reply", false, true),
-            ("Reply all", false, false),
-            ("Forward", false, false),
-            ("Meeting", false, false),
+            (tr!("Reply"), false, true),
+            (tr!("Reply all"), false, false),
+            (tr!("Forward"), false, false),
+            (tr!("Meeting"), false, false),
         ]),
         group(&[
-            ("Unread", false, false),
-            ("Categorize", true, false),
+            (tr!("Unread"), false, false),
+            (tr!("Categorize"), true, false),
             ("", false, false),
             ("", false, false),
-            ("Snooze", true, false),
+            (tr!("Snooze"), true, false),
         ]),
-        group(&[("Sync", false, false)]),
+        group(&[(tr!("Sync"), false, false)]),
     ];
     ribbon::labeled_groups(&groups, avail)
 }
@@ -319,10 +320,10 @@ fn hidden_items(
         match g {
             BigGroup::Delete => {
                 menu = menu
-                    .item(act(this, "Delete", any, |s, cx| {
+                    .item(act(this, tr!("Delete"), any, |s, cx| {
                         s.delete_targets(false, cx)
                     }))
-                    .item(act(this, "Archive", any, |s, cx| {
+                    .item(act(this, tr!("Archive"), any, |s, cx| {
                         s.move_targets(MoveTarget::Archive, cx)
                     }));
             }
@@ -337,11 +338,11 @@ fn hidden_items(
                 };
                 let t = this.clone();
                 menu = menu
-                    .item(reply("Reply", ComposeKind::Reply))
-                    .item(reply("Reply all", ComposeKind::ReplyAll))
-                    .item(reply("Forward", ComposeKind::Forward))
+                    .item(reply(tr!("Reply"), ComposeKind::Reply))
+                    .item(reply(tr!("Reply all"), ComposeKind::ReplyAll))
+                    .item(reply(tr!("Forward"), ComposeKind::Forward))
                     .item(
-                        PopupMenuItem::new("Reply with a meeting")
+                        PopupMenuItem::new(tr!("Reply with a meeting"))
                             .disabled(!one)
                             .on_click(move |_, window, cx| {
                                 let _ = t.update(cx, |s, cx| s.reply_with_meeting(window, cx));
@@ -350,7 +351,7 @@ fn hidden_items(
             }
             BigGroup::Move => {
                 let (t, folders) = (this.clone(), i.folders.clone());
-                menu = menu.submenu("Move to", window, cx, move |m, _, _| {
+                menu = menu.submenu(tr!("Move to"), window, cx, move |m, _, _| {
                     folders.iter().fold(crate::ui::long_menu(m), |m, (id, name)| {
                         let (t, id) = (t.clone(), id.clone());
                         m.item(PopupMenuItem::new(name.clone()).disabled(!any).on_click(
@@ -364,18 +365,18 @@ fn hidden_items(
             }
             BigGroup::Tags => {
                 let read = if i.unread {
-                    "Mark as read"
+                    tr!("Mark as read")
                 } else {
-                    "Mark as unread"
+                    tr!("Mark as unread")
                 };
-                let flag = if i.flagged { "Clear flag" } else { "Flag" };
+                let flag = if i.flagged { tr!("Clear flag") } else { tr!("Flag") };
                 menu = menu
                     .item(act(this, read, any, |s, cx| s.toggle_read_targets(cx)))
                     .item(act(this, flag, any, |s, cx| s.toggle_flag_targets(cx)));
             }
             BigGroup::QuickSteps => {
                 let t = this.clone();
-                menu = menu.submenu("Quick steps", window, cx, move |mut m, _, _| {
+                menu = menu.submenu(tr!("Quick steps"), window, cx, move |mut m, _, _| {
                     for step in crate::quick_steps::QuickStep::ALL {
                         m = m.item(act(&t, step.label(), any, move |s, cx| {
                             s.quick_step(step, cx)
@@ -387,7 +388,7 @@ fn hidden_items(
             // snooze is in the menu already
             BigGroup::Later => {}
             BigGroup::Sync => {
-                menu = menu.item(act(this, "Sync now", true, |s, cx| {
+                menu = menu.item(act(this, tr!("Sync now"), true, |s, cx| {
                     s.start_sync(std::time::Duration::ZERO, cx)
                 }));
             }

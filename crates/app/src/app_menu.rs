@@ -7,6 +7,7 @@
 //! a mac user had no Cmd-Q and no way back but the menu bar icon.
 //! The actions work on every system, only the mac gets the menu and its keys.
 
+use lang::tr;
 use gpui::{App, Entity, Global, KeyBinding, Menu, MenuItem, SystemMenuType, actions};
 
 use crate::settings::Section;
@@ -28,14 +29,22 @@ pub(crate) fn install(shell: &Entity<Shell>, cx: &mut App) {
         return;
     }
     cx.bind_keys(menu_keys());
+    set_menus(cx);
+}
+
+/// The menu of the mac, again after the language changed.
+pub(crate) fn set_menus(cx: &mut App) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
     cx.set_menus([Menu::new("Kopermail").items([
-        MenuItem::action("About Kopermail", AboutKopermail),
+        MenuItem::action(tr!("About Kopermail"), AboutKopermail),
         MenuItem::separator(),
-        MenuItem::action("Settings…", OpenSettings),
+        MenuItem::action(tr!("Settings…"), OpenSettings),
         MenuItem::separator(),
-        MenuItem::os_submenu("Services", SystemMenuType::Services),
+        MenuItem::os_submenu(tr!("Services"), SystemMenuType::Services),
         MenuItem::separator(),
-        MenuItem::action("Quit Kopermail", QuitKopermail),
+        MenuItem::action(tr!("Quit Kopermail"), QuitKopermail),
     ])]);
 }
 

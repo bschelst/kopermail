@@ -9,6 +9,8 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
+    /// language of the texts on the screen ("nl"), None = the one of the computer
+    pub language: Option<String>,
     /// browser for the session, None = pick one automaticly
     pub browser: Option<PathBuf>,
     /// keep the browser hidden when no sign-in is needed
@@ -214,6 +216,7 @@ pub const ACCOUNT_COLORS: u8 = 8;
 impl Default for General {
     fn default() -> Self {
         Self {
+            language: None,
             browser: None,
             headless: true,
             start_minimized: false,

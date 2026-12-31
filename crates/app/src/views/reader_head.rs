@@ -7,6 +7,7 @@
 //! "..." from the right, never a second row), row 2 the To and Cc lines over the whole
 //! width with the date at the right.
 
+use lang::tr;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -183,19 +184,19 @@ impl Shell {
                 d.child(reply(
                     "qa-reply",
                     IconName::Reply,
-                    "Reply",
+                    tr!("Reply"),
                     ComposeKind::Reply,
                 ))
                 .child(reply(
                     "qa-reply-all",
                     IconName::ReplyAll,
-                    "Reply all",
+                    tr!("Reply all"),
                     ComposeKind::ReplyAll,
                 ))
                 .child(reply(
                     "qa-forward",
                     IconName::Forward,
-                    "Forward",
+                    tr!("Forward"),
                     ComposeKind::Forward,
                 ))
             })
@@ -203,12 +204,12 @@ impl Shell {
                 d.child(div().w_px().h_5().mx_2().bg(p.border))
             })
             .when(!gone.delete, |d| {
-                d.child(tool("qa-delete", IconName::Trash, "Delete", |s, cx| {
+                d.child(tool("qa-delete", IconName::Trash, tr!("Delete"), |s, cx| {
                     s.delete_targets(false, cx)
                 }))
             })
             .when(!gone.archive, |d| {
-                d.child(tool("qa-archive", IconName::Archive, "Archive", |s, cx| {
+                d.child(tool("qa-archive", IconName::Archive, tr!("Archive"), |s, cx| {
                     s.move_targets(mail::MoveTarget::Archive, cx)
                 }))
             })
@@ -259,23 +260,23 @@ impl Shell {
         let mid = m.id.clone();
         let is_draft = m.is_draft;
         let read = if m.is_read {
-            "Mark as unread"
+            tr!("Mark as unread")
         } else {
-            "Mark as read"
+            tr!("Mark as read")
         };
-        let flag = if m.flagged { "Clear flag" } else { "Flag" };
+        let flag = if m.flagged { tr!("Clear flag") } else { tr!("Flag") };
         // only with a translation service set, nothing goes out before the click
         let mt = self.mt_ready().then(|| self.mt_label());
         let langs = self.settings.agents.translate_into.clone();
         let plain = if self.mail_view.text_only {
-            "Show formatted"
+            tr!("Show formatted")
         } else {
-            "Show as plain text"
+            tr!("Show as plain text")
         };
         Button::new("qa-more")
             .icon(IconName::Ellipsis)
             .ghost()
-            .tooltip("More: read, flag, find, plain text, print, PDF, new window")
+            .tooltip(tr!("More: read, flag, find, plain text, print, PDF, new window"))
             .dropdown_menu(move |menu, window, cx| {
                 let item = |label: &'static str,
                             icon: IconName,
@@ -295,32 +296,32 @@ impl Shell {
                 // the buttons that did not fit in the header come first
                 let mut menu = menu;
                 if gone.delete {
-                    menu = menu.item(item("Delete", IconName::Trash, |s, _, cx| {
+                    menu = menu.item(item(tr!("Delete"), IconName::Trash, |s, _, cx| {
                         s.delete_targets(false, cx)
                     }));
                 }
                 if gone.archive {
-                    menu = menu.item(item("Archive", IconName::Archive, |s, _, cx| {
+                    menu = menu.item(item(tr!("Archive"), IconName::Archive, |s, _, cx| {
                         s.move_targets(mail::MoveTarget::Archive, cx)
                     }));
                 }
                 if gone.ai {
                     use crate::ai::AiTask;
                     menu = menu
-                        .item(item("AI: summarize", IconName::Sparkles, |s, w, cx| {
+                        .item(item(tr!("AI: summarize"), IconName::Sparkles, |s, w, cx| {
                             s.ai_run_shown(AiTask::Summarize, w, cx)
                         }));
                     if !is_draft {
-                        menu = menu.item(item("AI: draft a reply", IconName::Sparkles, |s, w, cx| {
+                        menu = menu.item(item(tr!("AI: draft a reply"), IconName::Sparkles, |s, w, cx| {
                             s.ai_run_shown(AiTask::DraftReply, w, cx)
                         }));
                     }
                     let (langs, t) = (langs.clone(), this.clone());
                     menu = menu
-                        .item(item("AI: action points", IconName::Sparkles, |s, w, cx| {
+                        .item(item(tr!("AI: action points"), IconName::Sparkles, |s, w, cx| {
                             s.ai_run_shown(AiTask::Actions, w, cx)
                         }))
-                        .submenu_with_icon(Some(IconName::Languages.into()), "AI: translate", window, cx, move |m, _, _| {
+                        .submenu_with_icon(Some(IconName::Languages.into()), tr!("AI: translate"), window, cx, move |m, _, _| {
                             crate::langs::picker::translate_menu(m, &langs, translate_pick(t.clone()))
                         });
                 }
@@ -336,7 +337,7 @@ impl Shell {
                     .item(item(flag, IconName::Flag, |s, _, cx| s.toggle_flag(cx)))
                     .separator()
                     .item(item(
-                        "Find in this mail (F4)",
+                        tr!("Find in this mail (F4)"),
                         IconName::Search,
                         |s, w, cx| s.open_find(w, cx),
                     ))
@@ -344,24 +345,24 @@ impl Shell {
                         s.mail_view.text_only = !s.mail_view.text_only
                     }))
                     .separator()
-                    .item(item("Forward as attachment", IconName::Paperclip, |s, _, cx| {
+                    .item(item(tr!("Forward as attachment"), IconName::Paperclip, |s, _, cx| {
                         if let Some(id) = s.selected_message.clone() {
                             s.forward_as_attachment(id, cx);
                         }
                     }))
-                    .item(item("Create rule...", IconName::ListFilter, |s, w, cx| {
+                    .item(item(tr!("Create rule..."), IconName::ListFilter, |s, w, cx| {
                         s.create_rule_from_selected(w, cx)
                     }))
                     .separator()
-                    .item(item("Print (Ctrl+P)", IconName::Printer, |s, _, cx| {
+                    .item(item(tr!("Print (Ctrl+P)"), IconName::Printer, |s, _, cx| {
                         s.print_mail(cx)
                     }))
-                    .item(item("Save as PDF...", IconName::Download, |s, _, cx| {
+                    .item(item(tr!("Save as PDF..."), IconName::Download, |s, _, cx| {
                         s.save_mail_pdf(cx)
                     }))
                     .separator()
                     .item(
-                        PopupMenuItem::new("Open in a new window")
+                        PopupMenuItem::new(tr!("Open in a new window"))
                             .icon(IconName::ExternalLink)
                             .on_click(move |_, _, cx| {
                                 let id = id.clone();
@@ -436,7 +437,7 @@ impl Shell {
                         .border_color(p.danger)
                         .rounded_sm()
                         .text_color(p.danger)
-                        .child("Unverified"),
+                        .child(tr!("Unverified")),
                 )
             })
             .children(unsub_line);
@@ -527,7 +528,7 @@ impl Shell {
                     .gap_1()
                     .text_color(p.danger)
                     .child(IconName::CircleAlert)
-                    .child("High importance"),
+                    .child(tr!("High importance")),
             );
         }
         if m.flagged {
@@ -536,7 +537,7 @@ impl Shell {
                     .gap_1()
                     .text_color(p.flag)
                     .child(IconName::Flag)
-                    .child("Flagged"),
+                    .child(tr!("Flagged")),
             );
         }
         if m.pinned {
@@ -545,7 +546,7 @@ impl Shell {
                     .gap_1()
                     .text_color(p.muted)
                     .child(IconName::Pin)
-                    .child("Pinned"),
+                    .child(tr!("Pinned")),
             );
         }
         for c in &m.categories {
@@ -586,7 +587,7 @@ impl Shell {
             .body
             .as_ref()
             .map(|b| {
-                [("To", &b.to), ("Cc", &b.cc), ("Bcc", &b.bcc)]
+                [(tr!("To"), &b.to), (tr!("Cc"), &b.cc), (tr!("Bcc"), &b.bcc)]
                     .into_iter()
                     .filter_map(|(label, list)| super::people_fit::PeopleLine::new(label, list))
                     .map(|l| l.with_dots(|a| self.dot_rgb(a)))
@@ -612,9 +613,9 @@ impl Shell {
             .xsmall()
             .ghost()
             .tooltip(if expanded {
-                "Show less"
+                tr!("Show less")
             } else {
-                "Show all recipients"
+                tr!("Show all recipients")
             })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.header_expanded = !this.header_expanded;

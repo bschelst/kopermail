@@ -7,6 +7,7 @@
 //! reaction has no api yet. The emoji are plain text, so they come in the emoji font
 //! of Settings > Appearance like everywhere else (colour or black and white).
 
+use lang::{tr, trn};
 use gpui::{AnyElement, Context, FontWeight, Hsla, ParentElement as _, SharedString, Styled as _, div, prelude::*};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
@@ -24,7 +25,7 @@ pub(crate) fn card_lines(r: &Reactions, kind: ReactionKind, me: &str) -> Vec<Str
         .of_kind(kind)
         .map(|p| {
             if !me.is_empty() && p.address.eq_ignore_ascii_case(me) {
-                "You".to_owned()
+                tr!("You").to_owned()
             } else if p.name.trim().is_empty() {
                 p.address.clone()
             } else {
@@ -33,8 +34,9 @@ pub(crate) fn card_lines(r: &Reactions, kind: ReactionKind, me: &str) -> Vec<Str
         })
         .collect();
     // me without the summary: still say so
-    if r.mine == Some(kind) && !names.iter().any(|n| n == "You") {
-        names.insert(0, "You".to_owned());
+    let listed = !me.is_empty() && r.of_kind(kind).any(|p| p.address.eq_ignore_ascii_case(me));
+    if r.mine == Some(kind) && !listed {
+        names.insert(0, tr!("You").to_owned());
     }
     let count = r
         .counts
@@ -44,14 +46,25 @@ pub(crate) fn card_lines(r: &Reactions, kind: ReactionKind, me: &str) -> Vec<Str
     let more = count.max(names.len()).saturating_sub(names.len().min(MAX_NAMES));
     names.truncate(MAX_NAMES);
     if more > 0 {
-        let who = match (names.is_empty(), more) {
-            (false, _) => "more",
-            (true, 1) => "person",
-            (true, _) => "people",
-        };
-        names.push(format!("{more} {who}"));
+        names.push(if names.is_empty() {
+            trn!(more, "{n} person", "{n} people")
+        } else {
+            trn!(more, "{n} more", "{n} more")
+        });
     }
     names
+}
+
+/// The head of the card. The name in the mail crate is what the server calls it.
+fn title(kind: ReactionKind) -> &'static str {
+    match kind {
+        ReactionKind::Like => tr!("Like reaction"),
+        ReactionKind::Heart => tr!("Heart reaction"),
+        ReactionKind::Celebrate => tr!("Celebrate reaction"),
+        ReactionKind::Laugh => tr!("Laugh reaction"),
+        ReactionKind::Surprised => tr!("Surprised reaction"),
+        ReactionKind::Sad => tr!("Sad reaction"),
+    }
 }
 
 fn card(kind: ReactionKind, lines: Vec<String>, muted: Hsla) -> impl IntoElement {
@@ -66,7 +79,7 @@ fn card(kind: ReactionKind, lines: Vec<String>, muted: Hsla) -> impl IntoElement
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(format!("{} reaction", kind.name())),
+                        .child(title(kind)),
                 ),
         )
         .children(
@@ -104,7 +117,7 @@ impl Shell {
                         .text_xs()
                         .child(format!("{} {total}", r.mine.unwrap_or(ReactionKind::Like).emoji()))
                         .tooltip(move |window, cx| {
-                            Tooltip::new(format!("{total} reactions")).build(window, cx)
+                            Tooltip::new(trn!(total as usize, "{n} reaction", "{n} reactions")).build(window, cx)
                         }),
                 )
                 .into_any_element(),

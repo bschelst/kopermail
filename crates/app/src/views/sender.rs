@@ -7,6 +7,7 @@
 //! hover (or a click) opens the contact card (hover_card.rs), a right click has Copy
 //! address and Add to contacts.
 
+use lang::tr;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement as _,
@@ -93,14 +94,14 @@ impl Sender<'_> {
                 let copy = copy.clone();
                 let (n, a, sh) = (add_name.clone(), add_addr.clone(), shell.clone());
                 menu.item(
-                    PopupMenuItem::new("Copy address")
+                    PopupMenuItem::new(tr!("Copy address"))
                         .icon(IconName::Copy)
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
                         }),
                 )
                 .item(
-                    PopupMenuItem::new("Add to contacts")
+                    PopupMenuItem::new(tr!("Add to contacts"))
                         .icon(IconName::UserPlus)
                         .on_click(move |_, window, cx| {
                             let (n, a) = (n.clone(), a.clone());
@@ -153,7 +154,7 @@ impl Sender<'_> {
                 .text_sm()
                 .text_color(p.muted)
                 // "From:" like the To: and Cc: lines under it
-                .child(div().flex_none().pr_1().child("From:"))
+                .child(div().flex_none().pr_1().child(tr!("From:")))
                 .children(dot.map(super::people_fit::small_dot))
                 // selectable, people want to copy the address out of it. flex_1: the rest of
                 // the row, else the box shrinks to one letter wide and stays so when the

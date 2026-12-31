@@ -5,6 +5,7 @@
 //! Quick steps on the Home ribbon, like outlook web: more actions on the picked mails in
 //! one click. A fixed set for now, the ones outlook starts with.
 
+use lang::tr;
 use gpui::Context;
 use mail::MoveTarget;
 
@@ -25,9 +26,9 @@ impl QuickStep {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Done => "Done: mark read and archive",
-            Self::FlagRead => "Flag and mark read",
-            Self::ReadDelete => "Mark read and delete",
+            Self::Done => tr!("Done: mark read and archive"),
+            Self::FlagRead => tr!("Flag and mark read"),
+            Self::ReadDelete => tr!("Mark read and delete"),
         }
     }
 }

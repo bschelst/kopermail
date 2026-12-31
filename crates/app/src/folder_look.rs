@@ -198,21 +198,21 @@ impl Shell {
         let (tn, an, fnn) = (this.clone(), account.clone(), folder.clone());
         let (tm, fm) = (this.clone(), folder.clone());
         let menu = menu
-            .submenu_with_icon(Some(IconName::Palette.into()), "Change colour", window, cx, move |m, _, _| {
+            .submenu_with_icon(Some(IconName::Palette.into()), lang::tr!("Change colour"), window, cx, move |m, _, _| {
                 color_items(m, &tc, &ac, &fc, color)
             })
-            .submenu_with_icon(Some(IconName::Hash.into()), "Change folder count", window, cx, move |m, _, _| {
+            .submenu_with_icon(Some(IconName::Hash.into()), lang::tr!("Change folder count"), window, cx, move |m, _, _| {
                 count_items(m, &tn, &an, &fnn, count)
             });
         let menu = if targets.is_empty() && at_top {
-            menu.item(PopupMenuItem::new("Move").icon(IconName::FolderInput).disabled(true))
+            menu.item(PopupMenuItem::new(lang::tr!("Move")).icon(IconName::FolderInput).disabled(true))
         } else {
-            menu.submenu_with_icon(Some(IconName::FolderInput.into()), "Move", window, cx, move |m, _, _| {
+            menu.submenu_with_icon(Some(IconName::FolderInput.into()), lang::tr!("Move"), window, cx, move |m, _, _| {
                 move_items(m, &tm, &fm, &targets, at_top)
             })
         };
-        menu.item(step("Move up", IconName::ArrowUp, true, can_up))
-            .item(step("Move down", IconName::ArrowDown, false, can_down))
+        menu.item(step(lang::tr!("Move up"), IconName::ArrowUp, true, can_up))
+            .item(step(lang::tr!("Move down"), IconName::ArrowDown, false, can_down))
     }
 }
 
@@ -236,18 +236,18 @@ fn color_items(m: PopupMenu, this: &WeakEntity<Shell>, account: &str, folder: &s
             let _ = t.update(cx, |s, cx| s.set_folder_color(a.clone(), f.clone(), color, cx));
         })
     };
-    let m = m.item(pick("No colour".into(), None)).separator();
+    let m = m.item(pick(lang::tr!("No colour").into(), None)).separator();
     crate::views::folders::ACCOUNT_PALETTE
         .iter()
-        .fold(m, |m, (name, h, s, l)| m.item(pick((*name).into(), Some(hsl_to_rgb(*h, *s, *l)))))
+        .fold(m, |m, (name, h, s, l)| m.item(pick(lang::text(name).into(), Some(hsl_to_rgb(*h, *s, *l)))))
 }
 
 fn count_items(m: PopupMenu, this: &WeakEntity<Shell>, account: &str, folder: &str, now: FolderCount) -> PopupMenu {
     [
-        ("Show unread count", FolderCount::Unread),
-        ("Show total count", FolderCount::Total),
-        ("Show no count", FolderCount::None),
-        ("Default", FolderCount::Auto),
+        (lang::tr!("Show unread count"), FolderCount::Unread),
+        (lang::tr!("Show total count"), FolderCount::Total),
+        (lang::tr!("Show no count"), FolderCount::None),
+        (lang::tr!("Default"), FolderCount::Auto),
     ]
     .into_iter()
     .fold(m, |m, (label, count)| {
@@ -272,7 +272,7 @@ fn move_items(
         })
     };
     let m = crate::ui::long_menu(m);
-    let m = if at_top { m } else { m.item(item("Top of the mailbox".into(), None)).separator() };
+    let m = if at_top { m } else { m.item(item(lang::tr!("Top of the mailbox").into(), None)).separator() };
     targets
         .iter()
         .fold(m, |m, (id, name)| m.item(item(name.clone(), Some(id.clone()))))

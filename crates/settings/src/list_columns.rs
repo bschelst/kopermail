@@ -5,6 +5,7 @@
 //! The column view of the message list, like the classic table of outlook desktop:
 //! which columns show, how wide they are, and if the day groups stay.
 
+use lang::tr;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -23,8 +24,8 @@ impl ListLayout {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Compact => "Compact",
-            Self::Columns => "Columns",
+            Self::Compact => tr!("Compact"),
+            Self::Columns => tr!("Columns"),
         }
     }
 }
@@ -42,7 +43,12 @@ impl From<String> for ListLayout {
 
 impl From<ListLayout> for String {
     fn from(l: ListLayout) -> Self {
-        l.label().to_lowercase()
+        // not the label: that one is in the language of the screen
+        match l {
+            ListLayout::Compact => "compact",
+            ListLayout::Columns => "columns",
+        }
+        .to_owned()
     }
 }
 
@@ -95,15 +101,15 @@ impl ListColumn {
     /// the name in the Field Chooser
     pub fn label(self) -> &'static str {
         match self {
-            Self::Importance => "Importance",
-            Self::Kind => "Icon",
-            Self::Attachment => "Attachment",
-            Self::From => "From",
-            Self::Subject => "Subject",
-            Self::Received => "Received",
-            Self::Size => "Size",
-            Self::Categories => "Categories",
-            Self::Flag => "Flag Status",
+            Self::Importance => tr!("Importance"),
+            Self::Kind => tr!("Icon"),
+            Self::Attachment => tr!("Attachment"),
+            Self::From => tr!("From"),
+            Self::Subject => tr!("Subject"),
+            Self::Received => tr!("Received"),
+            Self::Size => tr!("Size"),
+            Self::Categories => tr!("Categories"),
+            Self::Flag => tr!("Flag Status"),
         }
     }
 

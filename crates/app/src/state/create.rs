@@ -168,6 +168,7 @@ impl Shell {
             storage_filter,
             addon_filter,
             folder_filter_open: false,
+            hints_lang: "",
             search_results: None,
             search_ticket: Default::default(),
             search_ai: Default::default(),

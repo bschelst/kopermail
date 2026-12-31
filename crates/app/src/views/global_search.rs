@@ -6,6 +6,7 @@
 //! was, people, meetings, tasks and files show in a panel under the box. All from what
 //! is in memory and the cache, so it answers while typing and asks no server.
 
+use lang::tr;
 use gpui::{
     Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
@@ -199,22 +200,22 @@ impl Shell {
         for (i, hit) in g.hits.iter().enumerate() {
             let (kind, icon, title, detail) = match hit {
                 Hit::Person { name, detail, .. } => {
-                    ("People", IconName::User, name.clone(), detail.clone())
+                    (tr!("People"), IconName::User, name.clone(), detail.clone())
                 }
                 Hit::Event { subject, start, .. } => (
-                    "Calendar",
+                    tr!("Calendar"),
                     IconName::Calendar,
                     subject.clone(),
                     crate::views::list::short_date(*start, fmt),
                 ),
                 Hit::Task { title, done, .. } => (
-                    "Tasks",
+                    tr!("Tasks"),
                     IconName::SquareCheck,
                     title.clone(),
-                    if *done { "Done".into() } else { String::new() },
+                    if *done { tr!("Done").into() } else { String::new() },
                 ),
                 Hit::File { name, by, .. } => {
-                    ("Files", IconName::FileText, name.clone(), by.clone())
+                    (tr!("Files"), IconName::FileText, name.clone(), by.clone())
                 }
             };
             if kind != last_kind {
@@ -272,9 +273,9 @@ impl Shell {
                     .pt_2()
                     .child(
                         div().text_xs().text_color(p.muted).child(if found {
-                            "Also found (mail is in the list)"
+                            tr!("Also found (mail is in the list)")
                         } else {
-                            "Mail is in the list"
+                            tr!("Mail is in the list")
                         }),
                     )
                     .child(

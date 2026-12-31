@@ -5,6 +5,7 @@
 //! The search box of the top bar, like outlook: the scope list at the left inside the
 //! box, the AI sparkle and the clear x at the right.
 
+use lang::{tr, trn};
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
@@ -40,7 +41,7 @@ impl Shell {
     /// The name of a scope; All with a group picked says the group.
     fn scope_label(&self, scope: SearchScope) -> String {
         match (scope, self.settings.account_groups.chosen_group()) {
-            (SearchScope::All, Some(g)) => format!("All in {}", g.name),
+            (SearchScope::All, Some(g)) => tr!("All in {group}", group = g.name),
             _ => scope.label().to_owned(),
         }
     }
@@ -60,7 +61,7 @@ impl Shell {
                     .icon(IconName::Close)
                     .xsmall()
                     .ghost()
-                    .tooltip("Clear and exit search (Esc)")
+                    .tooltip(tr!("Clear and exit search (Esc)"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.exit_search(window, cx);
                         this.search.update(cx, |s, cx| s.focus(window, cx));
@@ -93,7 +94,7 @@ impl Shell {
                 .text_color(p.muted)
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
-                .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Jump to a mail, folder, person or setting").build(window, cx))
+                .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(tr!("Jump to a mail, folder, person or setting")).build(window, cx))
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|this, _, window, cx| this.open_jump(window, cx)))
                 .child(text)
@@ -123,7 +124,7 @@ impl Shell {
                     .dropdown_caret(true)
                     .xsmall()
                     .ghost()
-                    .tooltip("Where to search")
+                    .tooltip(tr!("Where to search"))
                     .dropdown_menu(move |menu, _, _| {
                         // check at the right, else the icon at the left eats it
                         let mut menu = menu.check_side(gpui_kit::component::Side::Right);
@@ -158,7 +159,7 @@ impl Shell {
                 .icon(IconName::CircleStop)
                 .xsmall()
                 .ghost()
-                .tooltip("Stop the AI")
+                .tooltip(tr!("Stop the AI"))
                 .on_click(cx.listener(|this, _, _, cx| this.search_ai_stop(cx)));
         }
         let ready = self.ai_ready();
@@ -168,9 +169,9 @@ impl Shell {
             .ghost()
             .disabled(!ready)
             .tooltip(if ready {
-                "AI: turn your words into a search"
+                tr!("AI: turn your words into a search")
             } else {
-                "AI: pick an assistant first in Settings > AI assistants"
+                tr!("AI: pick an assistant first in Settings > AI assistants")
             })
             .on_click(cx.listener(|this, _, _, cx| this.search_ai_build(cx)))
     }
@@ -182,54 +183,70 @@ impl Shell {
         let now = self.search.read(cx).value().trim().to_owned();
         let where_ = self.search_where();
         if self.server_searching.as_deref() == Some(now.as_str()) {
-            return Some(Subtitle::Busy(format!("{where_}, searching the server…")));
+            return Some(Subtitle::Busy(tr!("{place}, searching the server…", place = where_)));
         }
         // what the servers of the other accounts said (scope All mailboxes)
         let more = self.server_more.as_ref().filter(|m| m.asked == now);
         if more.is_some_and(|m| m.pending > 0) {
-            return Some(Subtitle::Busy(format!(
-                "{where_}, searching the servers of the other accounts…"
+            return Some(Subtitle::Busy(tr!(
+                "{place}, searching the servers of the other accounts…",
+                place = where_
             )));
         }
         let missed = match more.map_or(0, |m| m.missed) {
             0 => String::new(),
-            1 => ", 1 mailbox not reached".to_owned(),
-            n => format!(", {n} mailboxes not reached"),
+            n => trn!(n, ", {n} mailbox not reached", ", {n} mailboxes not reached"),
         };
         match &self.server_outcome {
             Some((asked, Ok((found, new)))) if *asked == now => {
-                let (servers, found, new) = match more {
-                    Some(m) => ("the servers found", found + m.found, new + m.new),
-                    None => ("the server found", *found, *new),
-                };
-                return Some(Subtitle::Plain(format!(
-                    "{where_}, {servers} {found} ({new} new){missed}"
-                )));
+                return Some(Subtitle::Plain(match more {
+                    Some(m) => tr!(
+                        "{place}, the servers found {found} ({new} new){missed}",
+                        place = where_,
+                        found = found + m.found,
+                        new = new + m.new,
+                        missed = missed
+                    ),
+                    None => tr!(
+                        "{place}, the server found {found} ({new} new){missed}",
+                        place = where_,
+                        found = found,
+                        new = new,
+                        missed = missed
+                    ),
+                }));
             }
             Some((asked, Err(e))) if *asked == now => {
                 let e: String = e.chars().filter(|c| !c.is_control()).take(160).collect();
                 let others = more
-                    .map(|m| format!(", the other mailboxes found {}", m.found))
+                    .map(|m| tr!(", the other mailboxes found {found}", found = m.found))
                     .unwrap_or_default();
-                return Some(Subtitle::Failed(format!(
-                    "{where_}, the server search failed: {e}{others}{missed}. Enter tries again"
+                return Some(Subtitle::Failed(tr!(
+                    "{place}, the server search failed: {e}{others}{missed}. Enter tries again",
+                    place = where_,
+                    e = e,
+                    others = others,
+                    missed = missed
                 )));
             }
             _ => {}
         }
         if let Some(m) = more {
             // the open account has no outlook server (imap), only the others answered
-            return Some(Subtitle::Plain(format!(
-                "{where_}, the servers of the other accounts found {} ({} new){missed}",
-                m.found, m.new
+            return Some(Subtitle::Plain(tr!(
+                "{place}, the servers of the other accounts found {found} ({new} new){missed}",
+                place = where_,
+                found = m.found,
+                new = m.new,
+                missed = missed
             )));
         }
         Some(Subtitle::Plain(if self.server_search {
-            format!("{where_}, found on the server")
+            tr!("{place}, found on the server", place = where_)
         } else if self.handle.is_some() {
-            format!("{where_}, Enter searches the server")
+            tr!("{place}, Enter searches the server", place = where_)
         } else {
-            format!("{where_}, on this computer")
+            tr!("{place}, on this computer", place = where_)
         }))
     }
 
@@ -239,7 +256,7 @@ impl Shell {
             SearchScope::Folder => self
                 .scope_folder()
                 .and_then(|id| self.folders.iter().find(|f| f.id == id))
-                .map(|f| format!("In {}", f.name))
+                .map(|f| tr!("In {folder}", folder = f.name))
                 .unwrap_or_else(|| scope.label().into()),
             s => self.scope_label(s),
         }
@@ -251,26 +268,26 @@ impl Shell {
         let hits = self.search_results.as_ref()?;
         let exit = Button::new("search-exit")
             .icon(IconName::Close)
-            .label("Exit search")
+            .label(tr!("Exit search"))
             .xsmall()
             .outline()
-            .tooltip("Back to the folder (Esc in the search box)")
+            .tooltip(tr!("Back to the folder (Esc in the search box)"))
             .on_click(cx.listener(|this, _, window, cx| this.exit_search(window, cx)));
         let ask = self.ai_on().then(|| {
             let ready = self.ai_ready();
             Button::new("search-ask-ai")
                 .icon(IconName::Sparkles)
-                .label("Ask AI about these results")
+                .label(tr!("Ask AI about these results"))
                 .xsmall()
                 // a real button like Exit search, the ghost one looked like plain text
                 .outline()
                 .disabled(!ready || hits.is_empty())
                 .tooltip(if !ready {
-                    "Pick an assistant first in Settings > AI assistants"
+                    tr!("Pick an assistant first in Settings > AI assistants")
                 } else if hits.is_empty() {
-                    "Nothing found to ask about"
+                    tr!("Nothing found to ask about")
                 } else {
-                    "Open the AI panel with the first 30 found mails, then type your question"
+                    tr!("Open the AI panel with the first 30 found mails, then type your question")
                 })
                 .on_click(cx.listener(|this, _, window, cx| this.ask_ai_about_results(window, cx)))
         });
@@ -318,7 +335,7 @@ impl Shell {
                     .flex_none()
                     .text_sm()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("AI: turn into a search"),
+                    .child(tr!("AI: turn into a search")),
             )
             .child(
                 div()
@@ -330,7 +347,7 @@ impl Shell {
                     .child(if ready {
                         format!("\"{words}\"")
                     } else {
-                        "pick an assistant first in Settings > AI assistants".to_owned()
+                        tr!("pick an assistant first in Settings > AI assistants").to_owned()
                     }),
             );
         let row = if ready {

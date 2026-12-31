@@ -573,6 +573,10 @@ fn main() -> Result<()> {
         if std::env::args().any(|a| a == "--demo-light") {
             s.appearance.shade = ::settings::Shade::Light;
         }
+        // --demo-lang=nl: an other language than english
+        s.general.language = Some(
+            std::env::args().find_map(|a| a.strip_prefix("--demo-lang=").map(str::to_owned)).unwrap_or_else(|| "en".into()),
+        );
         // --demo-system-bar: the title bar of the desktop, the fallback setting
         if std::env::args().any(|a| a == "--demo-system-bar") {
             s.appearance.system_title_bar = true;
@@ -589,6 +593,8 @@ fn main() -> Result<()> {
     } else {
         ::settings::load(&paths.settings)
     };
+    // before anything makes a text
+    lang::set(settings.general.language.as_deref());
     let log_dir = paths
         .database
         .parent()

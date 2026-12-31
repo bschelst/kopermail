@@ -5,6 +5,7 @@
 //! Filter and sort of the message list, like the Filter and "By date" menus of outlook
 //! on the web. Works on the mails the list has loaded (Load older mail gives more).
 
+use lang::tr;
 use outlook_core::MessageSummary;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -32,13 +33,13 @@ impl ListFilter {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "All",
-            Self::Unread => "Unread",
-            Self::Flagged => "Flagged",
-            Self::ToMe => "To me",
-            Self::Files => "Has files",
-            Self::Mentions => "Mentions me",
-            Self::Invites => "Has calendar invites",
+            Self::All => tr!("All"),
+            Self::Unread => tr!("Unread"),
+            Self::Flagged => tr!("Flagged"),
+            Self::ToMe => tr!("To me"),
+            Self::Files => tr!("Has files"),
+            Self::Mentions => tr!("Mentions me"),
+            Self::Invites => tr!("Has calendar invites"),
         }
     }
 
@@ -111,8 +112,8 @@ impl TextFilter {
     /// For the Filter button, short.
     pub fn label(&self) -> String {
         let what = match self {
-            Self::From(_) => "From",
-            Self::Subject(_) => "Subject",
+            Self::From(_) => tr!("From"),
+            Self::Subject(_) => tr!("Subject"),
         };
         let v = self.value();
         // short: a long address pushed the folder name out of the title row
@@ -149,14 +150,14 @@ impl SortBy {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Date => "Date",
-            Self::From => "From",
-            Self::Subject => "Subject",
-            Self::Importance => "Importance",
-            Self::Flag => "Flag status",
-            Self::Files => "Attachments",
-            Self::Size => "Size",
-            Self::Categories => "Categories",
+            Self::Date => tr!("Date"),
+            Self::From => tr!("From"),
+            Self::Subject => tr!("Subject"),
+            Self::Importance => tr!("Importance"),
+            Self::Flag => tr!("Flag status"),
+            Self::Files => tr!("Attachments"),
+            Self::Size => tr!("Size"),
+            Self::Categories => tr!("Categories"),
         }
     }
 }
@@ -310,12 +311,12 @@ pub fn group_of(m: &MessageSummary, sort: SortBy, show_to: bool) -> String {
             .next()
             .map(|c| c.to_uppercase().to_string())
             .unwrap_or_else(|| "(no subject)".into()),
-        SortBy::Importance => if m.high_importance { "High" } else { "Normal" }.into(),
-        SortBy::Flag => if m.flagged { "Flagged" } else { "Not flagged" }.into(),
+        SortBy::Importance => if m.high_importance { tr!("High") } else { tr!("Normal") }.into(),
+        SortBy::Flag => if m.flagged { tr!("Flagged") } else { tr!("Not flagged") }.into(),
         SortBy::Files => if m.has_attachments {
-            "With files"
+            tr!("With files")
         } else {
-            "Without files"
+            tr!("Without files")
         }
         .into(),
         SortBy::Size => size_group(m.size).into(),
@@ -342,14 +343,14 @@ fn category_key(m: &MessageSummary) -> (bool, String) {
 fn size_group(bytes: u64) -> &'static str {
     const KB: u64 = 1024;
     match bytes {
-        0 => "Size unknown",
-        b if b < 10 * KB => "Tiny (< 10 KB)",
-        b if b < 25 * KB => "Small (10 - 25 KB)",
-        b if b < 100 * KB => "Medium (25 - 100 KB)",
-        b if b < 500 * KB => "Large (100 - 500 KB)",
-        b if b < 1024 * KB => "Very large (500 KB - 1 MB)",
-        b if b < 5 * 1024 * KB => "Huge (1 - 5 MB)",
-        _ => "Enormous (> 5 MB)",
+        0 => tr!("Size unknown"),
+        b if b < 10 * KB => tr!("Tiny (< 10 KB)"),
+        b if b < 25 * KB => tr!("Small (10 - 25 KB)"),
+        b if b < 100 * KB => tr!("Medium (25 - 100 KB)"),
+        b if b < 500 * KB => tr!("Large (100 - 500 KB)"),
+        b if b < 1024 * KB => tr!("Very large (500 KB - 1 MB)"),
+        b if b < 5 * 1024 * KB => tr!("Huge (1 - 5 MB)"),
+        _ => tr!("Enormous (> 5 MB)"),
     }
 }
 

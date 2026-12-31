@@ -45,6 +45,7 @@ smimemail = { path = "crates/smimemail" }
 store = { path = "crates/store" }
 mail = { path = "crates/mail" }
 vault = { path = "crates/vault" }
+lang = { path = "crates/lang" }
 pst = { path = "crates/pst" }
 pstmail = { path = "crates/pstmail" }
 

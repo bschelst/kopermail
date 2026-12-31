@@ -349,16 +349,16 @@ impl Shell {
             && self.search_results.is_none();
         let this = cx.entity().downgrade();
         Some(
-            count_row("outbox-folder", IconName::Send, "Local outbox", self.outbox.len(), color, on, p)
+            count_row("outbox-folder", IconName::Send, lang::tr!("Local outbox"), self.outbox.len(), color, on, p)
                 .on_click(cx.listener(|s, _, _, cx| s.open_local_box(crate::accounts::OUTBOX, cx)))
                 .context_menu(move |menu, _, _| {
                     let (a, b) = (this.clone(), this.clone());
-                    menu.item(PopupMenuItem::new("Open").icon(IconName::FolderOpen).on_click(
+                    menu.item(PopupMenuItem::new(lang::tr!("Open")).icon(IconName::FolderOpen).on_click(
                         move |_, _, cx| {
                             let _ = a.update(cx, |s, cx| s.open_local_box(crate::accounts::OUTBOX, cx));
                         },
                     ))
-                    .item(PopupMenuItem::new("Send now").icon(IconName::Send).on_click(
+                    .item(PopupMenuItem::new(lang::tr!("Send now")).icon(IconName::Send).on_click(
                         move |_, _, cx| {
                             let _ = b.update(cx, |s, cx| s.outbox_send_all(cx));
                         },

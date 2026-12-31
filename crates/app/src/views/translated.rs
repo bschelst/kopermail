@@ -5,6 +5,7 @@
 //! The translation of a mail in the reader: a line who translated it and into what,
 //! "Show original", then the text (select and copy works like the plain view).
 
+use lang::tr;
 use gpui::{AnyElement, Context, ParentElement, Styled, div, prelude::*};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -25,16 +26,17 @@ fn lang_name(code: &str) -> String {
 pub(crate) fn mt_title(from: Option<&str>, into: &str, by: &str) -> String {
     let main = |c: &str| c.split('-').next().unwrap_or(c).to_ascii_lowercase();
     match from {
-        Some(f) if main(f) == main(into) => format!(
-            "This mail is already in {}. Choose an other language under Settings > Translate",
-            lang_name(into)
+        Some(f) if main(f) == main(into) => tr!(
+            "This mail is already in {language}. Choose an other language under Settings > Translate",
+            language = lang_name(into)
         ),
-        Some(f) => format!(
-            "Translated from {} into {} by {by}",
-            lang_name(f),
-            lang_name(into)
+        Some(f) => tr!(
+            "Translated from {from} into {into} by {by}",
+            from = lang_name(f),
+            into = lang_name(into),
+            by = by
         ),
-        None => format!("Translated into {} by {by}", lang_name(into)),
+        None => tr!("Translated into {into} by {by}", into = lang_name(into), by = by),
     }
 }
 
@@ -69,7 +71,7 @@ impl Shell {
         match self.mt_current()? {
             Mt::Idle => None,
             Mt::Busy { by } => Some((
-                line(format!("Translating with {by}...")).into_any_element(),
+                line(tr!("Translating with {by}...", by = by)).into_any_element(),
                 false,
             )),
             Mt::Done {
@@ -82,7 +84,7 @@ impl Shell {
                 let what = mt_title(from.as_deref(), into, by);
                 let head = line(what).child(
                     Button::new("mt-original")
-                        .label("Show original")
+                        .label(tr!("Show original"))
                         .xsmall()
                         .ghost()
                         .on_click(cx.listener(|this, _, _, cx| this.mt_show_original(cx))),
@@ -100,7 +102,7 @@ impl Shell {
                             div()
                                 .text_xs()
                                 .text_color(p.muted)
-                                .child("Translated the first part, the mail is longer."),
+                                .child(tr!("Translated the first part, the mail is longer.")),
                         )
                     });
                 Some((body.into_any_element(), true))

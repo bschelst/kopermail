@@ -5,6 +5,7 @@
 //! The account groups in the folder pane: the switcher on top ("All accounts", "Work"
 //! ...) and the group headings that fold. Nothing of this shows without groups.
 
+use lang::tr;
 use gpui::{Context, IntoElement, ParentElement, SharedString, Styled, div, prelude::*};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -28,7 +29,7 @@ impl Shell {
         if groups.is_empty() {
             return None;
         }
-        let picks: Vec<(Option<String>, String)> = std::iter::once((None, "All accounts".into()))
+        let picks: Vec<(Option<String>, String)> = std::iter::once((None, tr!("All accounts").into()))
             .chain(groups.groups.iter().map(|g| (Some(g.id.clone()), g.name.clone())))
             .collect();
         let chosen = groups.chosen_group().map(|g| g.id.clone());
@@ -48,7 +49,7 @@ impl Shell {
                             .small()
                             .ghost()
                             .dropdown_caret(true)
-                            .tooltip("Show all accounts or one group")
+                            .tooltip(tr!("Show all accounts or one group"))
                             .dropdown_menu(move |menu, _, _| {
                                 switcher_menu(menu, &picks, chosen.as_deref(), &this)
                             }),
@@ -71,10 +72,10 @@ impl Shell {
                 .flex_wrap()
                 .text_xs()
                 .text_color(p.muted)
-                .child("No accounts in this group.")
+                .child(tr!("No accounts in this group."))
                 .child(
                     Button::new("group-empty-all")
-                        .label("All accounts")
+                        .label(tr!("All accounts"))
                         .link()
                         .small()
                         .on_click(cx.listener(|this, _, _, cx| this.choose_group(None, cx))),
@@ -183,7 +184,7 @@ fn switcher_menu(
     }
     let t = this.clone();
     menu.separator().item(
-        PopupMenuItem::new("Manage groups")
+        PopupMenuItem::new(tr!("Manage groups"))
             .icon(IconName::Settings)
             .on_click(move |_, window, cx| {
                 let _ = t.update(cx, |s, cx| {
@@ -203,7 +204,7 @@ fn heading_menu(
     let (a, b, c, d) = (this.clone(), this.clone(), this.clone(), this.clone());
     let (i1, i2, i3) = (id.to_owned(), id.to_owned(), id.to_owned());
     menu.item(
-        PopupMenuItem::new("Show only this group")
+        PopupMenuItem::new(tr!("Show only this group"))
             .icon(IconName::Users)
             .on_click(move |_, _, cx| {
                 let id = i1.clone();
@@ -211,7 +212,7 @@ fn heading_menu(
             }),
     )
     .item(
-        PopupMenuItem::new("Rename...")
+        PopupMenuItem::new(tr!("Rename..."))
             .icon(IconName::Pencil)
             .on_click(move |_, window, cx| {
                 let id = i2.clone();
@@ -219,7 +220,7 @@ fn heading_menu(
             }),
     )
     .item(
-        PopupMenuItem::new("Notify for new mail")
+        PopupMenuItem::new(tr!("Notify for new mail"))
             .checked(!quiet)
             .on_click(move |_, _, cx| {
                 let id = i3.clone();
@@ -228,7 +229,7 @@ fn heading_menu(
     )
     .separator()
     .item(
-        PopupMenuItem::new("Manage groups")
+        PopupMenuItem::new(tr!("Manage groups"))
             .icon(IconName::Settings)
             .on_click(move |_, window, cx| {
                 let _ = d.update(cx, |s, cx| {

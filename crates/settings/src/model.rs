@@ -661,6 +661,7 @@ impl Settings {
                 default_gateway,
                 legacy_gateway: Gateway::default(),
                 client_name: clean_client_name(&self.general.client_name),
+                language: self.general.language.filter(|l| lang::known(l)),
                 ..self.general
             },
             appearance: Appearance {

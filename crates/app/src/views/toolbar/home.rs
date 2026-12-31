@@ -4,6 +4,7 @@
 
 //! The Home tab of the ribbon.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -67,22 +68,22 @@ impl Shell {
             Vec::new()
         };
         let new_mail = if big {
-            ribbon::large("tb-new", IconName::SquarePen, "New mail")
+            ribbon::large("tb-new", IconName::SquarePen, tr!("New mail"))
         } else {
             Button::new("tb-new")
                 .icon(IconName::SquarePen)
-                .label("New mail")
+                .label(tr!("New mail"))
                 .small()
         }
         .primary()
-        .tooltip("Write a new mail")
+        .tooltip(tr!("Write a new mail"))
         .on_click(cx.listener(|this, _, _, cx| this.open_compose(ComposeKind::New, cx)));
 
         labels(1);
         let move_menu = {
             let this = this.clone();
             let folders = folders.clone();
-            ribbon::sized("tb-move", IconName::FolderInput, "Move to", true)
+            ribbon::sized("tb-move", IconName::FolderInput, tr!("Move to"), true)
                 .disabled(!any)
                 .dropdown_caret(true)
                 .dropdown_menu(move |menu, _, _| {
@@ -97,43 +98,43 @@ impl Shell {
         };
         let report = {
             let this = this.clone();
-            ribbon::button("tb-report", IconName::ShieldAlert, "Report")
+            ribbon::button("tb-report", IconName::ShieldAlert, tr!("Report"))
                 .disabled(!any)
                 .dropdown_caret(true)
                 .dropdown_menu(move |menu, _, _| {
-                    menu.item(menu_act(&this, "Report junk", any, |s, cx| {
+                    menu.item(menu_act(&this, tr!("Report junk"), any, |s, cx| {
                         s.move_targets(MoveTarget::Junk, cx)
                     }))
                     .item(menu_act(
                         &this,
-                        "Not junk (to Inbox)",
+                        tr!("Not junk (to Inbox)"),
                         any,
                         |s, cx| s.move_targets(MoveTarget::Inbox, cx),
                     ))
-                    .item(menu_act(&this, "Block sender…", any, |s, cx| s.block_sender(cx)))
+                    .item(menu_act(&this, tr!("Block sender…"), any, |s, cx| s.block_sender(cx)))
                 })
         };
         let sweep = {
             let this = this.clone();
-            ribbon::button("tb-sweep", IconName::BrushCleaning, "Sweep")
+            ribbon::button("tb-sweep", IconName::BrushCleaning, tr!("Sweep"))
                 .disabled(!has)
                 .dropdown_caret(true)
                 .dropdown_menu(move |menu, _, _| {
                     menu.item(menu_act(
                         &this,
-                        "Delete all from this sender here",
+                        tr!("Delete all from this sender here"),
                         has,
                         |s, cx| s.sweep(BulkAction::Delete { permanent: false }, cx),
                     ))
                     .item(menu_act(
                         &this,
-                        "Archive all from this sender here",
+                        tr!("Archive all from this sender here"),
                         has,
                         |s, cx| s.sweep(BulkAction::Move(MoveTarget::Archive), cx),
                     ))
                     .item(menu_act(
                         &this,
-                        "Move all from this sender to Junk",
+                        tr!("Move all from this sender to Junk"),
                         has,
                         |s, cx| s.sweep(BulkAction::Move(MoveTarget::Junk), cx),
                     ))
@@ -147,19 +148,19 @@ impl Shell {
                 .as_ref()
                 .map(|m| m.categories.clone())
                 .unwrap_or_default();
-            ribbon::button("tb-categorize", IconName::Tag, "Categorize")
+            ribbon::button("tb-categorize", IconName::Tag, tr!("Categorize"))
                 .disabled(!any)
                 .dropdown_caret(true)
                 .dropdown_menu(move |menu, _, _| {
                     let t = this.clone();
-                    let new_one = PopupMenuItem::new("New category...")
+                    let new_one = PopupMenuItem::new(tr!("New category..."))
                         .icon(IconName::Plus)
                         .on_click(move |_, window, cx| {
                             let _ = t.update(cx, |s, cx| s.new_category(window, cx));
                         });
                     let menu = if cats.is_empty() {
                         menu.item(
-                            PopupMenuItem::new("Your mailbox has no categories yet").disabled(true),
+                            PopupMenuItem::new(tr!("Your mailbox has no categories yet")).disabled(true),
                         )
                     } else {
                         menu
@@ -183,23 +184,23 @@ impl Shell {
         };
         let snooze = {
             let this = this.clone();
-            ribbon::sized("tb-snooze", IconName::AlarmClock, "Snooze", true)
+            ribbon::sized("tb-snooze", IconName::AlarmClock, tr!("Snooze"), true)
                 .disabled(!any)
                 .dropdown_caret(true)
                 .dropdown_menu(move |menu, _, _| {
                     let hour = crate::mail_ops::SNOOZE_HOUR;
-                    menu.item(menu_act(&this, "In 1 hour", any, move |s, cx| {
+                    menu.item(menu_act(&this, tr!("In 1 hour"), any, move |s, cx| {
                         s.snooze(hour, cx)
                     }))
-                    .item(menu_act(&this, "In 4 hours", any, move |s, cx| {
+                    .item(menu_act(&this, tr!("In 4 hours"), any, move |s, cx| {
                         s.snooze(4 * hour, cx)
                     }))
-                    .item(menu_act(&this, "Tomorrow 08:00", any, |s, cx| {
+                    .item(menu_act(&this, tr!("Tomorrow 08:00"), any, |s, cx| {
                         let n = crate::compose::tomorrow_morning()
                             .map_or(86_400, |at| at - chrono::Utc::now().timestamp());
                         s.snooze(n, cx)
                     }))
-                    .item(menu_act(&this, "Next week", any, move |s, cx| {
+                    .item(menu_act(&this, tr!("Next week"), any, move |s, cx| {
                         s.snooze(7 * 24 * hour, cx)
                     }))
                 })
@@ -221,7 +222,7 @@ impl Shell {
                 .icon(IconName::Ellipsis)
                 .small()
                 .ghost()
-                .tooltip("More actions")
+                .tooltip(tr!("More actions"))
                 .dropdown_menu(move |menu, window, cx| {
                     more_menu(
                         menu,
@@ -260,36 +261,36 @@ impl Shell {
                 }))
                 .into_any_element()
         };
-        let meeting = ribbon::sized("tb-meeting", IconName::CalendarPlus, "Meeting", true)
-            .tooltip("Reply with a meeting invite to the people of this mail")
+        let meeting = ribbon::sized("tb-meeting", IconName::CalendarPlus, tr!("Meeting"), true)
+            .tooltip(tr!("Reply with a meeting invite to the people of this mail"))
             .disabled(!can_answer)
             .on_click(cx.listener(|this, _, window, cx| this.reply_with_meeting(window, cx)))
             .into_any_element();
         main();
-        let first = reply("tb-reply", IconName::Reply, "Reply", ComposeKind::Reply);
+        let first = reply("tb-reply", IconName::Reply, tr!("Reply"), ComposeKind::Reply);
         labels(2);
         let reply_group = vec![
             first,
             reply(
                 "tb-reply-all",
                 IconName::ReplyAll,
-                "Reply all",
+                tr!("Reply all"),
                 ComposeKind::ReplyAll,
             ),
             reply(
                 "tb-forward",
                 IconName::Forward,
-                "Forward",
+                tr!("Forward"),
                 ComposeKind::Forward,
             ),
         ];
         main();
-        let delete = ribbon::sized("tb-delete", IconName::Trash, "Delete", true)
+        let delete = ribbon::sized("tb-delete", IconName::Trash, tr!("Delete"), true)
             .disabled(!any)
             .on_click(cx.listener(|this, _, _, cx| this.delete_targets(false, cx)))
             .into_any_element();
         labels(1);
-        let archive = ribbon::sized("tb-archive", IconName::Archive, "Archive", true)
+        let archive = ribbon::sized("tb-archive", IconName::Archive, tr!("Archive"), true)
             .disabled(!any)
             .on_click(cx.listener(|this, _, _, cx| this.move_targets(MoveTarget::Archive, cx)))
             .into_any_element();
@@ -297,11 +298,11 @@ impl Shell {
         let read = ribbon::sized(
             "tb-read",
             IconName::MailOpen,
-            if unread { "Read" } else { "Unread" },
+            if unread { tr!("Read") } else { tr!("Unread") },
             true,
         )
         .tooltip(crate::keymap::with_hint(
-            if unread { "Mark as read" } else { "Mark as unread" },
+            if unread { tr!("Mark as read") } else { tr!("Mark as unread") },
             &self.settings.shortcuts,
             "mail.toggle_read",
         ))
@@ -319,7 +320,7 @@ impl Shell {
         let flag = toggle(
             "tb-flag",
             IconName::Flag,
-            if flagged { "Clear flag" } else { "Flag" },
+            if flagged { tr!("Clear flag") } else { tr!("Flag") },
             flagged,
         )
         .disabled(!any)
@@ -328,7 +329,7 @@ impl Shell {
         let pin = toggle(
             "tb-pin",
             IconName::Pin,
-            if pinned { "Unpin" } else { "Pin" },
+            if pinned { tr!("Unpin") } else { tr!("Pin") },
             pinned,
         )
         .disabled(!any)
@@ -341,10 +342,10 @@ impl Shell {
             ribbon::sized(
                 "tb-mark-all",
                 IconName::CheckCheck,
-                "Mark all as read",
+                tr!("Mark all as read"),
                 true,
             )
-            .tooltip("Mark every mail in this folder as read")
+            .tooltip(tr!("Mark every mail in this folder as read"))
             // the new senders are a part of the inbox, this would mark all of it
             .disabled(folder.is_none() || self.new_senders_open())
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -356,7 +357,7 @@ impl Shell {
         };
         let quick = {
             let this = this.clone();
-            ribbon::sized("tb-quick", IconName::Zap, "Quick steps", true)
+            ribbon::sized("tb-quick", IconName::Zap, tr!("Quick steps"), true)
                 .disabled(!any)
                 .dropdown_caret(true)
                 .dropdown_menu(move |mut menu, _, _| {
@@ -370,8 +371,8 @@ impl Shell {
                 .into_any_element()
         };
         labels(4);
-        let sync = ribbon::sized("tb-sync", IconName::RefreshCw, "Sync", true)
-            .tooltip("Send and receive (F9)")
+        let sync = ribbon::sized("tb-sync", IconName::RefreshCw, tr!("Sync"), true)
+            .tooltip(tr!("Send and receive (F9)"))
             .on_click(cx.listener(|this, _, _, cx| this.start_sync(std::time::Duration::ZERO, cx)))
             .into_any_element();
         ribbon::set_compact(was_compact);
@@ -382,15 +383,15 @@ impl Shell {
             let organize = ribbon::large(
                 "tb-other",
                 IconName::Inbox,
-                if to_focused { "Move to Other" } else { "Move to Focused" },
+                if to_focused { tr!("Move to Other") } else { tr!("Move to Focused") },
             )
             .disabled(!any)
-            .tooltip("Move the selected mail to the other tab of the inbox")
+            .tooltip(tr!("Move the selected mail to the other tab of the inbox"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.set_focus_of_selected(!to_focused, false, cx)
             }))
             .into_any_element();
-            let save_eml = ribbon::large("tb-save-eml", IconName::Download, "Save as .eml")
+            let save_eml = ribbon::large("tb-save-eml", IconName::Download, tr!("Save as .eml"))
                 .disabled(!has)
                 .on_click(cx.listener(|this, _, _, cx| this.save_as_eml(cx)))
                 .into_any_element();
@@ -398,7 +399,7 @@ impl Shell {
                 (
                     BigGroup::Delete,
                     ribbon::big_group(
-                        "Delete",
+                        tr!("Delete"),
                         vec![delete, archive],
                         vec![report.into_any_element(), sweep.into_any_element()],
                         p,
@@ -406,16 +407,16 @@ impl Shell {
                 ),
                 (
                     BigGroup::Respond,
-                    ribbon::big_group_after("Respond", reply_group, vec![meeting], p),
+                    ribbon::big_group_after(tr!("Respond"), reply_group, vec![meeting], p),
                 ),
                 (
                     BigGroup::Move,
-                    ribbon::big_group("Move", vec![move_menu.into_any_element()], vec![], p),
+                    ribbon::big_group(tr!("Move"), vec![move_menu.into_any_element()], vec![], p),
                 ),
                 (
                     BigGroup::Tags,
                     ribbon::big_group(
-                        "Tags",
+                        tr!("Tags"),
                         vec![read, mark_all],
                         vec![categorize.into_any_element(), flag, pin],
                         p,
@@ -423,23 +424,23 @@ impl Shell {
                 ),
                 (
                     BigGroup::QuickSteps,
-                    ribbon::big_group("Quick steps", vec![quick], vec![], p),
+                    ribbon::big_group(tr!("Quick steps"), vec![quick], vec![], p),
                 ),
                 (
                     BigGroup::Later,
-                    ribbon::big_group("Later", vec![snooze.into_any_element()], vec![], p),
+                    ribbon::big_group(tr!("Later"), vec![snooze.into_any_element()], vec![], p),
                 ),
                 (
                     BigGroup::Sync,
-                    ribbon::big_group("Sync", vec![sync], vec![], p),
+                    ribbon::big_group(tr!("Sync"), vec![sync], vec![], p),
                 ),
                 (
                     BigGroup::Organize,
-                    ribbon::big_group("Organize", vec![organize, save_eml], vec![], p),
+                    ribbon::big_group(tr!("Organize"), vec![organize, save_eml], vec![], p),
                 ),
             ];
             let strip = ribbon::big_strip(p).child(ribbon::big_group(
-                "New",
+                tr!("New"),
                 vec![new_mail.into_any_element()],
                 vec![],
                 p,

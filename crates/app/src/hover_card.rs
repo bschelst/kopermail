@@ -7,6 +7,7 @@
 //! name or the card and goes CLOSE_MS after both are left. The pin keeps it open, X
 //! closes it, a click somewhere else too. Used by the reading pane and the mail window.
 
+use lang::tr;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -398,7 +399,7 @@ fn card<V: 'static>(
                         .xsmall()
                         .ghost()
                         .when(pinned, |b| b.outline())
-                        .tooltip(if pinned { "Unpin" } else { "Pin, keep the card open" })
+                        .tooltip(if pinned { tr!("Unpin") } else { tr!("Pin, keep the card open") })
                         .on_click(cx.listener({
                             let place = place.clone();
                             move |_, _, _, cx| {
@@ -411,7 +412,7 @@ fn card<V: 'static>(
                         .icon(IconName::X)
                         .xsmall()
                         .ghost()
-                        .tooltip("Close")
+                        .tooltip(tr!("Close"))
                         .on_click(cx.listener({
                             let place = place.clone();
                             move |_, _, _, cx| {
@@ -443,7 +444,7 @@ fn card<V: 'static>(
         .text_color(p.accent)
         .cursor_pointer()
         .hover(|s| s.underline())
-        .child(if more { "Show less" } else { "Show more" })
+        .child(if more { tr!("Show less") } else { tr!("Show more") })
         .on_click(cx.listener({
             let place = place.clone();
             move |_, _, _, cx| {
@@ -475,7 +476,7 @@ fn card<V: 'static>(
         .when(t.unverified, |d| {
             let domain = crate::views::sender::split_addr(&t.addr).1.trim_start_matches('@').to_owned();
             d.child(div().px_4().pb_2().text_xs().text_color(p.danger).child(SharedString::from(
-                format!("The sender check failed. The mail says it is from {domain}."),
+                tr!("The sender check failed. The mail says it is from {domain}.", domain = domain),
             )))
         })
         .children(status)
@@ -490,9 +491,9 @@ fn card<V: 'static>(
                     .text_xs()
                     .text_color(p.muted)
                     .child(if k.looking {
-                        "Looking this person up..."
+                        tr!("Looking this person up...")
                     } else {
-                        "Nothing more is known about this person."
+                        tr!("Nothing more is known about this person.")
                     }),
             )
         })
@@ -592,18 +593,18 @@ fn actions(name: &str, addr: &str, shell: WeakEntity<Shell>, p: &Palette) -> Any
     let n = name.to_owned();
     let (s1, s2, s4) = (shell.clone(), shell.clone(), shell);
     let list: Vec<(&'static str, IconName, &'static str, Act)> = vec![
-        ("hc-mail", IconName::Mail, "Send mail", Box::new(move |_, cx| {
+        ("hc-mail", IconName::Mail, tr!("Send mail"), Box::new(move |_, cx| {
             let a = a1.clone();
             let _ = s1.update(cx, |s, cx| s.compose_to(a, cx));
         })),
-        ("hc-meet", IconName::CalendarPlus, "Meeting", Box::new(move |w, cx| {
+        ("hc-meet", IconName::CalendarPlus, tr!("Meeting"), Box::new(move |w, cx| {
             let a = a2.clone();
             let _ = s2.update(cx, |s, cx| s.new_meeting_with(a, w, cx));
         })),
-        ("hc-copy", IconName::Copy, "Copy address", Box::new(move |_, cx| {
+        ("hc-copy", IconName::Copy, tr!("Copy address"), Box::new(move |_, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(a3.clone()));
         })),
-        ("hc-add", IconName::UserPlus, "Add to contacts", Box::new(move |w, cx| {
+        ("hc-add", IconName::UserPlus, tr!("Add to contacts"), Box::new(move |w, cx| {
             let (n, a) = (n.clone(), a4.clone());
             let _ = s4.update(cx, |s, cx| s.add_to_contacts(n, a, w, cx));
         })),

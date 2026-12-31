@@ -6,6 +6,7 @@
 //! (folders, accounts, people, mails, events, settings, commands). This part is only
 //! the list itself, what is shown and in which order, the view is in jump_view.rs.
 
+use lang::tr;
 use std::collections::HashSet;
 
 use gpui_kit::assets::IconName;
@@ -38,14 +39,14 @@ pub(crate) enum Group {
 impl Group {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Group::Recent => "Recent",
-            Group::Folders => "Folders",
-            Group::Accounts => "Accounts",
-            Group::People => "People",
-            Group::Mails => "Mail",
-            Group::Events => "Calendar",
-            Group::Settings => "Settings",
-            Group::Commands => "Commands",
+            Group::Recent => tr!("Recent"),
+            Group::Folders => tr!("Folders"),
+            Group::Accounts => tr!("Accounts"),
+            Group::People => tr!("People"),
+            Group::Mails => tr!("Mail"),
+            Group::Events => tr!("Calendar"),
+            Group::Settings => tr!("Settings"),
+            Group::Commands => tr!("Commands"),
         }
     }
 }
@@ -80,16 +81,16 @@ impl Cmd {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Cmd::NewMail => "New mail",
-            Cmd::NewEvent => "New event",
-            Cmd::NewContact => "New contact",
-            Cmd::Sync => "Sync now",
-            Cmd::GoOffline => "Go offline",
-            Cmd::Stats => "Open Statistics",
-            Cmd::Calendar => "Open Calendar",
-            Cmd::People => "Open People",
-            Cmd::Todo => "Open To Do",
-            Cmd::Shortcuts => "Keyboard shortcuts",
+            Cmd::NewMail => tr!("New mail"),
+            Cmd::NewEvent => tr!("New event"),
+            Cmd::NewContact => tr!("New contact"),
+            Cmd::Sync => tr!("Sync now"),
+            Cmd::GoOffline => tr!("Go offline"),
+            Cmd::Stats => tr!("Open Statistics"),
+            Cmd::Calendar => tr!("Open Calendar"),
+            Cmd::People => tr!("Open People"),
+            Cmd::Todo => tr!("Open To Do"),
+            Cmd::Shortcuts => tr!("Keyboard shortcuts"),
         }
     }
 
@@ -250,7 +251,7 @@ pub(crate) fn move_folders(s: &Sources, account: &str, now_in: Option<&str>, q: 
             item(
                 Group::Folders,
                 name,
-                if *fav { "Favorite" } else { "" },
+                if *fav { tr!("Favorite") } else { "" },
                 Look::Icon(IconName::FolderInput),
                 Target::Folder {
                     account: acc.clone(),
@@ -374,7 +375,7 @@ fn settings(q: &str, hidden: &[Section]) -> Vec<Item> {
     SECTIONS
         .iter()
         .filter(|s| s.matches(q) && !hidden.contains(s))
-        .map(|s| item(Group::Settings, s.label(), "Settings", Look::Icon(s.icon()), Target::Settings(*s)))
+        .map(|s| item(Group::Settings, s.label(), tr!("Settings"), Look::Icon(s.icon()), Target::Settings(*s)))
         .collect()
 }
 
@@ -392,9 +393,9 @@ fn group_commands(groups: &[(String, String)], q: &str) -> Vec<Item> {
     if groups.is_empty() {
         return Vec::new();
     }
-    let all = ("Show all accounts".to_owned(), None);
+    let all = (tr!("Show all accounts").to_owned(), None);
     std::iter::once(all)
-        .chain(groups.iter().map(|(id, n)| (format!("Switch to group {n}"), Some(id.clone()))))
+        .chain(groups.iter().map(|(id, n)| (tr!("Switch to group {n}", n = n), Some(id.clone()))))
         .filter(|(t, _)| q.is_empty() || hit(&format!("{t} account group"), q))
         .map(|(t, id)| item(Group::Commands, &t, "", Look::Icon(IconName::Users), Target::Group(id)))
         .collect()
@@ -450,7 +451,7 @@ pub(crate) fn build(s: &Sources, q: &str, can_offline: bool, when: &dyn Fn(i64) 
         .accounts
         .iter()
         .filter(|(_, n)| q.is_empty() || hit(n, q))
-        .map(|(id, n)| item(Group::Accounts, n, "Account", Look::Avatar(n.clone()), Target::Account(id.clone())));
+        .map(|(id, n)| item(Group::Accounts, n, tr!("Account"), Look::Avatar(n.clone()), Target::Account(id.clone())));
     let parts = [
         folders(s, q),
         accounts.collect(),

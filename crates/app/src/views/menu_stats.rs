@@ -7,6 +7,7 @@
 //! this computer.
 
 
+use lang::tr;
 use gpui::{Div, FontWeight, Hsla, ParentElement as _, Styled as _, div};
 use gpui_kit::component::{h_flex, v_flex};
 
@@ -69,7 +70,7 @@ pub(crate) fn block(rows: &[(&'static str, String)], local: Option<u64>, c: Colo
                 .border_color(c.border)
                 .justify_between()
                 .items_center()
-                .child(div().text_xs().text_color(c.muted).child("Local storage used"))
+                .child(div().text_xs().text_color(c.muted).child(tr!("Local storage used")))
                 .child(
                     div()
                         .text_sm()

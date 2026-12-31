@@ -5,6 +5,7 @@
 //! The status bar keeps one line: the latest message. The arrow next to it opens a panel
 //! right above the bar with the messages of late (cleanup, sync, errors), newest on top.
 
+use lang::tr;
 use std::collections::VecDeque;
 
 use gpui::{
@@ -234,7 +235,7 @@ impl Shell {
             (None, None) => (String::new(), p.muted, false),
         };
         if self.sync == SyncStatus::Running {
-            out.push(div().text_color(p.muted).child("Syncing...").into_any_element());
+            out.push(div().text_color(p.muted).child(tr!("Syncing...")).into_any_element());
         }
         if !text.is_empty() {
             out.push(
@@ -260,7 +261,7 @@ impl Shell {
                     .icon(IconName::Close)
                     .xsmall()
                     .ghost()
-                    .tooltip("Dismiss")
+                    .tooltip(tr!("Dismiss"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.status_log.sticky = None;
                         cx.notify();
@@ -283,9 +284,9 @@ impl Shell {
                     .xsmall()
                     .ghost()
                     .tooltip(if open {
-                        "Hide the messages"
+                        tr!("Hide the messages")
                     } else {
-                        "The messages of late"
+                        tr!("The messages of late")
                     })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.status_log.open = !this.status_log.open;
@@ -357,7 +358,7 @@ impl Shell {
             .overflow_y_scroll()
             .child(list)
             .into_any_element();
-        Some(popup_above(false, "Messages", "status-close", body, p, cx, |s| {
+        Some(popup_above(false, tr!("Messages"), "status-close", body, p, cx, |s| {
             s.status_log.open = false
         }))
     }
@@ -398,7 +399,7 @@ pub(crate) fn popup_above(
                         .icon(IconName::Close)
                         .xsmall()
                         .ghost()
-                        .tooltip("Close")
+                        .tooltip(tr!("Close"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             close(this);
                             cx.notify();

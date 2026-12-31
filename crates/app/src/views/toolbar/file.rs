@@ -4,6 +4,7 @@
 
 //! The File menu.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -21,7 +22,7 @@ impl Shell {
             settings::AccountKind::Imap { .. }
         );
         Button::new("tb-file")
-            .label("File")
+            .label(tr!("File"))
             .small()
             .ghost()
             .dropdown_menu(move |menu, _, _| {
@@ -59,20 +60,20 @@ impl Shell {
                     }
                 };
                 menu.item(
-                    PopupMenuItem::new("Account info")
+                    PopupMenuItem::new(tr!("Account info"))
                         .icon(IconName::User)
                         .on_click(section(crate::settings::Section::Account)),
                 )
                 .when(has_pin, |m| {
                     m.item(
-                        PopupMenuItem::new("Lock now")
+                        PopupMenuItem::new(tr!("Lock now"))
                             .icon(IconName::ShieldAlert)
                             .on_click(act(|s, cx| s.lock_now(cx))),
                     )
                 })
                 .when(can_share, |m| {
                     m.item(
-                        PopupMenuItem::new("Open shared mailbox...")
+                        PopupMenuItem::new(tr!("Open shared mailbox..."))
                             .icon(IconName::Users)
                             .on_click(shared),
                     )
@@ -80,19 +81,19 @@ impl Shell {
                 .when(mail, |m| {
                     m.separator()
                         .item(
-                            PopupMenuItem::new("Download this mail (.eml)")
+                            PopupMenuItem::new(tr!("Download this mail (.eml)"))
                                 .icon(IconName::Download)
                                 .disabled(!has)
                                 .on_click(act(|s, cx| s.save_as_eml(cx))),
                         )
                         .item(
-                            PopupMenuItem::new("Print")
+                            PopupMenuItem::new(tr!("Print"))
                                 .icon(IconName::Printer)
                                 .disabled(!has)
                                 .on_click(act(|s, cx| s.print_mail(cx))),
                         )
                         .item(
-                            PopupMenuItem::new("Save as PDF...")
+                            PopupMenuItem::new(tr!("Save as PDF..."))
                                 .icon(IconName::Download)
                                 .disabled(!has)
                                 .on_click(act(|s, cx| s.save_mail_pdf(cx))),
@@ -100,20 +101,20 @@ impl Shell {
                 })
                 .separator()
                 .item(
-                    PopupMenuItem::new("Open saved mail (.eml)...")
+                    PopupMenuItem::new(tr!("Open saved mail (.eml)..."))
                         .icon(IconName::Mail)
                         .on_click(act(|s, cx| s.pick_eml(cx))),
                 )
                 .item(
-                    PopupMenuItem::new("Open Outlook data file (.pst)...")
+                    PopupMenuItem::new(tr!("Open Outlook data file (.pst)..."))
                         .icon(IconName::FolderOpen)
                         .on_click(act(|s, cx| s.open_pst_dialog(cx))),
                 )
                 .item(
                     PopupMenuItem::new(if can_import {
-                        "Import mail (mbox, Maildir, .eml, Thunderbird)..."
+                        tr!("Import mail (mbox, Maildir, .eml, Thunderbird)...")
                     } else {
-                        "Import mail (needs an IMAP account)"
+                        tr!("Import mail (needs an IMAP account)")
                     })
                     .icon(IconName::FolderInput)
                     .disabled(!can_import)
@@ -121,14 +122,14 @@ impl Shell {
                 )
                 .when(mail, |m| {
                     m.item(
-                        PopupMenuItem::new("Export to Outlook data file (.pst)...")
+                        PopupMenuItem::new(tr!("Export to Outlook data file (.pst)..."))
                             .icon(IconName::Download)
                             .on_click(act(|s, cx| s.open_pst_export(cx))),
                     )
                 })
                 .separator()
                 .item(
-                    PopupMenuItem::new("Settings")
+                    PopupMenuItem::new(tr!("Settings"))
                         .icon(IconName::Settings)
                         .on_click(section(crate::settings::Section::General)),
                 )
@@ -136,7 +137,7 @@ impl Shell {
                 // on_app_quit, same as Quit of the tray
                 .separator()
                 .item(
-                    PopupMenuItem::new("Exit")
+                    PopupMenuItem::new(tr!("Exit"))
                         .icon(IconName::Close)
                         .on_click(|_, _, cx| cx.quit()),
                 )

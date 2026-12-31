@@ -8,6 +8,7 @@ mod rows;
 mod empty;
 mod dates;
 
+use lang::tr;
 use rows::{Face, RowLook, conv_child_row, fallback_account_color, message_row};
 pub(super) use rows::{Frame, check_cell, conv_chevron, conv_count, row_frame};
 use empty::demo_starting;
@@ -47,26 +48,26 @@ impl Shell {
 
     pub(super) fn list_title(&self) -> String {
         match &self.search_results {
-            Some(r) => format!("Search results ({})", r.len()),
+            Some(r) => tr!("Search results ({n})", n = r.len()),
             None if self.selected_folder.as_deref() == Some(crate::accounts::ALL_INBOXES) => {
                 self.combined_title()
             }
             None if self.selected_folder.as_deref() == Some(crate::accounts::OUTBOX) => {
-                "Local outbox".into()
+                tr!("Local outbox").into()
             }
             None if self.selected_folder.as_deref() == Some(crate::accounts::LOCAL_DRAFTS) => {
-                "Local drafts".into()
+                tr!("Local drafts").into()
             }
-            None if self.new_senders_open() => "New senders".into(),
+            None if self.new_senders_open() => tr!("New senders").into(),
             None if self.in_search_folder() => self
                 .search_folder_title()
-                .unwrap_or_else(|| "Search folder".into()),
+                .unwrap_or_else(|| tr!("Search folder").into()),
             None => self
                 .selected_folder
                 .as_ref()
                 .and_then(|id| self.folders.iter().find(|f| &f.id == id))
                 .map(|f| f.name.clone())
-                .unwrap_or_else(|| "Mail".into()),
+                .unwrap_or_else(|| tr!("Mail").into()),
         }
     }
 
@@ -174,8 +175,8 @@ impl Shell {
                 .border_b_1()
                 .border_color(p.border)
                 .child(check_all)
-                .child(tab("tab-focused", "Focused", store::Focus::Focused, cx))
-                .child(tab("tab-other", "Other", store::Focus::Other, cx))
+                .child(tab("tab-focused", tr!("Focused"), store::Focus::Focused, cx))
+                .child(tab("tab-other", tr!("Other"), store::Focus::Other, cx))
         });
         let root = v_flex().size_full().bg(p.bg);
         crate::theme::backdrop(root, ::settings::ThemeArea::List, p, cx)
@@ -501,7 +502,7 @@ impl Shell {
                         .flex_none()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(p.accent)
-                        .child(format!("Other mails ({n})")),
+                        .child(tr!("Other mails ({n})", n = n)),
                 )
                 .child(
                     div()
@@ -536,7 +537,7 @@ impl Shell {
                     .justify_center()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("That is all the mail in this folder"),
+                    .child(tr!("That is all the mail in this folder")),
             );
         }
         if can_load_more && busy && !self.visible_messages().is_empty() {
@@ -546,7 +547,7 @@ impl Shell {
                     .flex()
                     .justify_center()
                     .child(crate::ui::busy(
-                        if oldest { "Loading the oldest mail..." } else { "Loading older mail..." },
+                        if oldest { tr!("Loading the oldest mail...") } else { tr!("Loading older mail...") },
                         p,
                     )),
             );
@@ -594,9 +595,9 @@ impl Shell {
         Some(
             Button::new("load-more")
                 .icon(IconName::Download)
-                .label(if oldest { "Load newer mail" } else { "Load older mail" })
+                .label(if oldest { tr!("Load newer mail") } else { tr!("Load older mail") })
                 .small()
-                .tooltip(if oldest { "The next 100 mails after these".into() } else { older_tip(days) })
+                .tooltip(if oldest { tr!("The next 100 mails after these").into() } else { older_tip(days) })
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.load_more(cx);
                     cx.notify();
@@ -621,13 +622,13 @@ impl Shell {
                 .border_b_1()
                 .border_color(p.border)
                 .child(
-                    head(if to { "To" } else { "From" })
+                    head(if to { tr!("To") } else { tr!("From") })
                         .w(crate::theme::spx(WIDE_NAME))
                         .flex_none(),
                 )
-                .child(head("Subject").flex_1())
+                .child(head(tr!("Subject")).flex_1())
                 .child(
-                    head(if to { "Sent" } else { "Received" })
+                    head(if to { tr!("Sent") } else { tr!("Received") })
                         .w(crate::theme::spx(WIDE_DATE))
                         .flex_none()
                         .text_right(),
@@ -796,7 +797,7 @@ mod tests {
 /// what the next "Load older mail" gets, so a longer wait is no surprise
 fn older_tip(days: u32) -> String {
     match days {
-        1 => "Get up to one more day of mail of this folder from the server".to_owned(),
-        d => format!("Get up to {d} more days of mail of this folder from the server"),
+        1 => tr!("Get up to one more day of mail of this folder from the server").to_owned(),
+        d => tr!("Get up to {days} more days of mail of this folder from the server", days = d),
     }
 }

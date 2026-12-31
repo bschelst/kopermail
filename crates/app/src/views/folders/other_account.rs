@@ -4,6 +4,7 @@
 
 //! The folders of a account that is not the open one.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -16,7 +17,7 @@ impl Shell {
             .icon(IconName::Funnel)
             .xsmall()
             .ghost()
-            .tooltip("Filter folders")
+            .tooltip(tr!("Filter folders"))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.switch_account(&id, cx);
@@ -34,7 +35,7 @@ impl Shell {
             .icon(IconName::Plus)
             .xsmall()
             .ghost()
-            .tooltip("New folder")
+            .tooltip(tr!("New folder"))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.switch_account(&id, cx);
@@ -69,10 +70,10 @@ impl Shell {
             let unread = o.unread_count;
             let hover = p.raised;
             let state = match &o.session {
-                outlook_core::SessionState::NeedsSignIn => " (sign in)",
-                outlook_core::SessionState::Starting => " (starting)",
-                outlook_core::SessionState::OpeningSignIn => " (opening sign-in)",
-                outlook_core::SessionState::Failed(_) => " (stopped)",
+                outlook_core::SessionState::NeedsSignIn => tr!(" (sign in)"),
+                outlook_core::SessionState::Starting => tr!(" (starting)"),
+                outlook_core::SessionState::OpeningSignIn => tr!(" (opening sign-in)"),
+                outlook_core::SessionState::Failed(_) => tr!(" (stopped)"),
                 _ => "",
             };
             // busy: starting, waiting for the sign-in or syncing, a spinner says so
@@ -131,7 +132,7 @@ impl Shell {
                             let (r1, r2) = (this.clone(), this.clone());
                             let (n1, n2) = (again.clone(), again.clone());
                             menu.item(
-                                gpui_kit::component::menu::PopupMenuItem::new("Rename...")
+                                gpui_kit::component::menu::PopupMenuItem::new(tr!("Rename..."))
                                     .icon(IconName::Pencil)
                                     .on_click(move |_, window, cx| {
                                         let id = n1.clone();
@@ -141,7 +142,7 @@ impl Shell {
                                     }),
                             )
                             .item(
-                                gpui_kit::component::menu::PopupMenuItem::new("Reset name")
+                                gpui_kit::component::menu::PopupMenuItem::new(tr!("Reset name"))
                                     .icon(IconName::RotateCcw)
                                     .on_click(move |_, _, cx| {
                                         let id = n2.clone();
@@ -153,7 +154,7 @@ impl Shell {
                             .item({
                                 let (t, id) = (this.clone(), again.clone());
                                 gpui_kit::component::menu::PopupMenuItem::new(
-                                    "Export account to .mbox...",
+                                    tr!("Export account to .mbox..."),
                                 )
                                 .icon(IconName::Download)
                                 .on_click(move |_, _, cx| {
@@ -163,23 +164,23 @@ impl Shell {
                             })
                             .item(offline_item)
                             .item(
-                                gpui_kit::component::menu::PopupMenuItem::new("Sign in again")
+                                gpui_kit::component::menu::PopupMenuItem::new(tr!("Sign in again"))
                                     .icon(IconName::User)
                                     .on_click(move |_, _, cx| {
                                         let _ = a.update(cx, |s, cx| s.sign_in_again(&again, cx));
                                     }),
                             )
                             .item(
-                                gpui_kit::component::menu::PopupMenuItem::new("Remove account")
+                                gpui_kit::component::menu::PopupMenuItem::new(tr!("Remove account"))
                                     .icon(IconName::Trash)
                                     .on_click(move |_, _, cx| {
                                         let (id, label) = (rm.clone(), label.clone());
                                         let _ = b.update(cx, |s, cx| {
                                             let text = s.remove_account_question(&id, cx);
                                             s.ask(
-                                                format!("Remove {label}?"),
+                                                tr!("Remove {label}?", label = label),
                                                 text,
-                                                "Remove",
+                                                tr!("Remove"),
                                                 true,
                                                 move |s, cx| s.remove_account(id, cx),
                                                 cx,
@@ -376,9 +377,9 @@ impl Shell {
                     match fav.clone() {
                         Some((on, id, this)) => menu.separator().item(
                             PopupMenuItem::new(if on {
-                                "Remove from Favorites"
+                                tr!("Remove from Favorites")
                             } else {
-                                "Add to Favorites"
+                                tr!("Add to Favorites")
                             })
                             .icon(IconName::Star)
                             .on_click(move |_, _, cx| {

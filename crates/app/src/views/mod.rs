@@ -64,7 +64,7 @@ pub(crate) mod thumbs;
 mod toolbar;
 
 pub(crate) use folders::{ACCOUNT_PALETTE, path_in, tree as folder_tree};
-pub(crate) use reader::full_date;
+pub(crate) use reader::{full_date, full_date_sent};
 pub(crate) use shell::logo;
 pub use toolbar::MainTab;
 

@@ -4,6 +4,7 @@
 
 //! The right click menu of a folder and of a account.
 
+use lang::tr;
 use super::*;
 
 /// Quiet an account in a menu: for a while, until tomorrow, for good, or not anymore.
@@ -23,24 +24,24 @@ impl PipeMute for PopupMenu {
             })
         };
         if muted {
-            return self.item(item("Notifications on again", None).icon(IconName::Bell));
+            return self.item(item(tr!("Notifications on again"), None).icon(IconName::Bell));
         }
         self.item(
             item(
-                "Quiet for 1 hour",
+                tr!("Quiet for 1 hour"),
                 Some(|| chrono::Utc::now().timestamp() + 3600),
             )
             .icon(IconName::BellOff),
         )
         .item(
             item(
-                "Quiet for 8 hours",
+                tr!("Quiet for 8 hours"),
                 Some(|| chrono::Utc::now().timestamp() + 8 * 3600),
             )
             .icon(IconName::BellOff),
         )
-        .item(item("Quiet until tomorrow", Some(tomorrow_morning)).icon(IconName::BellOff))
-        .item(item("Quiet for good", Some(|| 0)).icon(IconName::BellOff))
+        .item(item(tr!("Quiet until tomorrow"), Some(tomorrow_morning)).icon(IconName::BellOff))
+        .item(item(tr!("Quiet for good"), Some(|| 0)).icon(IconName::BellOff))
     }
 }
 
@@ -80,7 +81,7 @@ impl AccountSubmenus for PopupMenu {
         } else {
             self.submenu_with_icon(
                 Some(IconName::EyeOff.into()),
-                format!("Hidden folders ({})", hidden.len()),
+                tr!("Hidden folders ({n})", n = hidden.len()),
                 window,
                 cx,
                 move |m, _, _| m.pipe_hidden(t3.clone(), a3.clone(), &hidden),
@@ -88,14 +89,14 @@ impl AccountSubmenus for PopupMenu {
         };
         menu.submenu_with_icon(
             Some(IconName::BellOff.into()),
-            "Notifications",
+            tr!("Notifications"),
             window,
             cx,
             move |m, _, _| m.pipe_mute(t1.clone(), a1.clone(), muted),
         )
         .submenu_with_icon(
             Some(IconName::Paintbrush.into()),
-            "Color",
+            tr!("Color"),
             window,
             cx,
             move |m, _, _| m.pipe_colors(t2.clone(), a2.clone(), color),
@@ -138,7 +139,7 @@ impl PipeHidden for PopupMenu {
         }
         let (t, a) = (this, account);
         menu.separator()
-            .item(PopupMenuItem::new("Show all").on_click(move |_, _, cx| {
+            .item(PopupMenuItem::new(tr!("Show all")).on_click(move |_, _, cx| {
                 let a = a.clone();
                 let _ = t.update(cx, |s, cx| s.show_all_folders(a, cx));
             }))
@@ -191,9 +192,9 @@ impl PipeColors for PopupMenu {
                 let _ = t.update(cx, |s, cx| s.set_account_color(a, color, cx));
             })
         };
-        let mut m = self.item(item("No color", None));
+        let mut m = self.item(item(tr!("No color"), None));
         for (i, (name, ..)) in ACCOUNT_PALETTE.iter().enumerate() {
-            m = m.item(item(name, Some(i as u8)));
+            m = m.item(item(lang::text(name), Some(i as u8)));
         }
         m
     }
@@ -217,7 +218,7 @@ impl Shell {
                 {
                     // the menu draws the check only when there is no icon: off showed an
                     // empty spot, so a download icon when off and the check when on
-                    let item = PopupMenuItem::new("Available offline");
+                    let item = PopupMenuItem::new(tr!("Available offline"));
                     if offline {
                         item
                     } else {
@@ -233,7 +234,7 @@ impl Shell {
                 }),
             )
             .item(
-                PopupMenuItem::new("Relabel...")
+                PopupMenuItem::new(tr!("Relabel..."))
                     .icon(IconName::Tag)
                     .on_click(move |_, window, cx| {
                         let _ = t2.update(cx, |s, cx| {
@@ -244,7 +245,7 @@ impl Shell {
             // not for inbox, sent and the other well-known ones
             .when(hidable, |m| {
                 m.item(
-                    PopupMenuItem::new("Hide folder")
+                    PopupMenuItem::new(tr!("Hide folder"))
                         .icon(IconName::EyeOff)
                         .on_click(move |_, _, cx| {
                             let _ = t3.update(cx, |s, cx| {
@@ -257,7 +258,7 @@ impl Shell {
             return menu;
         }
         menu.item(
-            PopupMenuItem::new("Reset label")
+            PopupMenuItem::new(tr!("Reset label"))
                 .icon(IconName::TagX)
                 .on_click(move |_, _, cx| {
                     let _ = this.update(cx, |s, cx| {
@@ -308,10 +309,10 @@ impl Shell {
                         });
                     })
             };
-        menu.item(item("Sync now", IconName::RefreshCw, |s, id, _, cx| {
+        menu.item(item(tr!("Sync now"), IconName::RefreshCw, |s, id, _, cx| {
             s.sync_one_folder(id, cx)
         }))
-        .item(PopupMenuItem::new("Open in new tab").icon(IconName::PanelTop).on_click(
+        .item(PopupMenuItem::new(tr!("Open in new tab")).icon(IconName::PanelTop).on_click(
             move |_, _, cx| {
                 let _ = tab_this.update(cx, |s, cx| {
                     s.open_folder_tab(&tab_acct, tab_id.clone(), cx);
@@ -321,12 +322,12 @@ impl Shell {
         ))
         .separator()
         .item(item(
-            "New subfolder",
+            tr!("New subfolder"),
             IconName::FolderPlus,
             |s, id, w, cx| s.begin_folder_edit(FolderEditTarget::New { parent: Some(id) }, w, cx),
         ))
         .item(
-            item("Rename", IconName::Pencil, |s, id, w, cx| {
+            item(tr!("Rename"), IconName::Pencil, |s, id, w, cx| {
                 s.begin_folder_edit(FolderEditTarget::Rename { id }, w, cx)
             })
             .disabled(fixed),
@@ -338,18 +339,18 @@ impl Shell {
         // only the one that applies
         .item(item(
             if info.favorite {
-                "Remove from Favorites"
+                tr!("Remove from Favorites")
             } else {
-                "Add to Favorites"
+                tr!("Add to Favorites")
             },
             IconName::Star,
             |s, id, _, cx| s.toggle_favorite(id, cx),
         ))
-        .item(item("Statistics", IconName::Info, |s, id, _, cx| {
+        .item(item(tr!("Statistics"), IconName::Info, |s, id, _, cx| {
             s.show_folder_stats(id, cx)
         }))
         .when(rights, |m| {
-            m.item(PopupMenuItem::new("Permissions").icon(IconName::Users).on_click(
+            m.item(PopupMenuItem::new(tr!("Permissions")).icon(IconName::Users).on_click(
                 move |_, _, cx| {
                     let _ = right_this.update(cx, |s, cx| {
                         s.show_folder_rights(&right_acct, right_id.clone(), cx);
@@ -359,21 +360,21 @@ impl Shell {
             ))
         })
         .item(item(
-            "Export to .mbox...",
+            tr!("Export to .mbox..."),
             IconName::Download,
             |s, id, _, cx| s.ask_mbox_folder(id, cx),
         ))
         .item(item(
-            "Mark all as read",
+            tr!("Mark all as read"),
             IconName::CheckCheck,
             |s, id, _, cx| s.mark_folder_read(id, cx),
         ))
-        .item(item("Empty folder", IconName::Eraser, |s, id, _, cx| {
+        .item(item(tr!("Empty folder"), IconName::Eraser, |s, id, _, cx| {
             s.empty_folder(id, cx)
         }))
         .separator()
         .item(
-            item("Delete folder", IconName::Trash, |s, id, _, cx| {
+            item(tr!("Delete folder"), IconName::Trash, |s, id, _, cx| {
                 s.delete_folder(id, cx)
             })
             .disabled(fixed),

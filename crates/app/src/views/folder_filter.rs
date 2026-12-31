@@ -8,6 +8,7 @@
 //! else a match under a closed one stayed hidden. First it was a box that was
 //! always there with a orange border, tight under the header: to loud.
 
+use lang::tr;
 use gpui::{
     Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _, div,
 };
@@ -52,6 +53,24 @@ impl Shell {
         self.folder_filter.read(cx).value().to_string()
     }
 
+    /// The hints in the boxes that live as long as the window, in the language of now.
+    pub(crate) fn translate_hints(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        if self.hints_lang == lang::current() {
+            return;
+        }
+        self.hints_lang = lang::current();
+        for (field, hint) in [
+            (&self.search, tr!("Search")),
+            (&self.account_menu_search, tr!("Search an account")),
+            (&self.folder_filter, tr!("Filter folders")),
+        ] {
+            field.update(cx, |s, cx| s.set_placeholder(hint, window, cx));
+        }
+        if let Some(field) = &self.find.input {
+            field.update(cx, |s, cx| s.set_placeholder(tr!("Find in this mail"), window, cx));
+        }
+    }
+
     /// the box is there when opened or while it still filters
     pub(crate) fn folder_filter_shown(&self, cx: &gpui::App) -> bool {
         self.folder_filter_open || !self.folder_filter_text(cx).trim().is_empty()
@@ -69,7 +88,7 @@ impl Shell {
             .icon(IconName::Funnel)
             .xsmall()
             .ghost()
-            .tooltip("Filter folders")
+            .tooltip(tr!("Filter folders"))
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.folder_filter_shown(cx) {
                     this.close_folder_filter(window, cx);

@@ -6,6 +6,7 @@
 //! of Microsoft, urldefense of Proofpoint (v2 and v3) and the redirect of Google. A
 //! click still opens the wrapped link, so the check at click time stays.
 
+use lang::tr;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{Div, FontWeight, ParentElement as _, SharedString, Styled as _, div};
 use gpui_kit::component::h_flex;
@@ -155,12 +156,12 @@ pub(crate) fn link_items(menu: PopupMenu, link: Option<String>, copy_does_it: bo
     let menu = if copy_does_it {
         menu
     } else {
-        menu.item(PopupMenuItem::new("Copy link").icon(IconName::Link).on_click(move |_, _, cx| {
+        menu.item(PopupMenuItem::new(tr!("Copy link")).icon(IconName::Link).on_click(move |_, _, cx| {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(real.clone()))
         }))
     };
     let menu = if wrapped {
-        menu.item(PopupMenuItem::new("Copy protected link").icon(IconName::Link).on_click(move |_, _, cx| {
+        menu.item(PopupMenuItem::new(tr!("Copy protected link")).icon(IconName::Link).on_click(move |_, _, cx| {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.clone()))
         }))
     } else {

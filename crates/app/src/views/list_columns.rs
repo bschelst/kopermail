@@ -6,6 +6,7 @@
 //! ! | icon | clip | From | Subject | Received | Size | Categories | flag, with the
 //! preview in grey under From and Subject.
 
+use lang::tr;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -360,7 +361,7 @@ impl Shell {
         let key: &str = &key;
         let count = self.thread_counts.get(key).copied().unwrap_or(1);
         let subject = if m.subject.is_empty() {
-            "(no subject)".to_owned()
+            tr!("(no subject)").to_owned()
         } else {
             m.subject.clone()
         };
@@ -485,7 +486,7 @@ impl Shell {
         let pick = Button::new(("cat-pick", i))
             .ghost()
             .xsmall()
-            .tooltip("Categorize")
+            .tooltip(tr!("Categorize"))
             .child(square)
             .dropdown_menu(move |menu, _, cx| {
                 // the categories work on the open mail, so pick this one first
@@ -563,7 +564,7 @@ fn delete_slot(
         .invisible()
         .group_hover(group, |s| s.visible())
         .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new("Delete").build(window, cx)
+            gpui_kit::component::tooltip::Tooltip::new(tr!("Delete")).build(window, cx)
         })
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();

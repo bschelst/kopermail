@@ -5,6 +5,7 @@
 //! The notifications panel of the bell, like outlook: a popup under the bell, a
 //! filter, clear and settings on top, the cards per day, "all caught up" when empty.
 
+use lang::tr;
 use gpui::{
     Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
@@ -149,7 +150,7 @@ impl Shell {
             .small()
             .when(current != BellFilter::All, |b| b.outline())
             .when(current == BellFilter::All, |b| b.ghost())
-            .tooltip("Show only some notifications")
+            .tooltip(tr!("Show only some notifications"))
             .dropdown_menu(move |mut menu, _, _| {
                 for f in BellFilter::ALL {
                     let t = this.clone();
@@ -177,7 +178,7 @@ impl Shell {
                     .text_lg()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child("Notifications"),
+                    .child(tr!("Notifications")),
             )
             .child(filter)
             .child(
@@ -185,7 +186,7 @@ impl Shell {
                     .icon(IconName::Trash)
                     .small()
                     .ghost()
-                    .tooltip("Clear all notifications")
+                    .tooltip(tr!("Clear all notifications"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         let items = std::mem::take(&mut this.bell.items);
                         let unseen = std::mem::take(&mut this.bell.unseen);
@@ -205,7 +206,7 @@ impl Shell {
                     .icon(IconName::Settings)
                     .small()
                     .ghost()
-                    .tooltip("Notification settings")
+                    .tooltip(tr!("Notification settings"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.bell_panel = false;
                         this.open_section(crate::settings::Section::Notifications, window, cx);
@@ -217,7 +218,7 @@ impl Shell {
                     .icon(IconName::Close)
                     .small()
                     .ghost()
-                    .tooltip("Close")
+                    .tooltip(tr!("Close"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.bell_panel = false;
                         cx.notify();
@@ -250,9 +251,9 @@ impl Shell {
         };
         let photo = it.from_address.as_ref().and_then(|a| self.photos.get(a));
         let face = match it.target {
-            BellTarget::Event(_) => "Meeting".to_owned(),
+            BellTarget::Event(_) => tr!("Meeting").to_owned(),
             BellTarget::Mail(_) => it.title.clone(),
-            BellTarget::Outbox(_) => "Local outbox".to_owned(),
+            BellTarget::Outbox(_) => tr!("Local outbox").to_owned(),
         };
         let target = it.target.clone();
         let hover = p.raised;
@@ -343,13 +344,13 @@ fn caught_up(p: &Palette) -> gpui::Div {
             div()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(p.text)
-                .child("You're all caught up"),
+                .child(tr!("You're all caught up")),
         )
         .child(
             div()
                 .text_sm()
                 .text_color(p.muted)
-                .child("No new notifications"),
+                .child(tr!("No new notifications")),
         )
 }
 

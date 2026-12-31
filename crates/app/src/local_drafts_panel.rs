@@ -104,7 +104,7 @@ impl Shell {
         let on = self.selected_folder.as_deref() == Some(crate::accounts::LOCAL_DRAFTS)
             && self.search_results.is_none();
         Some(
-            count_row("local-drafts-folder", IconName::Pencil, "Local drafts", n, color, on, p)
+            count_row("local-drafts-folder", IconName::Pencil, lang::tr!("Local drafts"), n, color, on, p)
                 .on_click(cx.listener(|s, _, _, cx| {
                     s.open_local_box(crate::accounts::LOCAL_DRAFTS, cx)
                 }))
@@ -112,7 +112,7 @@ impl Shell {
                     let this = cx.entity().downgrade();
                     move |menu, _, _| {
                         let (a, b) = (this.clone(), this.clone());
-                        menu.item(PopupMenuItem::new("Open").icon(IconName::FolderOpen).on_click(
+                        menu.item(PopupMenuItem::new(lang::tr!("Open")).icon(IconName::FolderOpen).on_click(
                             move |_, _, cx| {
                                 let _ = a.update(cx, |s, cx| {
                                     s.open_local_box(crate::accounts::LOCAL_DRAFTS, cx)
@@ -120,7 +120,7 @@ impl Shell {
                             },
                         ))
                         .item(
-                            PopupMenuItem::new("Save to Drafts now")
+                            PopupMenuItem::new(lang::tr!("Save to Drafts now"))
                                 .icon(IconName::Upload)
                                 .on_click(move |_, _, cx| {
                                     let _ = b.update(cx, |s, cx| s.local_drafts_upload_all(cx));

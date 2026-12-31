@@ -4,6 +4,7 @@
 
 //! The top bar and the status bar.
 
+use lang::tr;
 use super::*;
 
 /// Notices are info ("Sent") or problems ("... failed: ..."), only problems go red.
@@ -55,30 +56,30 @@ pub(crate) fn logo() -> Arc<gpui::Image> {
 impl Shell {
     pub(super) fn status_bar(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let (label, color) = match &self.session {
-            _ if self.demo => ("Demo mode, made-up data".to_string(), p.muted),
-            SessionState::Idle if self.no_account() => ("No account yet".to_string(), p.muted),
+            _ if self.demo => (tr!("Demo mode, made-up data").to_string(), p.muted),
+            SessionState::Idle if self.no_account() => (tr!("No account yet").to_string(), p.muted),
             SessionState::Idle => (
-                "Not signed in, showing the local cache".to_string(),
+                tr!("Not signed in, showing the local cache").to_string(),
                 p.muted,
             ),
-            SessionState::Starting => ("Starting session".to_string(), p.muted),
-            SessionState::OpeningSignIn => ("Opening the sign-in window".to_string(), p.accent),
+            SessionState::Starting => (tr!("Starting session").to_string(), p.muted),
+            SessionState::OpeningSignIn => (tr!("Opening the sign-in window").to_string(), p.accent),
             SessionState::NeedsSignIn => match self.gateway_name(&self.active_id) {
                 Some(gw) => (super::super::status_accounts::waiting_on_gateway(&gw), p.accent),
-                None => ("Waiting for sign-in in the browser".to_string(), p.accent),
+                None => (tr!("Waiting for sign-in in the browser").to_string(), p.accent),
             },
             SessionState::Ready { .. } => (
                 match &self.account {
                     Some((name, addr)) if !addr.is_empty() => {
-                        format!("Signed in as {name} <{addr}>")
+                        tr!("Signed in as {name} <{addr}>", name = name, addr = addr)
                     }
-                    _ => "Signed in".to_string(),
+                    _ => tr!("Signed in").to_string(),
                 },
                 p.text,
             ),
             // the raw reason in the tooltip and the log (record_status), not in the bar
             SessionState::Failed(_) => (
-                "The connection stopped, point here to see why".to_string(),
+                tr!("The connection stopped, point here to see why").to_string(),
                 p.danger,
             ),
         };
@@ -124,9 +125,9 @@ impl Shell {
             let refused = self.outbox_refused();
             let raised = p.raised;
             let label = if refused > 0 {
-                format!("Local outbox ({n}), {refused} not sent")
+                tr!("Local outbox ({n}), {refused} not sent", n = n, refused = refused)
             } else {
-                format!("Local outbox ({n})")
+                tr!("Local outbox ({n})", n = n)
             };
             bar = bar.child(
                 div()
@@ -145,7 +146,7 @@ impl Shell {
                     .child(label)
                     .tooltip(|window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(
-                            "Mail that waits in the Local outbox. Click to see it, open it again, send it now or delete it",
+                            tr!("Mail that waits in the Local outbox. Click to see it, open it again, send it now or delete it"),
                         )
                         .build(window, cx)
                     }),
@@ -155,18 +156,18 @@ impl Shell {
         let left = self.merge_left();
         if left > 0 || self.merge_busy() {
             let state = match left {
-                0 => "the last one goes now".to_owned(),
-                _ if self.merge_paused() => format!("{left} to go, it waits for the server"),
-                _ => format!("{left} to go"),
+                0 => tr!("the last one goes now").to_owned(),
+                _ if self.merge_paused() => tr!("{n} to go, it waits for the server", n = left),
+                _ => tr!("{n} to go", n = left),
             };
             bar = bar
-                .child(div().flex_none().text_color(p.text).child(format!("Mail merge: {state}")))
+                .child(div().flex_none().text_color(p.text).child(tr!("Mail merge: {state}", state = state)))
                 .child(
                     Button::new("stop-merge")
-                        .label("Stop")
+                        .label(tr!("Stop"))
                         .xsmall()
                         .primary()
-                        .tooltip("The mails that did not go yet are not sent")
+                        .tooltip(tr!("The mails that did not go yet are not sent"))
                         .on_click(cx.listener(|this, _, _, cx| this.stop_merge(cx))),
                 );
         }
@@ -174,14 +175,14 @@ impl Shell {
         bar = bar.children(self.pending_status(p, cx));
         if let Some(ps) = &self.pending_send {
             bar = bar
-                .child(div().text_color(p.text).child(format!(
-                    "Sending {} in {}s",
-                    ps.subject,
-                    ps.seconds_left()
+                .child(div().text_color(p.text).child(tr!(
+                    "Sending {subject} in {seconds}s",
+                    subject = ps.subject,
+                    seconds = ps.seconds_left()
                 )))
                 .child(
                     Button::new("undo-send")
-                        .label("Undo")
+                        .label(tr!("Undo"))
                         .xsmall()
                         .primary()
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -191,7 +192,7 @@ impl Shell {
                 )
                 .child(
                     Button::new("send-now")
-                        .label("Send now")
+                        .label(tr!("Send now"))
                         .xsmall()
                         .ghost()
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -210,7 +211,7 @@ impl Shell {
                     .xsmall()
                     .ghost()
                     .text_color(p.muted)
-                    .tooltip("Local server for other apps: on"),
+                    .tooltip(tr!("Local server for other apps: on")),
             );
         }
         // the AI of the open mail, also with its panel closed
@@ -218,7 +219,7 @@ impl Shell {
         if matches!(self.session, SessionState::Ready { .. }) && self.sync != SyncStatus::Running {
             bar = bar.child(
                 Button::new("sync-now")
-                    .label("Sync")
+                    .label(tr!("Sync"))
                     .xsmall()
                     .ghost()
                     .on_click(cx.listener(|this, _, _, cx| this.start_sync(Duration::ZERO, cx))),
@@ -231,11 +232,11 @@ impl Shell {
         if !self.demo && (retry || !self.hidden_account(&self.active_id)) {
             // an imap or pop account connects to its server, it has no sign-in page
             let offline = if self.kind_of(&self.active_id).is_mail_server() {
-                "Connect"
+                tr!("Connect")
             } else {
-                "Sign in"
+                tr!("Sign in")
             };
-            let action = if running { "Go offline" } else { offline };
+            let action = if running { tr!("Go offline") } else { offline };
             bar = bar.child(
                 Button::new("session-toggle")
                     .label(action)
@@ -243,16 +244,16 @@ impl Shell {
                     .when(!running, |b| b.primary())
                     .when(running, |b| {
                         b.ghost()
-                            .tooltip("Stop talking to the server, the cached mail stays")
+                            .tooltip(tr!("Stop talking to the server, the cached mail stays"))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if running {
                             // ends the session, so ask first
                             this.ask(
-                                "Go offline?",
-                                "Syncing and sending stop until you sign in again. \
-                                 Your cached mail stays readable.",
-                                "Go offline",
+                                tr!("Go offline?"),
+                                tr!("Syncing and sending stop until you sign in again. \
+                                 Your cached mail stays readable."),
+                                tr!("Go offline"),
                                 false,
                                 |s, cx| {
                                     s.stop_session();
@@ -298,7 +299,7 @@ impl Shell {
             .text_color(p.accent)
             .xsmall()
             .ghost()
-            .tooltip("Other apps, they open in the browser")
+            .tooltip(tr!("Other apps, they open in the browser"))
             .dropdown_menu(move |mut menu, _, _| {
                 for (name, url, icon) in APPS {
                     let t = this.clone();
@@ -397,7 +398,7 @@ impl Shell {
                 .compact()
                 .p_0()
                 .rounded(gpui_kit::component::button::ButtonRounded::Size(px(16.)))
-                .tooltip("Account")
+                .tooltip(tr!("Account"))
                 .child(avatar)
                 .dropdown_menu(move |menu, _, _| {
                     account_menu(menu, &name, &addr, &others, big.clone(), page, this.clone())
@@ -414,7 +415,7 @@ impl Shell {
                     .small()
                     .when(in_settings, |b| b.primary())
                     .when(!in_settings, |b| b.ghost())
-                    .tooltip("Settings")
+                    .tooltip(tr!("Settings"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if in_settings {
                             this.close_settings(cx);
@@ -488,7 +489,7 @@ impl Shell {
                     .icon(gpui_kit::assets::IconName::Bell)
                     .small()
                     .ghost()
-                    .tooltip("Notifications: new mail and meeting reminders")
+                    .tooltip(tr!("Notifications: new mail and meeting reminders"))
                     // left of the bell, under it covered the next meeting banner
                     .tooltip_placement(gpui_kit::component::Placement::Left)
                     // a popup under the bell, a second click (outside it) closes it

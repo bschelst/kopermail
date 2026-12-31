@@ -4,6 +4,7 @@
 
 //! Make, rename and delete a folder.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -49,7 +50,7 @@ impl Shell {
             FolderEditTarget::New { .. } => String::new(),
         };
         let input = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder("Folder name, Enter to save");
+            let mut s = InputState::new(window, cx).placeholder(tr!("Folder name, Enter to save"));
             s.set_value(value, window, cx);
             s
         });
@@ -126,9 +127,9 @@ impl Shell {
             .map(|f| f.name.clone())
             .unwrap_or_default();
         self.ask(
-            format!("Delete the folder \"{name}\"?"),
-            "The folder and its mail go to Deleted Items.",
-            "Delete",
+            tr!("Delete the folder \"{name}\"?", name = name),
+            tr!("The folder and its mail go to Deleted Items."),
+            tr!("Delete"),
             true,
             move |s, cx| s.delete_folder_now(id, cx),
             cx,

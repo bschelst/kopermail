@@ -6,6 +6,7 @@
 //! window. With more accounts the window alone did not say for which one. A Sign in
 //! button per account brings its sign-in window (back) in view.
 
+use lang::tr;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -58,7 +59,7 @@ pub(crate) fn who_text(name: &str, address: &str) -> String {
         (false, false) if !name.eq_ignore_ascii_case(address) => format!("{name} ({address})"),
         (false, _) => name.to_owned(),
         (true, false) => address.to_owned(),
-        (true, true) => "a new account".to_owned(),
+        (true, true) => tr!("a new account").to_owned(),
     }
 }
 
@@ -166,9 +167,9 @@ impl Shell {
         let opening = self.sign_in_opening(id);
         let target = id.to_owned();
         let b = Button::new(gpui::SharedString::from(format!("sign-in-{id}")))
-            .label(if opening { "Opening…" } else { "Sign in" })
+            .label(if opening { tr!("Opening…") } else { tr!("Sign in") })
             .disabled(opening)
-            .tooltip("Show the sign-in window of this account")
+            .tooltip(tr!("Show the sign-in window of this account"))
             .on_click(cx.listener(move |this, _, _, cx| this.sign_in_now(&target, cx)));
         if small {
             b.xsmall().ghost()
@@ -185,7 +186,7 @@ impl Shell {
             .collect();
         let first = waiting.first()?;
         let ids: Vec<String> = waiting.iter().map(|w| w.id.clone()).collect();
-        let title = format!("Sign in needed for {}", who_text(&first.name, &first.address));
+        let title = tr!("Sign in needed for {who}", who = who_text(&first.name, &first.address));
         let max = chips_for(crate::ribbon::width());
         let more: Vec<&Waiting> = waiting.iter().skip(1).take(max).collect();
         let rest = waiting.len().saturating_sub(max + 1);
@@ -196,11 +197,11 @@ impl Shell {
             .is_some_and(|st| !matches!(st, SessionState::NeedsSignIn));
         let hint = if more.is_empty() && gave_up {
             div().child(
-                "The sign-in window waited too long and closed, no mail comes in for this account. Sign in opens it again.",
+                tr!("The sign-in window waited too long and closed, no mail comes in for this account. Sign in opens it again."),
             )
         } else if more.is_empty() {
             div().child(
-                "Finish it in the browser window that opened. Its top bar names this account too.",
+                tr!("Finish it in the browser window that opened. Its top bar names this account too."),
             )
         } else {
             // a chip per account: its name and a small Sign in, one line, the rest counted
@@ -208,7 +209,7 @@ impl Shell {
                 .gap_2()
                 .items_center()
                 .overflow_hidden()
-                .child(div().flex_none().child("Also waiting:"));
+                .child(div().flex_none().child(tr!("Also waiting:")));
             for w in &more {
                 let tip = gpui::SharedString::from(who_text(&w.name, &w.address));
                 let target = w.id.clone();
@@ -242,11 +243,11 @@ impl Shell {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .when(!opening, |d| d.cursor_pointer().hover(|s| s.underline()))
                                 .on_click(cx.listener(move |this, _, _, cx| this.sign_in_now(&target, cx)))
-                                .child(if opening { "Opening…" } else { "Sign in" }),
+                                .child(if opening { tr!("Opening…") } else { tr!("Sign in") }),
                         ),
                 );
             }
-            line.when(rest > 0, |l| l.child(div().flex_none().child(format!("and {rest} more"))))
+            line.when(rest > 0, |l| l.child(div().flex_none().child(tr!("and {n} more", n = rest))))
         };
         Some(
             h_flex()
@@ -281,7 +282,7 @@ impl Shell {
                         .icon(IconName::Close)
                         .ghost()
                         .small()
-                        .tooltip("Hide this bar, Sign in stays in the account status")
+                        .tooltip(tr!("Hide this bar, Sign in stays in the account status"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.sign_in_hidden.extend(ids.iter().cloned());
                             cx.notify();

@@ -174,6 +174,8 @@ pub struct Shell {
     pub addon_filter: Entity<InputState>,
     /// the filter box shown, from the search button in the account header
     pub folder_filter_open: bool,
+    /// the language the hints in the text boxes are in now, those are set only once
+    pub hints_lang: &'static str,
     /// Some while a search is active, the list then shows these instead of the folder
     pub search_results: Option<Vec<MessageSummary>>,
     /// the newest local search while typing, older answers are dropped
@@ -712,6 +714,15 @@ impl Shell {
         }
         if before.shortcuts != self.settings.shortcuts {
             crate::keymap::apply(&self.settings.shortcuts, cx);
+        }
+        if before.general.language != self.settings.general.language {
+            lang::set(self.settings.general.language.as_deref());
+            // the groups of the list are kept on their name, that one is an other now
+            self.collapsed_groups.clear();
+            // the recent picks of ctrl+k keep their text, so in the old language
+            self.jump.forget_recent();
+            crate::app_menu::set_menus(cx);
+            cx.refresh_windows();
         }
         if before.developer != self.settings.developer {
             crate::devlog::set_level(self.settings.developer.level());

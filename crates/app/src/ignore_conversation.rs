@@ -7,6 +7,7 @@
 //! for Microsoft 365 the same as for imap, pop3 and Gmail. "Stop ignoring" on a mail
 //! of it takes it off the list (the mails stay where they are).
 
+use lang::tr;
 use gpui::Context;
 use outlook_core::MessageSummary;
 use store::{PendingOp, Place};
@@ -75,13 +76,13 @@ impl Shell {
         }
         let subject = crate::list_view::subject_without_prefixes(&m.subject).to_owned();
         self.ask(
-            "Ignore this conversation?",
-            format!(
+            tr!("Ignore this conversation?"),
+            tr!(
                 "Every mail of \"{subject}\" goes to Deleted Items, and new ones that come in \
                  go there too. Your sent mail, drafts and what is in Archive or Junk stay. To undo it, open a mail of it in \
-                 Deleted Items and pick Stop ignoring."
+                 Deleted Items and pick Stop ignoring.", subject = subject
             ),
-            "Ignore",
+            tr!("Ignore"),
             true,
             move |s, cx| s.ignore_conversation_now(account, conv, cx),
             cx,

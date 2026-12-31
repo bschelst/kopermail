@@ -6,6 +6,7 @@
 //! typed, the question mark with the whole syntax, and the active filters as chips
 //! above the results, a click on the x takes one out.
 
+use lang::{tk, tr};
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -20,19 +21,19 @@ use crate::theme::Palette;
 
 /// the operators in the panel of the question mark: example, what it finds
 const HELP_ROWS: [(&str, &str); 13] = [
-    ("from:ana", "from this sender"),
-    ("to:bob   cc:jan", "sent to this person"),
-    ("subject:report", "word in the subject"),
-    ("body:invoice", "word in the text"),
-    ("has:attachment", "with attachments"),
-    ("is:unread   is:read", "read or not"),
-    ("is:flagged   is:pinned", "flagged or pinned"),
-    ("in:inbox   in:\"Old projects\"", "in one folder"),
-    ("category:red", "with this category"),
-    ("before:2026-11-30   after:yesterday", "older or newer"),
-    ("on:today", "on one day"),
-    ("size:>2m   size:<100k", "bigger or smaller"),
-    ("\"a whole phrase\"   -word   -from:x", "exact words, leave out"),
+    ("from:ana", tk!("from this sender")),
+    ("to:bob   cc:jan", tk!("sent to this person")),
+    ("subject:report", tk!("word in the subject")),
+    ("body:invoice", tk!("word in the text")),
+    ("has:attachment", tk!("with attachments")),
+    ("is:unread   is:read", tk!("read or not")),
+    ("is:flagged   is:pinned", tk!("flagged or pinned")),
+    ("in:inbox   in:\"Old projects\"", tk!("in one folder")),
+    ("category:red", tk!("with this category")),
+    ("before:2026-11-30   after:yesterday", tk!("older or newer")),
+    ("on:today", tk!("on one day")),
+    ("size:>2m   size:<100k", tk!("bigger or smaller")),
+    ("\"a whole phrase\"   -word   -from:x", tk!("exact words, leave out")),
 ];
 /// width of the example column in the panel
 const HELP_OP_W: f32 = 250.;
@@ -49,7 +50,7 @@ impl Shell {
             .icon(IconName::CircleQuestionMark)
             .xsmall()
             .ghost()
-            .tooltip("Search operators")
+            .tooltip(tr!("Search operators"))
             .on_click(cx.listener(|s, _, _, cx| {
                 s.search_help_open = true;
                 cx.notify();
@@ -77,7 +78,7 @@ impl Shell {
                         .text_color(p.accent)
                         .child(*op),
                 )
-                .child(div().flex_1().min_w_0().text_xs().text_color(p.muted).child(*what))
+                .child(div().flex_1().min_w_0().text_xs().text_color(p.muted).child(lang::text(what)))
         });
         let close = cx.listener(|s, _, _, cx| {
             s.search_help_open = false;
@@ -93,14 +94,14 @@ impl Shell {
                     .flex_1()
                     .text_sm()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("Search operators"),
+                    .child(tr!("Search operators")),
             )
             .child(
                 Button::new("search-help-close")
                     .icon(IconName::Close)
                     .xsmall()
                     .ghost()
-                    .tooltip("Close")
+                    .tooltip(tr!("Close"))
                     .on_click(cx.listener(|s, _, _, cx| {
                         s.search_help_open = false;
                         cx.notify();
@@ -112,7 +113,7 @@ impl Shell {
             .pb_2()
             .text_xs()
             .text_color(p.muted)
-            .child("All of them must match. Other words search everywhere, Enter searches the server.");
+            .child(tr!("All of them must match. Other words search everywhere, Enter searches the server."));
         let panel = v_flex()
             .id("search-help-panel")
             .w(crate::theme::spx(560.))
@@ -259,7 +260,7 @@ impl Shell {
                         .icon(IconName::Close)
                         .xsmall()
                         .ghost()
-                        .tooltip("Remove this filter")
+                        .tooltip(tr!("Remove this filter"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.search_set_text(rest.clone(), window, cx);
                         })),
@@ -287,7 +288,7 @@ impl Shell {
                         .ml_2()
                         .text_xs()
                         .text_color(p.muted)
-                        .child("Made by AI, check it, Enter runs the search")
+                        .child(tr!("Made by AI, check it, Enter runs the search"))
                 }))
                 .into_any_element(),
         )
