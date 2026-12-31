@@ -212,14 +212,14 @@ fn usable(cell: &str) -> Option<&str> {
     // a character you can not see makes it look like the address of somebody else, and so
     // does a other address as the name
     let to = has_address(cell).filter(|a| !a.chars().any(hidden))?;
-    let ends = |c: char| c.is_whitespace() || matches!(c, '"' | '(' | ')' | '[' | ']' | '\u{201c}' | '\u{201d}');
-    // the wide @ of asian keyboards looks the same
-    let name = name.replace(['\u{ff20}', '\u{fe6b}'], "@");
+    // the wide @ of asian keyboards looks the same, a thin blank is hardly seen
+    let name = visible(name).replace(['\u{ff20}', '\u{fe6b}'], "@");
+    let ends = |c: char| matches!(c, ' ' | '"' | '(' | ')' | '[' | ']' | '\u{201c}' | '\u{201d}');
+    let bare = |w: &str| w.trim_matches(['.', ':', '\'', ',', ';', '\u{2018}', '\u{2019}']).to_lowercase();
+    // 't.hof@.. can start with a quote itself
+    let is_to = |w: &str| [w.to_lowercase(), bare(w)].contains(&to.to_lowercase());
     let other = |w: &str| {
-        // 't.hof@.. can start with a quote itself
-        let bare = w.trim_matches(['.', ':', '\'', ',', ';', '\u{2018}', '\u{2019}']);
-        bare.split_once('@').is_some_and(|(u, d)| !u.is_empty() && d.contains('.'))
-            && ![w, bare].iter().any(|x| x.eq_ignore_ascii_case(to))
+        !is_to(w) && bare(w).split_once('@').is_some_and(|(u, d)| !u.is_empty() && d.contains('.'))
     };
     (!name.split(ends).any(other)).then_some(to)
 }
@@ -228,10 +228,14 @@ fn has_address(cell: &str) -> Option<&str> {
     bare_address(cell).filter(|a| valid_address(a))
 }
 
-/// Meant as a address, also when `usable` says no to it. A normal space stays in, "call @ 9.30"
-/// is only text.
+/// Meant as a address, also when `usable` says no to it.
 fn meant_as_address(cell: &str) -> bool {
-    has_address(&cell.replace(|c| c != ' ' && hidden(c), "")).is_some()
+    has_address(&visible(cell)).is_some()
+}
+
+/// Without what can not be seen. A normal space stays in, "call @ 9.30" is only text.
+fn visible(s: &str) -> String {
+    s.replace(|c| c != ' ' && hidden(c), "")
 }
 
 fn make_list(mut rows: Vec<Vec<String>>) -> Result<MergeList, String> {
@@ -608,6 +612,16 @@ mod tests {
         assert!(!ok("_ann@example.com <ann@example.com>"));
         assert!(!ok("ann@example.com@ <x@evil.example>"));
         assert!(!ok("ann\u{ff20}example.com <x@evil.example>"));
+        for blank in ['\u{a0}', '\u{200a}', '\u{202f}', '\u{200b}', '\t'] {
+            assert!(!ok(&format!("ann@{blank}example.com <x@evil.example>")), "{blank:?}");
+            assert!(!ok(&format!("ann{blank}@example.com <x@evil.example>")), "{blank:?}");
+            assert!(ok(&format!("Ann{blank}Peeters <ann@example.com>")), "{blank:?}");
+        }
+        assert!(ok("Ann ann@example.com <ann@example.com>"));
+        assert!(!ok("ann@example.co\u{200b}m <ann@example.co>"));
+        assert!(!ok("a\u{200a}nn@example.com <nn@example.com>"));
+        assert!(!ok("x@evil.example\u{a0}ann@exa\u{a0}mple.com <x@evil.example>"));
+        assert!(ok("ann@\u{c9}xample.com <ann@\u{e9}xample.com>"));
     }
 
     #[test]
