@@ -6,6 +6,7 @@
 //! the count and arrows. On a drawn mail the hits get a box over the picture and the
 //! reader scrolls to the current one; in the text of a mail they get a colour.
 
+use lang::tr;
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -128,7 +129,7 @@ impl Shell {
 
     pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.find.input.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in this mail"));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Find in this mail")));
             let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
                 match ev {
                     InputEvent::Change => {
@@ -233,8 +234,8 @@ impl Shell {
         let has_q = self.find_query(cx).is_some();
         let count = match (has_q, n) {
             (false, _) => String::new(),
-            (true, 0) => "No results".into(),
-            (true, n) => format!("{} of {n}", self.find.index.min(n - 1) + 1),
+            (true, 0) => tr!("No results").into(),
+            (true, n) => tr!("{at} of {n}", at = self.find.index.min(n - 1) + 1, n = n),
         };
         Some(
             h_flex()
@@ -253,7 +254,7 @@ impl Shell {
                         .icon(IconName::ChevronUp)
                         .xsmall()
                         .ghost()
-                        .tooltip("Previous")
+                        .tooltip(tr!("Previous"))
                         .on_click(cx.listener(|this, _, _, cx| this.find_step(false, cx))),
                 )
                 .child(
@@ -261,7 +262,7 @@ impl Shell {
                         .icon(IconName::ChevronDown)
                         .xsmall()
                         .ghost()
-                        .tooltip("Next (Enter)")
+                        .tooltip(tr!("Next (Enter)"))
                         .on_click(cx.listener(|this, _, _, cx| this.find_step(true, cx))),
                 )
                 .child(
@@ -269,7 +270,7 @@ impl Shell {
                         .icon(IconName::Close)
                         .xsmall()
                         .ghost()
-                        .tooltip("Close find")
+                        .tooltip(tr!("Close find"))
                         .on_click(cx.listener(|this, _, _, cx| this.close_find(cx))),
                 )
                 .into_any_element(),

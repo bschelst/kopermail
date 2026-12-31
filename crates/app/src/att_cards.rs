@@ -8,6 +8,7 @@
 //! Used by the reading pane and the mail window, the tile and plain card also by a
 //! new mail.
 
+use lang::tr;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -260,13 +261,13 @@ impl Cards {
         let selected = is_selected(&key, &a.id);
         let tile = file_tile(&a.name, &a.content_type);
         let size = if a.link.is_some() {
-            "Cloud file".to_owned()
+            tr!("Cloud file").to_owned()
         } else if a.is_item {
-            "Attached item".to_owned()
+            tr!("Attached item").to_owned()
         } else {
             let size = crate::views::list_columns::size_label(a.size);
             match self.saved.get(&a.id) {
-                Some(Some(_)) => format!("{size} · Saved"),
+                Some(Some(_)) => tr!("{size} · Saved", size = size),
                 Some(None) => format!("{size} · Saving..."),
                 None => size,
             }
@@ -350,7 +351,7 @@ impl Cards {
             .icon(IconName::ChevronDown)
             .xsmall()
             .ghost()
-            .tooltip("More actions")
+            .tooltip(tr!("More actions"))
             .dropdown_menu(move |menu, _, _| {
                 let item = |label: &'static str, icon: IconName, f: fn(&Cards, AttachmentInfo, &mut Window, &mut App)| {
                     let (c, a) = (me.clone(), a.clone());
@@ -361,11 +362,11 @@ impl Cards {
                 // a risky file: open and print are there but grey, the reason under them
                 let risk = risk_of(&a);
                 let mut m = menu
-                    .item(item("Preview", IconName::Eye, |c, a, w, cx| c.preview(a, w, cx)))
-                    .item(item("Open", IconName::ExternalLink, |c, a, _, cx| c.open(a, cx)).disabled(risk.is_some()));
+                    .item(item(tr!("Preview"), IconName::Eye, |c, a, w, cx| c.preview(a, w, cx)))
+                    .item(item(tr!("Open"), IconName::ExternalLink, |c, a, _, cx| c.open(a, cx)).disabled(risk.is_some()));
                 if crate::att_actions::has_bytes(&a) {
                     m = m.item(
-                        item("Quick print", IconName::Printer, |c, a, _, cx| {
+                        item(tr!("Quick print"), IconName::Printer, |c, a, _, cx| {
                             let mid = c.mid.clone();
                             c.with_shell(cx, |s, cx| s.quick_print_attachment(&c.account, mid, a, cx));
                         })
@@ -378,7 +379,7 @@ impl Cards {
                 if crate::att_actions::has_bytes(&a) {
                     m = m
                         .separator()
-                        .item(item("Save as...", IconName::Save, |c, a, _, cx| {
+                        .item(item(tr!("Save as..."), IconName::Save, |c, a, _, cx| {
                             let mid = c.mid.clone();
                             c.with_shell(cx, |s, cx| s.save_attachment_as(&c.account, mid, a, cx));
                         }));
@@ -386,14 +387,14 @@ impl Cards {
                         // a saved .desktop or .sh can run code: the same rule as open and preview,
                         // the user opens such one himself from the folder. only a info line, no button
                         Some(path) if crate::mail_ops::is_risky_file(&path.to_string_lossy()) => m.item(
-                            PopupMenuItem::label("Saved, open it yourself from the folder"),
+                            PopupMenuItem::label(tr!("Saved, open it yourself from the folder")),
                         ),
                         Some(path) => m.item(
-                            PopupMenuItem::new("Open saved file")
+                            PopupMenuItem::new(tr!("Open saved file"))
                                 .icon(IconName::Check)
                                 .on_click(move |_, _, cx| cx.open_with_system(&path)),
                         ),
-                        None => m.item(item("Download", IconName::Download, |c, a, _, cx| {
+                        None => m.item(item(tr!("Download"), IconName::Download, |c, a, _, cx| {
                             let mid = c.mid.clone();
                             c.with_shell(cx, |s, cx| s.save_attachment_of(&c.account, mid, a, cx));
                         })),
@@ -405,16 +406,16 @@ impl Cards {
                         m = m.item(PopupMenuItem::label(too_big_line()));
                     }
                 }
-                m.item(item("Save all attachments...", IconName::FolderDown, |c, _, _, cx| {
+                m.item(item(tr!("Save all attachments..."), IconName::FolderDown, |c, _, _, cx| {
                     let (mid, list) = (c.mid.clone(), c.list.to_vec());
                     c.with_shell(cx, |s, cx| s.save_all_attachments(c.account.clone(), mid, list, cx));
                 }))
                 .separator()
-                .item(item("Copy", IconName::Copy, |c, a, _, cx| {
+                .item(item(tr!("Copy"), IconName::Copy, |c, a, _, cx| {
                     let mid = c.mid.clone();
                     c.with_shell(cx, |s, cx| s.copy_attachment(&c.account, mid, a, cx));
                 }))
-                .item(item("Select all", IconName::ListChecks, |c, _, w, _| {
+                .item(item(tr!("Select all"), IconName::ListChecks, |c, _, w, _| {
                     select_all(&c.key(), c.list.iter().map(|a| a.id.clone()));
                     w.refresh();
                 }))
@@ -448,7 +449,7 @@ impl Cards {
 /// the grey line in the menu of a file over the download limit
 fn too_big_line() -> String {
     let mb = mail::attachments::MAX_DOWNLOAD_BYTES / (1024 * 1024);
-    format!("Too big to save here (over {mb} MB)")
+    tr!("Too big to save here (over {mb} MB)", mb = mb)
 }
 
 /// why this attachment is not opened from here, None when it can be. A cloud file opens

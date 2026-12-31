@@ -2,67 +2,70 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The short help that shows when the mouse rests on a button. All texts in one table:
-//! a translation later swaps this table, the buttons keep their key (the label).
+//! The short help that shows when the mouse rests on a button. All texts in one table,
+//! found by the label of the button.
+
+use lang::tk;
 
 /// (button label, what it does)
 const TIPS: &[(&str, &str)] = &[
-    ("New mail", "Write a new mail"),
-    ("Delete", "Move the selected mail to Deleted Items"),
-    ("Archive", "Move the selected mail to the Archive folder"),
+    ("New mail", tk!("Write a new mail")),
+    ("Delete", tk!("Move the selected mail to Deleted Items")),
+    ("Archive", tk!("Move the selected mail to the Archive folder")),
     (
         "Report",
-        "Report junk or phishing, or mark a mail as not junk",
+        tk!("Report junk or phishing, or mark a mail as not junk"),
     ),
-    ("Sweep", "Clean up all mail from this sender in this folder"),
-    ("Move to", "Move the selected mail to another folder"),
-    ("Reply", "Answer the sender"),
-    ("Reply all", "Answer the sender and everybody on To and Cc"),
-    ("Forward", "Send this mail on to somebody else"),
-    ("Unread", "Mark the mail as read or unread"),
-    ("Read", "Mark the mail as read or unread"),
-    ("Categorize", "Give the mail a color category"),
-    ("Flag", "Flag the mail to follow up on it"),
-    ("Pin", "Keep the mail at the top of the list"),
-    ("Snooze", "Hide the mail until later, it comes back unread"),
-    ("Sync", "Get new mail from the server now"),
+    ("Sweep", tk!("Clean up all mail from this sender in this folder")),
+    ("Move to", tk!("Move the selected mail to another folder")),
+    ("Reply", tk!("Answer the sender")),
+    ("Reply all", tk!("Answer the sender and everybody on To and Cc")),
+    ("Forward", tk!("Send this mail on to somebody else")),
+    ("Unread", tk!("Mark the mail as read or unread")),
+    ("Read", tk!("Mark the mail as read or unread")),
+    ("Categorize", tk!("Give the mail a color category")),
+    ("Flag", tk!("Flag the mail to follow up on it")),
+    ("Pin", tk!("Keep the mail at the top of the list")),
+    ("Snooze", tk!("Hide the mail until later, it comes back unread")),
+    ("Sync", tk!("Get new mail from the server now")),
     (
         "Reading pane",
-        "Where the mail you read is shown: right, below or off",
+        tk!("Where the mail you read is shown: right, below or off"),
     ),
     (
         "Conversations",
-        "Group mails of the same conversation in one row",
+        tk!("Group mails of the same conversation in one row"),
     ),
-    ("Focused Inbox", "Split the inbox in Focused and Other"),
-    ("Compact", "Show more mails, with less space between them"),
-    ("View settings", "All settings for how mail looks"),
-    ("Settings", "All settings of the app"),
-    ("Help", "Keyboard shortcuts and help"),
-    ("Quick steps", "Actions you use often in one click"),
-    ("Mark all as read", "Mark every mail in this folder as read"),
-    ("New event", "Plan a meeting or an appointment"),
-    ("Day", "Show one day"),
-    ("Work week", "Show monday to friday"),
-    ("Week", "Show the whole week"),
-    ("Month", "Show the whole month"),
-    ("Refresh", "Load this view from the server again"),
-    ("Today", "Go back to today"),
-    ("Preview", "See the mail like the receiver will"),
-    ("Save draft", "Keep the mail in Drafts without sending it"),
-    ("Discard", "Throw this mail away"),
-    ("Send", "Send the mail"),
-    ("Attach file", "Add a file from your computer"),
-    ("Link", "Add a link to a web page or a mail address"),
-    ("Signature", "Put one of your signatures in the mail"),
-    ("Templates", "Start from a saved text"),
-    ("Pictures", "Put a picture in the text"),
-    ("Table", "Put a table in the text"),
+    ("Focused Inbox", tk!("Split the inbox in Focused and Other")),
+    ("Compact", tk!("Show more mails, with less space between them")),
+    ("View settings", tk!("All settings for how mail looks")),
+    ("Settings", tk!("All settings of the app")),
+    ("Help", tk!("Keyboard shortcuts and help")),
+    ("Quick steps", tk!("Actions you use often in one click")),
+    ("Mark all as read", tk!("Mark every mail in this folder as read")),
+    ("New event", tk!("Plan a meeting or an appointment")),
+    ("Day", tk!("Show one day")),
+    ("Work week", tk!("Show monday to friday")),
+    ("Week", tk!("Show the whole week")),
+    ("Month", tk!("Show the whole month")),
+    ("Refresh", tk!("Load this view from the server again")),
+    ("Today", tk!("Go back to today")),
+    ("Preview", tk!("See the mail like the receiver will")),
+    ("Save draft", tk!("Keep the mail in Drafts without sending it")),
+    ("Discard", tk!("Throw this mail away")),
+    ("Send", tk!("Send the mail")),
+    ("Attach file", tk!("Add a file from your computer")),
+    ("Link", tk!("Add a link to a web page or a mail address")),
+    ("Signature", tk!("Put one of your signatures in the mail")),
+    ("Templates", tk!("Start from a saved text")),
+    ("Pictures", tk!("Put a picture in the text")),
+    ("Table", tk!("Put a table in the text")),
 ];
 
 /// The help text for a button label, None when there is none (yet).
 pub fn tip(label: &str) -> Option<&'static str> {
-    TIPS.iter().find(|(l, _)| *l == label).map(|(_, t)| *t)
+    // the button can have its label in an other language already
+    TIPS.iter().find(|(l, _)| *l == label || lang::text(l) == label).map(|(_, t)| lang::text(t))
 }
 
 #[cfg(test)]

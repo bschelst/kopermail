@@ -198,8 +198,8 @@ impl Shell {
     /// "All inboxes" or "All inboxes · Work" when it is set to one group
     pub(crate) fn combined_title(&self) -> String {
         match self.groups().combined_group() {
-            Some(g) => format!("All inboxes · {}", g.name),
-            None => "All inboxes".into(),
+            Some(g) => lang::tr!("All inboxes · {group}", group = g.name),
+            None => lang::tr!("All inboxes").into(),
         }
     }
 

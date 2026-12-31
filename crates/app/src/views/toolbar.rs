@@ -11,6 +11,7 @@ mod home;
 mod view_tab;
 mod fit;
 
+use lang::{tk, tr};
 use fit::{BigGroup, MoreInput, act, big_fit, line_labels, more_menu};
 
 use gpui::{
@@ -81,9 +82,9 @@ impl Shell {
         let mut tabs = ribbon::tabs(p)
             .child(self.folder_pane_toggle(cx))
             .child(self.file_menu(true, cx))
-            .child(self.main_tab(MainTab::Home, "Home", p, cx))
-            .child(self.main_tab(MainTab::View, "View", p, cx))
-            .child(self.main_tab(MainTab::Help, "Help", p, cx));
+            .child(self.main_tab(MainTab::Home, tr!("Home"), p, cx))
+            .child(self.main_tab(MainTab::View, tr!("View"), p, cx))
+            .child(self.main_tab(MainTab::Help, tr!("Help"), p, cx));
         let next = self.next_meeting_chip(p, cx);
         // a mail being written: its tabs come after Help, like outlook, and its buttons
         // fill the same ribbon
@@ -126,9 +127,9 @@ impl Shell {
             .small()
             .ghost()
             .tooltip(if shown {
-                "Hide the folder pane"
+                tr!("Hide the folder pane")
             } else {
-                "Show the folder pane"
+                tr!("Show the folder pane")
             })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.toggle_folders(cx);
@@ -148,9 +149,9 @@ impl Shell {
             .xsmall()
             .ghost()
             .tooltip(if big {
-                "Show the ribbon as one line"
+                tr!("Show the ribbon as one line")
             } else {
-                "Show the big ribbon"
+                tr!("Show the big ribbon")
             })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.update_settings(|s| s.appearance.ribbon_big = !s.appearance.ribbon_big, cx);
@@ -167,27 +168,31 @@ const LINE_CHROME: f32 = 200.;
 const BIG_CHROME: f32 = 165.;
 
 /// Every label of the mail ribbon, measured with the real font before it is fitted.
-pub(super) const RIBBON_LABELS: &[&str] = &[
-    "New mail",
-    "Delete",
-    "Archive",
-    "Report",
-    "Sweep",
-    "Reply",
-    "Reply all",
-    "Forward",
-    "Meeting",
-    "Move to",
-    "Unread",
-    "Mark all as read",
-    "Categorize",
-    "Clear flag",
-    "Unpin",
-    "Quick steps",
-    "Snooze",
-    "Sync",
-    "Move to Focused",
-    "Save as .eml",
+pub(super) fn ribbon_labels() -> Vec<&'static str> {
+    RIBBON_LABELS.iter().map(|l| lang::text(l)).collect()
+}
+
+const RIBBON_LABELS: &[&str] = &[
+    tk!("New mail"),
+    tk!("Delete"),
+    tk!("Archive"),
+    tk!("Report"),
+    tk!("Sweep"),
+    tk!("Reply"),
+    tk!("Reply all"),
+    tk!("Forward"),
+    tk!("Meeting"),
+    tk!("Move to"),
+    tk!("Unread"),
+    tk!("Mark all as read"),
+    tk!("Categorize"),
+    tk!("Clear flag"),
+    tk!("Unpin"),
+    tk!("Quick steps"),
+    tk!("Snooze"),
+    tk!("Sync"),
+    tk!("Move to Focused"),
+    tk!("Save as .eml"),
 ];
 
 #[cfg(test)]

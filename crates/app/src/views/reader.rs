@@ -25,14 +25,28 @@ use crate::theme::Palette;
 /// the logo in the empty reading pane
 const EMPTY_LOGO: f32 = 96.;
 
+/// For in the app itself, in the language of the screen.
 pub(crate) fn full_date(unix: i64, fmt: TimeFormat) -> String {
-    let Some(t) = DateTime::from_timestamp(unix, 0).filter(|_| unix != 0) else {
+    let Some(t) = local_time(unix) else {
         return String::new();
     };
-    let t = t.with_timezone(&Local);
+    // the time apart: am and pm are empty in many languages, 3:05 could be both then
+    format!("{}, {}", t.format_localized("%A %-d %B %Y", lang::locale()), clock(&t, fmt))
+}
+
+/// The same in english, for the head over a quoted mail: that goes to other people.
+pub(crate) fn full_date_sent(unix: i64, fmt: TimeFormat) -> String {
+    local_time(unix).map_or_else(String::new, |t| format!("{}, {}", t.format("%A %-d %B %Y"), clock(&t, fmt)))
+}
+
+fn local_time(unix: i64) -> Option<DateTime<Local>> {
+    DateTime::from_timestamp(unix, 0).filter(|_| unix != 0).map(|t| t.with_timezone(&Local))
+}
+
+fn clock(t: &DateTime<Local>, fmt: TimeFormat) -> String {
     match fmt {
-        TimeFormat::H24 => t.format("%A %-d %B %Y, %H:%M").to_string(),
-        TimeFormat::H12 => t.format("%A %-d %B %Y, %-I:%M %p").to_string(),
+        TimeFormat::H24 => t.format("%H:%M").to_string(),
+        TimeFormat::H12 => t.format("%-I:%M %p").to_string(),
     }
 }
 
@@ -55,7 +69,7 @@ pub(crate) fn short_full_date(unix: i64, fmt: TimeFormat, style: DateStyle) -> S
         return String::new();
     };
     let t = t.with_timezone(&Local);
-    let day = format!("{} {}", t.format("%a"), t.format(style.pattern()));
+    let day = format!("{} {}", t.format_localized("%a", lang::locale()), t.format_localized(style.pattern(), lang::locale()));
     let time = match fmt {
         TimeFormat::H24 => t.format("%H:%M"),
         TimeFormat::H12 => t.format("%-I:%M %p"),

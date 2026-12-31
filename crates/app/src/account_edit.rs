@@ -521,7 +521,7 @@ impl Shell {
         };
         let mut row = div().flex().flex_wrap().gap_2().child(swatch(0, None, "No colour", cx));
         for (i, (name, ..)) in ACCOUNT_PALETTE.iter().enumerate() {
-            row = row.child(swatch(i + 1, Some(i as u8), name, cx));
+            row = row.child(swatch(i + 1, Some(i as u8), lang::text(name), cx));
         }
         row
     }

@@ -4,6 +4,7 @@
 
 //! The reading pane around it and the list of a conversation.
 
+use lang::{tr, trn};
 use super::*;
 
 /// the face in front of a mail of the conversation, smaller than in the mail list
@@ -28,7 +29,7 @@ impl Shell {
                     .pb_1()
                     .text_xs()
                     .text_color(p.muted)
-                    .child(format!("Conversation \u{b7} {} messages", self.thread.len())),
+                    .child(trn!(self.thread.len(), "Conversation \u{b7} {n} message", "Conversation \u{b7} {n} messages")),
             );
         let previews: Vec<String> = self
             .thread
@@ -140,19 +141,19 @@ impl Shell {
             .gap_2()
             .flex_wrap()
             .justify_center()
-            .child(button("many-read", IconName::MailOpen, "Read or unread").on_click(
+            .child(button("many-read", IconName::MailOpen, tr!("Read or unread")).on_click(
                 cx.listener(|s, _, _, cx| s.toggle_read_targets(cx)),
             ))
-            .child(button("many-flag", IconName::Flag, "Flag").on_click(
+            .child(button("many-flag", IconName::Flag, tr!("Flag")).on_click(
                 cx.listener(|s, _, _, cx| s.toggle_flag_targets(cx)),
             ))
-            .child(button("many-move", IconName::FolderInput, "Move to...").on_click(
+            .child(button("many-move", IconName::FolderInput, tr!("Move to...")).on_click(
                 cx.listener(|s, _, window, cx| s.open_move_jump(window, cx)),
             ))
-            .child(button("many-archive", IconName::Archive, "Archive").on_click(
+            .child(button("many-archive", IconName::Archive, tr!("Archive")).on_click(
                 cx.listener(|s, _, _, cx| s.move_targets(mail::MoveTarget::Archive, cx)),
             ))
-            .child(button("many-delete", IconName::Trash, "Delete").on_click(
+            .child(button("many-delete", IconName::Trash, tr!("Delete")).on_click(
                 cx.listener(|s, _, _, cx| s.delete_targets(false, cx)),
             ))
     }
@@ -165,10 +166,10 @@ impl Shell {
                 .justify_center()
                 .text_color(p.muted)
                 .gap_3()
-                .child(format!("{} mails selected", self.selection.len()))
+                .child(trn!(self.selection.len(), "{n} mail selected", "{n} mails selected"))
                 .child(self.many_buttons(cx))
                 .child(div().text_sm().child(
-                    "The ribbon and the keys work on all of them too",
+                    tr!("The ribbon and the keys work on all of them too"),
                 ));
         }
         let Some(m) = self.selected().cloned() else {
@@ -180,7 +181,7 @@ impl Shell {
                 .gap_4()
                 .text_color(p.muted)
                 .child(crate::ui::glowing_logo("empty-logo", EMPTY_LOGO, p.accent, self.logo_glow))
-                .child("Select a message to read it");
+                .child(tr!("Select a message to read it"));
         };
 
         // at most two lines, a long subject took the room of the sender before. The
@@ -236,7 +237,7 @@ impl Shell {
                 h_flex().gap_2().justify_end().child(
                     Button::new("edit-draft")
                         .icon(IconName::SquarePen)
-                        .label("Continue writing")
+                        .label(tr!("Continue writing"))
                         .small()
                         .primary()
                         .on_click(
@@ -284,7 +285,7 @@ impl Shell {
                         div()
                             .text_xs()
                             .text_color(p.muted)
-                            .child(format!("Reply proposed by {}", d.source)),
+                            .child(tr!("Reply proposed by {who}", who = d.source)),
                     )
                     .child(SharedString::from(d.body.clone()))
                     .child(
@@ -292,7 +293,7 @@ impl Shell {
                             .gap_2()
                             .child(
                                 Button::new(("use-proposal", id as usize))
-                                    .label("Use as reply")
+                                    .label(tr!("Use as reply"))
                                     .small()
                                     .primary()
                                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -311,7 +312,7 @@ impl Shell {
                             )
                             .child(
                                 Button::new(("discard", id as usize))
-                                    .label("Discard")
+                                    .label(tr!("Discard"))
                                     .small()
                                     .danger().outline()
                                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -351,21 +352,21 @@ impl Shell {
                     .child(answer(
                         "end-reply",
                         IconName::Reply,
-                        "Reply",
+                        tr!("Reply"),
                         ComposeKind::Reply,
                         cx,
                     ))
                     .child(answer(
                         "end-reply-all",
                         IconName::ReplyAll,
-                        "Reply all",
+                        tr!("Reply all"),
                         ComposeKind::ReplyAll,
                         cx,
                     ))
                     .child(answer(
                         "end-forward",
                         IconName::Forward,
-                        "Forward",
+                        tr!("Forward"),
                         ComposeKind::Forward,
                         cx,
                     )),

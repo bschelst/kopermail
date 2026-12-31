@@ -5,6 +5,7 @@
 //! The top of the other pages (people, to do, org, onedrive): the same tab line and
 //! ribbon as the mail page, so every page looks the same.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, Div, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div,
@@ -35,9 +36,9 @@ impl Shell {
         let tabs = ribbon::tabs(p)
             .child(self.side_pane_toggle(pane, cx))
             .child(self.file_menu(false, cx))
-            .child(self.page_tab(MainTab::Home, "Home", p, cx))
-            .child(self.page_tab(MainTab::View, "View", p, cx))
-            .child(self.page_tab(MainTab::Help, "Help", p, cx))
+            .child(self.page_tab(MainTab::Home, tr!("Home"), p, cx))
+            .child(self.page_tab(MainTab::View, tr!("View"), p, cx))
+            .child(self.page_tab(MainTab::Help, tr!("Help"), p, cx))
             .child(div().flex_1())
             .children(self.page_account_pick(cx).map(|b| div().flex().mr_2().child(b)))
             .children(self.next_meeting_chip(p, cx));
@@ -45,7 +46,7 @@ impl Shell {
             MainTab::Home => ribbon::page_strip(home(self, p, cx), p),
             MainTab::View => {
                 let mut groups = view(self, p, cx);
-                groups.push(("Layout", self.layout_items(pane, cx), Vec::new()));
+                groups.push((tr!("Layout"), self.layout_items(pane, cx), Vec::new()));
                 ribbon::page_strip(groups, p)
             }
             // help has the size toggle already
@@ -93,9 +94,9 @@ impl Shell {
             .ghost()
             .disabled(!pane)
             .tooltip(match (pane, shown) {
-                (false, _) => "This page has no side pane",
-                (true, true) => "Hide the side pane",
-                (true, false) => "Show the side pane",
+                (false, _) => tr!("This page has no side pane"),
+                (true, true) => tr!("Hide the side pane"),
+                (true, false) => tr!("Show the side pane"),
             })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.update_settings(|s| s.appearance.folder_pane = !s.appearance.folder_pane, cx);
@@ -111,11 +112,11 @@ impl Shell {
             items.push(self.view_choice(
                 "page-side-pane",
                 IconName::PanelLeft,
-                "Side pane",
+                tr!("Side pane"),
                 !on,
                 vec![
-                    ("Show", on, |s| s.appearance.folder_pane = true),
-                    ("Hide", !on, |s| s.appearance.folder_pane = false),
+                    (tr!("Show"), on, |s| s.appearance.folder_pane = true),
+                    (tr!("Hide"), !on, |s| s.appearance.folder_pane = false),
                 ],
                 cx,
             ));
@@ -129,11 +130,11 @@ impl Shell {
         self.view_choice(
             "tb-ribbon",
             IconName::PanelTop,
-            "Ribbon",
+            tr!("Ribbon"),
             !big,
             vec![
-                ("Big ribbon", big, |s| s.appearance.ribbon_big = true),
-                ("One line of buttons", !big, |s| {
+                (tr!("Big ribbon"), big, |s| s.appearance.ribbon_big = true),
+                (tr!("One line of buttons"), !big, |s| {
                     s.appearance.ribbon_big = false
                 }),
             ],
@@ -147,19 +148,19 @@ impl Shell {
         self.view_choice(
             "tb-zoom",
             IconName::ZoomIn,
-            "Zoom",
+            tr!("Zoom"),
             (fs - 14.0).abs() > 0.1,
             vec![
-                ("Small (90%)", (fs - 12.5).abs() < 0.1, |s| {
+                (tr!("Small (90%)"), (fs - 12.5).abs() < 0.1, |s| {
                     s.appearance.font_size = 12.5
                 }),
-                ("Normal (100%)", (fs - 14.0).abs() < 0.1, |s| {
+                (tr!("Normal (100%)"), (fs - 14.0).abs() < 0.1, |s| {
                     s.appearance.font_size = 14.0
                 }),
-                ("Large (115%)", (fs - 16.0).abs() < 0.1, |s| {
+                (tr!("Large (115%)"), (fs - 16.0).abs() < 0.1, |s| {
                     s.appearance.font_size = 16.0
                 }),
-                ("Larger (130%)", (fs - 18.0).abs() < 0.1, |s| {
+                (tr!("Larger (130%)"), (fs - 18.0).abs() < 0.1, |s| {
                     s.appearance.font_size = 18.0
                 }),
             ],

@@ -4,6 +4,7 @@
 
 //! The View and Help tabs of the ribbon.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -50,7 +51,7 @@ impl Shell {
         let view_settings = ribbon::sized(
             "tb-view-settings",
             IconName::Settings,
-            "View settings",
+            tr!("View settings"),
             true,
         )
         .on_click(cx.listener(|this, _, window, cx| {
@@ -61,13 +62,13 @@ impl Shell {
         let conv = self.view_choice(
             "tb-conv",
             IconName::MessagesSquare,
-            "Conversations",
+            tr!("Conversations"),
             !m.conversation_view,
             vec![
-                ("Group mails by conversation", m.conversation_view, |s| {
+                (tr!("Group mails by conversation"), m.conversation_view, |s| {
                     s.mail.conversation_view = true
                 }),
-                ("Show every mail on its own", !m.conversation_view, |s| {
+                (tr!("Show every mail on its own"), !m.conversation_view, |s| {
                     s.mail.conversation_view = false
                 }),
             ],
@@ -76,53 +77,53 @@ impl Shell {
         let preview = self.view_choice(
             "tb-preview",
             IconName::TextAlignStart,
-            "Message preview",
+            tr!("Message preview"),
             !m.list_preview,
             vec![
-                ("Show the preview text", m.list_preview, |s| {
+                (tr!("Show the preview text"), m.list_preview, |s| {
                     s.mail.list_preview = true
                 }),
-                ("Hide the preview text", !m.list_preview, |s| {
+                (tr!("Hide the preview text"), !m.list_preview, |s| {
                     s.mail.list_preview = false
                 }),
-                ("Show attachment previews", m.list_thumbs, |s| {
+                (tr!("Show attachment previews"), m.list_thumbs, |s| {
                     s.mail.list_thumbs = true
                 }),
-                ("Hide attachment previews", !m.list_thumbs, |s| {
+                (tr!("Hide attachment previews"), !m.list_thumbs, |s| {
                     s.mail.list_thumbs = false
                 }),
             ],
             cx,
         );
         let zoom = self.zoom_choice(cx);
-        let sync = ribbon::sized("tb-view-sync", IconName::RefreshCw, "Sync", true)
+        let sync = ribbon::sized("tb-view-sync", IconName::RefreshCw, tr!("Sync"), true)
             .on_click(cx.listener(|this, _, _, cx| this.start_sync(std::time::Duration::ZERO, cx)))
             .into_any_element();
         let ribbon_choice = self.ribbon_choice(cx);
         let folders = self.view_choice(
             "tb-folders",
             IconName::PanelLeft,
-            "Folder pane",
+            tr!("Folder pane"),
             !a.folder_pane,
             vec![
-                ("Show", a.folder_pane, |s| s.appearance.folder_pane = true),
-                ("Hide", !a.folder_pane, |s| s.appearance.folder_pane = false),
+                (tr!("Show"), a.folder_pane, |s| s.appearance.folder_pane = true),
+                (tr!("Hide"), !a.folder_pane, |s| s.appearance.folder_pane = false),
             ],
             cx,
         );
         let reading = self.view_choice(
             "tb-pane",
             IconName::PanelRight,
-            "Reading pane",
+            tr!("Reading pane"),
             pane != ReadingPane::Right,
             vec![
-                ("Show on the right", pane == ReadingPane::Right, |s| {
+                (tr!("Show on the right"), pane == ReadingPane::Right, |s| {
                     s.mail.reading_pane = ReadingPane::Right
                 }),
-                ("Show on the bottom", pane == ReadingPane::Bottom, |s| {
+                (tr!("Show on the bottom"), pane == ReadingPane::Bottom, |s| {
                     s.mail.reading_pane = ReadingPane::Bottom
                 }),
-                ("Hide", pane == ReadingPane::Off, |s| {
+                (tr!("Hide"), pane == ReadingPane::Off, |s| {
                     s.mail.reading_pane = ReadingPane::Off
                 }),
             ],
@@ -132,13 +133,13 @@ impl Shell {
         let list_layout = self.view_choice(
             "tb-list-layout",
             IconName::Table,
-            "Message list",
+            tr!("Message list"),
             layout != settings::ListLayout::Compact,
             vec![
-                ("Compact", layout == settings::ListLayout::Compact, |s| {
+                (tr!("Compact"), layout == settings::ListLayout::Compact, |s| {
                     s.list_columns.layout = settings::ListLayout::Compact
                 }),
-                ("Columns", layout == settings::ListLayout::Columns, |s| {
+                (tr!("Columns"), layout == settings::ListLayout::Columns, |s| {
                     s.list_columns.layout = settings::ListLayout::Columns
                 }),
             ],
@@ -147,24 +148,24 @@ impl Shell {
         let density = self.view_choice(
             "tb-density",
             IconName::Rows3,
-            "Density",
+            tr!("Density"),
             a.compact,
             vec![
-                ("Roomy", !a.compact, |s| s.appearance.compact = false),
-                ("Compact", a.compact, |s| s.appearance.compact = true),
+                (tr!("Roomy"), !a.compact, |s| s.appearance.compact = false),
+                (tr!("Compact"), a.compact, |s| s.appearance.compact = true),
             ],
             cx,
         );
         let focused = self.view_choice(
             "tb-focused",
             IconName::Inbox,
-            "Focused Inbox",
+            tr!("Focused Inbox"),
             !m.focused_inbox,
             vec![
-                ("Focused and Other", m.focused_inbox, |s| {
+                (tr!("Focused and Other"), m.focused_inbox, |s| {
                     s.mail.focused_inbox = true
                 }),
-                ("One inbox", !m.focused_inbox, |s| {
+                (tr!("One inbox"), !m.focused_inbox, |s| {
                     s.mail.focused_inbox = false
                 }),
             ],
@@ -173,19 +174,19 @@ impl Shell {
         if ribbon::is_big() {
             return ribbon::big_strip(p)
                 .child(ribbon::big_group(
-                    "Settings",
+                    tr!("Settings"),
                     vec![view_settings],
                     vec![],
                     p,
                 ))
                 .child(ribbon::big_group(
-                    "Messages",
+                    tr!("Messages"),
                     vec![conv, preview, zoom, sync],
                     vec![],
                     p,
                 ))
                 .child(ribbon::big_group(
-                    "Layout",
+                    tr!("Layout"),
                     vec![
                         ribbon_choice,
                         folders,
@@ -232,29 +233,29 @@ impl Shell {
             page(
                 "tb-help",
                 IconName::CircleQuestionMark,
-                "Help",
+                tr!("Help"),
                 crate::settings::Section::Help,
             ),
             // the guide on the website, in the browser of the user
-            ribbon::sized("tb-guide", IconName::BookOpen, "User guide", true)
+            ribbon::sized("tb-guide", IconName::BookOpen, tr!("User guide"), true)
                 .on_click(|_, _, cx| cx.open_url(USER_GUIDE_URL))
                 .into_any_element(),
             page(
                 "tb-about",
                 IconName::Info,
-                "About",
+                tr!("About"),
                 crate::settings::Section::About,
             ),
             page(
                 "tb-settings",
                 IconName::Settings,
-                "Settings",
+                tr!("Settings"),
                 crate::settings::Section::General,
             ),
         ];
         if ribbon::is_big() {
             return ribbon::big_strip(p)
-                .child(ribbon::big_group("Help", pages, vec![], p))
+                .child(ribbon::big_group(tr!("Help"), pages, vec![], p))
                 .child(div().flex_1())
                 .child(self.ribbon_size_toggle(cx));
         }

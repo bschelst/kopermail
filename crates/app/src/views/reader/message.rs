@@ -4,6 +4,7 @@
 
 //! One mail in the reading pane, with its attachments.
 
+use lang::{tr, trn};
 use super::*;
 
 impl Shell {
@@ -75,14 +76,14 @@ impl Shell {
                         // 200 was wider then a narrow card, the text ran over its edge
                         .min_w(gpui::px(120.))
                         .text_color(p.muted)
-                        .child("Pictures from the internet are blocked to protect your privacy."),
+                        .child(tr!("Pictures from the internet are blocked to protect your privacy.")),
                 );
         }
         // "Show as plain text" is in the "..." of the header, here only the way back
         if view.text_only {
             bar = bar.child(div().flex_1()).child(
                 Button::new("text-view")
-                    .label("Formatted view")
+                    .label(tr!("Formatted view"))
                     .xsmall()
                     .ghost()
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -284,7 +285,7 @@ impl Shell {
                     let can_mt = has_sel && this.upgrade().is_some_and(|e| e.read(cx).mt_ready());
                     let menu = if can_mt {
                         menu.item(
-                            gpui_kit::component::menu::PopupMenuItem::new("Translate selection")
+                            gpui_kit::component::menu::PopupMenuItem::new(tr!("Translate selection"))
                                 .icon(IconName::Languages)
                                 .on_click(move |_, _, cx| {
                                     let _ = t.update(cx, |s, cx| s.translate_selection(at, cx));
@@ -312,14 +313,14 @@ impl Shell {
                             let img2 = img.clone();
                             let at = window.mouse_position();
                             menu.item(
-                                gpui_kit::component::menu::PopupMenuItem::new("View picture")
+                                gpui_kit::component::menu::PopupMenuItem::new(tr!("View picture"))
                                     .icon(IconName::Maximize)
                                     .on_click(move |_, window, cx| {
                                         let _ = o.update(cx, |sh, cx| sh.show_picture_at(at, false, window, cx));
                                     }),
                             )
                             .item(
-                                gpui_kit::component::menu::PopupMenuItem::new("Copy picture")
+                                gpui_kit::component::menu::PopupMenuItem::new(tr!("Copy picture"))
                                     .icon(IconName::Copy)
                                     .on_click(move |_, _, cx| {
                                         let img = img.clone();
@@ -328,7 +329,7 @@ impl Shell {
                                     }),
                             )
                             .item(
-                                gpui_kit::component::menu::PopupMenuItem::new("Save picture as...")
+                                gpui_kit::component::menu::PopupMenuItem::new(tr!("Save picture as..."))
                                     .icon(IconName::Save)
                                     .on_click(move |_, _, cx| {
                                         let img = img2.clone();
@@ -345,7 +346,7 @@ impl Shell {
                                 Some(url) => {
                                     let o = this.clone();
                                     menu.item(
-                                        gpui_kit::component::menu::PopupMenuItem::new("Open in browser")
+                                        gpui_kit::component::menu::PopupMenuItem::new(tr!("Open in browser"))
                                             .icon(IconName::ExternalLink)
                                             .on_click(move |_, _, cx| {
                                                 let _ = o.update(cx, |s, cx| s.open_mail_link(&url, cx));
@@ -361,7 +362,7 @@ impl Shell {
                     // is nothing to copy and it is grey, so it never silently does nothing
                     let can_copy = has_sel || copy_link.is_some();
                     menu.item(
-                        gpui_kit::component::menu::PopupMenuItem::new("Copy")
+                        gpui_kit::component::menu::PopupMenuItem::new(tr!("Copy"))
                             .icon(IconName::Copy)
                             .disabled(!can_copy)
                             .on_click(move |_, _, cx| {
@@ -373,7 +374,7 @@ impl Shell {
                             }),
                     )
                     .item(
-                        gpui_kit::component::menu::PopupMenuItem::new("Select all").icon(IconName::MousePointerClick).on_click(
+                        gpui_kit::component::menu::PopupMenuItem::new(tr!("Select all")).icon(IconName::MousePointerClick).on_click(
                             move |_, _, cx| {
                                 let _ = b.update(cx, |s, cx| s.select_all_mail_text(cx));
                             },
@@ -413,7 +414,7 @@ impl Shell {
                             .icon(IconName::Ellipsis)
                             .outline()
                             .xsmall()
-                            .tooltip(if folded { "Show the old mail" } else { "Hide the old mail" })
+                            .tooltip(if folded { tr!("Show the old mail") } else { tr!("Hide the old mail") })
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_quote(cx))),
                     ),
                 );
@@ -425,10 +426,10 @@ impl Shell {
                         .items_center()
                         .text_xs()
                         .text_color(p.muted)
-                        .child("Very long mail, only the first part is shown.")
+                        .child(tr!("Very long mail, only the first part is shown."))
                         .child(
                             Button::new("show-rest-text")
-                                .label("Show all as plain text")
+                                .label(tr!("Show all as plain text"))
                                 .xsmall()
                                 .ghost()
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -442,14 +443,14 @@ impl Shell {
         }
 
         if view.busy && !view.text_only {
-            col = col.child(crate::ui::busy("Opening the mail...", p));
+            col = col.child(crate::ui::busy(tr!("Opening the mail..."), p));
         }
         if let Some(e) = &view.error {
             col = col.child(
                 div()
                     .text_xs()
                     .text_color(p.danger)
-                    .child(format!("Could not draw the mail as HTML: {e}")),
+                    .child(tr!("Could not draw the mail as HTML: {e}", e = e)),
             );
         }
         let has_rich =
@@ -488,7 +489,7 @@ impl Shell {
                 ))
         } else if self.body.is_none() && self.body_loading {
             // the spinner, like the other pages that wait for the server
-            crate::ui::busy("Loading the message...", p)
+            crate::ui::busy(tr!("Loading the message..."), p)
         } else {
             let text: SharedString = match (&self.body, self.body_loading) {
                 // still being drawn: a table as text was a box of lines for a moment
@@ -496,8 +497,8 @@ impl Shell {
                     super::super::boxtext::without_table_lines(&self.plain_body_text(b, cap)).into()
                 }
                 (Some(b), _) if !b.text.trim().is_empty() => self.plain_body_text(b, cap),
-                (Some(_), _) => "(empty message)".into(),
-                (None, true) => "Loading the message...".into(),
+                (Some(_), _) => tr!("(empty message)").into(),
+                (None, true) => tr!("Loading the message...").into(),
                 (None, false) => m.preview.clone().into(),
             };
             // find colours its hits in the plain text too
@@ -518,9 +519,9 @@ impl Shell {
         col.child(body)
             .when(rich_cut || plain_cut, |c| {
                 c.child(div().pt_2().text_xs().text_color(p.muted).child(if waiting {
-                    "The rest of the mail shows when it is drawn..."
+                    tr!("The rest of the mail shows when it is drawn...")
                 } else {
-                    "Very long mail, the rest is left out here."
+                    tr!("Very long mail, the rest is left out here.")
                 }))
             })
             .children(self.sel_mt_card(p, cx))
@@ -557,10 +558,11 @@ impl Shell {
             let total: u64 = self.attachments.iter().map(|a| a.size).sum();
             row = row.child(
                 div().flex_none().child(Button::new("att-show-all")
-                    .label(format!(
-                        "Show all {} attachments ({})",
+                    .label(trn!(
                         self.attachments.len(),
-                        size_label(total.max(1))
+                        "Show all {n} attachment ({size})",
+                        "Show all {n} attachments ({size})",
+                        size = size_label(total.max(1))
                     ))
                     .xsmall()
                     .ghost()

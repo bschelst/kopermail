@@ -13,6 +13,7 @@ mod other_account;
 
 pub(crate) use menu::AccountSubmenus;
 
+use lang::{tk, tr};
 use gpui::{
     AppContext as _, Context, IntoElement, ParentElement, SharedString, Styled, Window, div,
     prelude::*, px,
@@ -137,7 +138,7 @@ impl Shell {
     fn local_section(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let col = v_flex().pt_2().child(div().child(self.section_header(
             "local-head",
-            "On this computer".into(),
+            tr!("On this computer").into(),
             self.local_open,
             |s| s.local_open = !s.local_open,
             p,
@@ -246,7 +247,7 @@ impl Shell {
             .underline()
             .cursor_pointer()
             .hover(|d| d.opacity(0.8))
-            .child("Fix this in storage settings.")
+            .child(tr!("Fix this in storage settings."))
             .on_click(cx.listener(|s, _, window, cx| {
                 s.open_section(crate::settings::Section::MailboxStorage, window, cx)
             }));
@@ -262,7 +263,7 @@ impl Shell {
                     .text_sm()
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(p.text)
-                    .child(format!("Your mailbox is {pc}% full.")),
+                    .child(tr!("Your mailbox is {pc}% full.", pc = pc)),
             )
             .child(
                 div().mt_2().h(px(6.)).w_full().bg(p.border).child(
@@ -355,7 +356,7 @@ impl Shell {
                         .icon(IconName::Plus)
                         .xsmall()
                         .ghost()
-                        .tooltip("New folder")
+                        .tooltip(tr!("New folder"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.begin_folder_edit(
                                 FolderEditTarget::New { parent: None },
@@ -376,7 +377,7 @@ impl Shell {
                     .px_4()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("Nothing cached yet"),
+                    .child(tr!("Nothing cached yet")),
             );
         }
         // the name field with a close button, escape closes it too
@@ -397,7 +398,7 @@ impl Shell {
                         .icon(IconName::Close)
                         .xsmall()
                         .ghost()
-                        .tooltip("Cancel")
+                        .tooltip(tr!("Cancel"))
                         .on_click(cx.listener(|this, _, _, cx| this.cancel_folder_edit(cx))),
                 )
         };
@@ -426,7 +427,7 @@ impl Shell {
                     .py_1()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("No folder with that name"),
+                    .child(tr!("No folder with that name")),
             );
         }
         let mut hidden_below: Option<usize> = None;
@@ -650,14 +651,14 @@ const SCROLLBAR_ROOM: f32 = 12.;
 /// The colours an account can have: name, hue, saturation, lightness. Bright enough
 /// for the dark theme and dark enough for the light one.
 pub(crate) const ACCOUNT_PALETTE: [(&str, f32, f32, f32); settings::ACCOUNT_COLORS as usize] = [
-    ("Blue", 0.58, 0.70, 0.55),
-    ("Green", 0.36, 0.55, 0.45),
-    ("Orange", 0.07, 0.80, 0.55),
-    ("Red", 0.99, 0.65, 0.55),
-    ("Purple", 0.77, 0.50, 0.60),
-    ("Teal", 0.48, 0.60, 0.45),
-    ("Pink", 0.92, 0.60, 0.62),
-    ("Gold", 0.12, 0.75, 0.50),
+    (tk!("Blue"), 0.58, 0.70, 0.55),
+    (tk!("Green"), 0.36, 0.55, 0.45),
+    (tk!("Orange"), 0.07, 0.80, 0.55),
+    (tk!("Red"), 0.99, 0.65, 0.55),
+    (tk!("Purple"), 0.77, 0.50, 0.60),
+    (tk!("Teal"), 0.48, 0.60, 0.45),
+    (tk!("Pink"), 0.92, 0.60, 0.62),
+    (tk!("Gold"), 0.12, 0.75, 0.50),
 ];
 
 /// Tomorrow 08:00 local time, as unix seconds.

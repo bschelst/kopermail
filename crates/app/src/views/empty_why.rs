@@ -5,6 +5,7 @@
 //! Why the list shows no mail while the folder has some: they are on the other tab
 //! (Focused or Other) or a filter hides them. With a button to get to them.
 
+use lang::{tr, trn};
 use gpui::{Context, Div, FontWeight, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -28,9 +29,9 @@ pub enum EmptyWhy {
 
 fn tab_name(f: store::Focus) -> &'static str {
     match f {
-        store::Focus::Focused => "Focused",
-        store::Focus::Other => "Other",
-        store::Focus::All => "All",
+        store::Focus::Focused => tr!("Focused"),
+        store::Focus::Other => tr!("Other"),
+        store::Focus::All => tr!("All"),
     }
 }
 
@@ -105,31 +106,30 @@ pub(super) fn empty_box(icon: IconName, hint: &str, p: &Palette) -> Div {
 impl EmptyWhy {
     fn title(&self) -> String {
         match self {
-            Self::Filter(f) => format!("No mail fits the filter \"{f}\""),
+            Self::Filter(f) => tr!("No mail fits the filter \"{f}\"", f = f),
             Self::OtherTab { show, .. } => {
-                format!("Nothing in {}", other_tab(*show).map_or("this list", tab_name))
+                tr!("Nothing in {tab}", tab = other_tab(*show).map_or(tr!("this list"), tab_name))
             }
         }
     }
 
     fn text(&self) -> String {
         match self {
-            Self::Filter(_) => "The filter looks only in the mails that are loaded here.".into(),
+            Self::Filter(_) => tr!("The filter looks only in the mails that are loaded here.").into(),
             Self::OtherTab { show, n } => {
                 let count = match n {
-                    1 => "1 mail".to_owned(),
-                    n if *n >= COUNT_MAX => format!("{COUNT_MAX} mails or more"),
-                    n => format!("{n} mails"),
+                    n if *n >= COUNT_MAX => tr!("{n} mails or more", n = COUNT_MAX),
+                    n => trn!(*n as usize, "{n} mail", "{n} mails"),
                 };
-                format!("This inbox has {count} in {}.", tab_name(*show))
+                tr!("This inbox has {count} in {tab}.", count = count, tab = tab_name(*show))
             }
         }
     }
 
     fn button(&self) -> String {
         match self {
-            Self::Filter(_) => "Clear filter".into(),
-            Self::OtherTab { show, .. } => format!("Show {}", tab_name(*show)),
+            Self::Filter(_) => tr!("Clear filter").into(),
+            Self::OtherTab { show, .. } => tr!("Show {tab}", tab = tab_name(*show)),
         }
     }
 }
@@ -183,7 +183,7 @@ impl Shell {
         let search = matches!(why, EmptyWhy::Filter(_)).then(|| self.filter_as_search()).flatten();
         let search = search.map(|q| {
             Button::new("empty-why-search")
-                .label("Search the whole mailbox")
+                .label(tr!("Search the whole mailbox"))
                 .small()
                 .ghost()
                 .on_click(cx.listener(move |s, _, window, cx| {

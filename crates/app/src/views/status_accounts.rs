@@ -5,6 +5,7 @@
 //! The left of the status bar with more accounts: how many are connected, a dot that is
 //! green when all are, and an arrow that opens the list of them with a dot each.
 
+use lang::{tr, trn};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
@@ -50,13 +51,13 @@ fn state_text(s: &SessionState, gateway: Option<&str>) -> String {
         return waiting_on_gateway(name);
     }
     match s {
-        SessionState::Ready { hosts } if outlook_ready(hosts) => "Connected".into(),
-        SessionState::Ready { .. } => "Signing in, Outlook not ready yet".into(),
-        SessionState::Starting => "Starting".into(),
-        SessionState::OpeningSignIn => "Opening the sign-in window".into(),
-        SessionState::NeedsSignIn => "Waiting for sign-in".into(),
-        SessionState::Idle => "Not signed in".into(),
-        SessionState::Failed(e) => format!("Stopped: {}", short_error(e)),
+        SessionState::Ready { hosts } if outlook_ready(hosts) => tr!("Connected").into(),
+        SessionState::Ready { .. } => tr!("Signing in, Outlook not ready yet").into(),
+        SessionState::Starting => tr!("Starting").into(),
+        SessionState::OpeningSignIn => tr!("Opening the sign-in window").into(),
+        SessionState::NeedsSignIn => tr!("Waiting for sign-in").into(),
+        SessionState::Idle => tr!("Not signed in").into(),
+        SessionState::Failed(e) => tr!("Stopped: {why}", why = short_error(e)),
     }
 }
 
@@ -64,9 +65,9 @@ fn state_text(s: &SessionState, gateway: Option<&str>) -> String {
 pub(crate) fn waiting_on_gateway(name: &str) -> String {
     let name = name.trim();
     if name.is_empty() {
-        "Waiting for sign-in, check gateway".into()
+        tr!("Waiting for sign-in, check gateway").into()
     } else {
-        format!("Waiting for sign-in, check gateway {name}")
+        tr!("Waiting for sign-in, check gateway {name}", name = name)
     }
 }
 
@@ -150,10 +151,10 @@ pub(crate) enum RowAction {
 impl RowAction {
     fn label(self) -> &'static str {
         match self {
-            Self::SignOut => "Sign out",
-            Self::SignIn => "Sign in",
-            Self::Cancel => "Cancel",
-            Self::Opening => "Opening…",
+            Self::SignOut => tr!("Sign out"),
+            Self::SignIn => tr!("Sign in"),
+            Self::Cancel => tr!("Cancel"),
+            Self::Opening => tr!("Opening…"),
         }
     }
 }
@@ -211,7 +212,7 @@ pub(crate) fn signed_out_icon(s: &SessionState, p: &Palette) -> Option<gpui::Any
             // the triangle alone said nothing, the tooltip tells what is wrong
             .tooltip(|window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(
-                    "Not signed in: no new mail comes in and changes stay on this computer",
+                    tr!("Not signed in: no new mail comes in and changes stay on this computer"),
                 )
                 .build(window, cx)
             })
@@ -223,11 +224,11 @@ pub(crate) fn signed_out_icon(s: &SessionState, p: &Palette) -> Option<gpui::Any
 pub(crate) fn summary(links: &[Link]) -> String {
     let up = links.iter().filter(|l| **l == Link::Up).count();
     match (up, links.len()) {
-        (_, 0) => "No accounts".to_owned(),
-        (1, 1) => "1 account, connected".to_owned(),
-        (_, 1) => "1 account, not connected".to_owned(),
-        (u, n) if u == n => format!("{n} accounts, all connected"),
-        (u, n) => format!("{u} of {n} accounts connected"),
+        (_, 0) => tr!("No accounts").to_owned(),
+        (1, 1) => tr!("1 account, connected").to_owned(),
+        (_, 1) => tr!("1 account, not connected").to_owned(),
+        (u, n) if u == n => trn!(n, "{n} account, all connected", "{n} accounts, all connected"),
+        (u, n) => trn!(n, "{up} of {n} account connected", "{up} of {n} accounts connected", up = u),
     }
 }
 
@@ -327,9 +328,9 @@ impl Shell {
                         .xsmall()
                         .ghost()
                         .tooltip(if open {
-                            "Hide the accounts"
+                            tr!("Hide the accounts")
                         } else {
-                            "All accounts"
+                            tr!("All accounts")
                         })
                         .on_click(cx.listener(|this, _, _, cx| {
                             let log = &mut this.status_log;
@@ -443,7 +444,7 @@ impl Shell {
             .overflow_y_scroll()
             .child(list)
             .into_any_element();
-        Some(super::status_log::popup_above(true, "Accounts", "accounts-close", body, p, cx, |s| {
+        Some(super::status_log::popup_above(true, tr!("Accounts"), "accounts-close", body, p, cx, |s| {
             s.status_log.accounts_open = false
         }))
     }
@@ -501,10 +502,10 @@ impl Shell {
         }
         let who = self.account_name(id);
         self.ask(
-            format!("Sign out of {who}?"),
-            "This forgets the sign-in of this account on this computer. Signing in again can \
-             ask for your password and a second factor (code or app).",
-            "Sign out",
+            tr!("Sign out of {who}?", who = who),
+            tr!("This forgets the sign-in of this account on this computer. Signing in again can \
+             ask for your password and a second factor (code or app)."),
+            tr!("Sign out"),
             true,
             |s, cx| {
                 s.stop_session();

@@ -5,6 +5,7 @@
 //! Right click on a mail in the list, the same menu outlook web has as far as there is
 //! an api for it. It works on the picked mails, or on the one that was clicked.
 
+use lang::tr;
 use gpui::{Context, WeakEntity, Window};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -95,19 +96,19 @@ pub(super) fn row_menu(
         menu = menu
             .item(item(
                 this,
-                "Reply",
+                tr!("Reply"),
                 Some(IconName::Reply),
                 reply_kind(ComposeKind::Reply),
             ))
             .item(item(
                 this,
-                "Reply all",
+                tr!("Reply all"),
                 Some(IconName::ReplyAll),
                 reply_kind(ComposeKind::ReplyAll),
             ))
             .item(item(
                 this,
-                "Forward",
+                tr!("Forward"),
                 Some(IconName::Forward),
                 reply_kind(ComposeKind::Forward),
             ));
@@ -116,7 +117,7 @@ pub(super) fn row_menu(
         menu = menu
             .item(item(
                 this,
-                "Forward as attachment",
+                tr!("Forward as attachment"),
                 Some(IconName::Paperclip),
                 |s, cx| {
                     if let Some(id) = s.selected_message.clone() {
@@ -128,13 +129,13 @@ pub(super) fn row_menu(
     }
     let move_this = this.clone();
     menu = menu
-        .item(item(this, "Delete", Some(IconName::Trash), |s, cx| {
+        .item(item(this, tr!("Delete"), Some(IconName::Trash), |s, cx| {
             s.delete_targets(false, cx)
         }))
-        .item(item(this, "Archive", Some(IconName::Archive), |s, cx| {
+        .item(item(this, tr!("Archive"), Some(IconName::Archive), |s, cx| {
             s.move_targets(MoveTarget::Archive, cx)
         }))
-        .submenu("Move", window, cx, move |m, _, _| {
+        .submenu(tr!("Move"), window, cx, move |m, _, _| {
             folders.iter().fold(crate::ui::long_menu(m), |m, (id, name)| {
                 let (t, id) = (move_this.clone(), id.clone());
                 m.item(PopupMenuItem::new(name.clone()).icon(IconName::Folder).on_click(move |_, _, cx| {
@@ -147,34 +148,34 @@ pub(super) fn row_menu(
         .item(item(
             this,
             if unread {
-                "Mark as read"
+                tr!("Mark as read")
             } else {
-                "Mark as unread"
+                tr!("Mark as unread")
             },
             Some(IconName::MailOpen),
             |s, cx| s.toggle_read_targets(cx),
         ))
         .item(item(
             this,
-            if pinned { "Unpin" } else { "Pin" },
+            if pinned { tr!("Unpin") } else { tr!("Pin") },
             Some(IconName::Pin),
             |s, cx| s.toggle_pin(cx),
         ));
     let cat_this = this.clone();
     menu = menu
-        .submenu("Categorize", window, cx, move |m, _, _| {
+        .submenu(tr!("Categorize"), window, cx, move |m, _, _| {
             category_items(m, &cat_this, &cats, &chosen)
         })
         .item(item(
             this,
-            if flagged { "Clear flag" } else { "Flag" },
+            if flagged { tr!("Clear flag") } else { tr!("Flag") },
             Some(IconName::Flag),
             |s, cx| s.toggle_flag_targets(cx),
         ))
         .separator()
         .item(item(
             this,
-            "Report junk",
+            tr!("Report junk"),
             Some(IconName::ShieldAlert),
             |s, cx| s.move_targets(MoveTarget::Junk, cx),
         ));
@@ -182,25 +183,25 @@ pub(super) fn row_menu(
     if !many {
         menu = menu.item(item(
             this,
-            "Move all from this sender to Junk",
+            tr!("Move all from this sender to Junk"),
             Some(IconName::ShieldBan),
             |s, cx| s.sweep(BulkAction::Move(MoveTarget::Junk), cx),
         ));
         menu = menu.item(item(
             this,
-            "Block sender…",
+            tr!("Block sender…"),
             Some(IconName::Ban),
             |s, cx| s.block_sender(cx),
         ));
         if shell.read(cx).picked_new_sender().is_some() {
-            menu = menu.item(item(this, "Let sender in", Some(IconName::Check), |s, cx| {
+            menu = menu.item(item(this, tr!("Let sender in"), Some(IconName::Check), |s, cx| {
                 s.let_sender_in(cx)
             }));
         }
         let ignored = shell.read(cx).selected_is_ignored();
         menu = menu.item(item(
             this,
-            if ignored { "Stop ignoring conversation" } else { "Ignore conversation…" },
+            if ignored { tr!("Stop ignoring conversation") } else { tr!("Ignore conversation…") },
             Some(IconName::BellOff),
             |s, cx| s.toggle_ignore_conversation(cx),
         ));
@@ -210,14 +211,14 @@ pub(super) fn row_menu(
             .separator()
             .item(item(
                 this,
-                if focused { "Move to Other" } else { "Move to Focused" },
+                if focused { tr!("Move to Other") } else { tr!("Move to Focused") },
                 Some(IconName::Inbox),
                 move |s, cx| s.set_focus_of_selected(!focused, false, cx),
             ))
-            .item(item(this, "Always move to Focused", None, |s, cx| {
+            .item(item(this, tr!("Always move to Focused"), None, |s, cx| {
                 s.set_focus_of_selected(true, true, cx)
             }))
-            .item(item(this, "Always move to Other", None, |s, cx| {
+            .item(item(this, tr!("Always move to Other"), None, |s, cx| {
                 s.set_focus_of_selected(false, true, cx)
             }));
     }
@@ -226,13 +227,13 @@ pub(super) fn row_menu(
             .separator()
             .item(item(
                 this,
-                "Download (.eml)",
+                tr!("Download (.eml)"),
                 Some(IconName::Download),
                 |s, cx| s.save_as_eml(cx),
             ))
             .submenu_with_icon(
                 Some(IconName::ListFilter.into()),
-                "Filter",
+                tr!("Filter"),
                 window,
                 cx,
                 {
@@ -242,7 +243,7 @@ pub(super) fn row_menu(
             )
             .item({
                 let t = this.clone();
-                PopupMenuItem::new("Create rule...")
+                PopupMenuItem::new(tr!("Create rule..."))
                     .icon(IconName::ListFilter)
                     .on_click(move |_, window, cx| {
                         let _ = t.update(cx, |s, cx| s.create_rule_from_selected(window, cx));
@@ -250,7 +251,7 @@ pub(super) fn row_menu(
             })
             .item({
                 let t = this.clone();
-                PopupMenuItem::new("Colour mails from this sender...")
+                PopupMenuItem::new(tr!("Colour mails from this sender..."))
                     .icon(IconName::Paintbrush)
                     .on_click(move |_, window, cx| {
                         let _ = t.update(cx, |s, cx| s.colour_rule_from_selected(window, cx));
@@ -259,7 +260,7 @@ pub(super) fn row_menu(
         if tab_ok {
             menu = menu.item(item(
                 this,
-                "Open in new tab",
+                tr!("Open in new tab"),
                 Some(IconName::PanelTop),
                 |s, cx| {
                     // the right click opened this mail in the open tab already: the
@@ -274,7 +275,7 @@ pub(super) fn row_menu(
         menu = menu
             .item(item(
                 this,
-                "Open in new window",
+                tr!("Open in new window"),
                 Some(IconName::ExternalLink),
                 |s, cx| {
                     if let Some(id) = s.selected_message.clone() {
@@ -308,7 +309,7 @@ pub(super) fn category_items(
     });
     let t = this.clone();
     m.separator().item(
-        PopupMenuItem::new("New category...").icon(IconName::Plus).on_click(move |_, window, cx| {
+        PopupMenuItem::new(tr!("New category...")).icon(IconName::Plus).on_click(move |_, window, cx| {
             let _ = t.update(cx, |s, cx| s.new_category(window, cx));
         }),
     )
@@ -349,13 +350,13 @@ pub(super) fn text_filter_items(
     };
     let mut menu = menu;
     if let Some(f) = sender {
-        menu = pick(menu, format!("From {}", f.value()), IconName::User, Some(f));
+        menu = pick(menu, tr!("From {who}", who = f.value()), IconName::User, Some(f));
     }
     if let Some(f) = subject {
-        menu = pick(menu, "With this subject".to_owned(), IconName::Mail, Some(f));
+        menu = pick(menu, tr!("With this subject").to_owned(), IconName::Mail, Some(f));
     }
     if on.is_some() {
-        menu = pick(menu.separator(), "Show all mails".to_owned(), IconName::X, None);
+        menu = pick(menu.separator(), tr!("Show all mails").to_owned(), IconName::X, None);
     }
     menu
 }

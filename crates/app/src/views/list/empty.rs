@@ -4,6 +4,7 @@
 
 //! What the list shows when there is nothing in it, or not yet.
 
+use lang::tr;
 use super::*;
 
 /// The demo shows the start screen (the snail) in stead of its mail.
@@ -31,13 +32,13 @@ fn starting_state(sign_in: bool, p: &Palette, mono: &'static str) -> Div {
     use gpui_kit::component::Sizable as _;
     let (title, text) = if sign_in {
         (
-            "Opening the sign-in window",
-            "A browser window opens in a moment, sign in there with your account. It goes away by itself after that.",
+            tr!("Opening the sign-in window"),
+            tr!("A browser window opens in a moment, sign in there with your account. It goes away by itself after that."),
         )
     } else {
         (
-            "Starting the browser login session",
-            "Please wait, this takes a few seconds, on some company PCs up to a minute or two. Your mail shows up here.",
+            tr!("Starting the browser login session"),
+            tr!("Please wait, this takes a few seconds, on some company PCs up to a minute or two. Your mail shows up here."),
         )
     };
     v_flex()
@@ -127,36 +128,36 @@ impl Shell {
         if self.search_results.is_some() {
             // the server still looks: not yet a "nothing"
             if self.server_searching.is_some() {
-                return "Not in the local cache. The server is still looking, its results show up here.";
+                return tr!("Not in the local cache. The server is still looking, its results show up here.");
             }
             if self.server_search {
-                return "The server found nothing either.";
+                return tr!("The server found nothing either.");
             }
-            return "Nothing found in the local cache. Enter searches the server.";
+            return tr!("Nothing found in the local cache. Enter searches the server.");
         }
         // these live on this computer only, the session and the cache don't matter
         match self.selected_folder.as_deref() {
             Some(crate::accounts::OUTBOX) => {
-                return "The outbox is empty. Mail that can't go out right away waits here.";
+                return tr!("The outbox is empty. Mail that can't go out right away waits here.");
             }
             Some(crate::accounts::LOCAL_DRAFTS) => {
-                return "No local drafts. When you write without a connection, the draft is kept here on this computer until it can go to Drafts.";
+                return tr!("No local drafts. When you write without a connection, the draft is kept here on this computer until it can go to Drafts.");
             }
             _ => {}
         }
         match self.session {
-            _ if self.demo => "This folder is empty.",
-            S::Idle => "Not signed in. Use Sign in in the status bar.",
-            S::Starting => "Starting the browser login session...",
-            S::OpeningSignIn => "Opening the sign-in window...",
-            S::NeedsSignIn => "Finish the sign-in in the browser window.",
-            S::Ready { .. } if self.older_on_its_way() => "Loading the mail of this folder...",
+            _ if self.demo => tr!("This folder is empty."),
+            S::Idle => tr!("Not signed in. Use Sign in in the status bar."),
+            S::Starting => tr!("Starting the browser login session..."),
+            S::OpeningSignIn => tr!("Opening the sign-in window..."),
+            S::NeedsSignIn => tr!("Finish the sign-in in the browser window."),
+            S::Ready { .. } if self.older_on_its_way() => tr!("Loading the mail of this folder..."),
             // the server has no older mail either: it is really empty
             S::Ready { .. } if self.selected_folder.as_ref().is_some_and(|f| self.no_older.contains(f)) => {
-                "This folder is empty."
+                tr!("This folder is empty.")
             }
-            S::Ready { .. } => "Nothing cached for this folder yet.",
-            S::Failed(_) => "The session failed, see the status bar.",
+            S::Ready { .. } => tr!("Nothing cached for this folder yet."),
+            S::Failed(_) => tr!("The session failed, see the status bar."),
         }
     }
 }

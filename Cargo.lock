@@ -389,6 +389,7 @@ dependencies = [
  "image",
  "imapmail",
  "ksni",
+ "lang",
  "libc",
  "mail",
  "mail-parser 1.0.2",
@@ -1703,6 +1704,7 @@ dependencies = [
  "iana-time-zone",
  "js-sys",
  "num-traits",
+ "pure-rust-locales",
  "serde",
  "wasm-bindgen",
  "windows-link 0.2.1",
@@ -6142,6 +6144,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf36173d4167ed999940f804952e6b08197cae5ad5d572eb4db150ce8ad5d58f"
 
 [[package]]
+name = "lang"
+version = "0.5.63"
+dependencies = [
+ "chrono",
+ "proc-macro2",
+ "serde_json",
+ "syn 2.0.119",
+ "sys-locale",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8809,6 +8822,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d8adb5ddab6f8e3f491ac63566a7d5002cc7ed73901f72057943fa71ae1ae"
 
 [[package]]
+name = "pure-rust-locales"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "869675ad2d7541aea90c6d88c81f46a7f4ea9af8cd0395d38f11a95126998a0d"
+
+[[package]]
 name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10332,6 +10351,7 @@ version = "0.5.63"
 dependencies = [
  "agents",
  "directories",
+ "lang",
  "netproxy",
  "outlook-core",
  "serde",

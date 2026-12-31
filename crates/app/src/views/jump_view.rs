@@ -6,6 +6,7 @@
 //! on what is in memory, the mails and seen addresses come from the cache a moment
 //! later (off the ui thread, after a short pause in the typing).
 
+use lang::tr;
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -54,6 +55,11 @@ pub(crate) struct JumpState {
 }
 
 impl JumpState {
+    /// The recent picks go, their texts are made in the language of the pick.
+    pub(crate) fn forget_recent(&mut self) {
+        self.recent.clear();
+    }
+
     /// An account is removed: its recent picks and hits go, and a search that still
     /// runs may not bring them back.
     pub(crate) fn forget_account(&mut self, id: &str) {
@@ -102,9 +108,9 @@ impl Shell {
         }
         let input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(if moving {
-                "Move to folder: type a part of the name"
+                tr!("Move to folder: type a part of the name")
             } else {
-                "Jump to a mail, folder, person, event or setting"
+                tr!("Jump to a mail, folder, person, event or setting")
             })
         });
         input.update(cx, |s, cx| s.focus(window, cx));
@@ -405,9 +411,9 @@ impl Shell {
             }
             Cmd::Sync => self.start_sync(Duration::ZERO, cx),
             Cmd::GoOffline => self.ask(
-                "Go offline?",
-                "Syncing and sending stop until you sign in again. Your cached mail stays readable.",
-                "Go offline",
+                tr!("Go offline?"),
+                tr!("Syncing and sending stop until you sign in again. Your cached mail stays readable."),
+                tr!("Go offline"),
                 false,
                 |s, cx| {
                     s.stop_session();
@@ -448,7 +454,7 @@ impl Shell {
                     .py_3()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("Nothing found"),
+                    .child(tr!("Nothing found")),
             );
         }
         let w = (f32::from(window.viewport_size().width) - 32.).clamp(280., WIDTH);
@@ -500,9 +506,9 @@ impl Shell {
                     .text_xs()
                     .text_color(p.muted)
                     .child(if o.moving {
-                        "Enter to move · Arrows to select · Esc to close"
+                        tr!("Enter to move · Arrows to select · Esc to close")
                     } else {
-                        "Enter to open · Arrows to select · Esc to close"
+                        tr!("Enter to open · Arrows to select · Esc to close")
                     }),
             );
         Some(
@@ -569,7 +575,7 @@ impl Shell {
                 .text_sm()
                 .text_color(p.accent)
                 .child(div().w(px(24.)))
-                .child(format!("Show more ({left})"))
+                .child(tr!("Show more ({left})", left = left))
                 .into_any_element(),
             Row::Hit(i) => {
                 let Some(it) = o.items.get(i) else {

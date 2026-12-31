@@ -5,6 +5,7 @@
 //! The app rail on the left like outlook web: mail, calendar and the other microsoft 365
 //! apps. The ones without an api here open in the browser.
 
+use lang::tr;
 use gpui::{
     Context, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement as _, Styled, deferred, div, prelude::FluentBuilder as _, px,
@@ -23,36 +24,36 @@ impl Shell {
     pub(super) fn rail(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let p = &p.area(::settings::ThemeArea::Rail);
         let items: [(&'static str, IconName, &'static str, Goal); 7] = [
-            ("rail-mail", IconName::Inbox, "Mail", Goal::View(View::Mail)),
+            ("rail-mail", IconName::Inbox, tr!("Mail"), Goal::View(View::Mail)),
             (
                 "rail-cal",
                 IconName::Calendar,
-                "Calendar",
+                tr!("Calendar"),
                 Goal::View(View::Calendar),
             ),
             (
                 "rail-people",
                 IconName::Users,
-                "People",
+                tr!("People"),
                 Goal::View(View::People),
             ),
             (
                 "rail-todo",
                 IconName::SquareCheck,
-                "To Do",
+                tr!("To Do"),
                 Goal::View(View::Todo),
             ),
-            ("rail-org", IconName::Network, "Org", Goal::View(View::Org)),
+            ("rail-org", IconName::Network, tr!("Org"), Goal::View(View::Org)),
             (
                 "rail-onedrive",
                 IconName::CloudUpload,
-                "OneDrive",
+                tr!("OneDrive"),
                 Goal::View(View::Drive),
             ),
             (
                 "rail-stats",
                 IconName::ChartColumn,
-                "Statistics",
+                tr!("Statistics"),
                 Goal::View(View::Stats),
             ),
         ];
@@ -137,12 +138,22 @@ impl Shell {
                         )
                     })
                     .child(div().text_lg().child(icon))
-                    .child(div().text_xs().child(label)),
+                    .child(
+                        div()
+                            .text_xs()
+                            // "Statistieken" does not fit in the small rail in the normal size
+                            .when(label.chars().count() > LABEL_FITS, |d| d.text_size(crate::theme::spx(LONG_LABEL_SIZE)))
+                            .child(label),
+                    ),
             );
         }
         rail
     }
 }
+
+/// letters of a name under an icon that fit in the rail, a longer one gets smaller
+const LABEL_FITS: usize = 10;
+const LONG_LABEL_SIZE: f32 = 10.;
 
 /// how long the mouse rests on a rail item before its label shows
 const RAIL_TIP_DELAY: std::time::Duration = std::time::Duration::from_millis(450);

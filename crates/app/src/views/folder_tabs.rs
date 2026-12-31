@@ -6,6 +6,7 @@
 //! only the account and the folder. The strip is there from two tabs on, and a click on
 //! a folder in the pane shows it in the open tab, like a browser does.
 
+use lang::tr;
 use gpui::{
     Context, Div, InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _,
@@ -194,7 +195,7 @@ impl Shell {
             let (name, icon) = match found {
                 _ if t.folder == ALL_INBOXES => (self.combined_title(), IconName::Inbox),
                 Some(f) => (f.name.clone(), self.folder_icon(&f.id, &f.name)),
-                None => ("Folder".to_owned(), IconName::Folder),
+                None => (tr!("Folder").to_owned(), IconName::Folder),
             };
             let unread = found.map_or(0, |f| f.unread);
             let whose = if t.account.is_empty() { String::new() } else { self.account_name_short(&t.account) };

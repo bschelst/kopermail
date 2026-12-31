@@ -4,6 +4,7 @@
 
 //! The small card of a running .mbox export, bottom right: how far, Stop, Close.
 
+use lang::tr;
 use std::sync::atomic::Ordering::Relaxed;
 
 use gpui::prelude::FluentBuilder as _;
@@ -51,8 +52,8 @@ impl Shell {
             .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).truncate().child(SharedString::from(
                 match (running, failed) {
                     (true, _) => job.title.clone(),
-                    (false, false) => "Finished".to_owned(),
-                    (false, true) => "Not finished".to_owned(),
+                    (false, false) => tr!("Finished").to_owned(),
+                    (false, true) => tr!("Not finished").to_owned(),
                 },
             )))
             .child(bar)
@@ -70,13 +71,13 @@ impl Shell {
                     )
                     .child(
                         Button::new("mbox-stop")
-                            .label(if running { "Stop" } else { "Close" })
+                            .label(if running { tr!("Stop") } else { tr!("Close") })
                             .small()
                             .outline()
                             .on_click(cx.listener(|s, _, _, cx| s.mbox_stop_or_close(cx))),
                     ),
             )
-            .when(running, |d| d.child(div().text_xs().text_color(p.muted).child("Stop deletes the unfinished file")));
+            .when(running, |d| d.child(div().text_xs().text_color(p.muted).child(tr!("Stop deletes the unfinished file"))));
         Some(
             div()
                 .absolute()

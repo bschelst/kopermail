@@ -4,6 +4,7 @@
 
 //! The next meeting in the ribbon.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -21,27 +22,21 @@ impl Shell {
         let e = coming[at].clone();
         let start = chrono::DateTime::from_timestamp(e.start, 0)?.with_timezone(&chrono::Local);
         let today = chrono::Local::now().date_naive();
+        let busy = e.start <= now;
         let day = match (start.date_naive() - today).num_days() {
-            d if e.start <= now => {
-                if d <= 0 {
-                    "Now".to_owned()
-                } else {
-                    String::new()
-                }
-            }
-            0 => "Today".to_owned(),
-            1 => "Tomorrow".to_owned(),
-            _ => start.format("%A").to_string(),
+            0 => tr!("Today").to_owned(),
+            1 => tr!("Tomorrow").to_owned(),
+            _ => start.format_localized("%A", lang::locale()).to_string(),
         };
         let place = if e.online_meeting_url.is_some() {
-            "Microsoft Teams meeting".to_owned()
+            tr!("Microsoft Teams meeting").to_owned()
         } else {
             e.location.clone()
         };
-        let when = if day == "Now" {
-            format!(
-                "Now, until {}",
-                chrono::DateTime::from_timestamp(e.end, 0)?
+        let when = if busy {
+            tr!(
+                "Now, until {time}",
+                time = chrono::DateTime::from_timestamp(e.end, 0)?
                     .with_timezone(&chrono::Local)
                     .format("%H:%M")
             )
@@ -62,9 +57,9 @@ impl Shell {
                 .hover(move |s| s.bg(hover))
                 .tooltip(move |window, cx| {
                     let tip = if at == 0 {
-                        "Your next meeting".to_owned()
+                        tr!("Your next meeting").to_owned()
                     } else {
-                        format!("Meeting {} of {count}", at + 1)
+                        tr!("Meeting {n} of {count}", n = at + 1, count = count)
                     };
                     gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
                 })

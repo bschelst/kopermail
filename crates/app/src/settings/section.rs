@@ -119,7 +119,7 @@ impl Section {
             Self::StorageCleanup => {
                 "storage clean cleanup compact clear cache keep period days sync delete free space"
             }
-            Self::Regional => "time zone format 24 hour week start date month names numbers",
+            Self::Regional => "language translation taal sprache langue idioma time zone format 24 hour week start date month names numbers",
             Self::Calendar => {
                 "calendar working hours work days work week all accounts combined teams meetings join rusty teams browser"
             }

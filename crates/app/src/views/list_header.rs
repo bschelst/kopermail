@@ -6,6 +6,7 @@
 //! column (again turns it around), a drag on a border resizes, right click has
 //! Arrange By, Field Chooser and the rest.
 
+use lang::{tr, trn};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -34,6 +35,8 @@ const FILTER_LABEL_W: f32 = 190.;
 /// letters of a folder name that fit next to the buttons, and the width of one more
 const TITLE_SHORT: usize = 6;
 const TITLE_CHAR_W: f32 = 10.;
+/// one letter on a button of that row
+const LABEL_CHAR_W: f32 = 8.;
 /// a click right after a border drag is the end of that drag, not a sort
 const AFTER_DRAG: Duration = Duration::from_millis(300);
 
@@ -69,7 +72,16 @@ impl Shell {
         // the limits are made for a short name like Inbox, a longer one needs its own room
         let long = self.list_title().chars().count().saturating_sub(TITLE_SHORT) as f32;
         let extra = extra + (long * TITLE_CHAR_W).min(FILTER_LABEL_W);
-        let (count, labels) = (wide(TITLE_FULL_W + extra), wide(TITLE_LABELS_W + extra));
+        // also made for the english words, other languages have longer ones
+        let longer = |text: &str, english: &str| {
+            text.chars().count().saturating_sub(english.chars().count()) as f32 * LABEL_CHAR_W
+        };
+        let extra = extra
+            + longer(tr!("Filter"), "Filter")
+            + longer(tr!("Columns"), "Columns")
+            + longer(&tr!("By {what}", what = tr!("Date")), "By Date");
+        let more = extra + longer(&trn!(shown, "{n} shown", "{n} shown"), &format!("{shown} shown"));
+        let (count, labels) = (wide(TITLE_FULL_W + more), wide(TITLE_LABELS_W + extra));
         h_flex()
             .relative()
             .gap_2()
@@ -123,7 +135,7 @@ impl Shell {
                             .text_xs()
                             .text_color(p.muted)
                             .mr_2()
-                            .child(format!("{shown} shown"))
+                            .child(trn!(shown, "{n} shown", "{n} shown"))
                     }))
                     .child(self.list_filter_button(labels, cx))
                     .child(self.list_sort_button(labels, cx))
@@ -146,14 +158,14 @@ impl Shell {
             .when(labels || on, |b| {
                 b.label(match (&text, current) {
                     (Some(t), _) => t.clone(),
-                    (None, ListFilter::All) => "Filter".to_owned(),
+                    (None, ListFilter::All) => tr!("Filter").to_owned(),
                     (None, f) => f.label().to_owned(),
                 })
             })
             .small()
             .when(on, |b| b.outline())
             .when(!on, |b| b.ghost())
-            .tooltip("Show only some of the mails in this list: unread, from a sender, a subject...")
+            .tooltip(tr!("Show only some of the mails in this list: unread, from a sender, a subject..."))
             .dropdown_menu(move |menu, _, cx| {
                 let menu = filter_items(menu, &this, current).separator();
                 super::row_menu::text_filter_items(menu, &this, cx)
@@ -186,13 +198,13 @@ impl Shell {
             } else {
                 IconName::Table
             })
-            .when(labels, |b| b.label(if columns { "Compact" } else { "Columns" }))
+            .when(labels, |b| b.label(if columns { tr!("Compact") } else { tr!("Columns") }))
             .small()
             .ghost()
             .tooltip(if columns {
-                "Show the mails as a compact list"
+                tr!("Show the mails as a compact list")
             } else {
-                "Show the mails in columns, like Outlook: From, Subject, Received, Size"
+                tr!("Show the mails in columns, like Outlook: From, Subject, Received, Size")
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.update_settings(
@@ -231,17 +243,17 @@ impl Shell {
             }
         };
         let (first, last) = match current {
-            SortBy::Date => ("Newest on top", "Oldest on top"),
-            SortBy::From | SortBy::Subject | SortBy::Categories => ("A on top", "Z on top"),
-            SortBy::Size => ("Largest on top", "Smallest on top"),
-            _ => ("Marked on top", "Marked at the bottom"),
+            SortBy::Date => (tr!("Newest on top"), tr!("Oldest on top")),
+            SortBy::From | SortBy::Subject | SortBy::Categories => (tr!("A on top"), tr!("Z on top")),
+            SortBy::Size => (tr!("Largest on top"), tr!("Smallest on top")),
+            _ => (tr!("Marked on top"), tr!("Marked at the bottom")),
         };
         Button::new("list-sort")
             .icon(IconName::ArrowUpDown)
-            .when(labels, |b| b.label(format!("By {}", current.label().to_lowercase())))
+            .when(labels, |b| b.label(tr!("By {what}", what = current.label().to_lowercase())))
             .small()
             .ghost()
-            .tooltip("Sort this list")
+            .tooltip(tr!("Sort this list"))
             .dropdown_menu(move |mut menu, _, _| {
                 for by in SortBy::ALL {
                     menu = menu.item(
@@ -335,8 +347,8 @@ impl Shell {
             ListColumn::Flag => self.filter_head(cx).into_any_element(),
             c => {
                 let text = match c {
-                    ListColumn::From if show_to => "To",
-                    ListColumn::Received if show_to => "Sent",
+                    ListColumn::From if show_to => tr!("To"),
+                    ListColumn::Received if show_to => tr!("Sent"),
                     c => c.label(),
                 };
                 div().truncate().child(text).into_any_element()
@@ -346,8 +358,8 @@ impl Shell {
         let this = cx.entity().downgrade();
         let (drop_line, ghost_bg, ghost_border, ghost_text) = (p.accent, p.surface, p.accent, p.text);
         let ghost_label: SharedString = match col {
-            ListColumn::From if show_to => "To".into(),
-            ListColumn::Received if show_to => "Sent".into(),
+            ListColumn::From if show_to => tr!("To").into(),
+            ListColumn::Received if show_to => tr!("Sent").into(),
             c => c.label().into(),
         };
         h_flex()
@@ -427,7 +439,7 @@ impl Shell {
             .ghost()
             .xsmall()
             .when(current != ListFilter::All, |b| b.selected(true))
-            .tooltip("Filter")
+            .tooltip(tr!("Filter"))
             .dropdown_menu(move |menu, _, _| filter_items(menu, &this, current))
     }
 
@@ -643,21 +655,21 @@ fn header_menu(
     let arrange_this = this.clone();
     let chooser_this = this.clone();
     let chooser_cols = cols.clone();
-    menu.submenu("Arrange By", window, cx, move |m, _, _| {
+    menu.submenu(tr!("Arrange By"), window, cx, move |m, _, _| {
         ARRANGE.into_iter().fold(m, |m, by| {
             let label = match by {
-                SortBy::From if show_to => "To",
+                SortBy::From if show_to => tr!("To"),
                 b => b.label(),
             };
             m.item(act(&arrange_this, label, move |s, cx| set_sort(s, by, true, cx)).checked(by == sort))
         })
     })
-    .item(act(this, "Reverse Sort", |s, cx| {
+    .item(act(this, tr!("Reverse Sort"), |s, cx| {
         let (by, desc) = (s.list_sort, !s.list_desc);
         set_sort(s, by, desc, cx);
     }))
     .separator()
-    .submenu("Field Chooser", window, cx, move |m, _, _| {
+    .submenu(tr!("Field Chooser"), window, cx, move |m, _, _| {
         ListColumn::ALL.into_iter().fold(m, |m, c| {
             let on = chooser_cols.is_shown(c);
             m.item(
@@ -673,7 +685,7 @@ fn header_menu(
         })
     })
     .item(
-        act(this, "Remove This Column", move |s, cx| {
+        act(this, tr!("Remove This Column"), move |s, cx| {
             s.update_settings(
                 |st| st.list_columns = st.list_columns.with_shown(col, false),
                 cx,
@@ -683,7 +695,7 @@ fn header_menu(
     )
     .separator()
     .item(
-        act(this, "Show in Groups", |s, cx| {
+        act(this, tr!("Show in Groups"), |s, cx| {
             s.update_settings(
                 |st| st.list_columns.in_groups = !st.list_columns.in_groups,
                 cx,
@@ -692,7 +704,7 @@ fn header_menu(
         .checked(cols.in_groups),
     )
     .item(
-        act(this, "Show as Conversations", |s, cx| {
+        act(this, tr!("Show as Conversations"), |s, cx| {
             s.update_settings(
                 |st| st.mail.conversation_view = !st.mail.conversation_view,
                 cx,
@@ -702,7 +714,7 @@ fn header_menu(
         .checked(conversations),
     )
     .separator()
-    .item(act(this, "Compact List", |s, cx| {
+    .item(act(this, tr!("Compact List"), |s, cx| {
         s.update_settings(|st| st.list_columns.layout = ListLayout::Compact, cx)
     }))
 }

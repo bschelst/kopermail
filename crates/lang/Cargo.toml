@@ -1,0 +1,20 @@
+# kopermail project - Schelstraete Bart
+# https://github.com/bschelst/kopermail
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "lang"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# only for the names of days and months in other languages
+chrono = { version = "0.4", default-features = false, features = ["alloc", "unstable-locales"] }
+serde_json.workspace = true
+sys-locale = "0.3"
+
+[dev-dependencies]
+# the test reads the texts out of the code with these
+proc-macro2 = "1"
+syn = "2"

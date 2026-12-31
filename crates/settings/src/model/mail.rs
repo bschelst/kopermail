@@ -4,6 +4,7 @@
 
 //! Reading and writing mail, with the signatures.
 
+use lang::tr;
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -20,9 +21,9 @@ impl ReadingPane {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Right => "Right",
-            Self::Bottom => "Bottom",
-            Self::Off => "Off",
+            Self::Right => tr!("Right"),
+            Self::Bottom => tr!("Bottom"),
+            Self::Off => tr!("Off"),
         }
     }
 }
@@ -189,9 +190,9 @@ pub enum SearchScope {
 impl SearchScope {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Folder => "Current folder",
-            Self::Mailbox => "Current mailbox",
-            Self::All => "All mailboxes",
+            Self::Folder => tr!("Current folder"),
+            Self::Mailbox => tr!("Current mailbox"),
+            Self::All => tr!("All mailboxes"),
         }
     }
 }

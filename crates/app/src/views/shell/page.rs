@@ -79,6 +79,7 @@ impl Shell {
         self.follow_dark(cx);
         self.scale = window.scale_factor();
         self.sync_folder_tabs();
+        self.translate_hints(window, cx);
         if self.settings.agents.panel != "button" {
             // the AI panel is always there, its question field too
             self.ensure_ai_input(window, cx);
@@ -95,7 +96,7 @@ impl Shell {
         let width = f32::from(window.viewport_size().width);
         crate::ribbon::set_compact(width < narrow * crate::theme::text_scale());
         // the real label widths, once, the fitting of the ribbon uses them
-        crate::ribbon::measure_labels(window, super::super::toolbar::RIBBON_LABELS);
+        crate::ribbon::measure_labels(window, &super::super::toolbar::ribbon_labels());
         crate::ribbon::set_width(width);
         let p = theme::palette(cx);
         // the photos of the people on screen, a few at a time in the background

@@ -4,6 +4,7 @@
 
 //! The dates and group names in the list.
 
+use lang::tr;
 use super::*;
 
 /// The group a mail falls in by its date: Today, Yesterday, a day this week, Last week,
@@ -11,18 +12,26 @@ use super::*;
 pub(crate) fn date_group(unix: i64, today: chrono::NaiveDate) -> String {
     let Some(day) = DateTime::from_timestamp(unix, 0).map(|t| t.with_timezone(&Local).date_naive())
     else {
-        return "Older".into();
+        return tr!("Older").into();
     };
     let days = (today - day).num_days();
     let monday = today - chrono::Duration::days(i64::from(today.weekday().num_days_from_monday()));
     match days {
-        d if d <= 0 => "Today".into(),
-        1 => "Yesterday".into(),
-        _ if day >= monday => day.format("%A").to_string(),
-        _ if day >= monday - chrono::Duration::days(7) => "Last week".into(),
-        _ if day.year() == today.year() => day.format("%B").to_string(),
-        _ => day.format("%B %Y").to_string(),
+        d if d <= 0 => tr!("Today").into(),
+        1 => tr!("Yesterday").into(),
+        _ if day >= monday => heading(day.format_localized("%A", lang::locale())),
+        _ if day >= monday - chrono::Duration::days(7) => tr!("Last week").into(),
+        _ if day.year() == today.year() => heading(day.format_localized("%B", lang::locale())),
+        _ => heading(day.format_localized("%B %Y", lang::locale())),
     }
+}
+
+/// With a capital: most languages write "maandag" and "november" without one, next to
+/// "Vandaag" that looks wrong.
+fn heading(text: impl std::fmt::Display) -> String {
+    let text = text.to_string();
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
 pub(super) fn group_header(
@@ -71,7 +80,7 @@ pub(crate) fn full_date(unix: i64, fmt: TimeFormat, style: settings::DateStyle) 
         return String::new();
     };
     let t = utc.with_timezone(&Local);
-    let day = format!("{} {}", t.format("%a"), t.format(style.pattern()));
+    let day = format!("{} {}", t.format_localized("%a", lang::locale()), t.format_localized(style.pattern(), lang::locale()));
     let time = match fmt {
         TimeFormat::H24 => t.format("%H:%M"),
         TimeFormat::H12 => t.format("%-I:%M %p"),
@@ -95,9 +104,9 @@ pub(crate) fn short_date(unix: i64, (fmt, style): (TimeFormat, settings::DateSty
             TimeFormat::H12 => t.format("%-I:%M %p").to_string(),
         }
     } else if t.year() == now.year() {
-        t.format(style.short_pattern()).to_string()
+        t.format_localized(style.short_pattern(), lang::locale()).to_string()
     } else {
-        t.format(style.pattern()).to_string()
+        t.format_localized(style.pattern(), lang::locale()).to_string()
     }
 }
 

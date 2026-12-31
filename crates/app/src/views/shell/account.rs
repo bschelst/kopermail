@@ -4,6 +4,7 @@
 
 //! The account menu in the top right corner.
 
+use lang::tr;
 use super::*;
 
 /// What the menu needs to draw the avatar again, the menu builds lazily.
@@ -46,7 +47,7 @@ pub(super) fn account_menu(
     let add = this.clone();
     let mut menu = crate::ui::long_menu(menu).min_w(crate::theme::spx(300.)).item(header).separator();
     if !others.is_empty() {
-        menu = menu.label("Other accounts");
+        menu = menu.label(tr!("Other accounts"));
         // only the name, no unread count: those big numbers said nothing usefull
         for (id, label) in others {
             let (t, id) = (this.clone(), id.clone());
@@ -69,20 +70,20 @@ pub(super) fn account_menu(
     }
     menu.when_some(page, |m, url| {
         m.item(
-            PopupMenuItem::new("View account")
+            PopupMenuItem::new(tr!("View account"))
                 .icon(gpui_kit::assets::IconName::ExternalLink)
                 .on_click(move |_, _, cx| cx.open_url(url)),
         )
     })
     .item(
-        PopupMenuItem::new("Add account")
+        PopupMenuItem::new(tr!("Add account"))
             .icon(gpui_kit::assets::IconName::Plus)
             .on_click(move |_, _, cx| {
                 let _ = add.update(cx, |s, cx| s.add_account_asking(cx));
             }),
     )
     .item(
-        PopupMenuItem::new("Manage accounts")
+        PopupMenuItem::new(tr!("Manage accounts"))
             .icon(gpui_kit::assets::IconName::Settings)
             .on_click(move |_, window, cx| {
                 let _ = manage.update(cx, |s, cx| {
@@ -93,7 +94,7 @@ pub(super) fn account_menu(
     )
     .separator()
     .item(
-        PopupMenuItem::new("Sign out")
+        PopupMenuItem::new(tr!("Sign out"))
             .icon(gpui_kit::assets::IconName::LogOut)
             .on_click(move |_, _, cx| {
                 let _ = sign_out.update(cx, |s, cx| {

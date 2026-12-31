@@ -5,6 +5,7 @@
 //! The subject on top of the reader. Its text view clamps at 2 lines but draws
 //! no "..." itself, so we keep the state and look if the last frame was cut.
 
+use lang::tr;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -72,7 +73,7 @@ impl Shell {
             .gap_1()
             .child(
                 Button::new("show-pictures")
-                    .label("Show pictures")
+                    .label(tr!("Show pictures"))
                     .xsmall()
                     .ghost()
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -83,10 +84,10 @@ impl Shell {
             .when(can_trust, |b| {
                 b.child(
                     Button::new("trust-sender")
-                        .label("Always from this sender")
+                        .label(tr!("Always from this sender"))
                         .xsmall()
                         .ghost()
-                        .tooltip("Load pictures from the internet for every mail of this sender")
+                        .tooltip(tr!("Load pictures from the internet for every mail of this sender"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.trust_sender(cx);
                             cx.notify();
@@ -114,7 +115,7 @@ impl Shell {
         if b.hosts.len() > SHOWN_HOSTS {
             hosts.push_str(", ...");
         }
-        let tip = gpui::SharedString::from(format!("Spy pictures from {hosts}, they were not loaded"));
+        let tip = gpui::SharedString::from(tr!("Spy pictures from {hosts}, they were not loaded", hosts = hosts));
         h_flex()
             .id("trackers-blocked")
             .gap_1()

@@ -6,6 +6,7 @@
 //! before waits behind a line on top of the inbox, till you let the sender in or block
 //! them. Only the list here changes, on the server the mail stays in the inbox.
 
+use lang::tr;
 use gpui::{
     Context, Div, FontWeight, InteractiveElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div,
@@ -70,7 +71,7 @@ fn line_text(waiting: &[NewSender]) -> (String, String) {
         .take(NAMES)
         .map(|n| if n.name.is_empty() { n.address.as_str() } else { n.name.as_str() })
         .collect();
-    (format!("New senders ({mails})"), names.join(", "))
+    (tr!("New senders ({mails})", mails = mails), names.join(", "))
 }
 
 impl Shell {
@@ -192,7 +193,7 @@ impl Shell {
                     .flex_none()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.accent)
-                    .child(if open { "Back to the inbox".to_owned() } else { title }),
+                    .child(if open { tr!("Back to the inbox").to_owned() } else { title }),
             );
         if !open {
             return div().child(row.child(
@@ -204,11 +205,11 @@ impl Shell {
             row.child(div().flex_1())
                 .child(
                     Button::new("new-sender-in")
-                        .label("Let in")
+                        .label(tr!("Let in"))
                         .small()
                         .primary()
                         .disabled(none)
-                        .tooltip("Mail of this sender comes in the inbox from now on")
+                        .tooltip(tr!("Mail of this sender comes in the inbox from now on"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
                             this.let_sender_in(cx);
@@ -216,11 +217,11 @@ impl Shell {
                 )
                 .child(
                     Button::new("new-sender-block")
-                        .label("Block")
+                        .label(tr!("Block"))
                         .small()
                         .outline()
                         .disabled(none)
-                        .tooltip("Mail of this sender goes to Junk from now on")
+                        .tooltip(tr!("Mail of this sender goes to Junk from now on"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
                             this.block_sender(cx);

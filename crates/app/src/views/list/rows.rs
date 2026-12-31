@@ -4,6 +4,7 @@
 
 //! One mail as a row, with its check box, frame and hover buttons.
 
+use lang::{tr, trn};
 use super::*;
 
 /// The account of a mail in All inboxes: a dot in its colour and its short name.
@@ -83,7 +84,7 @@ pub(super) fn message_row(
             .truncate()
             .text_color(face.tint.unwrap_or(if unread { p.accent } else { p.text }))
             .child(SharedString::from(if m.subject.is_empty() {
-                "(no subject)".to_string()
+                tr!("(no subject)").to_string()
             } else {
                 m.subject.clone()
             })),
@@ -511,7 +512,7 @@ pub(in crate::views) fn row_frame(
     let dragged = super::super::drag::DraggedMails {
         ids: drag_ids,
         label: if m.subject.is_empty() {
-            "(no subject)".to_owned()
+            tr!("(no subject)").to_owned()
         } else {
             m.subject.clone()
         },
@@ -526,7 +527,7 @@ pub(in crate::views) fn row_frame(
                 cx.notify();
             });
             let text = if d.ids.len() > 1 {
-                format!("{} messages", d.ids.len())
+                trn!(d.ids.len(), "{n} message", "{n} messages")
             } else {
                 d.label.clone()
             };
@@ -648,9 +649,9 @@ fn hover_strip(
                     IconName::MailOpen
                 },
                 if read {
-                    "Mark as unread"
+                    tr!("Mark as unread")
                 } else {
-                    "Mark as read"
+                    tr!("Mark as read")
                 },
                 p.muted,
             )
@@ -664,7 +665,7 @@ fn hover_strip(
             button(
                 "row-flag",
                 IconName::Flag,
-                if flagged { "Clear flag" } else { "Flag" },
+                if flagged { tr!("Clear flag") } else { tr!("Flag") },
                 if flagged { p.flag } else { p.muted },
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -674,7 +675,7 @@ fn hover_strip(
             })),
         )
         .child(
-            button("row-delete", IconName::Trash, "Delete", p.muted).on_click(cx.listener(
+            button("row-delete", IconName::Trash, tr!("Delete"), p.muted).on_click(cx.listener(
                 move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.remove_message_id(id_d.clone(), None, cx);

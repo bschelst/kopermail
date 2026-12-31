@@ -627,6 +627,7 @@ impl Shell {
             .flex()
             .flex_col()
             .child(ui::heading("Regional", p))
+            .child(self.language_row(p, cx))
             .child(ui::row("Time format", None, time, p))
             .child(ui::row(
                 "Date format",

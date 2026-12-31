@@ -4,6 +4,7 @@
 
 //! The title line of a mailbox, its tip and the counts behind a folder.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -70,7 +71,7 @@ impl Shell {
         };
         stored
             .filter(|a| !a.is_empty())
-            .unwrap_or_else(|| "Folders".into())
+            .unwrap_or_else(|| tr!("Folders").into())
     }
 
     pub(super) fn mailbox_header(
@@ -99,10 +100,10 @@ impl Shell {
         let folder_count = self.folders.len();
         // one word: the whole sync report (or error text) was noise in this small block
         let sync = match &self.sync {
-            crate::sync::SyncStatus::Idle => "not yet",
-            crate::sync::SyncStatus::Running => "running",
-            crate::sync::SyncStatus::Done(_) => "done",
-            crate::sync::SyncStatus::Failed(_) => "failed",
+            crate::sync::SyncStatus::Idle => tr!("not yet"),
+            crate::sync::SyncStatus::Running => tr!("running"),
+            crate::sync::SyncStatus::Done(_) => tr!("done"),
+            crate::sync::SyncStatus::Failed(_) => tr!("failed"),
         };
         let photo = self.account_photo.clone();
         let scale = self.scale;
@@ -154,11 +155,11 @@ impl Shell {
             let stats = counted.or_else(|| store.try_lock().ok().and_then(|s| s.stats().ok()));
             // the head of the menu: who, then the numbers as label and value
             let rows: Vec<(&'static str, String)> = [
-                Some(("Folders", folder_count.to_string())),
-                Some(("Unread", unread.to_string())),
-                stats.map(|s| ("Cached mails", s.messages.to_string())),
-                stats.map(|s| ("Full texts", s.bodies.to_string())),
-                Some(("Last sync", sync.to_owned())),
+                Some((tr!("Folders"), folder_count.to_string())),
+                Some((tr!("Unread"), unread.to_string())),
+                stats.map(|s| (tr!("Cached mails"), s.messages.to_string())),
+                stats.map(|s| (tr!("Full texts"), s.bodies.to_string())),
+                Some((tr!("Last sync"), sync.to_owned())),
             ]
             .into_iter()
             .flatten()
@@ -207,7 +208,7 @@ impl Shell {
                 if no_account {
                     let add = this.clone();
                     return menu.item(
-                        PopupMenuItem::new("Add an account").icon(IconName::Plus).on_click(
+                        PopupMenuItem::new(tr!("Add an account")).icon(IconName::Plus).on_click(
                             move |_, _, cx| {
                                 let _ = add.update(cx, |s, cx| {
                                     s.onboarding = true;
@@ -227,7 +228,7 @@ impl Shell {
                 let (r1, r2) = (this.clone(), this.clone());
                 menu.separator()
                     .item(
-                        PopupMenuItem::new("Rename...")
+                        PopupMenuItem::new(tr!("Rename..."))
                             .icon(IconName::Pencil)
                             .on_click(move |_, window, cx| {
                                 let _ = r1.update(cx, |s, cx| {
@@ -237,7 +238,7 @@ impl Shell {
                             }),
                     )
                     .item(
-                        PopupMenuItem::new("Reset name")
+                        PopupMenuItem::new(tr!("Reset name"))
                             .icon(IconName::RotateCcw)
                             .on_click(move |_, _, cx| {
                                 let _ = r2.update(cx, |s, cx| {
@@ -248,7 +249,7 @@ impl Shell {
                     )
                     .separator()
                     .item(
-                        PopupMenuItem::new("Sync now")
+                        PopupMenuItem::new(tr!("Sync now"))
                             .icon(IconName::RefreshCw)
                             .on_click(move |_, _, cx| {
                                 let _ = a.update(cx, |s, cx| {
@@ -257,7 +258,7 @@ impl Shell {
                             }),
                     )
                     .item(
-                        PopupMenuItem::new("Statistics")
+                        PopupMenuItem::new(tr!("Statistics"))
                             .icon(IconName::Info)
                             .on_click(move |_, _, cx| {
                                 let _ = st.update(cx, |s, cx| s.show_account_stats(cx));
@@ -265,7 +266,7 @@ impl Shell {
                     )
                     .item({
                         let t = this.clone();
-                        PopupMenuItem::new("Export account to .mbox...")
+                        PopupMenuItem::new(tr!("Export account to .mbox..."))
                             .icon(IconName::Download)
                             .on_click(move |_, _, cx| {
                                 let _ = t.update(cx, |s, cx| {
@@ -280,7 +281,7 @@ impl Shell {
                         offline_now,
                     ))
                     .item(
-                        PopupMenuItem::new("Storage and cache")
+                        PopupMenuItem::new(tr!("Storage and cache"))
                             .icon(IconName::Settings)
                             .on_click(move |_, window, cx| {
                                 let _ = b.update(cx, |s, cx| {
@@ -293,16 +294,16 @@ impl Shell {
                         let t = add_this.clone();
                         let id = active.clone();
                         m.item(
-                            PopupMenuItem::new("Remove this account")
+                            PopupMenuItem::new(tr!("Remove this account"))
                                 .icon(IconName::Trash)
                                 .on_click(move |_, _, cx| {
                                     let id = id.clone();
                                     let _ = t.update(cx, |s, cx| {
                                         let text = s.remove_account_question(&id, cx);
                                         s.ask(
-                                            "Remove this account?",
+                                            tr!("Remove this account?"),
                                             text,
-                                            "Remove",
+                                            tr!("Remove"),
                                             true,
                                             move |s, cx| s.remove_account(id, cx),
                                             cx,
@@ -314,7 +315,7 @@ impl Shell {
                     // the page of this mailbox its own account, no item for imap
                     .when_some(view_page, |m, url| {
                         m.item(
-                            PopupMenuItem::new("View account")
+                            PopupMenuItem::new(tr!("View account"))
                                 .icon(IconName::ExternalLink)
                                 .on_click(move |_, _, cx| cx.open_url(url)),
                         )
@@ -356,12 +357,12 @@ impl Shell {
             // a sync may hold the cache, the card then shows without the cache numbers
             let stats = store.try_lock().ok().and_then(|s| s.stats().ok());
             let mut rows: Vec<(&'static str, String)> = vec![
-                ("Folders", folders.to_string()),
-                ("Unread", unread.to_string()),
+                (tr!("Folders"), folders.to_string()),
+                (tr!("Unread"), unread.to_string()),
             ];
             if let Some(s) = stats {
-                rows.push(("Cached mails", s.messages.to_string()));
-                rows.push(("Full texts", s.bodies.to_string()));
+                rows.push((tr!("Cached mails"), s.messages.to_string()));
+                rows.push((tr!("Full texts"), s.bodies.to_string()));
             }
             let local = stats.map(|s| s.bytes);
             let (label, address, photo) = (label.clone(), address.clone(), photo.clone());

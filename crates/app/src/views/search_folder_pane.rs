@@ -5,6 +5,7 @@
 //! The "Search Folders" node under each account in the folder pane, with a + for a new
 //! one and the saved ones under it. Right click on one to delete it.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div, prelude::*, px,
 };
@@ -61,14 +62,14 @@ impl Shell {
                             .text_color(p.muted)
                             .child(IconName::Search),
                     )
-                    .child(div().truncate().child("Search Folders")),
+                    .child(div().truncate().child(tr!("Search Folders"))),
             )
             .child(
                 Button::new(SharedString::from(format!("sf-new-{account}")))
                     .icon(IconName::Plus)
                     .xsmall()
                     .ghost()
-                    .tooltip("New search folder")
+                    .tooltip(tr!("New search folder"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.open_search_folder_dialog(&new_acct, window, cx);
@@ -87,7 +88,7 @@ impl Shell {
                     .py_0p5()
                     .text_xs()
                     .text_color(p.muted)
-                    .child("None yet, + makes one"),
+                    .child(tr!("None yet, + makes one")),
             );
         }
         let this = cx.entity().downgrade();
@@ -122,7 +123,7 @@ impl Shell {
                 .context_menu(move |menu, _, _| {
                     let (id, this) = (menu_id.clone(), this.clone());
                     menu.item(
-                        PopupMenuItem::new("Delete search folder")
+                        PopupMenuItem::new(tr!("Delete search folder"))
                             .icon(IconName::Trash)
                             .on_click(move |_, _, cx| {
                                 let id = id.clone();

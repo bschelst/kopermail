@@ -4,6 +4,7 @@
 
 //! The favorites on top of the folder pane.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -113,7 +114,7 @@ impl Shell {
     pub(super) fn favorites_section(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let mut col = v_flex().child(div().child(self.section_header(
             "fav-head",
-            "Favorites".into(),
+            tr!("Favorites").into(),
             self.favorites_open,
             |s| s.favorites_open = !s.favorites_open,
             p,
@@ -155,7 +156,7 @@ impl Shell {
             } else {
                 let this = cx.entity().downgrade();
                 let picks: Vec<(Option<String>, String)> =
-                    std::iter::once((None, "All groups".to_owned()))
+                    std::iter::once((None, tr!("All groups").to_owned()))
                         .chain(
                             self.settings
                                 .account_groups
@@ -176,7 +177,7 @@ impl Shell {
                     .icon(IconName::Users)
                     .xsmall()
                     .ghost()
-                    .tooltip("Which account group All inboxes shows")
+                    .tooltip(tr!("Which account group All inboxes shows"))
                     .dropdown_menu(move |menu, _, _| {
                         picks2.iter().fold(menu, |menu, (id, name)| {
                             let (t, pick) = (this2.clone(), id.clone());

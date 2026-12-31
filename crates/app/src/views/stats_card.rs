@@ -7,6 +7,7 @@
 //! to "Unread in the cache 63" no longer reads like a contradiction. A bar shows how
 //! much of it is on this computer.
 
+use lang::tr;
 use gpui::{Div, FontWeight, ParentElement as _, SharedString, Styled as _, div, px, relative};
 use gpui_kit::component::{h_flex, v_flex};
 use outlook_core::Folder;
@@ -38,9 +39,9 @@ pub(crate) fn share_part(cached: u64, total: u64) -> f32 {
 /// "63 of 1,731 mails are on this computer"
 pub(crate) fn share_line(cached: u64, total: u64) -> String {
     if cached >= total {
-        return format!("All {} mails are on this computer", group(total));
+        return tr!("All {total} mails are on this computer", total = group(total));
     }
-    format!("{} of {} mails are on this computer", group(cached), group(total))
+    tr!("{cached} of {total} mails are on this computer", cached = group(cached), total = group(total))
 }
 
 /// 1731 as "1,731": long numbers are easier to read
@@ -59,7 +60,7 @@ pub(crate) fn group(n: u64) -> String {
 fn day(t: i64) -> String {
     chrono::DateTime::from_timestamp(t, 0)
         .filter(|_| t > 0)
-        .map(|d| d.with_timezone(&chrono::Local).format("%-d %b %Y").to_string())
+        .map(|d| d.with_timezone(&chrono::Local).format_localized("%-d %b %Y", lang::locale()).to_string())
         .unwrap_or_else(|| "-".into())
 }
 
@@ -71,26 +72,26 @@ pub(crate) fn folder_card(
     local: Option<u64>,
     address: String,
 ) -> StatsCard {
-    let mut server = vec![("Unread", group(u64::from(f.unread)))];
+    let mut server = vec![(tr!("Unread"), group(u64::from(f.unread)))];
     if f.total > 0 {
-        server.push(("Total mails", group(u64::from(f.total))));
+        server.push((tr!("Total mails"), group(u64::from(f.total))));
     }
-    server.push(("Subfolders", subfolders.to_string()));
+    server.push((tr!("Subfolders"), subfolders.to_string()));
     let range = if st.messages == 0 {
         "-".to_owned()
     } else {
-        format!("{} to {}", day(st.oldest), day(st.newest))
+        tr!("{from} to {until}", from = day(st.oldest), until = day(st.newest))
     };
     StatsCard {
         name: f.name.clone(),
         subtitle: address,
         server,
         local: vec![
-            ("Cached mails", group(st.messages)),
-            ("Unread in the cache", group(st.unread)),
-            ("Full texts", group(st.bodies)),
-            ("Local storage used", local.map_or_else(|| "-".into(), human_size)),
-            ("Cached from", range),
+            (tr!("Cached mails"), group(st.messages)),
+            (tr!("Unread in the cache"), group(st.unread)),
+            (tr!("Full texts"), group(st.bodies)),
+            (tr!("Local storage used"), local.map_or_else(|| "-".into(), human_size)),
+            (tr!("Cached from"), range),
         ],
         share: (f.total > 0).then(|| (st.messages, u64::from(f.total))),
     }
@@ -129,9 +130,9 @@ pub(crate) fn body(c: &StatsCard, p: &Palette) -> Div {
         );
     }
     if !c.server.is_empty() {
-        out = out.child(rows("On the server", &c.server, p));
+        out = out.child(rows(tr!("On the server"), &c.server, p));
     }
-    let mut local = rows("On this computer", &c.local, p);
+    let mut local = rows(tr!("On this computer"), &c.local, p);
     if let Some((cached, total)) = c.share {
         local = local.child(
             v_flex()
@@ -198,23 +199,23 @@ impl Shell {
             .storage_stats
             .or_else(|| self.store.try_lock().ok().and_then(|s| s.stats().ok()));
         let sync = match &self.sync {
-            crate::sync::SyncStatus::Idle => "not yet",
-            crate::sync::SyncStatus::Running => "running",
-            crate::sync::SyncStatus::Done(_) => "done",
-            crate::sync::SyncStatus::Failed(_) => "failed",
+            crate::sync::SyncStatus::Idle => tr!("not yet"),
+            crate::sync::SyncStatus::Running => tr!("running"),
+            crate::sync::SyncStatus::Done(_) => tr!("done"),
+            crate::sync::SyncStatus::Failed(_) => tr!("failed"),
         };
-        let mut server = vec![("Unread", group(unread))];
+        let mut server = vec![(tr!("Unread"), group(unread))];
         if total > 0 {
-            server.push(("Total mails", group(total)));
+            server.push((tr!("Total mails"), group(total)));
         }
-        server.push(("Folders", self.folders.len().to_string()));
+        server.push((tr!("Folders"), self.folders.len().to_string()));
         let mut local = Vec::new();
         if let Some(s) = stats {
-            local.push(("Cached mails", group(s.messages)));
-            local.push(("Full texts", group(s.bodies)));
-            local.push(("Local storage used", human_size(s.bytes)));
+            local.push((tr!("Cached mails"), group(s.messages)));
+            local.push((tr!("Full texts"), group(s.bodies)));
+            local.push((tr!("Local storage used"), human_size(s.bytes)));
         }
-        local.push(("Last sync", sync.to_owned()));
+        local.push((tr!("Last sync"), sync.to_owned()));
         let (name, address) = match &self.account {
             Some((n, a)) if !n.is_empty() => (n.clone(), a.clone()),
             Some((_, a)) => (a.clone(), String::new()),
