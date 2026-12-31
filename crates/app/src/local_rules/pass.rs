@@ -38,6 +38,8 @@ pub(super) struct PassOut {
     pub(super) gone: Vec<String>,
     pub(super) hit: usize,
     pub(super) later: usize,
+    /// moved by the junk filter, not in `hit`
+    pub(super) junk: usize,
 }
 
 impl Run {
@@ -170,6 +172,7 @@ pub(super) fn rules_pass(
     queue: Option<&str>,
     store: &Mutex<Store>,
     rules: &[Rule],
+    junk: Option<&JunkPass>,
     mails: &[MessageSummary],
     me: &[String],
     mark: bool,
@@ -199,12 +202,23 @@ pub(super) fn rules_pass(
             }
         };
         done.push(cur.id.clone());
-        let p = use_rules.plan(&facts_of(&cur, body.as_ref()), me);
+        let mut p = use_rules.plan(&facts_of(&cur, body.as_ref()), me);
+        // a rule that matched wins, that is what the user asked for
+        let is_junk = p.matched.is_empty()
+            && junk.is_some_and(|j| j.is_junk(&cur))
+            && s.junk_by_filter(&cur, now()).is_ok();
+        if is_junk {
+            p.move_to = junk.map(|j| j.folder.clone());
+        }
         if !p.does_something() {
             continue;
         }
         let c = plan_changes(&mut s, &cur, &p);
-        out.hit += usize::from(!c.is_empty());
+        if is_junk {
+            out.junk += usize::from(!c.is_empty());
+        } else {
+            out.hit += usize::from(!c.is_empty());
+        }
         for change in c {
             let kept = queue.is_some_and(|a| match s.pending_add(a, &change.id, &change.op) {
                 Ok(_) => true,

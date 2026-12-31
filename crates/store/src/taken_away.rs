@@ -154,6 +154,11 @@ impl Taken {
         }
     }
 
+    /// The mail as it was when it left.
+    pub(crate) fn copy_of(&self, id: &str) -> Option<&MessageSummary> {
+        self.copies.iter().find(|c| c.mail.id == id).map(|c| &c.mail)
+    }
+
     fn forget(&mut self, id: &str) {
         self.copies.retain(|c| c.mail.id != id);
     }

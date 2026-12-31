@@ -14,8 +14,8 @@ use store::Store;
 use crate::settings::Section;
 use crate::state::Shell;
 
-pub(crate) const MODES: [&str; 5] =
-    ["imap-focus", "imap-new", "imap-other", "imap-rules", "imap-rule-edit"];
+pub(crate) const MODES: [&str; 6] =
+    ["imap-focus", "imap-junk", "imap-new", "imap-other", "imap-rules", "imap-rule-edit"];
 
 const ACCOUNT: &str = crate::demo_accounts::IMAP_ID;
 const INBOX: &str = "i-inbox";
@@ -266,6 +266,38 @@ fn rules() -> Vec<LocalRule> {
     ]
 }
 
+/// Mail the junk filter learned from, and one new mail that looks like the junk.
+fn junk_rows(now: i64) -> Vec<MessageSummary> {
+    let row = |folder: &str, i: i64, name: &str, subject: &str, preview: &str| MessageSummary {
+        id: format!("{folder}-learn-{i}"),
+        folder_id: folder.into(),
+        from: name.into(),
+        from_address: format!("mail{i}@{}.example", name.to_lowercase().replace(' ', "")),
+        subject: subject.into(),
+        preview: preview.into(),
+        received: now - 86_400 * (i + 1),
+        is_read: true,
+        ..MessageSummary::default()
+    };
+    let prize = "Claim your free prize money today, click here before midnight.";
+    let mut out: Vec<MessageSummary> = (0..25)
+        .flat_map(|i| {
+            [
+                row("i-junk", i, "Lucky Winner", "You won a prize", prize),
+                row("i-archive", i, "Project Team", "Meeting notes", "The notes of our project meeting this week."),
+            ]
+        })
+        .collect();
+    out.push(MessageSummary {
+        id: format!("{INBOX}-prize"),
+        folder_id: INBOX.into(),
+        received: now,
+        is_read: false,
+        ..row("i-junk", 99, "Lucky Winner", "You won a prize", prize)
+    });
+    out
+}
+
 /// The imap demo account open, its inbox sorted, then two new mails for the rules.
 pub(crate) fn setup(s: &mut Shell, open: &str, cx: &mut Context<Shell>) {
     crate::demo_accounts::setup(s, "accounts");
@@ -301,6 +333,10 @@ pub(crate) fn setup(s: &mut Shell, open: &str, cx: &mut Context<Shell>) {
             })
             .collect();
         let _ = st.upsert_messages(&rows);
+        if open == "imap-junk" {
+            s.settings.mail.junk_filter = true;
+            let _ = st.upsert_messages(&junk_rows(now));
+        }
     }
     // the next sync: the new ones get their focus and the rules run on them
     s.after_local_sync(ACCOUNT, cx);

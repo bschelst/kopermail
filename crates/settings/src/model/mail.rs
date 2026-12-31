@@ -64,6 +64,8 @@ pub struct Mail {
     pub hold_since: i64,
     /// new senders that may come in the inbox, the last one first
     pub let_in: Vec<String>,
+    /// imap and pop: learn from Junk what junk is and move new mail that looks like it
+    pub junk_filter: bool,
     /// seconds a sent mail waits so Undo still works, 0 = off
     pub undo_send_secs: u32,
     /// sync by itself every so many minutes, 0 = only by hand
@@ -272,6 +274,7 @@ impl Default for Mail {
             dark_mail: true,
             focused_inbox: true,
             hold_new_senders: false,
+            junk_filter: false,
             hold_since: 0,
             let_in: Vec::new(),
             undo_send_secs: 5,

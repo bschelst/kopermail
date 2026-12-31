@@ -25,6 +25,7 @@ use outlook_core::clock::unix_now as now;
 use settings::{LocalRule, RuleMe};
 use store::{PendingOp, Place, Store};
 
+use crate::junk_filter::JunkPass;
 use crate::pending::Change;
 use crate::state::Shell;
 
@@ -137,7 +138,7 @@ impl Shell {
 
     /// The addresses I know (contacts, people I wrote to, myself) and the threads I
     /// wrote in.
-    fn known_people(
+    pub(crate) fn known_people(
         &self,
         account: &str,
         store: &Mutex<Store>,
@@ -217,7 +218,9 @@ impl Shell {
         if mails.is_empty() || self.rules_busy.contains(&account) {
             return;
         }
-        if rules.is_empty() {
+        // by hand only the rules run
+        let junk = run == Run::Auto && self.junk_filter_on(&account);
+        if rules.is_empty() && !junk {
             if !run.marks() {
                 return;
             }
@@ -247,7 +250,7 @@ impl Shell {
         };
         let handle = self.ready_handle(&account).filter(|_| !self.demo);
         let (Some(h), false) = (handle, missing.is_empty()) else {
-            self.apply_rules(account, rules, mails, run, cx);
+            self.apply_rules(account, rules, junk, mails, run, cx);
             return;
         };
         let st = store.clone();
@@ -266,7 +269,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let _ = job.await;
             let _ = this.update(cx, |s, cx| {
-                s.apply_rules(account, rules, mails, run, cx);
+                s.apply_rules(account, rules, junk, mails, run, cx);
                 cx.notify();
             });
         })
@@ -279,6 +282,7 @@ impl Shell {
         &mut self,
         account: String,
         rules: Vec<Rule>,
+        junk: bool,
         mails: Vec<MessageSummary>,
         run: Run,
         cx: &mut Context<Self>,
@@ -288,12 +292,15 @@ impl Shell {
             return;
         };
         let me = self.own_addresses(&account);
+        // only now: a sender can be chosen while the texts were fetched
+        let junk = junk.then(|| self.junk_pass(&account, &store)).flatten();
         // the demo has no server, there a queue would wait for ever
         let queue = (!self.demo).then(|| account.clone());
         let job = self
             .rt
             .spawn_blocking(move || {
-                rules_pass(queue.as_deref(), &store, &rules, &mails, &me, run.marks())
+                let junk = junk.map(|j| j.taught(&store));
+                rules_pass(queue.as_deref(), &store, &rules, junk.as_ref(), &mails, &me, run.marks())
             });
         cx.spawn(async move |this, cx| {
             let out = job.await;
@@ -321,6 +328,10 @@ impl Shell {
     ) {
         if run != Run::Auto || out.hit > 0 {
             self.notice = Some(rules_notice(run, out.hit, out.later));
+        }
+        // the mail is gone from the inbox, so this one is told also after a rule
+        if out.junk > 0 {
+            self.notice = Some(crate::junk_filter::junk_notice(out.junk));
         }
         if out.changes.is_empty() && out.queued == 0 {
             return;
