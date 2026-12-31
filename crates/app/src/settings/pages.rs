@@ -2,6 +2,7 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
+use lang::tr;
 use gpui::{Context, Div, ParentElement, Stateful, Styled, div, prelude::*};
 use settings::{DateStyle, MAX_MARK_READ_SECS, ReadingPane, Settings, TimeFormat, WeekStart};
 
@@ -62,27 +63,27 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("General", p))
+            .child(ui::heading(tr!("General"), p))
             // the browser only runs for microsoft 365 and outlook.com, with only imap or
             // pop accounts these two rows did nothing
             .when(self.has_browser_account(), |d| {
                 d.child(self.browser_row(p, cx))
-                    .child(self.toggle("headless", "Hidden browser", Some("Only show the browser window when Microsoft asks you to sign in"), g.headless, |s| s.general.headless = !s.general.headless, p, cx))
+                    .child(self.toggle("headless", tr!("Hidden browser"), Some(tr!("Only show the browser window when Microsoft asks you to sign in")), g.headless, |s| s.general.headless = !s.general.headless, p, cx))
             })
             .child(self.autostart_row(p, cx))
             .child(self.eml_default_row(p, cx))
-            .child(self.toggle("start-min", "Start minimized", None, g.start_minimized, |s| s.general.start_minimized = !s.general.start_minimized, p, cx))
-            .child(self.toggle("close-tray", "Close to tray", Some("The close button keeps Kopermail running in the system tray, Quit is in the tray menu"), g.close_to_tray, |s| s.general.close_to_tray = !s.general.close_to_tray, p, cx))
-            .child(self.toggle("statistics", "Statistics page", Some("Statistics of your accounts and the cached mail, in the left bar. Off: no item and no counting"), g.statistics, |s| s.general.statistics = !s.general.statistics, p, cx))
+            .child(self.toggle("start-min", tr!("Start minimized"), None, g.start_minimized, |s| s.general.start_minimized = !s.general.start_minimized, p, cx))
+            .child(self.toggle("close-tray", tr!("Close to tray"), Some(tr!("The close button keeps Kopermail running in the system tray, Quit is in the tray menu")), g.close_to_tray, |s| s.general.close_to_tray = !s.general.close_to_tray, p, cx))
+            .child(self.toggle("statistics", tr!("Statistics page"), Some(tr!("Statistics of your accounts and the cached mail, in the left bar. Off: no item and no counting")), g.statistics, |s| s.general.statistics = !s.general.statistics, p, cx))
             .when(self.has_m365(), |d| {
-                d.child(self.toggle("presence", "Teams presence", Some("A coloured dot with the Teams status of colleagues and of yourself"), g.show_presence, |s| s.general.show_presence = !s.general.show_presence, p, cx))
+                d.child(self.toggle("presence", tr!("Teams presence"), Some(tr!("A coloured dot with the Teams status of colleagues and of yourself")), g.show_presence, |s| s.general.show_presence = !s.general.show_presence, p, cx))
             })
-            .child(self.toggle("photos", "Photos of people", Some("The profile photo of senders and colleagues, else their initials. Kept encrypted in the cache so they show at once after a start"), g.show_photos, |s| s.general.show_photos = !s.general.show_photos, p, cx))
+            .child(self.toggle("photos", tr!("Photos of people"), Some(tr!("The profile photo of senders and colleagues, else their initials. Kept encrypted in the cache so they show at once after a start")), g.show_photos, |s| s.general.show_photos = !s.general.show_photos, p, cx))
             .child(ui::row(
-                "Saved photos",
-                Some("Remove the photos kept on this computer for all accounts, they are asked again when needed"),
+                tr!("Saved photos"),
+                Some(tr!("Remove the photos kept on this computer for all accounts, they are asked again when needed")),
                 gpui_kit::component::button::Button::new("photos-clear")
-                    .label("Clear")
+                    .label(tr!("Clear"))
                     .small()
                     .outline()
                     .on_click(cx.listener(|this, _, _, cx| this.clear_saved_photos(cx))),
@@ -90,10 +91,10 @@ impl Shell {
             ))
             .child(self.proxy_rows(p, cx))
             .child(ui::row(
-                "Reset all settings",
-                Some("Every setting back to how it was. Your accounts, PIN, signatures, templates, trusted senders, assistants and keys stay"),
+                tr!("Reset all settings"),
+                Some(tr!("Every setting back to how it was. Your accounts, PIN, signatures, templates, trusted senders, assistants and keys stay")),
                 gpui_kit::component::button::Button::new("settings-reset")
-                    .label("Reset")
+                    .label(tr!("Reset"))
                     .small()
                     .outline()
                     .on_click(cx.listener(|this, _, _, cx| this.ask_reset_settings(cx))),
@@ -103,9 +104,9 @@ impl Shell {
 
     fn ask_reset_settings(&mut self, cx: &mut Context<Self>) {
         self.ask(
-            "Reset all settings?",
-            "Every setting goes back to its default. Your accounts, PIN and pattern, signatures, templates, trusted senders, assistants, MCP tokens and PGP keys stay.",
-            "Reset",
+            tr!("Reset all settings?"),
+            tr!("Every setting goes back to its default. Your accounts, PIN and pattern, signatures, templates, trusted senders, assistants, MCP tokens and PGP keys stay."),
+            tr!("Reset"),
             true,
             |s, cx| {
                 let fresh = s.settings.reset_keeping_accounts();
@@ -135,9 +136,9 @@ impl Shell {
             .enumerate()
         {
             let label = if v == 0 {
-                "Right away".to_string()
+                tr!("Right away").to_string()
             } else {
-                format!("After {v} s")
+                tr!("After {v} s", v = v)
             };
             mark = mark.child(
                 ui::segment(("mark-read", i), label, p, v == m.mark_read_after_secs).on_click(
@@ -150,17 +151,17 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Reading & layout", p))
-            .child(ui::row("Reading pane", None, panes, p))
+            .child(ui::heading(tr!("Reading & layout"), p))
+            .child(ui::row(tr!("Reading pane"), None, panes, p))
             .child(ui::row(
-                "Mark as read",
-                Some("When a mail you open counts as read"),
+                tr!("Mark as read"),
+                Some(tr!("When a mail you open counts as read")),
                 mark,
                 p,
             ))
             .child(self.toggle(
                 "conv",
-                "Group by conversation",
+                tr!("Group by conversation"),
                 None,
                 m.conversation_view,
                 |s| s.mail.conversation_view = !s.mail.conversation_view,
@@ -169,8 +170,8 @@ impl Shell {
             ))
             .child(self.toggle(
                 "focused-inbox",
-                "Focused Inbox",
-                Some("Focused and Other tabs in the inbox. Microsoft 365 sorts them on the server"),
+                tr!("Focused Inbox"),
+                Some(tr!("Focused and Other tabs in the inbox. Microsoft 365 sorts them on the server")),
                 m.focused_inbox,
                 |s| s.mail.focused_inbox = !s.mail.focused_inbox,
                 p,
@@ -180,8 +181,8 @@ impl Shell {
             .child(
                 ui::toggle_row(
                     "new-senders",
-                    "New senders apart",
-                    Some("Mail from someone this computer has no older mail of waits behind a line on top of the inbox, until you let the sender in or block them. After 30 days it comes in the inbox by itself. Not in All inboxes"),
+                    tr!("New senders apart"),
+                    Some(tr!("Mail from someone this computer has no older mail of waits behind a line on top of the inbox, until you let the sender in or block them. After 30 days it comes in the inbox by itself. Not in All inboxes")),
                     m.hold_new_senders,
                     p,
                 )
@@ -189,8 +190,8 @@ impl Shell {
             )
             .child(self.toggle(
                 "junk-filter",
-                "Learning junk filter",
-                Some("For IMAP and POP accounts. Learns on this computer from the mail in Junk and the mail you read, and moves new mail that looks like junk to Junk. It starts after 20 mails of both kinds. Mail from people you know always stays"),
+                tr!("Learning junk filter"),
+                Some(tr!("For IMAP and POP accounts. Learns on this computer from the mail in Junk and the mail you read, and moves new mail that looks like junk to Junk. It starts after 20 mails of both kinds. Mail from people you know always stays")),
                 m.junk_filter,
                 |s| s.mail.junk_filter = !s.mail.junk_filter,
                 p,
@@ -199,8 +200,8 @@ impl Shell {
             .child(
                 ui::toggle_row(
                     "fold-quotes",
-                    "Fold the old mail under a reply",
-                    Some("A button with three dots shows it again"),
+                    tr!("Fold the old mail under a reply"),
+                    Some(tr!("A button with three dots shows it again")),
                     m.fold_quotes,
                     p,
                 )
@@ -211,15 +212,15 @@ impl Shell {
             )
             .child(self.toggle(
                 "new-drawing",
-                "New drawing engine (experimental)",
-                Some("Shows mail faster and with less memory. Turn it off if a mail does not look right"),
+                tr!("New drawing engine (experimental)"),
+                Some(tr!("Shows mail faster and with less memory. Turn it off if a mail does not look right")),
                 m.new_drawing,
                 |s| s.mail.new_drawing = !s.mail.new_drawing,
                 p,
                 cx,
             ))
             .child(ui::row(
-                "Save attachments in",
+                tr!("Save attachments in"),
                 None,
                 div()
                     .flex()
@@ -237,11 +238,11 @@ impl Shell {
                         p,
                     ))
                     .child(
-                        ui::button("pick-download-dir", "Choose...", false)
+                        ui::button("pick-download-dir", tr!("Choose..."), false)
                             .on_click(cx.listener(|this, _, _, cx| this.pick_download_dir(cx))),
                     )
                     .child(
-                        ui::button("default-download-dir", "Default", false).on_click(
+                        ui::button("default-download-dir", tr!("Default"), false).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.update_settings(|s| s.mail.download_dir = None, cx)
                             }),
@@ -257,11 +258,11 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Compose & reply", p))
+            .child(ui::heading(tr!("Compose & reply"), p))
             .child(self.toggle(
                 "compose-html",
-                "Write new mail as HTML",
-                Some("Bold, lists and links in new mail. Off sends plain text"),
+                tr!("Write new mail as HTML"),
+                Some(tr!("Bold, lists and links in new mail. Off sends plain text")),
                 m.compose_html,
                 |s| s.mail.compose_html = !s.mail.compose_html,
                 p,
@@ -269,16 +270,16 @@ impl Shell {
             ))
             .child(self.toggle(
                 "ask-receipt",
-                "Ask a read receipt on every mail",
-                Some("New mail starts with Request a read receipt on, you can still turn it off per mail"),
+                tr!("Ask a read receipt on every mail"),
+                Some(tr!("New mail starts with Request a read receipt on, you can still turn it off per mail")),
                 m.ask_read_receipt,
                 |s| s.mail.ask_read_receipt = !s.mail.ask_read_receipt,
                 p,
                 cx,
             ))
             .child(ui::row(
-                "Undo send",
-                Some("Sent mail waits this long so you can take it back"),
+                tr!("Undo send"),
+                Some(tr!("Sent mail waits this long so you can take it back")),
                 self.choices(
                     "undo",
                     &[0, 5, 10, 30],
@@ -292,8 +293,8 @@ impl Shell {
             ))
             .child(self.toggle(
                 "spell-check",
-                "Check spelling",
-                Some("A red line under wrong words while you write. Get the languages you write in below."),
+                tr!("Check spelling"),
+                Some(tr!("A red line under wrong words while you write. Get the languages you write in below.")),
                 m.spell_check,
                 |s| {
                     s.mail.spell_check = !s.mail.spell_check;
@@ -309,8 +310,8 @@ impl Shell {
             .when(m.spell_check, |d| d.child(self.dictionary_row(p, cx)))
             .child(self.toggle(
                 "emoticons",
-                "Turn :) and friends into emoji",
-                Some("While you write, :) ;) :D :P <3 :o and the like become an emoji after a space. Ctrl+Z right after gives the text back."),
+                tr!("Turn :) and friends into emoji"),
+                Some(tr!("While you write, :) ;) :D :P <3 :o and the like become an emoji after a space. Ctrl+Z right after gives the text back.")),
                 m.emoticons,
                 |s| s.mail.emoticons = !s.mail.emoticons,
                 p,
@@ -324,7 +325,7 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Translate", p))
+            .child(ui::heading(tr!("Translate"), p))
             .children(self.translate_rows(p, cx))
     }
 
@@ -334,10 +335,10 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Sync", p))
+            .child(ui::heading(tr!("Sync"), p))
             .child(ui::row(
-                "Sync by itself",
-                Some("Minutes between syncs while signed in"),
+                tr!("Sync by itself"),
+                Some(tr!("Minutes between syncs while signed in")),
                 self.choices(
                     "sync-every",
                     &[0, 5, 15, 30, 60],
@@ -369,19 +370,19 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::section_title("Mail", p))
+            .child(ui::section_title(tr!("Mail"), p))
             .child(self.toggle(
                 "remote-img",
-                "Always load pictures from the internet",
-                Some("Off: blocked until you click Show pictures, this stops tracking pixels"),
+                tr!("Always load pictures from the internet"),
+                Some(tr!("Off: blocked until you click Show pictures, this stops tracking pixels")),
                 m.load_remote_images,
                 |s| s.mail.load_remote_images = !s.mail.load_remote_images,
                 p,
                 cx,
             ))
             .child(ui::row(
-                "Read receipts asked by others",
-                Some("Never sent for mail in Junk or from an unverified sender"),
+                tr!("Read receipts asked by others"),
+                Some(tr!("Never sent for mail in Junk or from an unverified sender")),
                 receipts,
                 p,
             ))
@@ -395,7 +396,7 @@ impl Shell {
                             .gap_2()
                             .items_center()
                             .child(ui::caption(addr.clone(), p))
-                            .child(ui::danger_button(("untrust", i), "Remove").on_click(
+                            .child(ui::danger_button(("untrust", i), tr!("Remove")).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     let a = a.clone();
                                     this.update_settings(
@@ -407,8 +408,8 @@ impl Shell {
                     );
                 }
                 page.child(ui::row(
-                    "Pictures always load from",
-                    Some("Senders added with Always from this sender"),
+                    tr!("Pictures always load from"),
+                    Some(tr!("Senders added with Always from this sender")),
                     list,
                     p,
                 ))
@@ -423,7 +424,7 @@ impl Shell {
                             .gap_2()
                             .items_center()
                             .child(ui::caption(addr.clone(), p))
-                            .child(ui::danger_button(("unverify", i), "Remove").on_click(
+                            .child(ui::danger_button(("unverify", i), tr!("Remove")).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     let a = a.clone();
                                     this.update_settings(
@@ -435,8 +436,8 @@ impl Shell {
                     );
                 }
                 page.child(ui::row(
-                    "No unverified warning for",
-                    Some("Senders marked with Verify sender. A faked mail with their address is not warned for"),
+                    tr!("No unverified warning for"),
+                    Some(tr!("Senders marked with Verify sender. A faked mail with their address is not warned for")),
                     list,
                     p,
                 ))
@@ -459,7 +460,7 @@ impl Shell {
         let mut row = div().flex().gap_1();
         for (i, v) in values.iter().copied().enumerate() {
             let label = if v == 0 {
-                "Off".to_string()
+                tr!("Off").to_string()
             } else {
                 format!("{v} {unit}")
             };
@@ -495,11 +496,11 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("To Do", p))
+            .child(ui::heading(tr!("To Do"), p))
             .child(self.toggle(
                 "todo-confirm",
-                "Confirm before deleting",
-                Some("Ask first when a task is deleted"),
+                tr!("Confirm before deleting"),
+                Some(tr!("Ask first when a task is deleted")),
                 t.confirm_delete,
                 |s| s.todo.confirm_delete = !s.todo.confirm_delete,
                 p,
@@ -507,8 +508,8 @@ impl Shell {
             ))
             .child(self.toggle(
                 "todo-new-top",
-                "Add new tasks on top",
-                Some("Off: the newest at the bottom of the list"),
+                tr!("Add new tasks on top"),
+                Some(tr!("Off: the newest at the bottom of the list")),
                 t.new_on_top,
                 |s| s.todo.new_on_top = !s.todo.new_on_top,
                 p,
@@ -516,18 +517,18 @@ impl Shell {
             ))
             .child(self.toggle(
                 "todo-star-top",
-                "Move starred tasks to the top",
+                tr!("Move starred tasks to the top"),
                 None,
                 t.starred_on_top,
                 |s| s.todo.starred_on_top = !s.todo.starred_on_top,
                 p,
                 cx,
             ))
-            .child(ui::section_title("Smart lists", p))
+            .child(ui::section_title(tr!("Smart lists"), p))
             .child(self.toggle(
                 "todo-smart-important",
-                "Important",
-                Some("The tasks with a star, from all lists"),
+                tr!("Important"),
+                Some(tr!("The tasks with a star, from all lists")),
                 t.show_important,
                 |s| s.todo.show_important = !s.todo.show_important,
                 p,
@@ -535,8 +536,8 @@ impl Shell {
             ))
             .child(self.toggle(
                 "todo-smart-planned",
-                "Planned",
-                Some("The tasks with a due date, from all lists"),
+                tr!("Planned"),
+                Some(tr!("The tasks with a due date, from all lists")),
                 t.show_planned,
                 |s| s.todo.show_planned = !s.todo.show_planned,
                 p,
@@ -551,13 +552,13 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Calendar", p))
+            .child(ui::heading(tr!("Calendar"), p))
             .child(self.work_hours_rows(p, cx))
             .when(self.has_accounts_to_combine(), |d| {
                 d.child(self.toggle(
                     "combined-calendar",
-                    "All accounts in one calendar",
-                    Some("The meetings of every account together, each in its own colour"),
+                    tr!("All accounts in one calendar"),
+                    Some(tr!("The meetings of every account together, each in its own colour")),
                     g.combined_calendar,
                     |s| s.general.combined_calendar = !s.general.combined_calendar,
                     p,
@@ -573,7 +574,7 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Calendar & contact accounts", p))
+            .child(ui::heading(tr!("Calendar & contact accounts"), p))
             .child(self.dav_section(p, cx))
     }
 
@@ -583,14 +584,14 @@ impl Shell {
             .flex()
             .gap_1()
             .child(
-                ui::segment("t24", "24 hour", p, r.time_format == TimeFormat::H24).on_click(
+                ui::segment("t24", tr!("24 hour"), p, r.time_format == TimeFormat::H24).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.update_settings(|s| s.regional.time_format = TimeFormat::H24, cx)
                     }),
                 ),
             )
             .child(
-                ui::segment("t12", "12 hour", p, r.time_format == TimeFormat::H12).on_click(
+                ui::segment("t12", tr!("12 hour"), p, r.time_format == TimeFormat::H12).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.update_settings(|s| s.regional.time_format = TimeFormat::H12, cx)
                     }),
@@ -610,14 +611,14 @@ impl Shell {
             .flex()
             .gap_1()
             .child(
-                ui::segment("mon", "Monday", p, r.week_start == WeekStart::Monday).on_click(
+                ui::segment("mon", tr!("Monday"), p, r.week_start == WeekStart::Monday).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.update_settings(|s| s.regional.week_start = WeekStart::Monday, cx)
                     }),
                 ),
             )
             .child(
-                ui::segment("sun", "Sunday", p, r.week_start == WeekStart::Sunday).on_click(
+                ui::segment("sun", tr!("Sunday"), p, r.week_start == WeekStart::Sunday).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.update_settings(|s| s.regional.week_start = WeekStart::Sunday, cx)
                     }),
@@ -626,16 +627,16 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Regional", p))
+            .child(ui::heading(tr!("Regional"), p))
             .child(self.language_row(p))
-            .child(ui::row("Time format", None, time, p))
+            .child(ui::row(tr!("Time format"), None, time, p))
             .child(ui::row(
-                "Date format",
-                Some("How a day is written in the mail list, the reading pane, the calendar and templates"),
+                tr!("Date format"),
+                Some(tr!("How a day is written in the mail list, the reading pane, the calendar and templates")),
                 date,
                 p,
             ))
-            .child(ui::row("Week starts on", None, week, p))
+            .child(ui::row(tr!("Week starts on"), None, week, p))
 
     }
 }

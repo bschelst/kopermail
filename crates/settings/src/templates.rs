@@ -5,6 +5,7 @@
 //! Templates like The Bat! has them: each one is for new mail, replies or forwards,
 //! and every account can start with a default one per kind.
 
+use lang::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
@@ -26,9 +27,9 @@ impl TemplateKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::New => "New mail",
-            Self::Reply => "Reply",
-            Self::Forward => "Forward",
+            Self::New => tr!("New mail"),
+            Self::Reply => tr!("Reply"),
+            Self::Forward => tr!("Forward"),
         }
     }
 }

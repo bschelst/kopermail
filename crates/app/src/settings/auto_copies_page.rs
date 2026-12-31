@@ -6,6 +6,7 @@
 //! forward of the open account when the compose opens. One per line, for all kinds of
 //! accounts.
 
+use lang::tr;
 use gpui::{
     AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div,
     prelude::FluentBuilder as _,
@@ -40,7 +41,7 @@ impl Shell {
             area.update(cx, |st, cx| st.set_value(text, window, cx));
             area
         };
-        let cc = make(saved.cc.join("\n"), "Team <team@example.com>", window, cx);
+        let cc = make(saved.cc.join("\n"), tr!("Team <team@example.com>"), window, cx);
         let bcc = make(saved.bcc.join("\n"), "archive@example.com", window, cx);
         self.auto_copy_areas = Some((self.active_id.clone(), cc, bcc));
     }
@@ -86,18 +87,18 @@ impl Shell {
         let label = |t: &'static str| div().text_sm().text_color(p.muted).child(t);
         v_flex()
             .gap_2()
-            .child(ui::section_title("Automatic Cc and Bcc", p))
+            .child(ui::section_title(tr!("Automatic Cc and Bcc"), p))
             .child(ui::caption(
-                format!(
+                tr!(
                     "Addresses that go on every new mail, reply and forward of {account}, one \
                      per line. They show in Cc and Bcc when the mail opens, take one out there \
-                     for a single mail. Read receipts and answers on invitations get none."
+                     for a single mail. Read receipts and answers on invitations get none.", account = account
                 ),
                 p,
             ))
-            .child(label("Cc"))
+            .child(label(tr!("Cc")))
             .child(Textarea::new(cc))
-            .child(label("Bcc"))
+            .child(label(tr!("Bcc")))
             .child(Textarea::new(bcc))
             .child(
                 h_flex()
@@ -119,7 +120,7 @@ impl Shell {
                     )
                     .child(
                         Button::new("auto-copies-save")
-                            .label("Save copies")
+                            .label(tr!("Save copies"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| this.save_auto_copies(cx))),

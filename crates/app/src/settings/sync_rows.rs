@@ -5,6 +5,7 @@
 //! Settings > Mail, under Sync by itself: the interval per account group (only with
 //! groups) and the quick inbox check.
 
+use lang::tr;
 use gpui::{Context, Div, ParentElement, SharedString, Styled, div, prelude::*};
 use settings::SYNC_CHOICES;
 
@@ -14,9 +15,9 @@ use crate::ui;
 
 fn mins_label(v: u32) -> String {
     if v == 0 {
-        "Off".into()
+        tr!("Off").into()
     } else {
-        format!("{v} min")
+        tr!("{n} min", n = v)
     }
 }
 
@@ -34,12 +35,12 @@ impl Shell {
         rows.push(self.inbox_check_row(p, cx));
         rows.push(div().child(self.toggle(
             "fetch-ahead",
-            "Download mail ahead for work accounts",
+            tr!("Download mail ahead for work accounts"),
             Some(
-                "Mail opens faster, and more of it is there offline. Some companies lock an account that \
+                tr!("Mail opens faster, and more of it is there offline. Some companies lock an account that \
                  downloads a lot of mail, so ask your IT department first. Off: Kopermail only gets the inbox \
                  list and what you open, without small pictures in the list or reactions on sent mail. \
-                 Folders you keep offline are still downloaded",
+                 Folders you keep offline are still downloaded"),
             ),
             self.settings.mail.fetch_ahead,
             |s| s.mail.fetch_ahead = !s.mail.fetch_ahead,
@@ -66,7 +67,7 @@ impl Shell {
         let picks = std::iter::once(None).chain(SYNC_CHOICES.iter().copied().map(Some));
         let mut seg = div().flex().gap_1();
         for (i, v) in picks.enumerate() {
-            let label = v.map_or_else(|| "Same".to_owned(), mins_label);
+            let label = v.map_or_else(|| tr!("Same").to_owned(), mins_label);
             let gid = id.to_owned();
             seg = seg.child(
                 ui::segment(
@@ -87,11 +88,11 @@ impl Shell {
             );
         }
         // say what Same is now, else you have to scroll up to see it
-        let desc = format!(
-            "The accounts in this group. Same follows Sync by itself ({})",
-            mins_label(self.settings.mail.sync_every_mins)
+        let desc = tr!(
+            "The accounts in this group. Same follows Sync by itself ({time})",
+            time = mins_label(self.settings.mail.sync_every_mins)
         );
-        ui::row(format!("Sync {name}"), Some(&desc), seg, p)
+        ui::row(tr!("Sync {name}", name = name), Some(&desc), seg, p)
     }
 
     /// IMAP IDLE: the server says when a mail comes in, no waiting on the timer
@@ -99,10 +100,10 @@ impl Shell {
         div().child(
             ui::toggle_row(
                 "push-imap-idle",
-                "Push new mail (IMAP IDLE)",
+                tr!("Push new mail (IMAP IDLE)"),
                 Some(
-                    "IMAP accounts: one extra connection waits on the Inbox and new mail \
-                     shows at once. Servers without IDLE keep the timed checks.",
+                    tr!("IMAP accounts: one extra connection waits on the Inbox and new mail \
+                     shows at once. Servers without IDLE keep the timed checks."),
                 ),
                 self.settings.push.imap_idle,
                 p,
@@ -118,9 +119,9 @@ impl Shell {
         let choices = self.settings.inbox_check_choices();
         let now = self.settings.mail.inbox_check_mins;
         let hint = if choices.len() > 1 {
-            "Only the newest mail of the inbox, between the syncs"
+            tr!("Only the newest mail of the inbox, between the syncs")
         } else {
-            "Turn on Sync by itself first, the check is always shorter"
+            tr!("Turn on Sync by itself first, the check is always shorter")
         };
         let mut seg = div().flex().gap_1();
         for (i, v) in choices.into_iter().enumerate() {
@@ -130,6 +131,6 @@ impl Shell {
                 )),
             );
         }
-        ui::row("Check the inbox every", Some(hint), seg, p)
+        ui::row(tr!("Check the inbox every"), Some(hint), seg, p)
     }
 }

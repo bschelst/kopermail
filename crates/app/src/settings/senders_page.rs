@@ -6,6 +6,7 @@
 //! per line. The From button of a new mail offers them. Only for accounts that send
 //! over smtp (imap, pop3, Gmail), outlook sends from the mailbox itself.
 
+use lang::tr;
 use gpui::{
     AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div,
     prelude::FluentBuilder as _,
@@ -30,7 +31,7 @@ impl Shell {
         let area = cx.new(|cx| {
             gpui_kit::component::input::TextareaState::new(window, cx)
                 .auto_grow(2, 8)
-                .placeholder("Info desk <info@example.com>")
+                .placeholder(tr!("Info desk <info@example.com>"))
         });
         area.update(cx, |st, cx| st.set_value(saved, window, cx));
         self.send_from_area = Some((self.active_id.clone(), area));
@@ -86,16 +87,16 @@ impl Shell {
                     .then(|| self.settings.general.account.clone())
                     .flatten()
             })
-            .unwrap_or_else(|| "the open account".to_owned());
+            .unwrap_or_else(|| tr!("the open account").to_owned());
         v_flex()
             .gap_2()
-            .child(ui::section_title("Send from", p))
+            .child(ui::section_title(tr!("Send from"), p))
             .child(ui::caption(
-                format!(
+                tr!(
                     "Other From addresses of {who}, one per line, like an alias of your mail box. \
                      A new mail has them under its From button, a reply starts from the address \
                      the mail came to. The mail server must allow the address, \
-                     Gmail needs it under Send mail as."
+                     Gmail needs it under Send mail as.", who = who
                 ),
                 p,
             ))
@@ -118,7 +119,7 @@ impl Shell {
                     )
                     .child(
                         Button::new("send-from-save")
-                            .label("Save addresses")
+                            .label(tr!("Save addresses"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| this.save_send_from(cx))),

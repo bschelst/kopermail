@@ -4,6 +4,7 @@
 
 //! The contact groups in Settings > Calendar & contact accounts: a box with one group per line.
 
+use lang::tr;
 use gpui::{
     AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div,
     prelude::FluentBuilder as _,
@@ -26,7 +27,7 @@ impl Shell {
         let area = cx.new(|cx| {
             gpui_kit::component::input::TextareaState::new(window, cx)
                 .auto_grow(3, 12)
-                .placeholder("Team: ana@example.com, Bob <bob@example.com>")
+                .placeholder(tr!("Team: ana@example.com, Bob <bob@example.com>"))
         });
         area.update(cx, |st, cx| st.set_value(saved, window, cx));
         self.groups_area = Some(area);
@@ -59,9 +60,9 @@ impl Shell {
         v_flex()
             .gap_2()
             .child(ui::section_title_with(
-                "Contact groups",
-                "One group per line: a name, a colon and the people, split by commas. Type the \
-                 name in To, Cc or Bcc and pick it, then everybody of the group is added.",
+                tr!("Contact groups"),
+                tr!("One group per line: a name, a colon and the people, split by commas. Type the \
+                 name in To, Cc or Bcc and pick it, then everybody of the group is added."),
                 p,
             ))
             .child(gpui_kit::component::input::Textarea::new(area))
@@ -84,7 +85,7 @@ impl Shell {
                     )
                     .child(
                         Button::new("groups-save")
-                            .label("Save groups")
+                            .label(tr!("Save groups"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| this.save_contact_groups(cx))),

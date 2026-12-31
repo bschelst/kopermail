@@ -7,6 +7,7 @@
 //! The folder keeps syncing and its mail stays in search. Inbox, Drafts, Sent,
 //! Deleted, Junk, Archive and the Outbox can never be hidden.
 
+use lang::tr;
 use std::collections::{HashMap, HashSet};
 
 use gpui::{Context, Div, ParentElement as _, SharedString, Styled as _, div, prelude::*};
@@ -135,7 +136,7 @@ impl Shell {
             .folders_and_ranks(&account)
             .and_then(|(fs, _)| fs.iter().find(|f| f.id == folder))
             .map(|f| f.name.clone())
-            .unwrap_or_else(|| "The folder".into());
+            .unwrap_or_else(|| tr!("The folder").into());
         self.update_settings(
             move |st| st.general.set_folder_hidden(&account, &folder, hidden),
             cx,
@@ -177,7 +178,7 @@ impl Shell {
                     .iter()
                     .find(|f| f.id == id)
                     .map(|f| f.name.clone())
-                    .unwrap_or_else(|| "Folder not synced yet".to_owned());
+                    .unwrap_or_else(|| tr!("Folder not synced yet").to_owned());
                 (id, name)
             })
             .collect();
@@ -217,20 +218,20 @@ impl Shell {
             .flex()
             .flex_col()
             .child(ui::section_title(
-                format!("Hidden folders of {}", self.account_name(&account)),
+                tr!("Hidden folders of {account}", account = self.account_name(&account)),
                 p,
             ))
             .child(ui::caption(
-                format!(
+                tr!(
                     "Folders of this account in the folder pane and the Move to lists. A hidden \
                      folder takes its subfolders with it, keeps syncing and its mail still shows \
-                     in search. {hidden_n} hidden now."
+                     in search. {hidden_n} hidden now.", hidden_n = hidden_n
                 ),
                 p,
             ));
         if rows.is_empty() {
             return col.child(ui::caption(
-                "No folders cached yet. They appear after the first sync.",
+                tr!("No folders cached yet. They appear after the first sync."),
                 p,
             ));
         }
@@ -244,13 +245,13 @@ impl Shell {
             let id = (SharedString::from("hidden-folder"), i);
             if is_protected(&f.id, &self.folder_ranks) {
                 // no switch: it looks like it can be turned off and it can not
-                col = col.child(ui::row(label, None, ui::meta("Always shown", p), p));
+                col = col.child(ui::row(label, None, ui::meta(tr!("Always shown"), p), p));
                 continue;
             }
             // a switch here would say "shown" while the folder is gone with its parent
             if under_hidden.contains(&f.id) {
                 col = col.child(
-                    ui::toggle_row(id, &label, Some("Hidden (parent hidden)"), false, p)
+                    ui::toggle_row(id, &label, Some(tr!("Hidden (parent hidden)")), false, p)
                         .cursor_default(),
                 );
                 continue;
@@ -273,9 +274,9 @@ impl Shell {
                     .items_center()
                     .gap_2()
                     .py_2()
-                    .child(ui::meta(format!("Page {} of {pages}", page_no + 1), p))
+                    .child(ui::meta(tr!("Page {n} of {pages}", n = page_no + 1, pages = pages), p))
                     .child(
-                        ui::button(("hidden-folders-prev", 0usize), "Previous", false).on_click(
+                        ui::button(("hidden-folders-prev", 0usize), tr!("Previous"), false).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 this.hidden_folder_page = page_no.saturating_sub(1);
                                 cx.notify();
@@ -283,7 +284,7 @@ impl Shell {
                         ),
                     )
                     .child(
-                        ui::button(("hidden-folders-next", 1usize), "Next", false).on_click(
+                        ui::button(("hidden-folders-next", 1usize), tr!("Next"), false).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 this.hidden_folder_page = (page_no + 1).min(pages - 1);
                                 cx.notify();

@@ -4,6 +4,7 @@
 
 //! The form of one gateway and the checks on what was typed.
 
+use lang::{tk, tr};
 use super::*;
 
 /// What is typed in one section, trimmed (the password not: spaces in it count).
@@ -42,13 +43,13 @@ pub(super) fn check_address(text: &str) -> Result<(), String> {
         Some(rest) => {
             let (h, p) = rest
                 .split_once("]:")
-                .ok_or("Write a IPv6 address as [ip]:port")?;
+                .ok_or(tr!("Write a IPv6 address as [ip]:port"))?;
             (h, p, true)
         }
         None => {
             let (h, p) = text
                 .rsplit_once(':')
-                .ok_or("Give the address as host:port, like 192.168.122.10:9443")?;
+                .ok_or(tr!("Give the address as host:port, like 192.168.122.10:9443"))?;
             (h, p, false)
         }
     };
@@ -61,17 +62,17 @@ pub(super) fn check_address(text: &str) -> Result<(), String> {
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
     };
     if !host_ok {
-        return Err("The host part of the address is not valid".into());
+        return Err(tr!("The host part of the address is not valid").into());
     }
     // only digits: "+9443" or "09443" would look like an other address than 9443
     let digits = !port.is_empty() && port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit());
     match port.parse::<u16>() {
         Ok(p) if digits && p > 0 && !port.starts_with('0') => Ok(()),
-        _ => Err("The port must be a number from 1 to 65535".into()),
+        _ => Err(tr!("The port must be a number from 1 to 65535").into()),
     }
 }
 
-pub(super) const PASSWORD_AGAIN: &str = "An other address or fingerprint needs the password again";
+pub(super) const PASSWORD_AGAIN: &str = tk!("An other address or fingerprint needs the password again");
 
 /// The kept password may go to this server: it is the one it was typed for.
 pub(super) fn same_server(new: &Gateway, saved: &Gateway) -> bool {
@@ -82,7 +83,7 @@ pub(super) fn same_server(new: &Gateway, saved: &Gateway) -> bool {
 /// is every gateway, its address may not be the one of a other.
 pub(super) fn parse_form(t: &Typed, saved: &Gateway, all: &[Gateway]) -> Result<Gateway, String> {
     if t.name.chars().count() > MAX_GATEWAY_NAME {
-        return Err(format!("The name is at most {MAX_GATEWAY_NAME} characters"));
+        return Err(tr!("The name is at most {n} characters", n = MAX_GATEWAY_NAME));
     }
     let name = settings::clean_gateway_name(&t.name);
     if t.address.is_empty() && t.fingerprint.is_empty() && t.user.is_empty() {
@@ -98,19 +99,19 @@ pub(super) fn parse_form(t: &Typed, saved: &Gateway, all: &[Gateway]) -> Result<
         .iter()
         .find(|g| g.id != saved.id && settings::same_address(&g.address, &t.address))
     {
-        return Err(format!(
-            "Gateway \"{}\" has this address already",
-            other.shown_name()
+        return Err(tr!(
+            "Gateway \"{name}\" has this address already",
+            name = other.shown_name()
         ));
     }
     if parse_fingerprint(&t.fingerprint).is_none() {
         return Err(
-            "The fingerprint is 64 hex characters (colons are fine), as `kopermail-gateway fingerprint` prints it"
+            tr!("The fingerprint is 64 hex characters (colons are fine), as `kopermail-gateway fingerprint` prints it")
                 .into(),
         );
     }
     if !valid_user(&t.user) {
-        return Err("The user name is 1 to 32 of a-z, 0-9, dot, dash or underscore".into());
+        return Err(tr!("The user name is 1 to 32 of a-z, 0-9, dot, dash or underscore").into());
     }
     Ok(Gateway {
         id: saved.id.clone(),
@@ -145,18 +146,18 @@ pub(super) fn new_section(
         }));
         input
     };
-    let name = field("Like: Work VM", g.name.clone());
+    let name = field(tr!("Like: Work VM"), g.name.clone());
     let address = field("192.168.122.10:9443", g.address.clone());
     let fingerprint = field(
-        "AB:CD:... (kopermail-gateway fingerprint)",
+        tr!("AB:CD:... (kopermail-gateway fingerprint)"),
         g.fingerprint.clone(),
     );
-    let user = field("User on the gateway", g.user.clone());
+    let user = field(tr!("User on the gateway"), g.user.clone());
     let password = field(
         if has_password {
-            PASSWORD_SAVED
+            lang::text(PASSWORD_SAVED)
         } else {
-            "Password of that user"
+            tr!("Password of that user")
         },
         String::new(),
     );

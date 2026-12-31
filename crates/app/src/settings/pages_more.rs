@@ -2,6 +2,7 @@
 // https://github.com/bschelst/kopermail
 // SPDX-License-Identifier: GPL-3.0-only
 
+use lang::tr;
 use gpui::{ClipboardItem, Context, Div, ParentElement, SharedString, Styled, div, prelude::*};
 
 use crate::state::Shell;
@@ -14,50 +15,50 @@ impl Shell {
         let mut page = div()
             .flex()
             .flex_col()
-            .child(ui::heading("Local server (MCP)", p))
-            .child(div().text_color(p.muted).pb_4().child("A local server for coding agents. Only on 127.0.0.1, only with a token, only the folders you allow. Agents can propose replies but never send."))
-            .child(self.toggle("mcp-on", "Enable MCP server", None, m.enabled, |s| s.mcp.enabled = !s.mcp.enabled, p, cx))
+            .child(ui::heading(tr!("Local server (MCP)"), p))
+            .child(div().text_color(p.muted).pb_4().child(tr!("A local server for coding agents. Only on 127.0.0.1, only with a token, only the folders you allow. Agents can propose replies but never send.")))
+            .child(self.toggle("mcp-on", tr!("Enable MCP server"), None, m.enabled, |s| s.mcp.enabled = !s.mcp.enabled, p, cx))
             // dimmed while the server is off: then it does nothing, it only keeps the choise
             .child(
                 div()
                     .when(!m.enabled, |d| d.opacity(0.5))
-                    .child(self.toggle("mcp-drafts", "Allow reply proposals", Some("They show up above the message, you discard or use them"), m.allow_draft_proposals, |s| s.mcp.allow_draft_proposals = !s.mcp.allow_draft_proposals, p, cx)),
+                    .child(self.toggle("mcp-drafts", tr!("Allow reply proposals"), Some(tr!("They show up above the message, you discard or use them")), m.allow_draft_proposals, |s| s.mcp.allow_draft_proposals = !s.mcp.allow_draft_proposals, p, cx)),
             );
         let address = match &self.mcp {
             Some(h) => h.url(),
-            None if m.enabled => "starting (or the port is in use)".into(),
-            None => "Off".into(),
+            None if m.enabled => tr!("starting (or the port is in use)").into(),
+            None => tr!("Off").into(),
         };
         let addr_color = if self.mcp.is_some() { p.text } else { p.muted };
         page = page
             .child(ui::row(
-                "Server address",
-                Some("Agents connect here, with a token"),
+                tr!("Server address"),
+                Some(tr!("Agents connect here, with a token")),
                 div().text_color(addr_color).child(address),
                 p,
             ))
             .child(ui::row(
-                "Port",
-                Some("When another program uses it, pick another; agent configs need the new address then"),
+                tr!("Port"),
+                Some(tr!("When another program uses it, pick another; agent configs need the new address then")),
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
                     .child(div().text_color(p.text).child(m.port.to_string()))
-                    .child(ui::button("mcp-port", "Change", false).on_click(cx.listener(
+                    .child(ui::button("mcp-port", tr!("Change"), false).on_click(cx.listener(
                         |this, _, window, cx| {
                             this.ask_text(
-                                "MCP port",
-                                "A number from 1024 to 65535, on 127.0.0.1 only.",
+                                tr!("MCP port"),
+                                tr!("A number from 1024 to 65535, on 127.0.0.1 only."),
                                 "8765",
-                                "Use this port",
+                                tr!("Use this port"),
                                 |s, text, cx| s.set_mcp_port(text.trim().parse().ok(), cx),
                                 window,
                                 cx,
                             );
                         },
                     )))
-                    .child(ui::button("mcp-free-port", "Free port", false).on_click(
+                    .child(ui::button("mcp-free-port", tr!("Free port"), false).on_click(
                         cx.listener(|this, _, _, cx| {
                             // the system gives a port nobody uses right now
                             let free = std::net::TcpListener::bind(("127.0.0.1", 0))
@@ -71,8 +72,8 @@ impl Shell {
             ));
         page =
             page.child(ui::section_title_with(
-                "Access tokens",
-                "One per agent, with a name, so you can take one away without the others",
+                tr!("Access tokens"),
+                tr!("One per agent, with a name, so you can take one away without the others"),
                 p,
             ));
         let url = self.mcp.as_ref().map(|h| h.url());
@@ -80,14 +81,14 @@ impl Shell {
             let made = if t.created > 0 {
                 chrono::DateTime::from_timestamp(t.created, 0)
                     .map(|d| {
-                        format!(
-                            "made {}",
-                            d.with_timezone(&chrono::Local).format("%-d %b %Y")
+                        tr!(
+                                "made {date}",
+                                date = d.with_timezone(&chrono::Local).format_localized("%-d %b %Y", lang::locale())
                         )
                     })
                     .unwrap_or_default()
             } else {
-                "from before".into()
+                tr!("from before").into()
             };
             let config = url.as_ref().map(|u| {
                 format!(
@@ -117,7 +118,7 @@ impl Shell {
                             .flex()
                             .gap_2()
                             .children(config.map(|c| {
-                                ui::button(("mcp-copy", i), "Copy config", false).on_click(
+                                ui::button(("mcp-copy", i), tr!("Copy config"), false).on_click(
                                     cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(c.clone()));
                                         this.notice =
@@ -126,13 +127,13 @@ impl Shell {
                                     }),
                                 )
                             }))
-                            .child(ui::danger_button(("mcp-del", i), "Delete").on_click(
+                            .child(ui::danger_button(("mcp-del", i), tr!("Delete")).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     let name = name.clone();
                                     this.ask(
-                                        format!("Delete the token \"{name}\"?"),
-                                        "The agent that uses it gets no access anymore.",
-                                        "Delete",
+                                        tr!("Delete the token \"{name}\"?", name = name),
+                                        tr!("The agent that uses it gets no access anymore."),
+                                        tr!("Delete"),
                                         true,
                                         move |s, cx| s.delete_mcp_token(&name, created, cx),
                                         cx,
@@ -145,13 +146,13 @@ impl Shell {
         }
         // flex: else the button stretches over the whole width of the page
         page = page.child(div().pt_2().flex().child(
-            ui::button("mcp-new-token", "New token", true).on_click(cx.listener(
+            ui::button("mcp-new-token", tr!("New token"), true).on_click(cx.listener(
                 |this, _, window, cx| {
                     this.ask_text(
-                        "New MCP token",
-                        "A name, so you know later which agent has it (claude code, laptop...).",
-                        "Name of the agent",
-                        "Make token",
+                        tr!("New MCP token"),
+                        tr!("A name, so you know later which agent has it (editor, laptop...)."),
+                        tr!("Name of the agent"),
+                        tr!("Make token"),
                         |s, name, cx| {
                             if s.add_mcp_token(name).is_some() {
                                 s.notice = Some("Token made: copy its config below".into());
@@ -166,8 +167,8 @@ impl Shell {
         ));
         page = page
             .child(ui::section_title_with(
-                "Folders agents may read",
-                "Per account. An account without allowed folders stays out of sight",
+                tr!("Folders agents may read"),
+                tr!("Per account. An account without allowed folders stays out of sight"),
                 p,
             ));
         for (acct, label, folders) in self.mcp_account_folders() {
@@ -225,9 +226,9 @@ impl Shell {
                 )
                 .child(ui::caption(
                     if pages > 1 {
-                        format!("{} allowed, page {} of {pages}", allowed.len(), page_no + 1)
+                        tr!("{n} allowed, page {page} of {pages}", n = allowed.len(), page = page_no + 1, pages = pages)
                     } else {
-                        format!("{} allowed", allowed.len())
+                        tr!("{n} allowed", n = allowed.len())
                     },
                     p,
                 )),
@@ -237,7 +238,7 @@ impl Shell {
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("No folders cached yet. They appear after the first sync."),
+                    .child(tr!("No folders cached yet. They appear after the first sync.")),
             );
         }
         for (i, f) in folders
@@ -272,7 +273,7 @@ impl Shell {
                     .child(
                         ui::button(
                             (SharedString::from(format!("{key}-prev")), 0usize),
-                            "Previous",
+                            tr!("Previous"),
                             false,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -284,7 +285,7 @@ impl Shell {
                     .child(
                         ui::button(
                             (SharedString::from(format!("{key}-next")), 1usize),
-                            "Next",
+                            tr!("Next"),
                             false,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -303,15 +304,15 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Accounts", p))
+            .child(ui::heading(tr!("Accounts"), p))
             .child(self.accounts_list(p, cx))
             .child(self.groups_section(p, cx))
             // with one account there is nothing to combine, the rows only confused
             .when(self.has_accounts_to_combine(), |d| {
                 d.child(self.toggle(
                     "combined-inbox",
-                    "Combined inbox",
-                    Some("All inboxes in the folder pane, the mail of every account in one list"),
+                    tr!("Combined inbox"),
+                    Some(tr!("All inboxes in the folder pane, the mail of every account in one list")),
                     self.settings.general.combined_inbox,
                     |s| s.general.combined_inbox = !s.general.combined_inbox,
                     p,
@@ -319,10 +320,10 @@ impl Shell {
                 ))
                 // the setting itself lives on the calendar page, here only the way to it
                 .child(ui::row(
-                    "Combined calendar",
-                    Some("The meetings of all accounts in one calendar"),
+                    tr!("Combined calendar"),
+                    Some(tr!("The meetings of all accounts in one calendar")),
                     gpui_kit::component::button::Button::new("goto-calendar-settings")
-                        .label("Calendar settings")
+                        .label(tr!("Calendar settings"))
                         .link()
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_section(super::Section::Calendar, window, cx);
@@ -334,7 +335,7 @@ impl Shell {
             // what goes per account sits together below one picker, the page was
             // a long mix of all-accounts and one-account rows before
             .when(!self.no_account(), |d| {
-                d.child(ui::section_title("Settings per account", p))
+                d.child(ui::section_title(tr!("Settings per account"), p))
                     .child(self.account_picker_row(super::Section::Account, false, p, cx))
                     .child(self.send_from_section(p, cx))
                     .child(self.auto_copies_section(p, cx))
@@ -346,12 +347,12 @@ impl Shell {
             // without the first (microsoft) account there is no profile to show
             .when(!self.primary_unused(), |d| {
                 d.child(ui::section_title(
-                    format!("Browser of {}", self.account_name(crate::accounts::PRIMARY)),
+                    tr!("Browser of {account}", account = self.account_name(crate::accounts::PRIMARY)),
                     p,
                 ))
                 .child(ui::row(
-                    "Browser profile",
-                    Some("Cookies of the sign-in live here, tokens are only kept in memory"),
+                    tr!("Browser profile"),
+                    Some(tr!("Cookies of the sign-in live here, tokens are only kept in memory")),
                     // a long path squeezed the label to a word per line, now cut in the middle
                     ui::path_text("profile-path", &self.profile_path_shown(), 44, p),
                     p,
@@ -383,7 +384,7 @@ impl Shell {
             return list.child(
                 div()
                     .text_color(p.muted)
-                    .child("Sign in to see which server endpoints are used."),
+                    .child(tr!("Sign in to see which server endpoints are used.")),
             );
         }
         let pages = total.div_ceil(PER_PAGE);
@@ -412,11 +413,7 @@ impl Shell {
                         cx.notify();
                     })),
             )
-            .child(div().text_color(p.muted).child(format!(
-                "{}-{} of {total}",
-                from + 1,
-                (from + PER_PAGE).min(total)
-            )))
+            .child(div().text_color(p.muted).child(tr!("{first}-{last} of {total}", first = from + 1, last = (from + PER_PAGE).min(total), total = total)))
             .child(
                 Button::new("ep-next")
                     .icon(IconName::ChevronRight)
@@ -435,17 +432,17 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Help", p))
+            .child(ui::heading(tr!("Help"), p))
             .child(self.shortcuts_overview(p, cx))
-            .child(ui::row("Sign-in does not start", Some("Check Settings > General for a browser. Turn Hidden browser off to see what happens."), div(), p))
-            .child(ui::row("Company blocks the session", Some("Some tenants use Conditional Access that blocks a session outside a managed browser. Nothing to do here, ask your admin."), div(), p))
+            .child(ui::row(tr!("Sign-in does not start"), Some(tr!("Check Settings > General for a browser. Turn Hidden browser off to see what happens.")), div(), p))
+            .child(ui::row(tr!("Company blocks the session"), Some(tr!("Some tenants use Conditional Access that blocks a session outside a managed browser. Nothing to do here, ask your admin.")), div(), p))
     }
 
     pub(super) fn page_about(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("About", p))
+            .child(ui::heading(tr!("About"), p))
             .child(
                 gpui_kit::component::h_flex()
                     .gap_4()
@@ -463,25 +460,25 @@ impl Shell {
                             .child(
                                 div()
                                     .text_color(p.muted)
-                                    .child(format!("Version {}", env!("CARGO_PKG_VERSION"))),
+                                    .child(tr!("Version {version}", version = env!("CARGO_PKG_VERSION"))),
                             ),
                     ),
             )
             .child(ui::row(
                 ::settings::DISPLAY_NAME,
-                Some("A native mail client for Microsoft 365, personal Microsoft accounts (outlook.com, hotmail.com, live.com), Gmail and other IMAP or POP3 mail"),
+                Some(tr!("A native mail client for Microsoft 365, personal Microsoft accounts (outlook.com, hotmail.com, live.com), Gmail and other IMAP or POP3 mail")),
                 div().text_color(p.muted).child(env!("CARGO_PKG_VERSION")),
                 p,
             ))
             // from Cargo.toml, so the page can not say another license than the code has
             .child(ui::row(
-                "License",
-                Some("Free software, see the LICENSE file"),
+                tr!("License"),
+                Some(tr!("Free software, see the LICENSE file")),
                 div().text_color(p.muted).child(license_name(env!("CARGO_PKG_LICENSE"))),
                 p,
             ))
             .child(ui::row(
-                "Source code",
+                tr!("Source code"),
                 None,
                 div()
                     .id("about-repo")
@@ -495,8 +492,8 @@ impl Shell {
             .child(self.update_row(p, cx))
             .child(self.toggle(
                 "check-updates",
-                "Check for updates automatically",
-                Some("Once a day Kopermail asks GitHub for the newest release. No account data or id goes along, GitHub only sees your IP address and the Kopermail version. Installed with the Windows installer, the new version downloads and goes in when you close Kopermail; else you get a link. A new version also shows as a desktop notification, when those are on"),
+                tr!("Check for updates automatically"),
+                Some(tr!("Once a day Kopermail asks GitHub for the newest release. No account data or id goes along, GitHub only sees your IP address and the Kopermail version. Installed with the Windows installer, the new version downloads and goes in when you close Kopermail; else you get a link. A new version also shows as a desktop notification, when those are on")),
                 self.settings.general.check_updates,
                 |s| s.general.check_updates = !s.general.check_updates,
                 p,
@@ -509,18 +506,18 @@ impl Shell {
         use crate::update_check::Status;
         let ready = matches!(self.update.status, Status::Ready { .. });
         let (text, link) = match &self.update.status {
-            Status::NotChecked => ("Not checked yet".to_owned(), None),
-            Status::Checking => ("Checking...".to_owned(), None),
-            Status::Downloading { version } => (format!("Downloading Kopermail {version}..."), None),
+            Status::NotChecked => (tr!("Not checked yet").to_owned(), None),
+            Status::Checking => (tr!("Checking...").to_owned(), None),
+            Status::Downloading { version } => (tr!("Downloading Kopermail {version}...", version = version), None),
             Status::Ready { version } => (
-                format!("Kopermail {version} is downloaded, it goes in when you close Kopermail"),
+                tr!("Kopermail {version} is downloaded, it goes in when you close Kopermail", version = version),
                 None,
             ),
-            Status::UpToDate => ("You have the newest version".to_owned(), None),
+            Status::UpToDate => (tr!("You have the newest version").to_owned(), None),
             Status::Newer { version, url } => {
-                (format!("Kopermail {version} is out"), Some(url.clone()))
+                (tr!("Kopermail {version} is out", version = version), Some(url.clone()))
             }
-            Status::Failed(e) => (format!("Could not check: {e}"), None),
+            Status::Failed(e) => (tr!("Could not check: {e}", e = e), None),
         };
         let newer = link.is_some() || ready;
         let right = gpui_kit::component::h_flex()
@@ -533,21 +530,21 @@ impl Shell {
             )
             .when(ready, |d| {
                 d.child(
-                    ui::button(("update-restart", 0usize), "Restart now", true)
+                    ui::button(("update-restart", 0usize), tr!("Restart now"), true)
                         .on_click(cx.listener(|this, _, _, cx| this.restart_into_update(cx))),
                 )
             })
             .when_some(link, |d, url| {
                 d.child(
-                    ui::button(("update-get", 0usize), "Download", true)
+                    ui::button(("update-get", 0usize), tr!("Download"), true)
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 )
             })
             .child(
-                ui::button(("update-check", 0usize), "Check now", false)
+                ui::button(("update-check", 0usize), tr!("Check now"), false)
                     .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(true, cx))),
             );
-        ui::row("Updates", None, right, p)
+        ui::row(tr!("Updates"), None, right, p)
     }
 }
 

@@ -5,6 +5,7 @@
 //! Settings > Translate: which service (off by default), its key in the keyring
 //! or the LibreTranslate address, and the language to translate into.
 
+use lang::tr;
 use gpui::{Context, Div, ParentElement, Styled, div, prelude::*};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -25,9 +26,9 @@ impl Shell {
         let t = &self.settings.translate;
         let mut seg = div().flex().gap_1();
         for (i, (v, label)) in [
-            (TranslateProvider::Off, "Off"),
-            (TranslateProvider::Deepl, "DeepL"),
-            (TranslateProvider::Libre, "LibreTranslate"),
+            (TranslateProvider::Off, tr!("Off")),
+            (TranslateProvider::Deepl, tr!("DeepL")),
+            (TranslateProvider::Libre, tr!("LibreTranslate")),
         ]
         .into_iter()
         .enumerate()
@@ -45,9 +46,9 @@ impl Shell {
             );
         }
         let mut rows = vec![ui::row(
-            "Translate mails with",
+            tr!("Translate mails with"),
             Some(
-                "A Translate item appears in the ... (More) menu of an open mail once the key or server is set. The text goes out only when you click it.",
+                tr!("A Translate item appears in the ... (More) menu of an open mail once the key or server is set. The text goes out only when you click it."),
             ),
             seg,
             p,
@@ -55,8 +56,8 @@ impl Shell {
         match t.provider {
             TranslateProvider::Off => return rows,
             TranslateProvider::Deepl => rows.push(self.key_row(
-                "DeepL API key",
-                "In the keyring. A free key ends in :fx and uses api-free.deepl.com",
+                tr!("DeepL API key"),
+                tr!("In the keyring. A free key ends in :fx and uses api-free.deepl.com"),
                 t.deepl_key_set,
                 false,
                 p,
@@ -64,16 +65,16 @@ impl Shell {
             )),
             TranslateProvider::Libre => {
                 let now = if t.libre_url.is_empty() {
-                    "No server set. Use https://, or http:// only for a server on this computer"
+                    tr!("No server set. Use https://, or http:// only for a server on this computer")
                         .to_owned()
                 } else {
                     t.libre_url.clone()
                 };
                 rows.push(ui::row(
-                    "LibreTranslate server",
+                    tr!("LibreTranslate server"),
                     Some(&now),
                     Button::new("mt-libre-url")
-                        .label("Change...")
+                        .label(tr!("Change..."))
                         .small()
                         .outline()
                         .on_click(
@@ -82,8 +83,8 @@ impl Shell {
                     p,
                 ));
                 rows.push(self.key_row(
-                    "LibreTranslate API key",
-                    "Optional, only when the server asks one. In the keyring",
+                    tr!("LibreTranslate API key"),
+                    tr!("Optional, only when the server asks one. In the keyring"),
                     t.libre_key_set,
                     true,
                     p,
@@ -93,7 +94,7 @@ impl Shell {
         }
         let name = |c: &str| crate::langs::by_code(c).map_or_else(|| c.to_owned(), |l| l.name.to_owned());
         let into = match t.target.as_str() {
-            "" => format!("System language ({})", name(&self.mt_target())),
+            "" => tr!("System language ({name})", name = name(&self.mt_target())),
             c => name(c),
         };
         let buttons = div()
@@ -102,7 +103,7 @@ impl Shell {
             .when(!t.target.is_empty(), |d| {
                 d.child(
                     Button::new("mt-target-system")
-                        .label("Use system language")
+                        .label(tr!("Use system language"))
                         .small()
                         .ghost()
                         .on_click(cx.listener(|this, _, _, cx| this.set_mt_target(String::new(), cx))),
@@ -110,14 +111,14 @@ impl Shell {
             })
             .child(
                 Button::new("mt-target")
-                    .label("Change...")
+                    .label(tr!("Change..."))
                     .small()
                     .outline()
                     .on_click(
                         cx.listener(|this, _, window, cx| this.open_mt_lang_pick(window, cx)),
                     ),
             );
-        rows.push(ui::row("Translate into", Some(&into), buttons, p));
+        rows.push(ui::row(tr!("Translate into"), Some(&into), buttons, p));
         // the search list under the row, the same one as in the Translate menus
         if let Some((picker, _)) = &self.mt_lang_pick {
             rows.push(div().flex().justify_end().pb_2().child(picker.clone()));
@@ -134,7 +135,7 @@ impl Shell {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let desc = format!("{desc}. {}", if set { "Stored" } else { "Not set" });
+        let desc = format!("{desc}. {}", if set { tr!("Stored") } else { tr!("Not set") });
         let buttons =
             div()
                 .flex()
@@ -145,7 +146,7 @@ impl Shell {
                     } else {
                         "mt-deepl-key"
                     })
-                    .label(if set { "Change..." } else { "Set..." })
+                    .label(if set { tr!("Change...") } else { tr!("Set...") })
                     .small()
                     .outline()
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -159,7 +160,7 @@ impl Shell {
                         } else {
                             "mt-deepl-key-x"
                         })
-                        .label("Remove")
+                        .label(tr!("Remove"))
                         .small()
                         .ghost()
                         .on_click(cx.listener(move |this, _, _, cx| this.drop_mt_key(libre, cx))),
@@ -177,8 +178,8 @@ impl Shell {
     ) {
         self.ask_secret(
             label,
-            "The key goes into the keyring of the system, not in the settings file.",
-            "Save key",
+            tr!("The key goes into the keyring of the system, not in the settings file."),
+            tr!("Save key"),
             move |s, text, cx| {
                 let key = text.trim().to_owned();
                 if !key_ok(&key) {
@@ -228,11 +229,11 @@ impl Shell {
     fn ask_libre_url(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         let now = self.settings.translate.libre_url.clone();
         self.ask_text(
-            "LibreTranslate server",
-            "The address of the server, like https://translate.example.com. http:// only for \
-             a server on this computer (localhost or 127.0.0.1).",
+            tr!("LibreTranslate server"),
+            tr!("The address of the server, like https://translate.example.com. http:// only for \
+             a server on this computer (localhost or 127.0.0.1)."),
             "https://translate.example.com",
-            "Save",
+            tr!("Save"),
             |s, text, cx| match crate::translate_api::libre_url(&text) {
                 Ok(u) => {
                     let url = u.as_str().trim_end_matches('/').to_owned();

@@ -13,6 +13,7 @@ mod baking;
 mod mouse;
 mod input;
 
+use lang::tr;
 use baking::pictures_in;
 pub use baking::{BakedMail, bake_doc};
 use mouse::spell_menu;
@@ -270,7 +271,7 @@ impl RichEditor {
             dragging: false,
             resize: None,
             hover_link: None,
-            placeholder: "Write your message",
+            placeholder: tr!("Write your message"),
             dark: false,
             baked: Rc::default(),
             pic_sel: None,

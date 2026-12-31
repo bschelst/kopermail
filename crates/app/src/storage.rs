@@ -5,6 +5,7 @@
 //! Cache maintenance: stats, cleanup, compact, clear. Runs on a blocking thread, a
 //! VACUUM on a big cache takes a moment and must not freeze the window.
 
+use lang::tr;
 use std::sync::{Arc, Mutex};
 
 use gpui::Context;
@@ -324,9 +325,9 @@ impl Shell {
     pub fn ask_clear_cache(&mut self, cx: &mut Context<Self>) {
         let text = clear_cache_text(self.storage_stats.as_ref());
         self.ask(
-            "Clear the mail cache?",
+            tr!("Clear the mail cache?"),
             text,
-            "Clear cache",
+            tr!("Clear cache"),
             true,
             |s, cx| s.clear_cache(cx),
             cx,
@@ -341,12 +342,12 @@ impl Shell {
         }
         let id = a.id.clone();
         self.ask(
-            format!("Clear the mail cache of {}?", a.label),
-            format!(
-                "This removes {} of cached mail from this computer. Nothing on the server is touched, the next sync downloads the recent mail again.",
-                crate::settings::human_size(a.total())
+            tr!("Clear the mail cache of {name}?", name = a.label),
+            tr!(
+                "This removes {size} of cached mail from this computer. Nothing on the server is touched, the next sync downloads the recent mail again.",
+                size = crate::settings::human_size(a.total())
             ),
-            "Clear cache",
+            tr!("Clear cache"),
             true,
             move |s, cx| s.storage_job_of(&id, Job::Clear, "Cache of the account cleared", cx),
             cx,
@@ -390,15 +391,19 @@ impl Shell {
 
 /// the text of the clear dialog, with the size and the count when they are known
 fn clear_cache_text(stats: Option<&StorageStats>) -> String {
-    const AFTER: &str = "Nothing on the server is touched, the next sync downloads it again.";
     match stats {
-        Some(s) => format!(
-            "This removes {} of cached mail from this computer: {} messages, {} full texts. {AFTER}",
-            crate::settings::human_size(s.bytes),
-            s.messages,
-            s.bodies
+        Some(s) => tr!(
+            "This removes {size} of cached mail from this computer: {mails} messages, {texts} full texts. \
+             Nothing on the server is touched, the next sync downloads it again.",
+            size = crate::settings::human_size(s.bytes),
+            mails = s.messages,
+            texts = s.bodies
         ),
-        None => format!("This removes all cached mail from this computer. {AFTER}"),
+        None => tr!(
+            "This removes all cached mail from this computer. Nothing on the server is touched, \
+             the next sync downloads it again."
+        )
+        .to_owned(),
     }
 }
 

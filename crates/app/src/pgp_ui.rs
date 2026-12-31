@@ -5,6 +5,7 @@
 //! PGP keys in the app: my keys (one per account, see pgp_mine) and the public keys
 //! of others (files in the data folder, shared by all accounts). The Settings > PGP page.
 
+use lang::tr;
 use std::path::PathBuf;
 
 use gpui::{AppContext as _, Context, Div, ParentElement as _, Styled as _, Window, div};
@@ -120,11 +121,11 @@ impl Shell {
         let (_, address) = self.sender_identity(account);
         let secret = self.pgp_secret_for(account).ok_or_else(|| {
             let who = if address.is_empty() {
-                "this account".to_owned()
+                tr!("this account").to_owned()
             } else {
                 address.clone()
             };
-            format!("Make or import a PGP key for {who} first (Settings > Encryption)")
+            tr!("Make or import a PGP key for {who} first (Settings > Encryption)", who = who)
         })?;
         let raw = self.plain_mime(account, draft, dref, "PGP")?;
         let keys = match mode {
@@ -140,9 +141,9 @@ impl Shell {
                     }
                 }
                 if !missing.is_empty() {
-                    return Err(format!(
-                        "No PGP key for {}: import their key in Settings > Encryption, or send it signed only",
-                        missing.join(", ")
+                    return Err(tr!(
+                        "No PGP key for {who}: import their key in Settings > Encryption, or send it signed only",
+                        who = missing.join(", ")
                     ));
                 }
                 keys
@@ -243,27 +244,27 @@ impl Shell {
             (
                 gpui_kit::assets::IconName::TriangleAlert,
                 p.danger,
-                format!("This PGP mail could not be opened: {e}"),
+                tr!("This PGP mail could not be opened: {e}", e = e),
             )
         } else if !v.encrypted && !v.signed {
             (
                 gpui_kit::assets::IconName::Info,
                 p.muted,
-                "Opening the PGP mail...".to_owned(),
+                tr!("Opening the PGP mail...").to_owned(),
             )
         } else {
             let mut parts = Vec::new();
             if v.encrypted {
-                parts.push("Encrypted".to_owned());
+                parts.push(tr!("Encrypted").to_owned());
             }
             let for_sender = v
                 .signer
                 .as_ref()
                 .is_some_and(|k| !v.from.is_empty() && k.addresses.contains(&v.from));
             match (&v.signer, v.signed) {
-                (Some(k), _) if for_sender => parts.push(format!(
-                    "signed by {}{} (checked)",
-                    k.user_ids
+                (Some(k), _) if for_sender => parts.push(tr!(
+                    "signed by {who}{date} (checked)",
+                    who = k.user_ids
                         .iter()
                         .find(|u| address_in(u).is_some_and(|a| a == v.from))
                         .or(k.user_ids.first())
@@ -271,21 +272,21 @@ impl Shell {
                         .unwrap_or_else(|| short_fp(&k.fingerprint)),
                     // the date: an old signed mail sent again by someone else gives
                     // itself away by it
-                    v.signed_at.map(signed_on).unwrap_or_default()
+                    date = v.signed_at.map(signed_on).unwrap_or_default()
                 )),
                 // the signature is good, but the key is of someone else then the sender
-                (Some(k), _) => parts.push(format!(
-                    "signed with the key of {}, which is not the sender {}",
-                    k.user_ids
+                (Some(k), _) => parts.push(tr!(
+                    "signed with the key of {who}, which is not the sender {sender}",
+                    who = k.user_ids
                         .first()
                         .cloned()
                         .unwrap_or_else(|| short_fp(&k.fingerprint)),
-                    if v.from.is_empty() { "(unknown)" } else { v.from.as_str() }
+                    sender = if v.from.is_empty() { tr!("(unknown)") } else { v.from.as_str() }
                 )),
                 (None, true) => parts.push(
-                    "signed, but the signature could not be checked (no or a wrong key)".to_owned(),
+                    tr!("signed, but the signature could not be checked (no or a wrong key)").to_owned(),
                 ),
-                (None, false) => parts.push("not signed".to_owned()),
+                (None, false) => parts.push(tr!("not signed").to_owned()),
             }
             let good = v.signer.is_some() && for_sender;
             (
@@ -329,7 +330,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Import key".into()),
+            prompt: Some(tr!("Import key").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else {
@@ -387,16 +388,17 @@ impl Shell {
         }
         let armored = armored.to_owned();
         self.ask(
-            "Replace the PGP key?",
+            tr!("Replace the PGP key?"),
             format!(
-                "You have an other key already for {}. Mail to them is encrypted for the new key \
-                 after this. Only do it when they told you themselves that it changed.\n\nNew key: {}\n\
-                 It is for: {}",
-                other.join(", "),
-                short_fp(&info.fingerprint),
-                addrs.join(", ")
+                "{}\n\n{}\n{}",
+                tr!(
+                    "You have an other key already for {who}. Mail to them is encrypted for the new key after this. Only do it when they told you themselves that it changed.",
+                    who = other.join(", ")
+                ),
+                tr!("New key: {key}", key = short_fp(&info.fingerprint)),
+                tr!("It is for: {who}", who = addrs.join(", "))
             ),
-            "Replace",
+            tr!("Replace"),
             true,
             move |s, cx| s.pgp_keep_contact(info.fingerprint, addrs, &armored, cx),
             cx,
@@ -488,9 +490,9 @@ impl Shell {
             .gap_3()
             .child(crate::ui::section_title("PGP", p))
             .child(div().text_sm().text_color(p.muted).child(
-                "Sign and encrypt mail with OpenPGP, readable in Thunderbird, GnuPG, Proton and \
+                tr!("Sign and encrypt mail with OpenPGP, readable in Thunderbird, GnuPG, Proton and \
                  other PGP mail programs. Every account has its own key, the secret key stays \
-                 in the system keyring.",
+                 in the system keyring."),
             ));
         page = page.child(self.pgp_own_section(p, cx));
         let mut others = div()
@@ -499,10 +501,10 @@ impl Shell {
             .gap_1()
             // like "Certificates of others" on the S/MIME page: title left, import right
             .child(crate::ui::title_row(
-                format!("Keys of others ({})", pgp.contacts.len()),
+                tr!("Keys of others ({n})", n = pgp.contacts.len()),
                 Button::new("pgp-import-other")
                     .icon(IconName::Upload)
-                    .label("Import key file...")
+                    .label(tr!("Import key file..."))
                     .small()
                     .outline()
                     .on_click(cx.listener(|this, _, _, cx| this.pgp_pick_file(None, cx))),
@@ -517,10 +519,10 @@ impl Shell {
                     .child(
                         Button::new("pgp-lookup")
                             .icon(IconName::Search)
-                            .label("Find on keys.openpgp.org")
+                            .label(tr!("Find on keys.openpgp.org"))
                             .small()
                             .outline()
-                            .tooltip("Asks keys.openpgp.org for the key of this address (the address goes to that server)")
+                            .tooltip(tr!("Asks keys.openpgp.org for the key of this address (the address goes to that server)"))
                             .on_click(cx.listener(|this, _, _, cx| this.pgp_lookup(cx))),
                     ),
             );
@@ -548,7 +550,7 @@ impl Shell {
                             .icon(IconName::Trash)
                             .ghost()
                             .xsmall()
-                            .tooltip("Remove")
+                            .tooltip(tr!("Remove"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let a = addr.clone();
                                 this.update_settings(
@@ -605,7 +607,7 @@ fn address_in(uid: &str) -> Option<String> {
 /// " on 4 Dec 2026" for a time in seconds since 1970, in local time
 fn signed_on(at: i64) -> String {
     chrono::DateTime::from_timestamp(at, 0)
-        .map(|d| format!(" on {}", d.with_timezone(&chrono::Local).format("%-d %b %Y")))
+        .map(|d| tr!(" on {date}", date = d.with_timezone(&chrono::Local).format_localized("%-d %b %Y", lang::locale())))
         .unwrap_or_default()
 }
 

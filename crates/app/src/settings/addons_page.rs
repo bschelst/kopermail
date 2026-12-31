@@ -5,6 +5,7 @@
 //! Settings > Add-ons: the themes that are installed and the ones on GitHub, as cards
 //! with a screenshot, the details and one button. A theme is colours and pictures only.
 
+use lang::tr;
 use std::sync::Arc;
 
 use gpui::{
@@ -120,7 +121,7 @@ fn kind_chip(p: &Palette) -> Div {
         .text_xs()
         .text_color(p.accent)
         .child(gpui_kit::component::Icon::new(IconName::Palette).size(px(11.)))
-        .child("Theme")
+        .child(tr!("Theme"))
 }
 
 /// The colours of a theme as dots, so you see it before you use it.
@@ -167,7 +168,7 @@ fn details(name: &str, author: Option<&str>, about: Option<String>, p: &Palette)
                 .child(name.to_owned()),
         )
         .when_some(author, |d, a| {
-            d.child(div().text_xs().text_color(p.muted).truncate().child(format!("by {a}")))
+            d.child(div().text_xs().text_color(p.muted).truncate().child(tr!("by {author}", author = a)))
         })
         .when_some(about, |d, a| {
             // two lines at most, the card stays the same height
@@ -187,7 +188,7 @@ fn details(name: &str, author: Option<&str>, about: Option<String>, p: &Palette)
 fn date_rows(lines: Vec<(&'static str, String)>, p: &Palette) -> Div {
     let rows = v_flex().gap(px(2.)).text_xs().text_color(p.muted);
     if lines.is_empty() {
-        return rows.child("From a file, no dates known");
+        return rows.child(tr!("From a file, no dates known"));
     }
     rows.children(lines.into_iter().map(|(what, day)| {
         h_flex().child(div().w(crate::theme::spx(DATE_LABEL_W)).flex_none().child(what)).child(div().text_color(p.text).child(day))
@@ -224,12 +225,12 @@ impl Shell {
         let t = self.themes.gallery.iter().find(|g| g.id == id)?.clone();
         Some(
             Button::new(gpui::SharedString::from(format!("addons-update-{id}")))
-                .label("Update")
+                .label(tr!("Update"))
                 .icon(IconName::RefreshCw)
                 .small()
                 .primary()
                 .disabled(self.themes.busy)
-                .tooltip("A newer version is in the gallery")
+                .tooltip(tr!("A newer version is in the gallery"))
                 .on_click(cx.listener(move |s, _, _, cx| s.install_gallery_theme(t.clone(), cx))),
         )
     }
@@ -250,14 +251,14 @@ impl Shell {
 
     pub(super) fn page_addons(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let add = Button::new("addons-add-file")
-            .label("Add theme file…")
+            .label(tr!("Add theme file…"))
             .icon(IconName::Plus)
             .small()
             .outline()
             .disabled(self.themes.busy)
             .on_click(cx.listener(|s, _, _, cx| s.add_theme_file(cx)));
         let folder = Button::new("addons-open-folder")
-            .label("Open folder")
+            .label(tr!("Open folder"))
             .icon(IconName::FolderOpen)
             .small()
             .outline()
@@ -265,14 +266,14 @@ impl Shell {
         let head = h_flex()
             .items_center()
             .gap_2()
-            .child(div().flex_1().child(ui::heading("Add-ons", p)))
+            .child(div().flex_1().child(ui::heading(tr!("Add-ons"), p)))
             .child(add)
             .child(folder);
         let intro = div().max_w(crate::theme::spx(640.)).text_sm().text_color(p.muted).child(
-            "Add-ons change how Kopermail looks and works, and hold no code that runs. For now \
+            tr!("Add-ons change how Kopermail looks and works, and hold no code that runs. For now \
              they are themes: the colours and pictures of each part of the window. Every colour \
              is checked so text stays readable, and every picture is made new before it is \
-             shown.",
+             shown."),
         );
         let q = self.addon_filter.read(cx).value().trim().to_lowercase();
         let total = match self.themes.tab {
@@ -325,7 +326,7 @@ impl Shell {
                 .on_click(cx.listener(move |s, _, _, cx| s.show_addon_tab(which, cx)))
         };
         // the built in default is a card too, so it counts
-        let installed = format!("Installed  {}", self.themes.installed.len() + 1);
+        let installed = tr!("Installed  {n}", n = self.themes.installed.len() + 1);
         let tabs = h_flex()
             .p(px(3.))
             .gap_1()
@@ -334,7 +335,7 @@ impl Shell {
             .border_1()
             .border_color(p.border)
             .child(tab("addons-tab-installed", installed, AddonTab::Installed, cx))
-            .child(tab("addons-tab-gallery", "From Kopermail".into(), AddonTab::Gallery, cx));
+            .child(tab("addons-tab-gallery", tr!("From Kopermail").into(), AddonTab::Gallery, cx));
         h_flex()
             .pt_6()
             .pb_4()
@@ -372,8 +373,8 @@ impl Shell {
                     cx.notify();
                 }))
         };
-        let back = go("prev", page.saturating_sub(1), page == 0, IconName::ChevronLeft, "Previous page", cx);
-        let next = go("next", page + 1, page + 1 >= pages, IconName::ChevronRight, "Next page", cx);
+        let back = go("prev", page.saturating_sub(1), page == 0, IconName::ChevronLeft, tr!("Previous page"), cx);
+        let next = go("next", page + 1, page + 1 >= pages, IconName::ChevronRight, tr!("Next page"), cx);
         let first = page * PER_PAGE + 1;
         let last = (first + PER_PAGE - 1).min(total);
         h_flex()
@@ -381,9 +382,9 @@ impl Shell {
             .gap_2()
             .text_sm()
             .text_color(p.muted)
-            .child(div().flex_1().child(format!("{first}-{last} of {total}")))
+            .child(div().flex_1().child(tr!("{first}-{last} of {total}", first = first, last = last, total = total)))
             .child(back)
-            .child(format!("Page {} of {pages}", page + 1))
+            .child(tr!("Page {n} of {pages}", n = page + 1, pages = pages))
             .child(next)
     }
 
@@ -425,7 +426,7 @@ impl Shell {
         let now = self.themes.sort;
         let this = cx.entity().downgrade();
         Button::new("addons-sort")
-            .label(format!("Sort: {}", now.label()))
+            .label(tr!("Sort: {what}", what = now.label()))
             .icon(IconName::ArrowUpDown)
             .small()
             .outline()
@@ -476,16 +477,13 @@ impl Shell {
                     .gap_3()
                     .flex_1()
                     .child(details(
-                        "Kopermail default",
-                        Some("Kopermail"),
-                        Some("The normal look. Colours and light or dark come from Appearance.".into()),
+                        tr!("Kopermail default"),
+                        Some(tr!("Kopermail")),
+                        Some(tr!("The normal look. Colours and light or dark come from Appearance.").into()),
                         p,
                     ))
-                    .child(h_flex().gap_2().child(kind_chip(p)).child(chip("Built in", p)))
-                    .child(div().text_xs().text_color(p.muted).child(concat!(
-                        "Comes with Kopermail ",
-                        env!("CARGO_PKG_VERSION")
-                    )))
+                    .child(h_flex().gap_2().child(kind_chip(p)).child(chip(tr!("Built in"), p)))
+                    .child(div().text_xs().text_color(p.muted).child(tr!("Comes with Kopermail {version}", version = env!("CARGO_PKG_VERSION"))))
                     .child(div().flex_1())
                     .child(h_flex().justify_end().child(action)),
             )
@@ -501,9 +499,9 @@ impl Shell {
             .icon(IconName::Trash)
             .small()
             .ghost()
-            .tooltip("Remove this theme")
+            .tooltip(tr!("Remove this theme"))
             .on_click(cx.listener(move |s, _, _, cx| s.remove_theme(id.clone(), cx)));
-        let pictures = picture_areas(t).map(|a| format!("Pictures: {a}"));
+        let pictures = picture_areas(t).map(|a| tr!("Pictures: {a}", a = a));
         card(format!("addons-card-{}", t.id), p)
             // no screenshot: the logo on the own background of the theme
             .child(shot(self.themes.previews.get(&t.id).cloned(), hex(t.colors.background), p))
@@ -520,7 +518,7 @@ impl Shell {
                             .child(kind_chip(p))
                             .child(swatches(t, p))
                             .child(div().flex_1())
-                            .child(chip(if t.dark { "Dark" } else { "Light" }, p)),
+                            .child(chip(if t.dark { tr!("Dark") } else { tr!("Light") }, p)),
                     )
                     .child(date_rows(self.dates_of(&t.id).lines(self.settings.regional.date_style), p))
                     .child(div().flex_1())
@@ -562,7 +560,7 @@ impl Shell {
         } else {
             let theme = t.clone();
             Button::new(gpui::SharedString::from(format!("addons-install-{}", t.id)))
-                .label("Install")
+                .label(tr!("Install"))
                 .icon(IconName::Download)
                 .small()
                 .primary()
@@ -585,8 +583,8 @@ impl Shell {
                             .flex_wrap()
                             .gap_1p5()
                             .child(kind_chip(p))
-                            .child(chip("From Kopermail", p))
-                            .when(have, |d| d.child(chip("Installed", p))),
+                            .child(chip(tr!("From Kopermail"), p))
+                            .when(have, |d| d.child(chip(tr!("Installed"), p))),
                     )
                     .child(date_rows(self.dates_of(&t.id).lines(self.settings.regional.date_style), p))
                     .child(div().flex_1())
@@ -603,7 +601,7 @@ impl Shell {
     /// Nothing came from GitHub (offline, or it failed): say so, with a way to try again.
     fn empty_gallery(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let again = Button::new("addons-gallery-again")
-            .label("Try again")
+            .label(tr!("Try again"))
             .icon(IconName::RefreshCw)
             .small()
             .outline()
@@ -617,12 +615,12 @@ impl Shell {
             .border_1()
             .border_color(p.border)
             .child(gpui::img(ui::app_logo()).size(px(LOGO)).opacity(0.6))
-            .child(div().text_base().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("No themes to show"))
+            .child(div().text_base().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(tr!("No themes to show")))
             .child(
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("The gallery comes from Kopermail. Check the connection and try again."),
+                    .child(tr!("The gallery comes from Kopermail. Check the connection and try again.")),
             )
             .when(!self.demo, |d| d.child(again))
     }
@@ -644,7 +642,7 @@ impl Shell {
             .pt_4()
             .border_t_1()
             .border_color(p.border)
-            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("Not loaded"))
+            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(tr!("Not loaded")))
             .child(list)
     }
 }
@@ -657,9 +655,9 @@ fn use_button(
 ) -> Button {
     let b = Button::new(gpui::SharedString::from(id)).small();
     if in_use {
-        b.label("In use").icon(IconName::CircleCheck).ghost().disabled(true)
+        b.label(tr!("In use")).icon(IconName::CircleCheck).ghost().disabled(true)
     } else {
-        b.label("Use").primary().on_click(on)
+        b.label(tr!("Use")).primary().on_click(on)
     }
 }
 
@@ -668,7 +666,7 @@ fn nothing_found(q: &str, p: &Palette) -> Div {
         .pt_2()
         .text_sm()
         .text_color(p.muted)
-        .child(format!("No add-ons match \u{201c}{q}\u{201d}"))
+        .child(tr!("No add-ons match “{q}”", q = q))
 }
 
 #[cfg(test)]

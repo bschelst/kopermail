@@ -4,6 +4,7 @@
 
 //! The gateway page itself.
 
+use lang::{tr, trn};
 use super::*;
 
 impl Shell {
@@ -23,11 +24,11 @@ impl Shell {
                     div()
                         .text_xs()
                         .text_color(p.muted)
-                        .child("Mail server only lets a certain system in (a Windows VM)?"),
+                        .child(tr!("Mail server only lets a certain system in (a Windows VM)?")),
                 )
                 .child(
                     Button::new("new-gateway-setup")
-                        .label("Set up a gateway")
+                        .label(tr!("Set up a gateway"))
                         .xsmall()
                         // a link in a line of text, the ghost button read as plain bold text
                         .link()
@@ -38,13 +39,13 @@ impl Shell {
                         })),
                 );
         };
-        let desc = format!(
-            "On {}: their sign-in window and connection run on that machine. Not for Gmail, IMAP or POP3.",
-            gw.shown_name()
+        let desc = tr!(
+            "On {name}: their sign-in window and connection run on that machine. Not for Gmail, IMAP or POP3.",
+            name = gw.shown_name()
         );
         let row = ui::toggle_row(
             "new-via-gateway",
-            "Run new Microsoft accounts through the default gateway",
+            tr!("Run new Microsoft accounts through the default gateway"),
             Some(&desc),
             self.new_via_gateway,
             p,
@@ -61,10 +62,10 @@ impl Shell {
     pub(crate) fn new_account_ahead_row(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let row = ui::toggle_row(
             "new-fetch-ahead",
-            "Download mail ahead for work accounts",
+            tr!("Download mail ahead for work accounts"),
             Some(
-                "Mail opens faster. Some companies lock an account that downloads a lot of mail, \
-                 so leave this off unless your IT department is fine with it.",
+                tr!("Mail opens faster. Some companies lock an account that downloads a lot of mail, \
+                 so leave this off unless your IT department is fine with it."),
             ),
             self.settings.mail.fetch_ahead,
             p,
@@ -78,17 +79,17 @@ impl Shell {
     pub(in crate::settings) fn page_gateway(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let general = &self.settings.general;
         let mut page = v_flex()
-            .child(ui::heading("Gateways", p))
+            .child(ui::heading(tr!("Gateways"), p))
             .child(div().text_sm().text_color(p.muted).pb_4().child(
-                "For a mail server that only lets a browser on a certain system in: \
+                tr!("For a mail server that only lets a browser on a certain system in: \
                          kopermail-gateway runs on that system (a Windows VM, say) and the \
                          browser of the accounts below runs there. Start it with \
                          \"kopermail-gateway init\" and \"user add\", then fill this in. \
-                         You can have up to five gateways, each account picks one.",
+                         You can have up to five gateways, each account picks one."),
             ))
             .child(div().text_sm().text_color(p.muted).pb_4().child(
-                "Note: when an account must sign in again, its sign-in window opens on \
-                     the gateway machine, not here. Sign in there (in the VM).",
+                tr!("Note: when an account must sign in again, its sign-in window opens on \
+                     the gateway machine, not here. Sign in there (in the VM)."),
             ));
         if let Some(f) = &self.gateway_form {
             for (i, sec) in f.sections.iter().enumerate() {
@@ -106,7 +107,7 @@ impl Shell {
                     .pb_4()
                     .child(
                         Button::new("gateway-add")
-                            .label("Add gateway")
+                            .label(tr!("Add gateway"))
                             .small()
                             .outline()
                             .disabled(full)
@@ -115,9 +116,9 @@ impl Shell {
                             ),
                     )
                     .child(div().text_xs().text_color(p.muted).child(if full {
-                        format!("That is the most, {MAX_GATEWAYS} gateways")
+                        tr!("That is the most, {n} gateways", n = MAX_GATEWAYS)
                     } else {
-                        format!("{count} of {MAX_GATEWAYS}")
+                        tr!("{n} of {total}", n = count, total = MAX_GATEWAYS)
                     }))
                     .children(
                         f.error
@@ -142,12 +143,9 @@ impl Shell {
     ) -> Div {
         let is_default = self.settings.general.default_gateway.as_deref() == Some(g.id.as_str());
         let summary = if g.address.is_empty() {
-            "Not set up yet".to_owned()
+            tr!("Not set up yet").to_owned()
         } else {
-            match g.accounts.len() {
-                1 => format!("{}, 1 account", g.address),
-                n => format!("{}, {n} accounts", g.address),
-            }
+            format!("{}, {}", g.address, trn!(g.accounts.len(), "{n} account", "{n} accounts"))
         };
         let head_id = sec.id.clone();
         let head = h_flex()
@@ -178,7 +176,7 @@ impl Shell {
                         .border_color(p.accent)
                         .text_color(p.accent)
                         .rounded_sm()
-                        .child("Default"),
+                        .child(tr!("Default")),
                 )
             })
             .child(div().text_xs().text_color(p.muted).child(summary));
@@ -208,9 +206,9 @@ impl Shell {
         let changed = form_changed(g, &t);
         // nothing to save: say it is saved when it is filled in, else just grey
         let save_label = if changed || g.address.is_empty() {
-            "Save"
+            tr!("Save")
         } else {
-            "Saved ✓"
+            tr!("Saved ✓")
         };
         // the old result is stale as soon as someone types
         let ok = sec.ok.clone().filter(|_| !changed);
@@ -225,15 +223,15 @@ impl Shell {
         v_flex()
             .gap_2()
             .pb_3()
-            .child(label("Name"))
+            .child(label(tr!("Name")))
             .child(Input::new(&sec.name).small())
-            .child(label("Address (host:port)"))
+            .child(label(tr!("Address (host:port)")))
             .child(Input::new(&sec.address).small())
-            .child(label("Certificate fingerprint"))
+            .child(label(tr!("Certificate fingerprint")))
             .child(Input::new(&sec.fingerprint).small())
-            .child(label("User"))
+            .child(label(tr!("User")))
             .child(Input::new(&sec.user).small())
-            .child(label("Password"))
+            .child(label(tr!("Password")))
             .child(Input::new(&sec.password).small().mask_toggle())
             .child(
                 h_flex()
@@ -260,7 +258,7 @@ impl Shell {
                     .when(!is_default && !g.address.is_empty(), |d| {
                         d.child(
                             Button::new(("gateway-default", i))
-                                .label("Make default")
+                                .label(tr!("Make default"))
                                 .small()
                                 .outline()
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -271,9 +269,9 @@ impl Shell {
                     .child(
                         Button::new(("gateway-test", i))
                             .label(if sec.testing {
-                                "Testing…"
+                                tr!("Testing…")
                             } else {
-                                "Test connection"
+                                tr!("Test connection")
                             })
                             .small()
                             .outline()
@@ -284,7 +282,7 @@ impl Shell {
                     )
                     .child(
                         Button::new(("gateway-remove", i))
-                            .label("Remove gateway")
+                            .label(tr!("Remove gateway"))
                             .small()
                             .outline()
                             .disabled(sec.testing)
@@ -314,17 +312,17 @@ impl Shell {
             .filter(|g| g.is_set_up())
             .map(|g| (g.id.clone(), g.shown_name()))
             .collect();
-        let mut out = v_flex().child(ui::section_title("Accounts and their gateway", p));
+        let mut out = v_flex().child(ui::section_title(tr!("Accounts and their gateway"), p));
         if ready.is_empty() {
             return out.child(div().pt_2().text_sm().text_color(p.muted).child(
-                "Save a gateway first, then pick here which accounts run their browser on it.",
+                tr!("Save a gateway first, then pick here which accounts run their browser on it."),
             ));
         }
         for (i, (acc, name)) in self.gateway_candidates().into_iter().enumerate() {
             let current = general
                 .gateway_of(&acc)
                 .map(|g| g.shown_name())
-                .unwrap_or_else(|| "On this computer".to_owned());
+                .unwrap_or_else(|| tr!("On this computer").to_owned());
             let this = cx.entity().downgrade();
             let choices = ready.clone();
             let pick = Button::new(("gateway-acc", i))
@@ -334,7 +332,7 @@ impl Shell {
                 .dropdown_caret(true)
                 .dropdown_menu(move |menu, _, _| {
                     let (t, a) = (this.clone(), acc.clone());
-                    let menu = menu.item(PopupMenuItem::new("On this computer").on_click(
+                    let menu = menu.item(PopupMenuItem::new(tr!("On this computer")).on_click(
                         move |_, _, cx| {
                             let a = a.clone();
                             let _ = t.update(cx, |s, cx| s.set_account_gateway(a, None, cx));

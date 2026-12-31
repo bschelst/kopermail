@@ -5,6 +5,8 @@
 //! The statistics made ready to draw, the same for the gateway window and for
 //! Settings > Gateway in kopermail: the graph points per range, texts and rows.
 
+use lang::{tk, tr};
+
 use super::stats::{Bytes, ConnStat, GatewayStats};
 
 const DAY: u64 = 86_400;
@@ -22,9 +24,9 @@ impl Range {
 
     pub fn label(self) -> &'static str {
         match self {
-            Range::TenMinutes => "10 min",
-            Range::Day => "24 h",
-            Range::Month => "30 days",
+            Range::TenMinutes => tr!("10 min"),
+            Range::Day => tr!("24 h"),
+            Range::Month => tr!("30 days"),
         }
     }
 }
@@ -55,24 +57,24 @@ impl Chart {
         let back = (self.points.len() - 1 - i) as u64 * self.bucket;
         let when = if self.bucket >= DAY {
             match back / DAY {
-                0 => "today".to_owned(),
-                1 => "yesterday".to_owned(),
-                n => format!("{n} days ago"),
+                0 => tr!("today").to_owned(),
+                1 => tr!("yesterday").to_owned(),
+                n => tr!("{n} days ago", n = n),
             }
         } else {
             ago(back)
         };
         let fmt = |n| if self.is_rate { rate_text(n) } else { size_text(n) };
-        format!("{when}: in {}, out {}", fmt(b.inn), fmt(b.out))
+        tr!("{when}: in {inn}, out {out}", when = when, inn = fmt(b.inn), out = fmt(b.out))
     }
 }
 
 fn ago(secs: u64) -> String {
     match secs {
-        0..60 => "now".into(),
-        60..3600 => format!("{} min ago", secs / 60),
-        _ if secs.is_multiple_of(3600) => format!("{} h ago", secs / 3600),
-        _ => format!("{} h {} min ago", secs / 3600, (secs % 3600) / 60),
+        0..60 => tr!("now").into(),
+        60..3600 => tr!("{n} min ago", n = secs / 60),
+        _ if secs.is_multiple_of(3600) => tr!("{n} h ago", n = secs / 3600),
+        _ => tr!("{h} h {m} min ago", h = secs / 3600, m = (secs % 3600) / 60),
     }
 }
 
@@ -95,13 +97,13 @@ pub fn chart(s: &GatewayStats, range: Range) -> Chart {
             points: squeeze(&s.per_second, 5, 1),
             is_rate: true,
             bucket: 5,
-            labels: ["10 min ago".into(), "5 min ago".into(), "now".into()],
+            labels: [ago(600), ago(300), ago(0)],
         },
         Range::Day => Chart {
             points: squeeze(&s.per_minute, 10, 60),
             is_rate: true,
             bucket: 600,
-            labels: ["24 h ago".into(), "12 h ago".into(), "now".into()],
+            labels: [ago(DAY), ago(DAY / 2), ago(0)],
         },
         Range::Month => {
             let today = s.now / DAY;
@@ -120,7 +122,7 @@ pub fn chart(s: &GatewayStats, range: Range) -> Chart {
                 points,
                 is_rate: false,
                 bucket: DAY,
-                labels: ["30 days ago".into(), "15 days ago".into(), "today".into()],
+                labels: [tr!("{n} days ago", n = 30), tr!("{n} days ago", n = 15), tr!("today").into()],
             }
         }
     }
@@ -195,14 +197,16 @@ pub fn rate_text(bytes_per_sec: u64) -> String {
 /// "3 min", "2 h 5 min", "4 d 1 h"
 pub fn duration_text(secs: u64) -> String {
     match secs {
-        0..60 => "under a minute".into(),
-        60..3600 => format!("{} min", secs / 60),
-        3600..DAY => format!("{} h {} min", secs / 3600, (secs % 3600) / 60),
-        _ => format!("{} d {} h", secs / DAY, (secs % DAY) / 3600),
+        0..60 => tr!("under a minute").into(),
+        60..3600 => tr!("{n} min", n = secs / 60),
+        3600..DAY => tr!("{h} h {m} min", h = secs / 3600, m = (secs % 3600) / 60),
+        _ => tr!("{d} d {h} h", d = secs / DAY, h = (secs % DAY) / 3600),
     }
 }
 
-pub const COLUMNS: [&str; 6] = ["Account", "User", "From", "Connected", "In / out", "Now"];
+/// The heads of the table, shown with `lang::text`.
+pub const COLUMNS: [&str; 6] =
+    [tk!("Account"), tk!("User"), tk!("From"), tk!("Connected"), tk!("In / out"), tk!("Now")];
 
 /// The cells of one table row, in COLUMNS order.
 pub fn row(c: &ConnStat, now: u64) -> [String; 6] {
@@ -220,17 +224,17 @@ pub fn row(c: &ConnStat, now: u64) -> [String; 6] {
 
 /// The totals as (label, value) pairs.
 pub fn totals(s: &GatewayStats) -> Vec<(&'static str, String)> {
-    let both = |b: Bytes| format!("{} in, {} out", size_text(b.inn), size_text(b.out));
+    let both = |b: Bytes| tr!("{inn} in, {out} out", inn = size_text(b.inn), out = size_text(b.out));
     let now_rate = s.conns.iter().fold(Bytes::default(), |a, c| a.plus(c.rate));
     vec![
-        ("Open now", s.conns.len().to_string()),
-        ("Throughput now", format!("{} in, {} out", rate_text(now_rate.inn), rate_text(now_rate.out))),
-        ("Today", both(s.today())),
-        ("Last 30 days", both(s.month())),
-        ("Since start", both(s.since_start)),
+        (tr!("Open now"), s.conns.len().to_string()),
+        (tr!("Throughput now"), tr!("{inn} in, {out} out", inn = rate_text(now_rate.inn), out = rate_text(now_rate.out))),
+        (tr!("Today"), both(s.today())),
+        (tr!("Last 30 days"), both(s.month())),
+        (tr!("Since start"), both(s.since_start)),
         (
-            "Up for",
-            format!("{} ({} connections)", duration_text(s.now.saturating_sub(s.started)), s.served),
+            tr!("Up for"),
+            tr!("{time} ({n} connections)", time = duration_text(s.now.saturating_sub(s.started)), n = s.served),
         ),
     ]
 }

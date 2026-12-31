@@ -5,6 +5,7 @@
 //! "Working hours" on the Regional page: from, to and the days. The calendar shades
 //! the time outside it.
 
+use lang::{tk, tr};
 use chrono::NaiveTime;
 use gpui::{Context, Div, ParentElement as _, Styled as _, div, prelude::*};
 use gpui_kit::component::Sizable as _;
@@ -17,7 +18,7 @@ use crate::theme::Palette;
 use crate::ui;
 
 const STEP: u16 = 30;
-const DAY_NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAY_NAMES: [&str; 7] = [tk!("Mon"), tk!("Tue"), tk!("Wed"), tk!("Thu"), tk!("Fri"), tk!("Sat"), tk!("Sun")];
 
 /// "09:30" or "9:30 AM"; the end of the day is 24:00.
 pub(crate) fn minutes_label(min: u16, fmt: TimeFormat) -> String {
@@ -104,12 +105,12 @@ impl Shell {
                 set_start,
                 cx,
             ))
-            .child(div().text_sm().text_color(p.muted).child("to"))
+            .child(div().text_sm().text_color(p.muted).child(tr!("to")))
             .child(self.work_time_pick("work-to", g.work_end, STEP..=DAY_MINUTES, set_end, cx));
         let mut days = div().flex().flex_wrap().gap_3();
         for (i, name) in (0u8..).zip(DAY_NAMES) {
             days = days.child(
-                ui::checkbox(("work-day", usize::from(i)), name, g.is_work_day(i), p).on_click(
+                ui::checkbox(("work-day", usize::from(i)), lang::text(name), g.is_work_day(i), p).on_click(
                     cx.listener(move |this, _, _, cx| this.update_settings(|s| flip_day(s, i), cx)),
                 ),
             );
@@ -118,12 +119,12 @@ impl Shell {
             .flex()
             .flex_col()
             .child(ui::row(
-                "Working hours",
-                Some("The calendar shades the time outside them"),
+                tr!("Working hours"),
+                Some(tr!("The calendar shades the time outside them")),
                 hours,
                 p,
             ))
-            .child(ui::row("Work days", None, days, p))
+            .child(ui::row(tr!("Work days"), None, days, p))
     }
 }
 

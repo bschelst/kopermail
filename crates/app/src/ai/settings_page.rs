@@ -6,6 +6,7 @@
 //! chat apis (Ollama, OpenAI, OpenRouter, Grok, Gemini, any OpenAI-compatible server, Anthropic).
 //! An api key goes to the system keyring, never in settings.json.
 
+use lang::{tr, trn};
 use gpui_kit::assets::IconName;
 use agents::{AgentBackend, AgentProfile};
 use gpui::{
@@ -51,7 +52,7 @@ const PRESET_ICONS: [IconName; 7] = [
 
 fn presets() -> Vec<Preset> {
     vec![
-        ("Ollama (on this computer)", AgentProfile::ollama),
+        (tr!("Ollama (on this computer)"), AgentProfile::ollama),
         ("OpenAI", AgentProfile::openai),
         ("OpenRouter", AgentProfile::openrouter),
         ("Grok (xAI)", AgentProfile::grok),
@@ -101,30 +102,30 @@ impl Shell {
         };
         let anthropic = matches!(base.backend, AgentBackend::Anthropic { .. });
         let form = ProfileForm {
-            name: field("Name", base.name.clone()),
+            name: field(tr!("Name"), base.name.clone()),
             url: field(
                 if anthropic {
-                    "Empty: the official api.anthropic.com"
+                    tr!("Empty: the official server")
                 } else {
-                    "Server address, like http://127.0.0.1:11434/v1"
+                    tr!("Server address, like http://127.0.0.1:11434/v1")
                 },
                 url,
             ),
             model: field(
                 if base.is_command() {
-                    "Empty: the default of the agent, that follows its updates"
+                    tr!("Empty: the default of the agent, that follows its updates")
                 } else {
-                    "A model, or newest:<family>"
+                    tr!("A model, or newest:<family>")
                 },
                 model,
             ),
             key: field(
                 if has_key {
-                    "A key is stored, leave empty to keep it"
+                    tr!("A key is stored, leave empty to keep it")
                 } else if local {
-                    "API key (a local server mostly needs none)"
+                    tr!("API key (a local server mostly needs none)")
                 } else {
-                    "API key"
+                    tr!("API key")
                 },
                 String::new(),
             ),
@@ -157,7 +158,7 @@ impl Shell {
             cx.notify();
         };
         if name.is_empty() || name.len() > 64 {
-            return fail(self, "Give it a short name", cx);
+            return fail(self, tr!("Give it a short name"), cx);
         }
         let mut p = f.base.clone();
         p.name = name;
@@ -171,7 +172,7 @@ impl Shell {
                 if !url_ok(&url) {
                     return fail(
                         self,
-                        "The address must be https, or http on this computer",
+                        tr!("The address must be https, or http on this computer"),
                         cx,
                     );
                 }
@@ -185,7 +186,7 @@ impl Shell {
                 if !url.is_empty() && !url_ok(&url) {
                     return fail(
                         self,
-                        "The address must be https, or http on this computer",
+                        tr!("The address must be https, or http on this computer"),
                         cx,
                     );
                 }
@@ -198,7 +199,7 @@ impl Shell {
                 if !model.is_empty()
                     && (!agents::valid_model(&model) || agents::newest::family_setting(&model).is_some())
                 {
-                    return fail(self, "Not a valid model name", cx);
+                    return fail(self, tr!("Not a valid model name"), cx);
                 }
                 p.model = model;
             }
@@ -229,7 +230,7 @@ impl Shell {
         {
             return fail(
                 self,
-                &format!("The key can not be kept, no system keyring: {e}"),
+                &tr!("The key can not be kept, no system keyring: {e}", e = e),
                 cx,
             );
         }
@@ -290,7 +291,7 @@ impl Shell {
         }
         let p = super::with_key(p);
         // shown at once, a test that hangs ends after a while with a clear message
-        self.ai.tested.insert(id.clone(), Ok("testing: asks the model to say OK".into()));
+        self.ai.tested.insert(id.clone(), Ok(tr!("testing: asks the model to say OK").into()));
         cx.notify();
         // a real question with its own model, it ends by itself after a while
         let job = self.rt.spawn(agents::assist::test_profile(p));
@@ -363,7 +364,7 @@ impl Shell {
                             f.families = families;
                             f.error = None;
                         }
-                        Err(e) => f.error = Some(format!("No models: {e}")),
+                        Err(e) => f.error = Some(tr!("No models: {e}", e = e)),
                     }
                 }
                 cx.notify();
@@ -376,8 +377,8 @@ impl Shell {
         let a = &self.settings.agents;
         let switch = self.toggle(
             "ai-enabled",
-            "AI features",
-            Some("The AI button, the AI panel and the AI tasks in mail, new mail and calendar"),
+            tr!("AI features"),
+            Some(tr!("The AI button, the AI panel and the AI tasks in mail, new mail and calendar")),
             a.enabled,
             |s| s.agents.enabled = !s.agents.enabled,
             p,
@@ -387,16 +388,16 @@ impl Shell {
         if !a.enabled {
             return v_flex()
                 .gap_2()
-                .child(crate::ui::heading("AI assistants", p))
+                .child(crate::ui::heading(tr!("AI assistants"), p))
                 .child(switch)
                 .child(crate::ui::caption(
-                    "AI is off. No assistant is started and no mail text goes anywhere. Turn it on to set up assistants.",
+                    tr!("AI is off. No assistant is started and no mail text goes anywhere. Turn it on to set up assistants."),
                     p,
                 ));
         }
         let this = cx.entity().downgrade();
         let add = Button::new("ai-add")
-            .label("Add assistant")
+            .label(tr!("Add assistant"))
             .small()
             .primary()
             .dropdown_caret(true)
@@ -412,10 +413,10 @@ impl Shell {
             });
         let mut page = v_flex()
             .gap_2()
-            .child(crate::ui::heading("AI assistants", p))
+            .child(crate::ui::heading(tr!("AI assistants"), p))
             .child(switch)
             .child(crate::ui::caption(
-                "The AI panel next to a mail uses the chosen one. Mail text only goes to it after you said yes once per session.",
+                tr!("The AI panel next to a mail uses the chosen one. Mail text only goes to it after you said yes once per session."),
                 p,
             ))
             .child(
@@ -425,9 +426,9 @@ impl Shell {
                     .child(
                         Button::new("ai-find")
                             .outline()
-                            .label("Find installed agents")
+                            .label(tr!("Find installed agents"))
                             .small()
-                            .tooltip("Look for command line agents on this computer")
+                            .tooltip(tr!("Look for command line agents on this computer"))
                             .on_click(cx.listener(|this, _, _, cx| this.find_agents(cx))),
                     ),
             );
@@ -440,7 +441,7 @@ impl Shell {
             page = page.child(self.profile_form(f, p, cx));
         }
         if a.profiles.is_empty() {
-            page = page.child(crate::ui::caption("No assistants yet.", p));
+            page = page.child(crate::ui::caption(tr!("No assistants yet."), p));
         }
         for (i, prof) in a.profiles.iter().enumerate() {
             let chosen = a.chosen.as_deref() == Some(prof.id.as_str());
@@ -449,11 +450,11 @@ impl Shell {
                 (prof.id.clone(), prof.id.clone(), prof.clone(), prof.clone());
             let tested = self.ai.tested.get(&prof.id).map(|r| match r {
                 Ok(t) => (
-                    format!("works: {}", t.chars().take(60).collect::<String>()),
+                    tr!("works: {text}", text = t.chars().take(60).collect::<String>()),
                     p.muted,
                 ),
                 Err(e) => (
-                    format!("failed: {}", e.chars().take(120).collect::<String>()),
+                    tr!("failed: {text}", text = e.chars().take(120).collect::<String>()),
                     p.danger,
                 ),
             });
@@ -478,7 +479,7 @@ impl Shell {
                     .when(!chosen, |d| {
                         d.child(
                             Button::new(("ai-use", i))
-                                .label("Use")
+                                .label(tr!("Use"))
                                 .small()
                                 .ghost()
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -488,7 +489,7 @@ impl Shell {
                         )
                     })
                     .when(chosen, |d| {
-                        d.child(div().text_sm().text_color(p.accent).child("In use"))
+                        d.child(div().text_sm().text_color(p.accent).child(tr!("In use")))
                     })
                     .when(busy, |d| {
                         d.child(
@@ -500,11 +501,11 @@ impl Shell {
                     })
                     .child(
                         Button::new(("ai-test", i))
-                            .label("Test")
+                            .label(tr!("Test"))
                             .small()
                             .ghost()
                             .disabled(busy)
-                            .tooltip("Asks this assistant to say OK with its own model (costs a few tokens)")
+                            .tooltip(tr!("Asks this assistant to say OK with its own model (costs a few tokens)"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.test_profile(test_p.clone(), cx)
                             })),
@@ -513,7 +514,7 @@ impl Shell {
                     .when(!prof.is_command() || prof.model_flag().is_some(), |d| {
                         d.child(
                             Button::new(("ai-edit", i))
-                                .label("Edit")
+                                .label(tr!("Edit"))
                                 .small()
                                 .ghost()
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -524,7 +525,7 @@ impl Shell {
                     })
                     .child(
                         Button::new(("ai-del", i))
-                            .label("Delete")
+                            .label(tr!("Delete"))
                             .small()
                             .danger().outline()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -568,20 +569,20 @@ impl Shell {
                     .py_3()
                     .border_b_1()
                     .border_color(p.border)
-                    .child(div().text_color(p.text).child("AI panel"))
+                    .child(div().text_color(p.text).child(tr!("AI panel")))
                     .child(
                         div()
                             .text_sm()
                             .text_color(p.muted)
-                            .child("Next to an open mail or meeting: after the AI button, always there, or floating"),
+                            .child(tr!("Next to an open mail or meeting: after the AI button, always there, or floating")),
                     )
                     .child(
                         h_flex()
                             .gap_1()
-                            .child(chip("ai-pos-button", "With the button", "button", cx))
-                            .child(chip("ai-pos-right", "Always right", "right", cx))
-                            .child(chip("ai-pos-bottom", "Always bottom", "bottom", cx))
-                            .child(chip("ai-pos-float", "Floating", "floating", cx)),
+                            .child(chip("ai-pos-button", tr!("With the button"), "button", cx))
+                            .child(chip("ai-pos-right", tr!("Always right"), "right", cx))
+                            .child(chip("ai-pos-bottom", tr!("Always bottom"), "bottom", cx))
+                            .child(chip("ai-pos-float", tr!("Floating"), "floating", cx)),
                     )
             })
             .children(self.ai.instructions.as_ref().map(|area| {
@@ -590,15 +591,15 @@ impl Shell {
                     .py_3()
                     .border_b_1()
                     .border_color(p.border)
-                    .child(div().text_color(p.text).child("Your instructions"))
+                    .child(div().text_color(p.text).child(tr!("Your instructions")))
                     .child(div().text_sm().text_color(p.muted).child(
-                        "Added to every question, in the mail and in the new mail window",
+                        tr!("Added to every question, in the mail and in the new mail window"),
                     ))
                     .child(gpui_kit::component::input::Textarea::new(area))
                     .child(
                         h_flex().justify_end().child(
                             Button::new("ai-own-save")
-                                .label("Save instructions")
+                                .label(tr!("Save instructions"))
                                 .small()
                                 .primary()
                                 .on_click(cx.listener(|this, _, _, cx| this.save_ai_instructions(cx))),
@@ -632,33 +633,33 @@ impl Shell {
                 div()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(if f.id.is_some() {
-                        "Edit assistant"
+                        tr!("Edit assistant")
                     } else {
-                        "New assistant"
+                        tr!("New assistant")
                     }),
             )
-            .child(label("Name"))
+            .child(label(tr!("Name")))
             .child(Input::new(&f.name).small())
             .when(is_openai, |d| {
-                d.child(label("Server address"))
+                d.child(label(tr!("Server address")))
                     .child(Input::new(&f.url).small())
             })
             .when(
                 matches!(f.base.backend, AgentBackend::Anthropic { .. }),
                 |d| {
                     // only for a gateway or proxy in front of it, empty is the normal case
-                    d.child(label("Server address (empty: api.anthropic.com)"))
+                    d.child(label(tr!("Server address (empty: the official one)")))
                         .child(Input::new(&f.url).small())
                 },
             )
             .when(!is_cmd, |d| {
-                d.child(label("API key"))
+                d.child(label(tr!("API key")))
                     .child(Input::new(&f.key).small().mask_toggle())
             })
             .child(label(if is_cmd {
-                "Model (empty: the default of the agent, that follows its updates)"
+                tr!("Model (empty: the default of the agent, that follows its updates)")
             } else {
-                "Model (newest:<family> follows new releases by itself)"
+                tr!("Model (newest:<family> follows new releases by itself)")
             }))
             .child(
                 h_flex()
@@ -670,9 +671,9 @@ impl Shell {
                         d.child(
                             Button::new("ai-model-default")
                                 .outline()
-                                .label("Use default")
+                                .label(tr!("Use default"))
                                 .small()
-                                .tooltip("Empty the model: the agent takes its own default, that follows its updates")
+                                .tooltip(tr!("Empty the model: the agent takes its own default, that follows its updates"))
                                 .on_click(move |_, window, cx| {
                                     input.update(cx, |s, cx| s.set_value("", window, cx));
                                 }),
@@ -683,7 +684,7 @@ impl Shell {
                         d.child(
                             Button::new("ai-model-family")
                                 .outline()
-                                .label("Newest of a family")
+                                .label(tr!("Newest of a family"))
                                 .small()
                                 .dropdown_caret(true)
                                 .dropdown_menu(move |menu, _, _| {
@@ -696,7 +697,7 @@ impl Shell {
                                             let same = agents::newest::family_setting(&now)
                                                 .is_some_and(|f| agents::newest::same_family(f, fam));
                                             let mark = if same { "✓ " } else { "" };
-                                            m.item(PopupMenuItem::new(format!("{mark}Newest {fam}")).on_click(
+                                            m.item(PopupMenuItem::new(format!("{mark}{}", tr!("Newest {family}", family = fam))).on_click(
                                                 move |_, window, cx| {
                                                     let v = value.clone();
                                                     input.update(cx, |s, cx| s.set_value(v, window, cx));
@@ -711,12 +712,12 @@ impl Shell {
                         d.child(
                             Button::new("ai-models")
                                 .outline()
-                                .label("Load models")
+                                .label(tr!("Load models"))
                                 .small()
                                 .tooltip(if is_cmd {
-                                    "Ask the agent which models it has"
+                                    tr!("Ask the agent which models it has")
                                 } else {
-                                    "Ask the server which models it has"
+                                    tr!("Ask the server which models it has")
                                 })
                                 .on_click(cx.listener(|this, _, _, cx| this.load_models(cx))),
                         )
@@ -726,7 +727,7 @@ impl Shell {
                         d.child(
                             Button::new("ai-model-pick")
                                 .outline()
-                                .label(format!("{} models", models.len()))
+                                .label(trn!(models.len(), "{n} model", "{n} models"))
                                 .small()
                                 .dropdown_caret(true)
                                 .dropdown_menu(move |menu, _, _| {
@@ -759,7 +760,7 @@ impl Shell {
                     .justify_end()
                     .child(
                         Button::new("ai-cancel")
-                            .label("Cancel")
+                            .label(tr!("Cancel"))
                             .small()
                             .outline()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -769,7 +770,7 @@ impl Shell {
                     )
                     .child(
                         Button::new("ai-save")
-                            .label("Save")
+                            .label(tr!("Save"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| this.save_profile(cx))),

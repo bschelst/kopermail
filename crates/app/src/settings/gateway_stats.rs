@@ -6,6 +6,7 @@
 //! same signed-in connection as Test connection. Polled every few seconds, only
 //! while the page is open; the demo shows made-up numbers.
 
+use lang::tr;
 use std::time::{Duration, Instant};
 
 use gpui::Context;
@@ -133,7 +134,7 @@ impl Shell {
                         match task.await {
                             Ok(Ok(s)) => StatsView::Ready(Box::new(s)),
                             Ok(Err(e)) => StatsView::of_error(e),
-                            Err(e) => StatsView::Offline(format!("The request stopped: {e}")),
+                            Err(e) => StatsView::Offline(tr!("The request stopped: {e}", e = e)),
                         }
                     }
                 };

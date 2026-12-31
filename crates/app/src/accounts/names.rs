@@ -4,6 +4,7 @@
 
 //! The order and the names of the accounts.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -51,10 +52,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.ask_text(
-            "Rename account",
-            "A name of your own for this account, shown instead of its address.",
-            "Name",
-            "Rename",
+            tr!("Rename account"),
+            tr!("A name of your own for this account, shown instead of its address."),
+            tr!("Name"),
+            tr!("Rename"),
             move |s, label, cx| s.set_account_label(id, Some(label), cx),
             window,
             cx,
@@ -98,15 +99,15 @@ impl Shell {
             .find(|m| m.account == id)
             .map_or(0, |m| m.until);
         if until == 0 {
-            return Some("Quiet for good".into());
+            return Some(tr!("Quiet for good").into());
         }
         let at = chrono::DateTime::from_timestamp(until, 0)?.with_timezone(&chrono::Local);
         let day = if at.date_naive() == chrono::Local::now().date_naive() {
             String::new()
         } else {
-            format!("{} ", at.format("%a %-d %b"))
+            format!("{} ", at.format_localized("%a %-d %b", lang::locale()))
         };
-        Some(format!("Quiet until {day}{}", at.format("%H:%M")))
+        Some(tr!("Quiet until {when}", when = format!("{day}{}", at.format("%H:%M"))))
     }
 
     /// The name of an account for a choice: its address, else its name, else its id.
@@ -133,7 +134,7 @@ impl Shell {
                 [&a.address, &a.name]
                     .into_iter()
                     .find(|s| !s.is_empty())
-                    .map_or_else(|| "New account".to_owned(), Clone::clone)
+                    .map_or_else(|| tr!("New account").to_owned(), Clone::clone)
             })
             .or_else(|| self.primary_fallback(id))
             .unwrap_or_else(|| id.to_owned())
@@ -147,7 +148,7 @@ impl Shell {
                 .account
                 .clone()
                 .filter(|a| !a.is_empty())
-                .unwrap_or_else(|| "your account".into())
+                .unwrap_or_else(|| tr!("your account").into())
         })
     }
 

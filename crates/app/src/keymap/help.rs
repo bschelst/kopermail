@@ -38,7 +38,7 @@ impl Shell {
                 let now = keys::keys_of(&self.settings.shortcuts, c);
                 let mut caps = gpui_kit::component::h_flex().gap_2().flex_wrap();
                 if now.is_empty() {
-                    caps = caps.child(div().text_xs().text_color(p.muted).child("No key"));
+                    caps = caps.child(div().text_xs().text_color(p.muted).child(lang::tr!("No key")));
                 }
                 for k in &now {
                     caps = caps.child(keycaps(k, p));
@@ -50,7 +50,7 @@ impl Shell {
                         .gap_3()
                         .py_1()
                         .pr_3()
-                        .child(div().flex_1().min_w_0().text_sm().text_color(p.text).child(c.label))
+                        .child(div().flex_1().min_w_0().text_sm().text_color(p.text).child(lang::text(c.label)))
                         .child(div().w(crate::theme::spx(260.)).child(caps)),
                 );
             }
@@ -62,9 +62,9 @@ impl Shell {
             .child(
                 gpui_kit::component::h_flex()
                     .items_center()
-                    .child(div().flex_1().text_lg().text_color(p.text).child("Keyboard shortcuts"))
+                    .child(div().flex_1().text_lg().text_color(p.text).child(lang::tr!("Keyboard shortcuts")))
                     .child(
-                        ui::button("help-change-keys", "Change shortcuts", false).on_click(
+                        ui::button("help-change-keys", lang::tr!("Change shortcuts"), false).on_click(
                             cx.listener(|s, _, window, cx| {
                                 s.open_section(Section::Shortcuts, window, cx);
                                 cx.notify();

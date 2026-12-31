@@ -7,6 +7,7 @@
 //! asks the passphrase when it has passwords, shows what changes and asks before it
 //! does anything. Keyring work and argon2 run off the ui thread.
 
+use lang::tr;
 use std::collections::HashSet;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -162,21 +163,21 @@ impl Shell {
             .gap_2()
             .child(
                 Button::new("backup-export")
-                    .label("Export backup...")
+                    .label(tr!("Export backup..."))
                     .small()
                     .outline()
                     .on_click(cx.listener(|s, _, _, cx| s.export_backup(cx))),
             )
             .child(
                 Button::new("backup-restore")
-                    .label("Restore from backup...")
+                    .label(tr!("Restore from backup..."))
                     .small()
                     .outline()
                     .on_click(cx.listener(|s, _, _, cx| s.restore_backup(cx))),
             );
         div().child(ui::row(
-            "Backup of settings and accounts",
-            Some("One file with the settings, accounts, rules, signatures and templates. No mail. Passwords only when you lock them with a passphrase."),
+            tr!("Backup of settings and accounts"),
+            Some(tr!("One file with the settings, accounts, rules, signatures and templates. No mail. Passwords only when you lock them with a passphrase.")),
             buttons,
             p,
         ))
@@ -207,10 +208,10 @@ impl Shell {
             return;
         }
         self.ask_choice(
-            "Export settings and accounts",
-            "The backup has the settings and the accounts, no mail. Without passwords you type them again after a restore. With passwords they are locked with a passphrase you choose.",
-            "Without passwords",
-            "With passwords...",
+            tr!("Export settings and accounts"),
+            tr!("The backup has the settings and the accounts, no mail. Without passwords you type them again after a restore. With passwords they are locked with a passphrase you choose."),
+            tr!("Without passwords"),
+            tr!("With passwords..."),
             false,
             |s, with, cx| if with { s.ask_backup_passphrase(cx) } else { s.save_backup(None, cx) },
             cx,
@@ -218,14 +219,14 @@ impl Shell {
     }
 
     fn ask_backup_passphrase(&mut self, cx: &mut Context<Self>) {
-        let text = format!(
-            "At least {} characters. Keep it well: without it the passwords in the backup can not be read.",
-            crypt::MIN_PASSPHRASE
+        let text = tr!(
+            "At least {n} characters. Keep it well: without it the passwords in the backup can not be read.",
+            n = crypt::MIN_PASSPHRASE
         );
         self.ask_secret_later(
-            "Passphrase for the passwords".into(),
+            tr!("Passphrase for the passwords").into(),
             text,
-            "Next",
+            tr!("Next"),
             |s, first, cx| {
                 if first.chars().count() < crypt::MIN_PASSPHRASE {
                     s.notice = Some(format!(
@@ -236,9 +237,9 @@ impl Shell {
                 }
                 let first = Zeroizing::new(first);
                 s.ask_secret_later(
-                    "Type the passphrase again".into(),
+                    tr!("Type the passphrase again").into(),
                     String::new(),
-                    "Export",
+                    tr!("Export"),
                     move |s, mut second, cx| {
                         let same = *first == second;
                         second.zeroize();
@@ -294,7 +295,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Restore".into()),
+            prompt: Some(tr!("Restore").into()),
         });
         let rt = self.rt.clone();
         cx.spawn(async move |this, cx| {
@@ -325,15 +326,15 @@ impl Shell {
             return self.confirm_restore(b.settings, b.local_dav, Vec::new(), cx);
         }
         self.ask_choice(
-            "This backup has passwords",
-            "They are locked with a passphrase. Type it to put them back in the system keyring, or go on without them.",
-            "Without passwords",
-            "Type passphrase...",
+            tr!("This backup has passwords"),
+            tr!("They are locked with a passphrase. Type it to put them back in the system keyring, or go on without them."),
+            tr!("Without passwords"),
+            tr!("Type passphrase..."),
             false,
             move |s, with, cx| {
                 let b = b.clone();
                 if with {
-                    s.ask_secret_later("Passphrase of the backup".into(), String::new(), "Open", move |s, pass, cx| s.unlock_then_confirm(b, pass, cx), cx);
+                    s.ask_secret_later(tr!("Passphrase of the backup").into(), String::new(), tr!("Open"), move |s, pass, cx| s.unlock_then_confirm(b, pass, cx), cx);
                 } else {
                     s.confirm_restore(b.settings, b.local_dav, Vec::new(), cx);
                 }
@@ -416,9 +417,9 @@ impl Shell {
             .collect();
         let text = super::plan_text(&plan, !secrets.is_empty());
         self.ask(
-            "Restore this backup?",
+            tr!("Restore this backup?"),
             text,
-            "Restore",
+            tr!("Restore"),
             false,
             move |s, cx| s.apply_restore(from, local, secrets, taken, cx),
             cx,

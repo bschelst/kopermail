@@ -8,6 +8,7 @@
 //! is nothing more to change. After a change of the connection the account starts
 //! again with the new settings.
 
+use lang::tr;
 use gpui::{
     AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
@@ -81,14 +82,14 @@ pub(crate) fn check_server(i: &ServerInput) -> Result<AccountKind, &'static str>
         || address.split_once('@').is_none_or(|(u, d)| u.is_empty() || !d.contains('.'))
         || address.chars().any(|c| c.is_control() || c.is_whitespace())
     {
-        return Err("The mail address looks wrong");
+        return Err(tr!("The mail address looks wrong"));
     }
     let imap_port = parse_port(i.imap_port).ok_or(if i.pop.is_some() {
-        "The POP3 port is a number from 1 to 65535"
+        tr!("The POP3 port is a number from 1 to 65535")
     } else {
-        "The IMAP port is a number from 1 to 65535"
+        tr!("The IMAP port is a number from 1 to 65535")
     })?;
-    let smtp_port = parse_port(i.smtp_port).ok_or("The SMTP port is a number from 1 to 65535")?;
+    let smtp_port = parse_port(i.smtp_port).ok_or(tr!("The SMTP port is a number from 1 to 65535"))?;
     let (host, smtp_host, username) = (
         i.imap_host.trim().to_ascii_lowercase(),
         i.smtp_host.trim().to_ascii_lowercase(),
@@ -114,16 +115,16 @@ pub(crate) fn check_server(i: &ServerInput) -> Result<AccountKind, &'static str>
     };
     if !settings::valid_host(i.imap_host.trim()) {
         return Err(if i.pop.is_some() {
-            "The POP3 server is no server name (like pop.example.com)"
+            tr!("The POP3 server is no server name (like pop.example.com)")
         } else {
-            "The IMAP server is no server name (like imap.example.com)"
+            tr!("The IMAP server is no server name (like imap.example.com)")
         });
     }
     if !settings::valid_host(i.smtp_host.trim()) {
-        return Err("The SMTP server is no server name (like smtp.example.com)");
+        return Err(tr!("The SMTP server is no server name (like smtp.example.com)"));
     }
     if !kind.is_valid() {
-        return Err("The user name is missing or too long");
+        return Err(tr!("The user name is missing or too long"));
     }
     Ok(kind)
 }
@@ -141,7 +142,7 @@ fn other_imap_mailbox(old: &AccountKind, new: &AccountKind) -> bool {
 }
 
 fn forget_waiting(store: &std::sync::Mutex<store::Store>, account: &str) -> Result<usize, String> {
-    let mut s = store.lock().map_err(|_| "the cache is locked".to_owned())?;
+    let mut s = store.lock().map_err(|_| tr!("the cache is locked").to_owned())?;
     drop_waiting(&mut s, account)
 }
 
@@ -156,7 +157,7 @@ fn drop_waiting(s: &mut store::Store, account: &str) -> Result<usize, String> {
 /// The mails and what waits under one lock: a rules pass that still runs can put a new
 /// change in the queue, but without its mail it finds nothing after this.
 fn forget_old_mailbox(store: &std::sync::Mutex<store::Store>, account: &str) -> Result<(), String> {
-    let mut s = store.lock().map_err(|_| "the cache is locked".to_owned())?;
+    let mut s = store.lock().map_err(|_| tr!("the cache is locked").to_owned())?;
     drop_waiting(&mut s, account)?;
     s.clear().map_err(|e| e.to_string())
 }
@@ -187,7 +188,7 @@ impl Shell {
             return;
         }
         let label = self.custom_label(&id).unwrap_or_default();
-        let label = field("A name of your own, empty: the address", &label, window, cx);
+        let label = field(tr!("A name of your own, empty: the address"), &label, window, cx);
         label.update(cx, |s, cx| s.focus(window, cx));
         let kind = entry.as_ref().map(|e| e.kind.clone()).unwrap_or_default();
         let server = match &kind {
@@ -218,22 +219,22 @@ impl Shell {
                     _ => settings::MailAuth::Password,
                 };
                 let host_hint = if pop.is_some() { "pop.example.com" } else { "imap.example.com" };
-                let port_hint = if pop.is_some() { "995 or 110" } else { "993 or 143" };
+                let port_hint = if pop.is_some() { tr!("995 or 110") } else { tr!("993 or 143") };
                 let (address, sender) = entry
                     .as_ref()
                     .map(|e| (e.address.clone(), e.name.clone()))
                     .unwrap_or_default();
                 Some(ServerFields {
                     address: field("you@example.com", &address, window, cx),
-                    sender: field("Your name, shown to the people you mail", &sender, window, cx),
+                    sender: field(tr!("Your name, shown to the people you mail"), &sender, window, cx),
                     imap_host: field(host_hint, host, window, cx),
                     imap_port: field(port_hint, &port.to_string(), window, cx),
                     smtp_host: field("smtp.example.com", smtp_host, window, cx),
-                    smtp_port: field("465 or 587", &smtp_port.to_string(), window, cx),
-                    username: field("User name, mostly the address", username, window, cx),
+                    smtp_port: field(tr!("465 or 587"), &smtp_port.to_string(), window, cx),
+                    username: field(tr!("User name, mostly the address"), username, window, cx),
                     password: cx.new(|cx| {
                         InputState::new(window, cx)
-                            .placeholder("Empty: keep the saved password")
+                            .placeholder(tr!("Empty: keep the saved password"))
                             .masked(true)
                     }),
                     pop,
@@ -252,7 +253,7 @@ impl Shell {
             let now = settings::teams_account_of(&self.settings.general.teams_accounts, &id)
                 .unwrap_or_default()
                 .to_owned();
-            field("Empty: Rusty Teams without --account", &now, window, cx)
+            field(tr!("Empty: Rusty Teams without --account"), &now, window, cx)
         });
         self.account_edit = Some(AccountEdit {
             color: self.account_color_index(&id),
@@ -325,11 +326,11 @@ impl Shell {
                 address: address.clone(),
             };
             if !kind.is_valid() {
-                return Err(format!("\"{address}\" is no mail address"));
+                return Err(tr!("\"{address}\" is no mail address", address = address));
             }
             let twice = self.settings.accounts.iter().any(|a| a.id != f.id && a.kind == kind);
             if twice {
-                return Err(format!("{address} is open already through that account"));
+                return Err(tr!("{address} is open already through that account", address = address));
             }
             return Ok((kind, address.clone(), address));
         }
@@ -378,7 +379,7 @@ impl Shell {
             && let Err(e) = vault::secret_set(&crate::accounts::imap_secret_name(&f.id), pw)
         {
             self.account_edit = Some(f);
-            self.edit_error(format!("The password could not go into the keyring: {e}"), cx);
+            self.edit_error(tr!("The password could not go into the keyring: {e}", e = e), cx);
             return;
         }
         // the waiting changes of the old mailbox go before the new server is saved, after
@@ -397,7 +398,7 @@ impl Shell {
                     tracing::warn!("the old password could not go back in the keyring: {e}");
                 }
                 self.account_edit = Some(f);
-                self.edit_error(format!("The changes that still wait could not be dropped: {e}"), cx);
+                self.edit_error(tr!("The changes that still wait could not be dropped: {e}", e = e), cx);
                 return;
             }
         }
@@ -519,7 +520,7 @@ impl Shell {
                     cx.notify();
                 }))
         };
-        let mut row = div().flex().flex_wrap().gap_2().child(swatch(0, None, "No colour", cx));
+        let mut row = div().flex().flex_wrap().gap_2().child(swatch(0, None, tr!("No colour"), cx));
         for (i, (name, ..)) in ACCOUNT_PALETTE.iter().enumerate() {
             row = row.child(swatch(i + 1, Some(i as u8), lang::text(name), cx));
         }
@@ -604,29 +605,29 @@ impl Shell {
             .child(
                 div()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(format!("Edit {}", self.account_name(&f.id))),
+                    .child(tr!("Edit {name}", name = self.account_name(&f.id))),
             )
-            .child(row("Name", input(&f.label)))
-            .child(row("Color", self.color_swatches(f, p, cx).into_any_element()));
+            .child(row(tr!("Name"), input(&f.label)))
+            .child(row(tr!("Color"), self.color_swatches(f, p, cx).into_any_element()));
         if let Some(s) = &f.server {
             let pop = s.pop.is_some();
             col = col
-                .child(row("Email address", input(&s.address)))
-                .child(row("Your name", input(&s.sender)))
-                .child(row(if pop { "POP3 server" } else { "IMAP server" }, input(&s.imap_host)))
-                .child(row(if pop { "POP3 port" } else { "IMAP port" }, input(&s.imap_port)))
-                .child(row("SMTP server", input(&s.smtp_host)))
-                .child(row("SMTP port", input(&s.smtp_port)))
-                .child(row("User name", input(&s.username)));
+                .child(row(tr!("Email address"), input(&s.address)))
+                .child(row(tr!("Your name"), input(&s.sender)))
+                .child(row(if pop { tr!("POP3 server") } else { tr!("IMAP server") }, input(&s.imap_host)))
+                .child(row(if pop { tr!("POP3 port") } else { tr!("IMAP port") }, input(&s.imap_port)))
+                .child(row(tr!("SMTP server"), input(&s.smtp_host)))
+                .child(row(tr!("SMTP port"), input(&s.smtp_port)))
+                .child(row(tr!("User name"), input(&s.username)));
             col = if s.auth == settings::MailAuth::Google {
-                col.child(row("Sign-in", self.google_edit_row(&f.id, p, cx)))
+                col.child(row(tr!("Sign-in"), self.google_edit_row(&f.id, p, cx)))
             } else {
-                col.child(row("Password", input(&s.password)))
+                col.child(row(tr!("Password"), input(&s.password)))
                     .children(self.google_switch_row(&f.id, s, p, cx).map(|e| row("", e)))
             };
             if let Some(l) = &s.pop {
                 col = col.child(row(
-                    "On the server",
+                    tr!("On the server"),
                     crate::pop_fields::leave_view(
                         l,
                         ["edit-pop-keep", "edit-pop-deleted"],
@@ -638,43 +639,43 @@ impl Shell {
                 ));
             }
             col = col.child(div().text_xs().text_color(p.muted).child(if pop {
-                "Encryption follows the port: 995 and 465 are TLS from the start, \
-                 110 and 587 STARTTLS."
+                tr!("Encryption follows the port: 995 and 465 are TLS from the start, \
+                 110 and 587 STARTTLS.")
             } else {
-                "Encryption follows the port: 993 and 465 are TLS from the start, \
-                 143 and 587 STARTTLS."
+                tr!("Encryption follows the port: 993 and 465 are TLS from the start, \
+                 143 and 587 STARTTLS.")
             }));
         }
         if let Some((addr, owner)) = &f.shared {
             col = col
-                .child(row("Mailbox address", input(addr)))
-                .child(row("Opened through", self.owner_pick(owner, cx)));
+                .child(row(tr!("Mailbox address"), input(addr)))
+                .child(row(tr!("Opened through"), self.owner_pick(owner, cx)));
         }
         if let Some(t) = &f.teams {
-            col = col.child(row("Teams account", input(t))).child(row(
+            col = col.child(row(tr!("Teams account"), input(t))).child(row(
                 "",
                 div()
                     .text_xs()
                     .text_color(p.muted)
                     .child(
-                        "Meetings of this account join in the Rusty Teams that runs with \
+                        tr!("Meetings of this account join in the Rusty Teams that runs with \
                          --account and this name (like rxt). Empty: the Rusty Teams that \
-                         runs without --account. Only a-z, 0-9, - and _, starting with a letter or digit.",
+                         runs without --account. Only a-z, 0-9, - and _, starting with a letter or digit."),
                     )
                     .into_any_element(),
             ));
         }
         if f.server.is_none() && f.shared.is_none() {
             col = col.child(div().text_xs().text_color(p.muted).child(
-                "This account signs in in the browser, there are no servers to set here.",
+                tr!("This account signs in in the browser, there are no servers to set here."),
             ));
         }
         // right away, not on Save: turning it on asks first with the disk estimate
         let offline_id = f.id.clone();
         col = col.child(row(
-            "Offline",
+            tr!("Offline"),
             gpui_kit::component::checkbox::Checkbox::new("acct-edit-offline")
-                .label("Available offline: keep every folder on this computer")
+                .label(tr!("Available offline: keep every folder on this computer"))
                 .checked(self.account_offline(&f.id))
                 .on_click(cx.listener(move |this, _: &bool, _, cx| {
                     this.toggle_account_offline(offline_id.clone(), cx);
@@ -691,7 +692,7 @@ impl Shell {
                     .flex()
                     .gap_2()
                     .justify_end()
-                    .child(Button::new("acct-edit-cancel").label("Cancel").small().outline().on_click(
+                    .child(Button::new("acct-edit-cancel").label(tr!("Cancel")).small().outline().on_click(
                         cx.listener(|this, _, _, cx| {
                             this.account_edit = None;
                             cx.notify();
@@ -699,7 +700,7 @@ impl Shell {
                     ))
                     .child(
                         Button::new("acct-edit-save")
-                            .label("Save")
+                            .label(tr!("Save"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| this.account_edit_save(cx))),

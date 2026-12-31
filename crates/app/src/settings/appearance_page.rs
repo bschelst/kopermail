@@ -4,6 +4,7 @@
 
 //! Settings > Appearance: theme, colours, background picture, font size and the title bar.
 
+use lang::{tk, tr};
 use gpui::{Context, Div, ParentElement, Styled, div, prelude::*};
 use settings::{MAX_FONT_SIZE, MIN_FONT_SIZE, Shade};
 
@@ -14,7 +15,7 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::ButtonVariants as _;
 
 /// the decorations are set when the window is made
-const SYSTEM_BAR_HINT: &str = "The title bar of the desktop instead of the top bar of the app. For a desktop where moving or resizing the window does not work well. Takes effect after a restart.";
+const SYSTEM_BAR_HINT: &str = tk!("The title bar of the desktop instead of the top bar of the app. For a desktop where moving or resizing the window does not work well. Takes effect after a restart.");
 
 impl Shell {
     pub(super) fn page_appearance(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -79,7 +80,7 @@ impl Shell {
             .child(
                 gpui_kit::component::button::Button::new("bg-choose")
                     .outline()
-                    .label("Choose picture...")
+                    .label(tr!("Choose picture..."))
                     .small()
                     .on_click(cx.listener(|this, _, _, cx| this.choose_header_image(cx))),
             )
@@ -87,7 +88,7 @@ impl Shell {
                 d.child(
                     gpui_kit::component::button::Button::new("bg-remove")
                         .danger().outline()
-                        .label("Remove")
+                        .label(tr!("Remove"))
                         .small()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.update_settings(|s| s.appearance.header_image = None, cx);
@@ -96,7 +97,7 @@ impl Shell {
                 )
             });
         let locked_note = custom.map(|n| {
-            format!("Not used now: the theme {n} sets the colours. Pick Default in Add-ons to use this again.")
+            tr!("Not used now: the theme {n} sets the colours. Pick Default in Add-ons to use this again.", n = n)
         });
         let font = self.stepper(
             "font",
@@ -108,10 +109,10 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Appearance", p))
+            .child(ui::heading(tr!("Appearance"), p))
             .child(ui::row(
-                "Name at the top",
-                Some("Your own name for the app at the top left, at most 30 characters"),
+                tr!("Name at the top"),
+                Some(tr!("Your own name for the app at the top left, at most 30 characters")),
                 div()
                     .flex()
                     .items_center()
@@ -123,13 +124,13 @@ impl Shell {
                                 .unwrap_or_else(|| ::settings::DISPLAY_NAME.to_owned()),
                         ),
                     )
-                    .child(ui::button("title-change", "Change", false).on_click(cx.listener(
+                    .child(ui::button("title-change", tr!("Change"), false).on_click(cx.listener(
                         |this, _, window, cx| {
                             this.ask_text(
-                                "Name at the top",
-                                "At most 30 characters. Empty gives Kopermail back.",
+                                tr!("Name at the top"),
+                                tr!("At most 30 characters. Empty gives Kopermail back."),
                                 ::settings::DISPLAY_NAME,
-                                "Use this name",
+                                tr!("Use this name"),
                                 |s, name, cx| {
                                     let t = ::settings::clean_title(&name);
                                     s.update_settings(move |st| st.appearance.title = t, cx);
@@ -141,7 +142,7 @@ impl Shell {
                         },
                     )))
                     .when(a.title.is_some(), |d| {
-                        d.child(ui::button("title-reset", "Kopermail", false).on_click(
+                        d.child(ui::button("title-reset", tr!("Kopermail"), false).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.update_settings(|st| st.appearance.title = None, cx);
                                 cx.notify();
@@ -150,37 +151,35 @@ impl Shell {
                     }),
                 p,
             ))
-            .child(ui::row("Theme", locked_note.as_deref(), shades, p))
-            .child(ui::row("Colour scheme", locked_note.as_deref(), schemes, p))
+            .child(ui::row(tr!("Theme"), locked_note.as_deref(), shades, p))
+            .child(ui::row(tr!("Colour scheme"), locked_note.as_deref(), schemes, p))
             .child(self.toggle(
                 "dark-mail",
-                "Dark mails in a dark theme",
-                Some("The text of a mail turns light and its page gets the background colour of the theme, pictures stay as they are. Printing and replies keep the real colours"),
+                tr!("Dark mails in a dark theme"),
+                Some(tr!("The text of a mail turns light and its page gets the background colour of the theme, pictures stay as they are. Printing and replies keep the real colours")),
                 self.settings.mail.dark_mail,
                 |s| s.mail.dark_mail = !s.mail.dark_mail,
                 p,
                 cx,
             ))
             .child(ui::row(
-                "Background picture",
+                tr!("Background picture"),
                 Some(&picture.unwrap_or_else(|| {
-                    "A picture behind the top bar, like the themes of mail on the web".into()
+                    tr!("A picture behind the top bar, like the themes of mail on the web").into()
                 })),
                 image_row,
                 p,
             ))
             .child(ui::row(
-                "Font size",
-                Some(&format!(
-                    "Text size of the app in points, {MIN_FONT_SIZE} to {MAX_FONT_SIZE}"
-                )),
+                tr!("Font size"),
+                Some(&tr!("Text size of the app in points, {min} to {max}", min = MIN_FONT_SIZE, max = MAX_FONT_SIZE)),
                 font,
                 p,
             ))
             .child(self.toggle(
                 "compact",
-                "Compact list",
-                Some("Less space between messages"),
+                tr!("Compact list"),
+                Some(tr!("Less space between messages")),
                 a.compact,
                 |s| s.appearance.compact = !s.appearance.compact,
                 p,
@@ -188,8 +187,8 @@ impl Shell {
             ))
             .child(self.toggle(
                 "focus-edge",
-                "Border around the active pane",
-                Some("A thin line in the theme colour around the mail list, the open mail or the AI panel, whichever one the keyboard works in"),
+                tr!("Border around the active pane"),
+                Some(tr!("A thin line in the theme colour around the mail list, the open mail or the AI panel, whichever one the keyboard works in")),
                 a.focus_edge,
                 |s| s.appearance.focus_edge = !s.appearance.focus_edge,
                 p,
@@ -197,8 +196,8 @@ impl Shell {
             ))
             .child(self.toggle(
                 "ribbon-big",
-                "Big ribbon",
-                Some("Large buttons with their group names under them. When off, the ribbon is one slim row of buttons. The arrow at the right end of the ribbon also switches it."),
+                tr!("Big ribbon"),
+                Some(tr!("Large buttons with their group names under them. When off, the ribbon is one slim row of buttons. The arrow at the right end of the ribbon also switches it.")),
                 a.ribbon_big,
                 |s| s.appearance.ribbon_big = !s.appearance.ribbon_big,
                 p,
@@ -206,8 +205,8 @@ impl Shell {
             ))
             .child(self.toggle(
                 "system-title-bar",
-                "Use the system title bar",
-                Some(SYSTEM_BAR_HINT),
+                tr!("Use the system title bar"),
+                Some(lang::text(SYSTEM_BAR_HINT)),
                 a.system_title_bar,
                 |s| s.appearance.system_title_bar = !s.appearance.system_title_bar,
                 p,

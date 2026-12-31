@@ -6,6 +6,7 @@
 //! under their parent, with the icon of the folder pane), and "New folder..." that makes
 //! one right from the rule.
 
+use lang::tr;
 use gpui::{AnyElement, Context, Div, IntoElement as _, ParentElement as _, Styled as _, div, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -43,12 +44,12 @@ fn cut(name: &str) -> String {
 /// The label of the button: where the mail goes, with the parents ("Move to A / B").
 fn target_label(path: &str, made: Option<&(String, String)>, id: Option<&str>) -> String {
     match id {
-        None => "Do not move".to_owned(),
-        Some(_) if !path.is_empty() => format!("Move to {path}"),
+        None => tr!("Do not move").to_owned(),
+        Some(_) if !path.is_empty() => tr!("Move to {path}", path = path),
         // made here, the sync did not bring it in the list yet
         Some(id) => match made {
-            Some((m, name)) if m == id => format!("Move to {name}"),
-            _ => "Move to a folder that is gone".to_owned(),
+            Some((m, name)) if m == id => tr!("Move to {name}", name = name),
+            _ => tr!("Move to a folder that is gone").to_owned(),
         },
     }
 }
@@ -87,7 +88,7 @@ impl Shell {
             .dropdown_menu(move |menu, _, _| {
                 let t = this.clone();
                 let menu = menu.item(
-                    PopupMenuItem::new("Do not move")
+                    PopupMenuItem::new(tr!("Do not move"))
                         .icon(IconName::Inbox)
                         .checked(chosen.is_none())
                         .on_click(move |_, _, cx| {
@@ -99,7 +100,7 @@ impl Shell {
                 );
                 let t = this.clone();
                 let menu = menu
-                    .item(PopupMenuItem::new("New folder…").icon(IconName::FolderPlus).on_click(
+                    .item(PopupMenuItem::new(tr!("New folder…")).icon(IconName::FolderPlus).on_click(
                         move |_, window, cx| {
                             let _ = t.update(cx, |s, cx| {
                                 let mut field = None;
@@ -157,8 +158,8 @@ impl Shell {
             .map(|id| crate::views::path_in(&self.folders, id))
             .filter(|path| !path.is_empty());
         let where_text = match &inside {
-            Some(path) => format!("The new folder comes inside {path}, the rule moves mail to it."),
-            None => "The new folder comes at the top of the mailbox, the rule moves mail to it."
+            Some(path) => tr!("The new folder comes inside {path}, the rule moves mail to it.", path = path),
+            None => tr!("The new folder comes at the top of the mailbox, the rule moves mail to it.")
                 .to_owned(),
         };
         v_flex()
@@ -178,7 +179,7 @@ impl Shell {
                     )
                     .child(
                         Button::new("rule-folder-make")
-                            .label("Make folder")
+                            .label(tr!("Make folder"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -188,7 +189,7 @@ impl Shell {
                     )
                     .child(
                         Button::new("rule-folder-cancel")
-                            .label("Cancel")
+                            .label(tr!("Cancel"))
                             .small()
                             .ghost()
                             .on_click(cx.listener(|this, _, _, cx| {

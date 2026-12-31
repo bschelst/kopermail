@@ -6,6 +6,7 @@
 //! variables (from the same list as "Insert variable"), and a check of the answer for
 //! variables that do not exist.
 
+use lang::tr;
 use settings::TemplateKind;
 
 use super::catalog::{VARS, Var};
@@ -31,10 +32,10 @@ impl Ask {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Write => "Write it",
-            Self::Improve => "Improve",
-            Self::Shorter => "Shorter",
-            Self::Formal => "More formal",
+            Self::Write => tr!("Write it"),
+            Self::Improve => tr!("Improve"),
+            Self::Shorter => tr!("Shorter"),
+            Self::Formal => tr!("More formal"),
         }
     }
 

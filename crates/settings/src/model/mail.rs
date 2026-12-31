@@ -168,9 +168,9 @@ impl ReceiptAnswer {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Ask => "Ask every time",
-            Self::Never => "Never send",
-            Self::Always => "Always send",
+            Self::Ask => tr!("Ask every time"),
+            Self::Never => tr!("Never send"),
+            Self::Always => tr!("Always send"),
         }
     }
 }

@@ -7,6 +7,7 @@
 //! come from KOPERMAIL_GOOGLE_CLIENT_ID / KOPERMAIL_GOOGLE_CLIENT_SECRET. The sign-in
 //! runs in the system browser, only the refresh token is kept (keyring).
 
+use lang::{tk, tr};
 use gpui::{
     AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, Styled as _,
@@ -21,11 +22,7 @@ use crate::server_session::{GOOGLE_CLIENT_SECRET, google_secret_name};
 use crate::state::Shell;
 use crate::theme::Palette;
 
-const HELP: &str = "Sign in with Google uses an OAuth client of your own. In the Google Cloud \
-console: make a project, enable the Gmail API, fill in the OAuth consent screen (add \
-yourself as test user), then Credentials > Create credentials > OAuth client ID > \
-Desktop app. Paste its client id and secret here. The scope asked is \
-https://mail.google.com/ (IMAP and SMTP).";
+const HELP: &str = tk!("Sign in with Google uses an OAuth client of your own. In the Google Cloud console: make a project, enable the Gmail API, fill in the OAuth consent screen (add yourself as test user), then Credentials > Create credentials > OAuth client ID > Desktop app. Paste its client id and secret here. The scope asked is https://mail.google.com/ (IMAP and SMTP).");
 
 pub struct GoogleForm {
     id: Entity<InputState>,
@@ -65,7 +62,7 @@ impl Shell {
         id.update(cx, |s, cx| s.focus(window, cx));
         let secret = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Empty: keep the saved secret (it is optional)")
+                .placeholder(tr!("Empty: keep the saved secret (it is optional)"))
                 .masked(true)
         });
         self.google_form = Some(GoogleForm {
@@ -83,13 +80,13 @@ impl Shell {
         let id = f.id.read(cx).value().trim().to_owned();
         let secret = f.secret.read(cx).value().trim().to_owned();
         let problem = if !id.is_empty() && !imapmail::oauth::valid_client_id(&id) {
-            Some("That is no Google client id (it ends in .apps.googleusercontent.com)".to_owned())
+            Some(tr!("That is no Google client id (it ends in .apps.googleusercontent.com)").to_owned())
         } else if !secret.is_empty() && !imapmail::oauth::valid_secret(&secret) {
-            Some("The client secret has characters that can not be in one".to_owned())
+            Some(tr!("The client secret has characters that can not be in one").to_owned())
         } else if !secret.is_empty()
             && let Err(e) = vault::secret_set(GOOGLE_CLIENT_SECRET, &secret)
         {
-            Some(format!("The secret could not go into the keyring: {e}"))
+            Some(tr!("The secret could not go into the keyring: {e}", e = e))
         } else {
             None
         };
@@ -124,7 +121,7 @@ impl Shell {
             GoogleTarget::New { address, .. } => Some(address.clone()),
             GoogleTarget::Existing(id) => self.extra_entry(id).map(|e| e.address),
         };
-        self.google_wait = Some("Sign in in the browser window that opened...".into());
+        self.google_wait = Some(tr!("Sign in in the browser window that opened...").into());
         tracing::info!("google sign-in started");
         let rt = self.rt.clone();
         cx.spawn(async move |this, cx| {
@@ -220,19 +217,19 @@ impl Shell {
     pub(crate) fn google_section_view(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let from_env = self.settings.google.client_id.is_empty() && self.google_ready();
         let state = if from_env {
-            format!("Client id from {}", imapmail::oauth::ENV_CLIENT_ID)
+            tr!("Client id from {place}", place = imapmail::oauth::ENV_CLIENT_ID)
         } else if self.settings.google.client_id.is_empty() {
-            "Not set: Gmail works with an app password only".to_owned()
+            tr!("Not set: Gmail works with an app password only").to_owned()
         } else {
-            format!("Client id {}", self.settings.google.client_id)
+            tr!("Client id {id}", id = self.settings.google.client_id)
         };
         // one short line in the row, the 4 lines of steps only show once the form is
         // open, there they are needed
-        let desc = format!("{state}. Needs an OAuth client of your own");
+        let desc = tr!("{state}. Needs an OAuth client of your own", state = state);
         let control = div().when(self.google_form.is_none(), |d| {
             d.child(
                 Button::new("google-setup")
-                    .label("Set client id")
+                    .label(tr!("Set client id"))
                     .small()
                     .outline()
                     .on_click(cx.listener(|this, _, window, cx| this.open_google_form(window, cx))),
@@ -242,10 +239,10 @@ impl Shell {
             .flex()
             .flex_col()
             .gap_2()
-            .child(crate::ui::row("Google sign-in (Gmail)", Some(&desc), control, p));
+            .child(crate::ui::row(tr!("Google sign-in (Gmail)"), Some(&desc), control, p));
         if let Some(f) = &self.google_form {
             col = col
-                .child(crate::ui::caption(HELP, p))
+                .child(crate::ui::caption(lang::text(HELP), p))
                 .child(self.google_form_view(f, p, cx));
         }
         col
@@ -283,10 +280,10 @@ impl Shell {
                     None => {}
                 }
             }))
-            .child(row("Client id", &f.id))
-            .child(row("Client secret", &f.secret))
+            .child(row(tr!("Client id"), &f.id))
+            .child(row(tr!("Client secret"), &f.secret))
             .child(div().text_xs().text_color(p.muted).child(
-                "Empty client id: no Google sign-in (the env variable is used when set).",
+                tr!("Empty client id: no Google sign-in (the env variable is used when set)."),
             ))
             .children(f.error.clone().map(|e| div().text_sm().text_color(p.danger).child(e)))
             .child(
@@ -294,7 +291,7 @@ impl Shell {
                     .flex()
                     .gap_2()
                     .justify_end()
-                    .child(Button::new("google-cancel").label("Cancel").small().outline().on_click(
+                    .child(Button::new("google-cancel").label(tr!("Cancel")).small().outline().on_click(
                         cx.listener(|this, _, _, cx| {
                             this.google_form = None;
                             cx.notify();
@@ -302,7 +299,7 @@ impl Shell {
                     ))
                     .child(
                         Button::new("google-save")
-                            .label("Save")
+                            .label(tr!("Save"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| this.google_form_save(cx))),
@@ -318,11 +315,11 @@ impl Shell {
             .items_center()
             .gap_3()
             .child(div().text_sm().text_color(p.muted).child(
-                self.google_wait.clone().unwrap_or_else(|| "Signed in with Google".into()),
+                self.google_wait.clone().unwrap_or_else(|| tr!("Signed in with Google").into()),
             ))
             .child(
                 Button::new("acct-edit-google")
-                    .label("Sign in again")
+                    .label(tr!("Sign in again"))
                     .small()
                     .outline()
                     .disabled(self.google_wait.is_some() || !self.google_ready())
@@ -352,7 +349,7 @@ impl Shell {
                 .gap_3()
                 .child(
                     Button::new("acct-edit-google-switch")
-                        .label("Sign in with Google in stead")
+                        .label(tr!("Sign in with Google in stead"))
                         .small()
                         .outline()
                         .disabled(self.google_wait.is_some())

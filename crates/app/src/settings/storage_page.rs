@@ -5,6 +5,7 @@
 //! The Storage group of the settings: Disk usage, Kept offline and Clean up, each page
 //! in small blocks with a title and one line that says what the block is for.
 
+use lang::{tr, trc};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{Context, Div, FontWeight, ParentElement, SharedString, Styled, div, px, relative};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -79,7 +80,7 @@ fn size_row(a: &AccountSize, biggest: u64, clear: Button, p: &Palette) -> Div {
                 .child(a.address.clone())
         }));
     let value = if a.failed {
-        "not readable".to_owned()
+        tr!("not readable").to_owned()
     } else {
         human_size(all)
     };
@@ -125,7 +126,7 @@ fn size_row(a: &AccountSize, biggest: u64, clear: Button, p: &Palette) -> Div {
 impl Shell {
     fn account_sizes_list(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let Some(list) = &self.account_sizes else {
-            return div().py_3().child(ui::busy("Counting...", p));
+            return div().py_3().child(ui::busy(tr!("Counting..."), p));
         };
         let biggest = list.iter().map(AccountSize::total).max().unwrap_or(0);
         let total: u64 = list.iter().map(AccountSize::total).sum();
@@ -144,18 +145,18 @@ impl Shell {
                     .gap_4()
                     .flex_wrap()
                     .pt_2()
-                    .child(key(p.accent, "Full texts"))
-                    .child(key(p.warning, "Offline files"))
-                    .child(key(p.muted.opacity(0.7), "Mail list and index")),
+                    .child(key(p.accent, tr!("Full texts")))
+                    .child(key(p.warning, tr!("Offline files")))
+                    .child(key(p.muted.opacity(0.7), tr!("Mail list and index"))),
             )
             .children(list.iter().enumerate().map(|(i, a)| {
                 let one = a.clone();
                 let clear = Button::new(("clear-account", i))
-                    .label("Clear")
+                    .label(tr!("Clear"))
                     .small()
                     .outline()
                     .disabled(a.failed)
-                    .tooltip("Remove the cached mail of this account from this computer")
+                    .tooltip(tr!("Remove the cached mail of this account from this computer"))
                     .on_click(cx.listener(move |this, _, _, cx| this.ask_clear_account(&one, cx)));
                 size_row(a, biggest, clear, p)
             }))
@@ -168,7 +169,7 @@ impl Shell {
                             .flex_1()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Total"),
+                            .child(tr!("Total")),
                     )
                     .child(
                         div()
@@ -194,14 +195,14 @@ impl Shell {
             })
             .child(SharedString::from(info.note.clone()));
         let usage = match &self.storage_stats {
-            Some(s) => format!(
-                "{} on disk, {} folders, {} messages, {} full texts",
-                human_size(s.bytes),
-                s.folders,
-                s.messages,
-                s.bodies
+            Some(s) => tr!(
+                "{size} on disk, {folders} folders, {messages} messages, {texts} full texts",
+                size = human_size(s.bytes),
+                folders = s.folders,
+                messages = s.messages,
+                texts = s.bodies
             ),
-            None => "Counting...".to_string(),
+            None => tr!("Counting...").to_string(),
         };
         let folder = self
             .paths
@@ -211,7 +212,7 @@ impl Shell {
             .unwrap_or_default();
         let shown = folder.display().to_string();
         let open = Button::new("open-cache-dir")
-            .label("Open folder")
+            .label(tr!("Open folder"))
             .small()
             .outline()
             .on_click(cx.listener(move |_, _, _, cx| {
@@ -221,31 +222,31 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Disk usage", p))
+            .child(ui::heading(tr!("Disk usage"), p))
             .when(!self.no_account(), |d| {
                 d.child(block(
-                    "Per account",
-                    "What each account keeps on this computer, the biggest first.",
+                    tr!("Per account"),
+                    tr!("What each account keeps on this computer, the biggest first."),
                     p,
                 ).pt_2())
                 .child(self.account_sizes_list(p, cx))
             })
             .child(if self.no_account() {
-                block("Mail cache", "Where the mail of your accounts is kept. Empty, there is no account yet.", p)
+                block(tr!("Mail cache"), tr!("Where the mail of your accounts is kept. Empty, there is no account yet."), p)
             } else {
-                block("Cache of this account", "The local mail cache of the open account and where it is.", p)
+                block(tr!("Cache of this account"), tr!("The local mail cache of the open account and where it is."), p)
             })
-            .child(ui::row("Mail cache", None, protection, p))
+            .child(ui::row(tr!("Mail cache"), None, protection, p))
             .child(ui::row(
-                "In use",
+                tr!("In use"),
                 None,
                 div().text_sm().text_color(p.muted).child(usage),
                 p,
             ))
-            .child(ui::row("Location", Some(&shown), open, p))
+            .child(ui::row(tr!("Location"), Some(&shown), open, p))
             .child(block(
-                "Backup",
-                "Settings and accounts in one file, to move to another computer or keep safe.",
+                tr!("Backup"),
+                tr!("Settings and accounts in one file, to move to another computer or keep safe."),
                 p,
             ))
             .child(self.backup_rows(p, cx))
@@ -280,30 +281,30 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Kept offline", p))
+            .child(ui::heading(tr!("Kept offline"), p))
             .child(block(
-                "Opened mails",
-                "Mails you opened keep their whole text, so they open again without a connection.",
+                tr!("Opened mails"),
+                tr!("Mails you opened keep their whole text, so they open again without a connection."),
                 p,
             ))
             .child(ui::row(
-                "Full texts kept",
-                Some(&format!(
-                    "The newest win, {} to {}",
-                    crate::views::stats_card::group(u64::from(MIN_CACHED_BODIES)),
-                    crate::views::stats_card::group(u64::from(MAX_CACHED_BODIES))
+                tr!("Full texts kept"),
+                Some(&tr!(
+                    "The newest win, {min} to {max}",
+                    min = crate::views::stats_card::group(u64::from(MIN_CACHED_BODIES)),
+                    max = crate::views::stats_card::group(u64::from(MAX_CACHED_BODIES))
                 )),
                 bodies,
                 p,
             ))
             .child(block(
-                "Offline folders and accounts",
-                "Folders and whole accounts kept complete on this computer, with their files.",
+                tr!("Offline folders and accounts"),
+                tr!("Folders and whole accounts kept complete on this computer, with their files."),
                 p,
             ))
             .child(ui::row(
-                "Attachments up to",
-                Some("Files of offline mail up to this size are kept too, 0 keeps none"),
+                tr!("Attachments up to"),
+                Some(tr!("Files of offline mail up to this size are kept too, 0 keeps none")),
                 attach,
                 p,
             ))
@@ -315,7 +316,7 @@ impl Shell {
         let st = &self.settings.storage;
         let days = self.stepper(
             "keep-days",
-            format!("{} days", self.settings.mail.sync_days),
+            tr!("{n} days", n = self.settings.mail.sync_days),
             |s, up| {
                 let v = s.mail.sync_days;
                 s.mail.sync_days = if up {
@@ -334,49 +335,49 @@ impl Shell {
             .gap_2()
             .child(
                 Button::new("cleanup-now")
-                    .label("Clean up now")
+                    .label(tr!("Clean up now"))
                     .small()
                     .danger().outline()
                     .on_click(cx.listener(|this, _, _, cx| this.cleanup_now(cx))),
             )
             .child(
                 Button::new("compact-now")
-                    .label("Compact")
+                    .label(trc!("make the cache smaller|Compact"))
                     .small()
                     .outline()
                     .on_click(cx.listener(|this, _, _, cx| this.compact_now(cx))),
             );
         // the one that removes everything sits in a block of its own
         let clear = Button::new("clear-cache")
-            .label("Clear cache")
+            .label(tr!("Clear cache"))
             .small()
             .danger().outline()
             .on_click(cx.listener(|this, _, _, cx| this.ask_clear_cache(cx)));
         div()
             .flex()
             .flex_col()
-            .child(ui::heading("Clean up", p))
+            .child(ui::heading(tr!("Clean up"), p))
             .child(block(
-                "Keep period",
-                "Mail older than this leaves the cache, offline folders stay whole.",
+                tr!("Keep period"),
+                tr!("Mail older than this leaves the cache, offline folders stay whole."),
                 p,
             ).pt_2())
             .child(ui::row(
-                "Keep mail for",
-                Some(&format!("{MIN_SYNC_DAYS} to {MAX_SYNC_DAYS} days")),
+                tr!("Keep mail for"),
+                Some(&tr!("{min} to {max} days", min = MIN_SYNC_DAYS, max = MAX_SYNC_DAYS)),
                 days,
                 p,
             ))
             .child(block(
-                "After every sync",
-                "What happens by itself once a sync is done.",
+                tr!("After every sync"),
+                tr!("What happens by itself once a sync is done."),
                 p,
             ))
             .child(self.toggle(
                 "auto-cleanup",
-                "Clean up after every sync",
+                tr!("Clean up after every sync"),
                 Some(
-                    "Removes mail past the keep period and extra full texts, offline folders stay",
+                    tr!("Removes mail past the keep period and extra full texts, offline folders stay"),
                 ),
                 st.auto_cleanup,
                 |s| s.storage.auto_cleanup = !s.storage.auto_cleanup,
@@ -385,32 +386,32 @@ impl Shell {
             ))
             .child(self.toggle(
                 "compact-after",
-                "Compact after cleanup",
-                Some("Gives the freed space back to the disk, takes a moment on a big cache"),
+                tr!("Compact after cleanup"),
+                Some(tr!("Gives the freed space back to the disk, takes a moment on a big cache")),
                 st.compact_after_cleanup,
                 |s| s.storage.compact_after_cleanup = !s.storage.compact_after_cleanup,
                 p,
                 cx,
             ))
             .child(block(
-                "Clean up now",
-                "Frees space by hand, nothing you still keep goes.",
+                tr!("Clean up now"),
+                tr!("Frees space by hand, nothing you still keep goes."),
                 p,
             ))
             .child(ui::row(
-                "Maintenance",
-                Some("Clean up and compact the cache"),
+                tr!("Maintenance"),
+                Some(tr!("Clean up and compact the cache")),
                 actions,
                 p,
             ))
             .child(block(
-                "Danger zone",
-                "Starts the cache over, the next sync downloads the mail again.",
+                tr!("Danger zone"),
+                tr!("Starts the cache over, the next sync downloads the mail again."),
                 p,
             ))
             .child(ui::row(
-                "Clear cache",
-                Some("Removes all mail cached on this computer. Asks first."),
+                tr!("Clear cache"),
+                Some(tr!("Removes all mail cached on this computer. Asks first.")),
                 clear,
                 p,
             ))

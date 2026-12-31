@@ -5,6 +5,7 @@
 //! Settings > Privacy & security: tracker protection (off until the user turns it on)
 //! and the phishing warnings.
 
+use lang::tr;
 use gpui::{
     Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
     prelude::FluentBuilder as _,
@@ -19,21 +20,21 @@ impl Shell {
     pub(super) fn page_privacy(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let v = self.settings.privacy;
         v_flex()
-            .child(ui::heading("Privacy & security", p))
-            .child(ui::section_title("Trackers", p).pt_2())
+            .child(ui::heading(tr!("Privacy & security"), p))
+            .child(ui::section_title(tr!("Trackers"), p).pt_2())
             .child(ui::caption(
-                "Mailing tools hide a tiny picture in a mail to see when and where you open it, \
+                tr!("Mailing tools hide a tiny picture in a mail to see when and where you open it, \
                  and put codes in links to see who clicked. This is all done in Kopermail, \
-                 nothing goes to a server.",
+                 nothing goes to a server."),
                 p,
             ))
             .child(
                 ui::toggle_row(
                     "privacy-trackers",
-                    "Block trackers",
+                    tr!("Block trackers"),
                     Some(
-                        "Spy pictures are taken out of a mail before it is shown, also when you \
-                         click Show pictures. Above the mail you see how many were blocked.",
+                        tr!("Spy pictures are taken out of a mail before it is shown, also when you \
+                         click Show pictures. Above the mail you see how many were blocked."),
                     ),
                     v.block_trackers,
                     p,
@@ -53,10 +54,10 @@ impl Shell {
             )
             .child(self.toggle(
                 "privacy-links",
-                "Clean links",
+                tr!("Clean links"),
                 Some(
-                    "When you open a link, tracking codes like utm_source, fbclid and gclid are \
-                     taken out first. The page itself stays the same.",
+                    tr!("When you open a link, tracking codes like utm_source, fbclid and gclid are \
+                     taken out first. The page itself stays the same."),
                 ),
                 v.clean_links,
                 |s| s.privacy.clean_links = !s.privacy.clean_links,
@@ -65,20 +66,20 @@ impl Shell {
             ))
             .when(v.block_trackers || v.clean_links, |d| {
                 d.child(ui::caption(
-                    "This finds the usual trackers, not every one: tiny or hidden pictures \
+                    tr!("This finds the usual trackers, not every one: tiny or hidden pictures \
                      and known tracking services. A tracker in a background or a style of \
                      the mail still loads when you show the pictures. Links that go over a \
-                     tracking server first can not be cleaned without opening them.",
+                     tracking server first can not be cleaned without opening them."),
                     p,
                 ))
             })
-            .child(ui::section_title("Phishing warnings", p))
+            .child(ui::section_title(tr!("Phishing warnings"), p))
             .child(self.toggle(
                 "privacy-warn-links",
-                "Warn about misleading links",
+                tr!("Warn about misleading links"),
                 Some(
-                    "When the text of a link shows one website but the link goes to an other \
-                     one, you are asked first before it opens.",
+                    tr!("When the text of a link shows one website but the link goes to an other \
+                     one, you are asked first before it opens."),
                 ),
                 v.warn_links,
                 |s| s.privacy.warn_links = !s.privacy.warn_links,
@@ -87,10 +88,10 @@ impl Shell {
             ))
             .child(self.toggle(
                 "privacy-warn-lookalike",
-                "Warn about look-alike senders",
+                tr!("Warn about look-alike senders"),
                 Some(
-                    "A warning above mail from a domain that only looks like yours or like a \
-                     known one, like rnicrosoft.com or paypa1.com.",
+                    tr!("A warning above mail from a domain that only looks like yours or like a \
+                     known one, like rnicrosoft.com or paypa1.com."),
                 ),
                 v.warn_lookalike,
                 |s| s.privacy.warn_lookalike = !s.privacy.warn_lookalike,
@@ -99,10 +100,10 @@ impl Shell {
             ))
             .child(self.toggle(
                 "privacy-external",
-                "Mark external senders",
+                tr!("Mark external senders"),
                 Some(
-                    "A small bar above mail from outside your organisation. Only for work \
-                     accounts with their own domain, not for gmail.com or outlook.com.",
+                    tr!("A small bar above mail from outside your organisation. Only for work \
+                     accounts with their own domain, not for gmail.com or outlook.com."),
                 ),
                 v.external_banner,
                 |s| s.privacy.external_banner = !s.privacy.external_banner,

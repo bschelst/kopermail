@@ -250,7 +250,7 @@ impl Shell {
         };
         Button::new("list-sort")
             .icon(IconName::ArrowUpDown)
-            .when(labels, |b| b.label(tr!("By {what}", what = current.label().to_lowercase())))
+            .when(labels, |b| b.label(tr!("By {what}", what = lang::inside(current.label()))))
             .small()
             .ghost()
             .tooltip(tr!("Sort this list"))

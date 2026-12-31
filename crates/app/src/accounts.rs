@@ -13,6 +13,7 @@ mod shared;
 mod running;
 mod changes;
 
+use lang::tr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -98,7 +99,7 @@ impl AccountRt {
         // the inside address of a personal account says nothing: the name instead
         if mail::is_internal_alias(&self.address) {
             return if self.name.is_empty() {
-                "Outlook.com account".into()
+                tr!("Outlook.com account").into()
             } else {
                 format!("{} (Outlook.com)", self.name)
             };
@@ -108,7 +109,7 @@ impl AccountRt {
         } else if !self.name.is_empty() {
             self.name.clone()
         } else {
-            "New account (signing in)".into()
+            tr!("New account (signing in)").into()
         }
     }
 }

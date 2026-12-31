@@ -6,6 +6,7 @@
 //! url, or only the address and the app finds it), pick which calendars and address
 //! books to show, change or remove it later. An imap or pop account can lend its login.
 
+use lang::tr;
 use gpui::{AppContext as _, Context, Entity, Window};
 use gpui_kit::component::input::InputState;
 use settings::{AccountKind, DavAccount, DavCollection};
@@ -63,7 +64,7 @@ pub(crate) fn mail_accounts(s: &settings::Settings) -> Vec<(String, String, Stri
 fn clean(s: &str, max: usize) -> Result<String, String> {
     let s = s.trim();
     if s.len() > max || s.chars().any(char::is_control) {
-        return Err("A field is too long or has odd characters".into());
+        return Err(tr!("A field is too long or has odd characters").into());
     }
     Ok(s.to_owned())
 }
@@ -113,12 +114,12 @@ impl Shell {
             let (hint, v) = (hint.to_owned(), v.to_owned());
             cx.new(|cx| InputState::new(window, cx).placeholder(hint).default_value(v))
         };
-        let server = field("https://cloud.example.com/remote.php/dav (empty: found from the address)", &a.server, window, cx);
+        let server = field(tr!("https://cloud.example.com/remote.php/dav (empty: found from the address)"), &a.server, window, cx);
         let email = field("you@example.com", &a.email, window, cx);
-        let username = field("User name (empty: the address)", &a.username, window, cx);
+        let username = field(tr!("User name (empty: the address)"), &a.username, window, cx);
         let password = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(if edit.is_some() { "Password (empty: keep the one in the keyring)" } else { "Password or app password" })
+                .placeholder(if edit.is_some() { tr!("Password (empty: keep the one in the keyring)") } else { tr!("Password or app password") })
                 .masked(true)
         });
         server.update(cx, |s, cx| s.focus(window, cx));
@@ -172,11 +173,11 @@ impl Shell {
         let f = self.dav.form.as_ref().ok_or("no form")?;
         let typed = f.password.read(cx).value().to_string();
         if typed.len() > MAX_PASSWORD {
-            return Err("That password is too long".into());
+            return Err(tr!("That password is too long").into());
         }
         if let Some(l) = &f.linked {
             return vault::secret_get(&crate::accounts::imap_secret_name(l))
-                .ok_or_else(|| "That mail account has no password in the keyring".to_owned());
+                .ok_or_else(|| tr!("That mail account has no password in the keyring").to_owned());
         }
         if !typed.is_empty() {
             return Ok(typed);
@@ -184,7 +185,7 @@ impl Shell {
         f.editing
             .as_ref()
             .and_then(|id| vault::secret_get(&super::secret_name(id)))
-            .ok_or_else(|| "Type the password".to_owned())
+            .ok_or_else(|| tr!("Type the password").to_owned())
     }
 
     /// "Find calendars": discovery with what is typed.
@@ -204,12 +205,12 @@ impl Shell {
             let email = clean(&email, 254)?;
             let user = clean(&user, 254)?;
             if server.is_empty() && !email.contains('@') {
-                return Err("Type the server address, or your mail address to look it up".to_owned());
+                return Err(tr!("Type the server address, or your mail address to look it up").to_owned());
             }
             let url = if server.is_empty() { None } else { Some(dav::link::parse_typed(&server).map_err(|e| e.to_string())?) };
             let user = if user.is_empty() { email.clone() } else { user };
             if user.is_empty() {
-                return Err("Type the user name".to_owned());
+                return Err(tr!("Type the user name").to_owned());
             }
             Ok((url, email, user))
         })();
@@ -270,7 +271,7 @@ impl Shell {
                             .collect();
                     }
                     Ok(Err(e)) => f.error = Some(e.to_string()),
-                    Err(e) => f.error = Some(format!("crashed: {e}")),
+                    Err(e) => f.error = Some(tr!("crashed: {e}", e = e)),
                 }
                 cx.notify();
             });
@@ -290,7 +291,7 @@ impl Shell {
     pub(crate) fn dav_form_save(&mut self, cx: &mut Context<Self>) {
         let Some(f) = self.dav.form.as_ref() else { return };
         if f.found.is_empty() {
-            self.dav_form_error("Find the calendars first");
+            self.dav_form_error(tr!("Find the calendars first"));
             cx.notify();
             return;
         }
@@ -299,7 +300,7 @@ impl Shell {
         // else the password goes to a server that was found with a other login
         let link = f.linked.clone().unwrap_or_default();
         if [&server, &email, &username, &link].map(|s| s.as_str()) != f.found_for.each_ref().map(|s| s.trim()) {
-            self.dav_form_error("The server or the login changed: find the calendars again");
+            self.dav_form_error(tr!("The server or the login changed: find the calendars again"));
             cx.notify();
             return;
         }
@@ -307,7 +308,7 @@ impl Shell {
         let id = f.editing.clone().unwrap_or_else(new_id);
         let is_new = f.editing.is_none();
         if is_new && self.settings.dav.len() >= settings::MAX_DAV_ACCOUNTS {
-            self.dav_form_error("That is the most calendar accounts");
+            self.dav_form_error(tr!("That is the most calendar accounts"));
             cx.notify();
             return;
         }
@@ -331,12 +332,12 @@ impl Shell {
         };
         if f.linked.is_none() && !typed.is_empty() && !self.demo {
             if let Err(e) = vault::secret_set(&super::secret_name(&id), &typed) {
-                self.dav_form_error(format!("The password can not go in the keyring: {e}"));
+                self.dav_form_error(tr!("The password could not go into the keyring: {e}", e = e));
                 cx.notify();
                 return;
             }
         } else if f.linked.is_none() && is_new && !self.demo {
-            self.dav_form_error("Type the password");
+            self.dav_form_error(tr!("Type the password"));
             cx.notify();
             return;
         }
@@ -380,15 +381,15 @@ impl Shell {
         let local = self.dav_account(&id).is_some_and(|a| a.local);
         // a local one has no copy anywhere else: say that it is really gone
         let text = if local {
-            "Every event and contact in it is deleted. There is no copy on a server, \
-             only a backup of Kopermail brings them back."
+            tr!("Every event and contact in it is deleted. There is no copy on a server, \
+             only a backup of Kopermail brings them back.")
         } else {
-            "Nothing changes on the server, only this app stops showing them."
+            tr!("Nothing changes on the server, only this app stops showing them.")
         };
         self.ask(
-            format!("Remove the calendars and contacts of {name}?"),
+            tr!("Remove the calendars and contacts of {name}?", name = name),
             text,
-            "Remove",
+            tr!("Remove"),
             true,
             move |s, cx| {
                 let urls: Vec<String> = s

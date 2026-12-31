@@ -5,6 +5,7 @@
 //! Settings > Mail, under "Check spelling": the dictionaries there are, each with its
 //! flag, and "Add a dictionary..." with a search over all languages of libreoffice.
 
+use lang::tr;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
@@ -42,7 +43,7 @@ impl Shell {
     }
 
     pub(crate) fn open_dict_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search a language or country"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Search a language or country")));
         input.update(cx, |s, cx| s.focus(window, cx));
         let sub = cx.subscribe_in(&input, window, |this, st, ev: &InputEvent, _, cx| match ev {
             InputEvent::Change => cx.notify(),
@@ -107,7 +108,7 @@ impl Shell {
                     .hover(|s| s.bg(p.raised))
                     .child(dict_label(code, p))
                     .when(!own, |d| {
-                        d.child(div().text_xs().text_color(p.muted).flex_none().child("from the system"))
+                        d.child(div().text_xs().text_color(p.muted).flex_none().child(tr!("from the system")))
                     })
                     .when(own, |d| {
                         d.child(
@@ -118,7 +119,7 @@ impl Shell {
                                 .text_color(p.muted)
                                 .hover(|s| s.text_color(p.danger))
                                 .child(gpui_kit::component::Icon::new(IconName::Close).size(px(14.)))
-                                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new("Remove this dictionary").build(w, cx))
+                                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(tr!("Remove this dictionary")).build(w, cx))
                                 .on_click(cx.listener(move |this, _, _, cx| this.remove_dictionary(&c, cx))),
                         )
                     }),
@@ -130,27 +131,27 @@ impl Shell {
                     .p_2()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("No dictionary yet, add one below."),
+                    .child(tr!("No dictionary yet, add one below.")),
             );
         }
         let busy = self.dict_busy.as_deref().map(|c| {
             div()
                 .text_sm()
                 .text_color(p.muted)
-                .child(format!("Getting {}...", crate::spell_offers::name_of(c)))
+                .child(tr!("Getting {name}...", name = crate::spell_offers::name_of(c)))
         });
         v_flex()
             .gap_2()
             .pl_4()
             .text_sm()
-            .child(div().text_color(p.muted).child("Dictionaries"))
+            .child(div().text_color(p.muted).child(tr!("Dictionaries")))
             .child(list)
             .children(busy)
             .child(match &self.dict_search {
                 Some(_) => self.dict_picker(&have, p, cx).into_any_element(),
                 None => div()
                     .child(
-                        crate::ui::button("dict-add", "Add a dictionary...", false)
+                        crate::ui::button("dict-add", tr!("Add a dictionary..."), false)
                             .on_click(cx.listener(|this, _, window, cx| this.open_dict_picker(window, cx))),
                     )
                     .into_any_element(),
@@ -193,7 +194,7 @@ impl Shell {
                     .p_2()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("No dictionary with that name"),
+                    .child(tr!("No dictionary with that name")),
             );
         }
         v_flex()
@@ -205,7 +206,7 @@ impl Shell {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(div().text_color(p.text).child("Add a dictionary"))
+                    .child(div().text_color(p.text).child(tr!("Add a dictionary")))
                     .child(
                         div()
                             .id("dict-pick-close")
@@ -219,7 +220,7 @@ impl Shell {
                     ),
             )
             .child(div().text_xs().text_color(p.muted).child(
-                "From the libreoffice dictionaries, downloaded once into the folder of the app.",
+                tr!("From the libreoffice dictionaries, downloaded once into the folder of the app."),
             ))
             .child(Input::new(input).small())
             .child(list)
