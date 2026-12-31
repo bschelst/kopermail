@@ -192,6 +192,11 @@ pub(super) fn row_menu(
             Some(IconName::Ban),
             |s, cx| s.block_sender(cx),
         ));
+        if shell.read(cx).picked_new_sender().is_some() {
+            menu = menu.item(item(this, "Let sender in", Some(IconName::Check), |s, cx| {
+                s.let_sender_in(cx)
+            }));
+        }
         let ignored = shell.read(cx).selected_is_ignored();
         menu = menu.item(item(
             this,

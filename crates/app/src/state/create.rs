@@ -263,6 +263,7 @@ impl Shell {
             modal: crate::modal::ModalFocus::new(cx),
             undo: Default::default(),
             other_summary: None,
+            new_senders: Default::default(),
             empty_why: None,
             logo_glow: crate::ui::Glow::SHORT,
             session_woken: None,

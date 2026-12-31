@@ -158,7 +158,11 @@ impl Shell {
         } else {
             let id = self.selected_folder.as_deref()?;
             let store = self.store.lock().ok()?;
-            store.messages_in(id, show, COUNT_MAX).map_or(0, |l| l.len())
+            // who waits is not on that tab either, so look past the first ones
+            let limit = if self.has_new_senders() { store::MAX_LIST } else { COUNT_MAX };
+            store.messages_in(id, show, limit).map_or(0, |l| {
+                l.iter().filter(|m| self.in_this_list(m)).take(COUNT_MAX as usize).count()
+            })
         };
         (n > 0).then_some(EmptyWhy::OtherTab { show, n: n as u32 })
     }

@@ -218,6 +218,7 @@ impl Shell {
         // the conversation too, ids can be the same in an other account
         self.thread.clear();
         self.show_results(None);
+        self.close_new_senders();
         self.filled.clear();
         self.refreshed.clear();
         self.cal = Default::default();

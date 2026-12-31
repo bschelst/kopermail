@@ -58,6 +58,12 @@ pub struct Mail {
     pub dark_mail: bool,
     /// Focused and Other tabs in the inbox
     pub focused_inbox: bool,
+    /// mail of somebody who never mailed before waits behind a line on top of the inbox
+    pub hold_new_senders: bool,
+    /// when that was put on (unix seconds), who mailed before it is known
+    pub hold_since: i64,
+    /// new senders that may come in the inbox, the last one first
+    pub let_in: Vec<String>,
     /// seconds a sent mail waits so Undo still works, 0 = off
     pub undo_send_secs: u32,
     /// sync by itself every so many minutes, 0 = only by hand
@@ -227,16 +233,19 @@ impl Mail {
 /// most trusted senders kept
 pub const MAX_TRUSTED_SENDERS: usize = 500;
 
+/// Looks like a real address: the lists of senders keep no other ones.
+pub fn is_sender_address(a: &str) -> bool {
+    a.len() <= 254
+        && a.split_once('@').is_some_and(|(u, d)| !u.is_empty() && d.contains('.'))
+        && !a.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 /// Only real looking addresses, lowercase, once each.
 pub(super) fn trusted(list: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for a in list {
         let a = a.trim().to_ascii_lowercase();
-        let ok = a.len() <= 254
-            && a.split_once('@')
-                .is_some_and(|(u, d)| !u.is_empty() && d.contains('.'))
-            && !a.chars().any(|c| c.is_whitespace() || c.is_control());
-        if ok && !out.contains(&a) {
+        if is_sender_address(&a) && !out.contains(&a) {
             out.push(a);
         }
         if out.len() >= MAX_TRUSTED_SENDERS {
@@ -262,6 +271,9 @@ impl Default for Mail {
             new_drawing: false,
             dark_mail: true,
             focused_inbox: true,
+            hold_new_senders: false,
+            hold_since: 0,
+            let_in: Vec::new(),
             undo_send_secs: 5,
             sync_every_mins: 5,
             inbox_check_mins: 0,

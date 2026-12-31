@@ -96,6 +96,7 @@ mod mailto;
 // on linux only for its tests, there the socket is used
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 mod mailto_inbox;
+mod new_senders;
 mod note_buttons;
 mod note_icon;
 mod teams_app;

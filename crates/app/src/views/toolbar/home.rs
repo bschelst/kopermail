@@ -213,6 +213,7 @@ impl Shell {
                 .unwrap_or_default();
             let focused = selected.as_ref().is_none_or(|m| m.focused);
             let folder = self.selected_folder.clone();
+            let in_new = self.new_senders_open();
             let hidden = hidden.clone();
             let msg = selected.as_ref().map(|m| m.id.clone());
             let folders = folders.clone();
@@ -232,6 +233,7 @@ impl Shell {
                             pinned,
                             focused,
                             folder: folder.clone(),
+                            in_new,
                             hidden: hidden.clone(),
                             one: can_answer,
                             msg: msg.clone(),
@@ -343,7 +345,8 @@ impl Shell {
                 true,
             )
             .tooltip("Mark every mail in this folder as read")
-            .disabled(folder.is_none())
+            // the new senders are a part of the inbox, this would mark all of it
+            .disabled(folder.is_none() || self.new_senders_open())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(f) = folder.clone() {
                     this.mark_folder_read(f, cx)

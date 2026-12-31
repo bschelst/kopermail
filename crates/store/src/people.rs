@@ -18,7 +18,7 @@ fn split_recipient(line: &str) -> (&str, String) {
 }
 
 /// the address of a suggestion line, so one person comes only once
-fn suggestion_key(line: &str) -> String {
+pub(super) fn suggestion_key(line: &str) -> String {
     split_recipient(line).1
 }
 

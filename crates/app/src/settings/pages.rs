@@ -179,6 +179,16 @@ impl Shell {
             .children(self.local_focus_rows(p, cx))
             .child(
                 ui::toggle_row(
+                    "new-senders",
+                    "New senders apart",
+                    Some("Mail from someone this computer has no older mail of waits behind a line on top of the inbox, until you let the sender in or block them. After 30 days it comes in the inbox by itself. Not in All inboxes"),
+                    m.hold_new_senders,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_new_senders(cx))),
+            )
+            .child(
+                ui::toggle_row(
                     "fold-quotes",
                     "Fold the old mail under a reply",
                     Some("A button with three dots shows it again"),

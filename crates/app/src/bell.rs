@@ -365,6 +365,7 @@ impl Shell {
                     }
                     self.show_results(None);
                     self.reload_from_store();
+                    self.go_to_list_of(&m);
                 }
                 self.open_message(id, cx);
             }
