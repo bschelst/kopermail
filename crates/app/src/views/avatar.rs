@@ -260,7 +260,7 @@ pub fn color(name: &str) -> gpui::Hsla {
 /// No name to make initials of: a draft with nobody in To.
 fn is_nobody(name: &str) -> bool {
     let name = name.trim();
-    name.is_empty() || name == crate::list_view::NO_RECIPIENTS
+    name.is_empty() || name == crate::list_view::no_recipients()
 }
 
 /// The avatar element, `size` in logical pixels, `scale` of the window.
@@ -756,7 +756,7 @@ mod tests {
         assert_eq!(initials("noreply@x.com"), "N");
         assert_eq!(initials(""), "");
         // no initials of the words that say there is nobody
-        assert!(is_nobody(crate::list_view::NO_RECIPIENTS) && is_nobody(" "));
+        assert!(is_nobody(crate::list_view::no_recipients()) && is_nobody(" "));
         assert!(!is_nobody("noreply@x.com"));
     }
 }

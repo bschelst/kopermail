@@ -6,6 +6,7 @@
 //! and where the mail came from, so the user can judge it before he marks the sender
 //! as verified.
 
+use lang::tr;
 use gpui::{Context, Div, ParentElement as _, Styled as _, div, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
@@ -51,15 +52,15 @@ pub(crate) fn plain_check(method: &str, result: &str) -> String {
     let r = result.to_ascii_lowercase();
     let said = match (m.as_str(), r.as_str()) {
         (_, "pass" | "softpass") => "OK",
-        ("spf", "fail" | "hardfail") => "the sending server is not allowed for this domain",
-        ("spf", "softfail") => "the sending server is probably not allowed for this domain",
-        ("dkim", "fail" | "hardfail" | "softfail") => "the signature does not match",
-        ("dmarc", "fail" | "hardfail" | "softfail") => "the mail does not match the rules of the domain",
-        (_, "fail" | "hardfail" | "softfail") => "failed",
-        (_, "none") => "not set up by the sender",
-        (_, "neutral") => "no answer from the domain",
-        (_, "permerror") => "the setup of the sender is broken",
-        (_, "temperror") => "could not be checked just now",
+        ("spf", "fail" | "hardfail") => tr!("the sending server is not allowed for this domain"),
+        ("spf", "softfail") => tr!("the sending server is probably not allowed for this domain"),
+        ("dkim", "fail" | "hardfail" | "softfail") => tr!("the signature does not match"),
+        ("dmarc", "fail" | "hardfail" | "softfail") => tr!("the mail does not match the rules of the domain"),
+        (_, "fail" | "hardfail" | "softfail") => tr!("failed"),
+        (_, "none") => tr!("not set up by the sender"),
+        (_, "neutral") => tr!("no answer from the domain"),
+        (_, "permerror") => tr!("the setup of the sender is broken"),
+        (_, "temperror") => tr!("could not be checked just now"),
         _ => return result.to_owned(),
     };
     format!("{said} ({result})")
@@ -93,7 +94,7 @@ fn lines(info: &mail::extras::SenderInfo, from: &str) -> Vec<Line> {
     let from_dom = domain_of(from);
     // the from comes from the mail list, keep hidden and right-to-left chars of the screen
     let shown: String = from.chars().filter(|c| !hidden(*c)).take(200).collect();
-    let mut out = vec![Line { label: "From", value: shown, bad: false }];
+    let mut out = vec![Line { label: tr!("From"), value: shown, bad: false }];
     let mailed = info
         .auth
         .mailed_by
@@ -101,30 +102,30 @@ fn lines(info: &mail::extras::SenderInfo, from: &str) -> Vec<Line> {
         .or_else(|| info.return_path.as_deref().map(|r| domain_of(r).to_owned()));
     if let Some(m) = mailed {
         let bad = !same_org(&m, from_dom);
-        let value = if bad { format!("{m} (not the domain of the From)") } else { m };
-        out.push(Line { label: "Sent by", value, bad });
+        let value = if bad { tr!("{domain} (not the domain of the From)", domain = m) } else { m };
+        out.push(Line { label: tr!("Sent by"), value, bad });
     }
     match &info.auth.signed_by {
         Some(s) => {
             let bad = !same_org(s, from_dom);
-            let value = if bad { format!("{s} (not the domain of the From)") } else { s.clone() };
-            out.push(Line { label: "Signed by", value, bad });
+            let value = if bad { tr!("{domain} (not the domain of the From)", domain = s) } else { s.clone() };
+            out.push(Line { label: tr!("Signed by"), value, bad });
         }
         None => out.push(Line {
-            label: "Signed by",
-            value: "nobody, the mail has no valid signature".into(),
+            label: tr!("Signed by"),
+            value: tr!("nobody, the mail has no valid signature").into(),
             bad: true,
         }),
     }
     if let Some(r) = info.reply_to.as_deref().filter(|r| !r.eq_ignore_ascii_case(from)) {
         let bad = !same_org(domain_of(r), from_dom);
-        out.push(Line { label: "Answers go to", value: r.to_owned(), bad });
+        out.push(Line { label: tr!("Answers go to"), value: r.to_owned(), bad });
     }
     for (label, result) in &info.auth.checks {
         out.push(Line { label, value: plain_check(label, result), bad: failed(result) });
     }
     if let Some(by) = &info.auth.checked_by {
-        out.push(Line { label: "Checked by", value: by.clone(), bad: false });
+        out.push(Line { label: tr!("Checked by"), value: by.clone(), bad: false });
     }
     out
 }
@@ -180,9 +181,9 @@ impl Shell {
                 .border_color(p.border)
                 .child(list)
                 .child(div().text_xs().text_color(p.muted).child(
-                    "Does this look right, for example your own alert system sending from a \
+                    tr!("Does this look right, for example your own alert system sending from a \
                      server you know? Then mark the sender as verified. Mails with this \
-                     address get no warning anymore, also a faked one.",
+                     address get no warning anymore, also a faked one."),
                 ))
                 .child(
                     h_flex()
@@ -193,19 +194,18 @@ impl Shell {
                             Button::new("verify-mark")
                                 .outline()
                                 .icon(IconName::BadgeCheck)
-                                .label("Mark as verified")
+                                .label(tr!("Mark as verified"))
                                 .small()
-                                .tooltip("Settings > Privacy & security takes it back")
+                                .tooltip(tr!("Settings > Privacy & security takes it back"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     // for good and also for a faked mail: ask once more
                                     let mark = mark.clone();
                                     this.ask(
-                                        "Mark the sender as verified?",
-                                        format!(
+                                        tr!("Mark the sender as verified?"),
+                                        tr!(
                                             "Mails from {mark} get no warning anymore, also a faked one. \
-                                             Settings > Privacy & security takes it back."
-                                        ),
-                                        "Mark as verified",
+                                             Settings > Privacy & security takes it back.", mark = mark),
+                                        tr!("Mark as verified"),
                                         true,
                                         move |this, cx| {
                                             this.verify_open = None;
@@ -219,9 +219,9 @@ impl Shell {
                             Button::new("verify-online")
                                 .outline()
                                 .icon(IconName::ExternalLink)
-                                .label("Check headers…")
+                                .label(tr!("Check headers…"))
                                 .small()
-                                .tooltip("Check the headers online at the Microsoft Message Header Analyzer, it asks first")
+                                .tooltip(tr!("Check the headers online at the Microsoft Message Header Analyzer, it asks first"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.check_headers_online(&headers_of, cx)
                                 })),
@@ -230,9 +230,9 @@ impl Shell {
                             Button::new("verify-domain")
                                 .outline()
                                 .icon(IconName::Globe)
-                                .label("Check domain…")
+                                .label(tr!("Check domain…"))
                                 .small()
-                                .tooltip("Check the SPF and DMARC rules of the domain online at MXToolbox, it asks first")
+                                .tooltip(tr!("Check the SPF and DMARC rules of the domain online at MXToolbox, it asks first"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.check_domain_online(&d, cx)
                                 }))
@@ -240,7 +240,7 @@ impl Shell {
                         .child(
                             Button::new("verify-close")
                                 .outline()
-                                .label("Close")
+                                .label(tr!("Close"))
                                 .small()
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.toggle_verify(&close, cx)

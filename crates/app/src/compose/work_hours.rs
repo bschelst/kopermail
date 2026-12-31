@@ -6,6 +6,7 @@
 //! of the people come from the graph calendar (getSchedule), only for work accounts.
 //! Outside the hours of most of them the bar offers the next good moment.
 
+use lang::tr;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -197,12 +198,10 @@ impl ComposeView {
                 .items_center()
                 .text_sm()
                 .child(div().text_color(p.accent).child(IconName::CalendarClock))
-                .child(format!(
-                    "Send this email during most recipients' work hours: {}",
-                    label(at)
-                ))
+                .child(tr!(
+                    "Send this email during most recipients' work hours: {at}", at = label(at)))
                 .child(div().w(px(4.)))
-                .child(link("hours-schedule", "Schedule send").on_click(cx.listener(
+                .child(link("hours-schedule", tr!("Schedule send")).on_click(cx.listener(
                     move |v, _, _, cx| {
                         v.send_at = Some(at.timestamp());
                         v.hours.dismissed = true;
@@ -210,7 +209,7 @@ impl ComposeView {
                     },
                 )))
                 .child(div().text_color(p.muted).child("|"))
-                .child(link("hours-dismiss", "Dismiss").on_click(cx.listener(|v, _, _, cx| {
+                .child(link("hours-dismiss", tr!("Dismiss")).on_click(cx.listener(|v, _, _, cx| {
                     v.hours.dismissed = true;
                     cx.notify();
                 }))),

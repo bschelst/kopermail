@@ -4,6 +4,7 @@
 
 //! Pictures in the text: the ones of a quote, new ones and the preview.
 
+use lang::{tr, trn};
 use super::*;
 
 /// The whole original as a file when the quote has only the first part of it.
@@ -104,11 +105,19 @@ pub(super) fn kept_or_file(mut a: Attachment, used: impl Fn(&str) -> bool) -> Op
 }
 
 /// shown when a picture went without its effect
-pub(super) fn no_effect_note(n: usize, goes: &str) -> String {
-    if n == 1 {
-        format!("A picture effect could not be drawn, that picture {goes} without it")
+pub(super) fn no_effect_note(n: usize, sent: bool) -> String {
+    if sent {
+        trn!(
+            n,
+            "{n} picture effect could not be drawn, that picture went without it",
+            "{n} picture effects could not be drawn, those pictures went without"
+        )
     } else {
-        format!("{n} picture effects could not be drawn, those pictures {goes} without")
+        trn!(
+            n,
+            "{n} picture effect could not be drawn, that picture shows without it",
+            "{n} picture effects could not be drawn, those pictures show without"
+        )
     }
 }
 
@@ -172,7 +181,7 @@ impl ComposeView {
     /// Pictures go in the text where the cursor is, sent as inline attachments.
     pub(super) fn insert_pictures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.html {
-            self.error = Some("Pictures in the text need HTML, turn HTML on".into());
+            self.error = Some(tr!("Pictures in the text need HTML, turn HTML on").into());
             cx.notify();
             return;
         }
@@ -196,7 +205,7 @@ impl ComposeView {
                     Ok(files) => {
                         for mut f in files {
                             if !f.content_type.starts_with("image/") {
-                                v.error = Some(format!("{} is no picture, use Attach", f.name));
+                                v.error = Some(tr!("{name} is no picture, use Attach", name = f.name));
                                 continue;
                             }
                             let n = v.attachments.len() + 1;
@@ -206,7 +215,7 @@ impl ComposeView {
                             );
                             let Some(pic) = picture_of(&f) else {
                                 v.error =
-                                    Some(format!("{} could not be read as a picture", f.name));
+                                    Some(tr!("{name} could not be read as a picture", name = f.name));
                                 continue;
                             };
                             v.editor.update(cx, |e, cx| e.insert_picture(&cid, pic, cx));
@@ -229,7 +238,7 @@ impl ComposeView {
             let (d, failed) = bake.await;
             let _ = this.update(cx, |v, cx| {
                 if failed > 0 {
-                    v.status = Some(no_effect_note(failed, "shows"));
+                    v.status = Some(no_effect_note(failed, false));
                 }
                 v.draw_preview(d, cx);
             });
@@ -276,8 +285,8 @@ impl ComposeView {
                             m.png,
                         )));
                     }
-                    Ok(Err(e)) => v.error = Some(format!("Preview: {e:#}")),
-                    Err(e) => v.error = Some(format!("Preview crashed: {e}")),
+                    Ok(Err(e)) => v.error = Some(tr!("Preview: {e}", e = format!("{:#}", e))),
+                    Err(e) => v.error = Some(tr!("Preview crashed: {e}", e = e)),
                 }
                 cx.notify();
             });

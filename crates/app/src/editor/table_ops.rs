@@ -6,6 +6,7 @@
 //! rows and columns. The doc does the work (richtext table.rs), this is the keys and
 //! the caret around it.
 
+use lang::tr;
 use gpui::Context;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -197,12 +198,12 @@ pub(super) fn table_menu(menu: PopupMenu, this: &gpui::WeakEntity<RichEditor>) -
         })
     };
     menu.separator()
-        .item(item("Insert row above", IconName::BetweenHorizontalStart, TableCmd::RowAbove))
-        .item(item("Insert row below", IconName::BetweenHorizontalEnd, TableCmd::RowBelow))
-        .item(item("Insert column left", IconName::BetweenVerticalStart, TableCmd::ColLeft))
-        .item(item("Insert column right", IconName::BetweenVerticalEnd, TableCmd::ColRight))
+        .item(item(tr!("Insert row above"), IconName::BetweenHorizontalStart, TableCmd::RowAbove))
+        .item(item(tr!("Insert row below"), IconName::BetweenHorizontalEnd, TableCmd::RowBelow))
+        .item(item(tr!("Insert column left"), IconName::BetweenVerticalStart, TableCmd::ColLeft))
+        .item(item(tr!("Insert column right"), IconName::BetweenVerticalEnd, TableCmd::ColRight))
         .separator()
-        .item(item("Delete row", IconName::Rows3, TableCmd::DeleteRow))
-        .item(item("Delete column", IconName::Columns3, TableCmd::DeleteCol))
-        .item(item("Delete table", IconName::Trash, TableCmd::DeleteTable))
+        .item(item(tr!("Delete row"), IconName::Rows3, TableCmd::DeleteRow))
+        .item(item(tr!("Delete column"), IconName::Columns3, TableCmd::DeleteCol))
+        .item(item(tr!("Delete table"), IconName::Trash, TableCmd::DeleteTable))
 }

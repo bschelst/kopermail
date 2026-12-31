@@ -8,6 +8,7 @@
 //! page with the system so its browser shows the print dialog; the pdf comes from the
 //! render browser the app already has.
 
+use lang::{tk, tr};
 use std::future::Future;
 use std::path::PathBuf;
 
@@ -26,8 +27,8 @@ const PRINT_WIDTH: u32 = 760;
 const PRINT_SCALE: f32 = 2.0;
 pub(crate) const DIALOG_SCRIPT: &str =
     "<script>window.onload=function(){window.print()}</script>";
-const CUT_LINE: &str = "The mail is longer than this print, see the rest in Kopermail";
-const NO_BROWSER: &str = "Save as PDF needs Edge, Chrome or Chromium; Print still works";
+const CUT_LINE: &str = tk!("The mail is longer than this print, see the rest in Kopermail");
+const NO_BROWSER: &str = tk!("Save as PDF needs Edge, Chrome or Chromium; Print still works");
 /// a file name longer then this is cut
 const NAME_MAX_CHARS: usize = 100;
 
@@ -142,7 +143,7 @@ pub(crate) fn page(h: &Header, body: &Body, dialog: bool) -> String {
     let when = chrono::DateTime::from_timestamp(h.sent, 0)
         .map(|t| {
             t.with_timezone(&chrono::Local)
-                .format("%A %-d %B %Y %H:%M")
+                .format_localized("%A %-d %B %Y %H:%M", lang::locale())
                 .to_string()
         })
         .unwrap_or_default();
@@ -164,7 +165,7 @@ pub(crate) fn page(h: &Header, body: &Body, dialog: bool) -> String {
                 ))
                 .collect::<String>(),
             if *cut {
-                format!("<p class=\"cut\">{CUT_LINE}</p>")
+                format!("<p class=\"cut\">{}</p>", lang::text(CUT_LINE))
             } else {
                 String::new()
             }
@@ -172,7 +173,7 @@ pub(crate) fn page(h: &Header, body: &Body, dialog: bool) -> String {
         Body::Text(t) => format!("<pre>{}</pre>", esc(t)),
     };
     let subject = if h.subject.trim().is_empty() {
-        "(no subject)".to_owned()
+        tr!("(no subject)").to_owned()
     } else {
         esc(&h.subject)
     };
@@ -180,10 +181,10 @@ pub(crate) fn page(h: &Header, body: &Body, dialog: bool) -> String {
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>{subject}</title>\
          <style>{STYLE}</style></head><body><h1>{subject}</h1>\
          <table class=\"head\">{}{}{}{}</table><div class=\"mail\">{mail}</div>{}</body></html>",
-        row("From", &h.from),
-        row("To", &h.to.join("; ")),
-        row("Cc", &h.cc.join("; ")),
-        row("Sent", &when),
+        row(tr!("From"), &h.from),
+        row(tr!("To"), &h.to.join("; ")),
+        row(tr!("Cc"), &h.cc.join("; ")),
+        row(tr!("Sent"), &when),
         if dialog { DIALOG_SCRIPT } else { "" },
     )
 }
@@ -283,11 +284,11 @@ impl Shell {
 
     fn open_mail(&mut self) -> Option<(MessageSummary, MessageBody, bool)> {
         let (Some(m), Some(b)) = (self.selected().cloned(), self.body.clone()) else {
-            self.notice = Some("Open a mail first, then print it".into());
+            self.notice = Some(tr!("Open a mail first, then print it").into());
             return None;
         };
         if b.id != m.id {
-            self.notice = Some("The mail is still loading, try again".into());
+            self.notice = Some(tr!("The mail is still loading, try again").into());
             return None;
         }
         let allow = self.reader_allows_remote(&m.id);
@@ -339,7 +340,7 @@ impl Shell {
         allow: bool,
         cx: &mut Context<Self>,
     ) {
-        self.notice = Some("Getting the mail ready to print...".into());
+        self.notice = Some(tr!("Getting the mail ready to print...").into());
         let job = self.print_page_job(m, b, allow, true);
         let task = self.rt.spawn(async move {
             let page = job.await;
@@ -357,7 +358,7 @@ impl Shell {
                         // the system opens the .html with the browser, also on windows
                         cx.open_with_system(&path);
                     }
-                    Err(e) => s.notice = Some(format!("Cannot print: {e}")),
+                    Err(e) => s.notice = Some(tr!("Cannot print: {e}", e = e)),
                 }
                 cx.notify();
             });
@@ -388,7 +389,7 @@ impl Shell {
         let browser = self.settings.general.browser.clone();
         // before the dialog: without a browser there is nothing to ask
         if session::find_browser(browser.as_deref()).is_none() {
-            self.notice = Some(NO_BROWSER.into());
+            self.notice = Some(lang::text(NO_BROWSER).into());
             cx.notify();
             return;
         }
@@ -405,7 +406,7 @@ impl Shell {
                 path.with_extension("pdf")
             };
             let _ = this.update(cx, |s, cx| {
-                s.notice = Some("Making the PDF...".into());
+                s.notice = Some(tr!("Making the PDF...").into());
                 cx.notify();
             });
             let to = path.clone();
@@ -421,11 +422,11 @@ impl Shell {
             };
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match done {
-                    Ok(()) => format!("Saved to {}", path.display()),
-                    Err(e) if e.is::<NoBrowser>() => NO_BROWSER.into(),
+                    Ok(()) => tr!("Saved to {path}", path = path.display()),
+                    Err(e) if e.is::<NoBrowser>() => lang::text(NO_BROWSER).into(),
                     Err(e) => {
                         tracing::warn!("pdf not made: {e:#}");
-                        format!("Could not save the PDF: {e}")
+                        tr!("Could not save the PDF: {e}", e = e)
                     }
                 });
                 cx.notify();

@@ -317,6 +317,7 @@ impl Shell {
             || lang::text(c.label).to_lowercase().contains(q)
             || c.id.contains(q)
             || c.group.label().to_lowercase().contains(q)
+            || c.group.english().to_lowercase().contains(q)
             || keys::keys_of(&self.settings.shortcuts, c)
                 .iter()
                 .any(|k| keys::label(k).to_lowercase().contains(q) || keys::plain_label(k).contains(q))

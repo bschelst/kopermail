@@ -6,6 +6,7 @@
 //! (Settings > Account, Send from). A reply starts from the address the mail came to,
 //! like Thunderbird does with its identities.
 
+use lang::tr;
 use gpui::{AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, WeakEntity, div};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -61,7 +62,7 @@ impl ComposeView {
         if shown.is_empty() {
             return None;
         }
-        let label = SharedString::from(format!("From: {shown}"));
+        let label = SharedString::from(tr!("From: {shown}", shown = shown));
         if self.senders.is_empty() {
             return Some(div().pl_3().text_sm().child(label).into_any_element());
         }
@@ -76,7 +77,7 @@ impl ComposeView {
                         .small()
                         .ghost()
                         .dropdown_caret(true)
-                        .tooltip("Send from an other address of this account")
+                        .tooltip(tr!("Send from an other address of this account"))
                         .dropdown_menu(move |menu, _, _| from_menu(menu, &this, &me, &senders, now.as_deref())),
                 )
                 .into_any_element(),

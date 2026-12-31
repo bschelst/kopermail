@@ -5,7 +5,7 @@
 //! The subject on top of the reader. Its text view clamps at 2 lines but draws
 //! no "..." itself, so we keep the state and look if the last frame was cut.
 
-use lang::tr;
+use lang::{tr, trn};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -32,7 +32,7 @@ impl Shell {
         subject: &str,
         cx: &mut Context<Self>,
     ) -> (Entity<TextViewState>, bool) {
-        let shown = if subject.is_empty() { "(no subject)" } else { subject };
+        let shown = if subject.is_empty() { tr!("(no subject)") } else { subject };
         let md = crate::people::view::md_escape(shown);
         let mut slot = self.mail_view.subject.borrow_mut();
         if let Some(sv) = slot.as_mut() {
@@ -107,10 +107,7 @@ impl Shell {
         b: &mail::trackers::Blocked,
         p: &Palette,
     ) -> gpui::Stateful<gpui::Div> {
-        let text = match b.count {
-            1 => "1 tracker blocked in this mail".to_owned(),
-            n => format!("{n} trackers blocked in this mail"),
-        };
+        let text = trn!(b.count, "{n} tracker blocked in this mail", "{n} trackers blocked in this mail");
         let mut hosts = b.hosts.iter().take(SHOWN_HOSTS).cloned().collect::<Vec<_>>().join(", ");
         if b.hosts.len() > SHOWN_HOSTS {
             hosts.push_str(", ...");

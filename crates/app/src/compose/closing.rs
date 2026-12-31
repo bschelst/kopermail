@@ -6,6 +6,7 @@
 //! pictures, or a save to Drafts that failed. The x (and Discard) must always work,
 //! so these ask and then close, they never leave the window stuck.
 
+use lang::tr;
 use gpui::{Context, Window};
 
 use super::ComposeView;
@@ -17,21 +18,21 @@ impl ComposeView {
         self.sending = false;
         self.baked = None;
         self.busy = false;
-        self.status = Some("Send stopped".into());
+        self.status = Some(tr!("Send stopped").into());
     }
 
     /// The x during a send: stop it (the mail stays open) or let it go on.
     pub(super) fn ask_stop_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        const TITLE: &str = "Stop sending?";
-        const TEXT: &str = "This mail is still being prepared to send. Stop the send and keep the mail open?";
+        let title = tr!("Stop sending?");
+        let question = tr!("This mail is still being prepared to send. Stop the send and keep the mail open?");
         let me = cx.entity().downgrade();
         if self.embedded {
             if let Some(shell) = self.shell.upgrade() {
                 shell.update(cx, |s, cx| {
                     s.ask(
-                        TITLE,
-                        TEXT,
-                        "Stop sending",
+                        title,
+                        question,
+                        tr!("Stop sending"),
                         true,
                         move |_, cx| {
                             let _ = me.update(cx, |v, cx| {
@@ -49,9 +50,9 @@ impl ComposeView {
         }
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
-            TITLE,
-            Some(TEXT),
-            &["Stop sending", "Go on"],
+            title,
+            Some(question),
+            &[tr!("Stop sending"), tr!("Go on")],
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -70,16 +71,16 @@ impl ComposeView {
     /// The mail can not be saved (no session, the server said no): ask to close
     /// anyway. Keep open is the safe choice, the text stays on screen.
     pub(super) fn ask_close_unsaved(&mut self, why: String, window: &mut Window, cx: &mut Context<Self>) {
-        const TITLE: &str = "Close without saving?";
-        let text = format!("{why}\n\nIf you close it now, what you wrote is lost.");
+        let title = tr!("Close without saving?");
+        let text = format!("{why}\n\n{}", tr!("If you close it now, what you wrote is lost."));
         let me = cx.entity().downgrade();
         if self.embedded {
             if let Some(shell) = self.shell.upgrade() {
                 shell.update(cx, |s, cx| {
                     s.ask(
-                        TITLE,
+                        title,
                         text,
-                        "Close anyway",
+                        tr!("Close anyway"),
                         true,
                         move |_, cx| {
                             let _ = me.update(cx, |v, cx| v.force_close(None, cx));
@@ -93,9 +94,9 @@ impl ComposeView {
         }
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
-            TITLE,
+            title,
             Some(&text),
-            &["Close anyway", "Keep open"],
+            &[tr!("Close anyway"), tr!("Keep open")],
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {

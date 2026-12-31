@@ -7,6 +7,7 @@
 //! bar on mail from outside the own organisation. All guesses on the mail itself,
 //! nothing is asked to a server.
 
+use lang::tr;
 use gpui::{Context, Div, ParentElement as _, Styled as _, div};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex};
@@ -258,12 +259,11 @@ impl Shell {
         if let Some((shown, real)) = clicked.or_else(|| self.link_mismatch(url, html.as_deref())) {
             let url = url.to_owned();
             self.ask(
-                format!("This link does not go to {shown}"),
-                format!(
+                tr!("This link does not go to {shown}", shown = shown),
+                tr!(
                     "The text of the link says {shown}, but it opens {real}. Phishing mail \
-                     does this to look trusted. Only open it when you are sure of the sender."
-                ),
-                "Open anyway",
+                     does this to look trusted. Only open it when you are sure of the sender.", shown = shown, real = real),
+                tr!("Open anyway"),
                 true,
                 move |s, cx| s.open_link(&url, cx),
                 cx,
@@ -294,9 +294,9 @@ impl Shell {
         if failed {
             out.push(bar(
                 IconName::TriangleAlert,
-                "Unverified sender",
-                "The mail server could not confirm this mail comes from who it says. Be careful \
-                 with links, attachments and requests for money or passwords."
+                tr!("Unverified sender"),
+                tr!("The mail server could not confirm this mail comes from who it says. Be careful \
+                 with links, attachments and requests for money or passwords.")
                     .to_owned(),
                 p.danger,
                 p,
@@ -316,23 +316,21 @@ impl Shell {
         let look = v.warn_lookalike.then(|| lookalike(&domain, &own)).flatten();
         if let Some(l) = &look {
             let text = match l {
-                Lookalike::Punycode => format!(
+                Lookalike::Punycode => tr!(
                     "The sender domain {domain} has letters that are not plain a to z. Some look \
-                     exactly like normal ones. Check it before you click or answer."
-                ),
-                Lookalike::Like(real) => format!(
+                     exactly like normal ones. Check it before you click or answer.", domain = domain),
+                Lookalike::Like(real) => tr!(
                     "The sender domain {domain} looks like {real}, but it is not. Phishing mail \
-                     often uses a name like this."
-                ),
+                     often uses a name like this.", domain = domain, real = real),
             };
-            out.push(bar(IconName::TriangleAlert, "Look-alike sender", text, p.danger, p));
+            out.push(bar(IconName::TriangleAlert, tr!("Look-alike sender"), text, p.danger, p));
         }
         // the look-alike bar says it already, louder
         if look.is_none() && v.external_banner && is_external(&domain, &own) {
             out.push(bar(
                 IconName::Info,
-                "External sender",
-                format!("This mail comes from {domain}, outside your organisation."),
+                tr!("External sender"),
+                tr!("This mail comes from {domain}, outside your organisation.", domain = domain),
                 p.border,
                 p,
             ));

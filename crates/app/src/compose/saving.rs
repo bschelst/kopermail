@@ -4,6 +4,7 @@
 
 //! Keep, send, throw away and close a new mail.
 
+use lang::tr;
 use super::*;
 
 impl ComposeView {
@@ -125,27 +126,27 @@ impl ComposeView {
     /// Quick checks so a typo shows here and not as a failed send later.
     pub(super) fn check(&self, d: &Draft) -> Result<(), String> {
         for (field, list) in [
-            ("To", &d.to),
-            ("Cc", &d.cc),
-            ("Bcc", &d.bcc),
-            ("Reply to", &d.reply_to),
+            (tr!("To"), &d.to),
+            (tr!("Cc"), &d.cc),
+            (tr!("Bcc"), &d.bcc),
+            (tr!("Reply to"), &d.reply_to),
         ] {
             if let Some(bad) = list.iter().find(|a| mail::bare_address(a).is_none()) {
-                return Err(format!("Not a mail address in {field}: {bad}"));
+                return Err(tr!("Not a mail address in {field}: {bad}", field = field, bad = bad));
             }
         }
         let nobody = d.to.is_empty() && d.cc.is_empty() && d.bcc.is_empty();
         match self.kind {
-            ComposeKind::New if nobody => return Err("Add at least one recipient".into()),
+            ComposeKind::New if nobody => return Err(tr!("Add at least one recipient").into()),
             ComposeKind::Forward(_) if d.to.is_empty() => {
-                return Err("A forward needs at least one To recipient".into());
+                return Err(tr!("A forward needs at least one To recipient").into());
             }
             _ => {}
         }
         if let Some(at) = d.send_at
             && at <= chrono::Utc::now().timestamp() + 60
         {
-            return Err("The send time is in the past".into());
+            return Err(tr!("The send time is in the past").into());
         }
         Ok(())
     }
@@ -274,7 +275,7 @@ impl ComposeView {
         }
         self.refresh_handle(cx);
         if self.demo {
-            self.status = Some("Demo mode: drafts are not saved".into());
+            self.status = Some(tr!("Demo mode: drafts are not saved").into());
             cx.notify();
             return;
         }
@@ -283,9 +284,9 @@ impl ComposeView {
                 Ok(()) if close => self.close_view(window, cx),
                 Ok(()) => {}
                 Err(e) => {
-                    self.error = Some(format!("Not saved on this computer: {e}"));
+                    self.error = Some(tr!("Not saved on this computer: {e}", e = e));
                     if close {
-                        self.ask_close_unsaved(format!("Not saved on this computer: {e}"), window, cx);
+                        self.ask_close_unsaved(tr!("Not saved on this computer: {e}", e = e), window, cx);
                     }
                 }
             }
@@ -294,7 +295,7 @@ impl ComposeView {
         }
         let Some(handle) = self.handle.clone() else {
             // no session: kept on this computer, it goes to Drafts later
-            self.save_failed("not signed in".into(), close, window, cx);
+            self.save_failed(tr!("not signed in").into(), close, window, cx);
             return;
         };
         let draft = self.draft(cx);
@@ -304,7 +305,7 @@ impl ComposeView {
         let (kind, dref) = (self.kind.clone(), self.dref.clone());
         self.busy = true;
         self.saving = true;
-        self.status = Some("Saving...".into());
+        self.status = Some(tr!("Saving...").into());
         let task = self.rt.spawn(async move {
             // a session that does not answer may not keep the save (and Send) blocked
             match tokio::time::timeout(SAVE_TIMEOUT, mail::save(&handle, &kind, &draft, dref)).await
@@ -341,10 +342,8 @@ impl ComposeView {
                         v.dref = Some(r);
                         v.saved_print = Some(print);
                         v.drop_local_row(cx);
-                        v.status = Some(format!(
-                            "Saved to Drafts {}",
-                            chrono::Local::now().format("%H:%M")
-                        ));
+                        v.status = Some(tr!(
+                            "Saved to Drafts {now}", now = chrono::Local::now().format("%H:%M")));
                         v.error = None;
                         if v.discard_after_save {
                             // Discard was clicked during the save: the new draft goes too
@@ -372,7 +371,7 @@ impl ComposeView {
                             v.close_view(window, cx);
                         } else if close && changed {
                             v.status =
-                                Some("Saved, but you changed it meanwhile, save again".into());
+                                Some(tr!("Saved, but you changed it meanwhile, save again").into());
                         }
                     }
                     Err(e) => {
@@ -484,7 +483,7 @@ impl ComposeView {
         self.sending = true;
         self.send_gen += 1;
         let gen_now = self.send_gen;
-        self.status = Some("Sending...".into());
+        self.status = Some(tr!("Sending...").into());
         cx.notify();
         let bake = self.sent_draft(draft, cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -525,7 +524,7 @@ impl ComposeView {
         }
         if failed > 0 {
             let _ = self.shell.update(cx, |s, cx| {
-                s.notice = Some(no_effect_note(failed, "went"));
+                s.notice = Some(no_effect_note(failed, true));
                 cx.notify();
             });
         }
@@ -588,10 +587,10 @@ impl ComposeView {
         };
         self.error = Some(match kept {
             Ok(()) if !left.is_empty() => {
-                format!("{why}. Attach these files again, they were in the old account: {}", left.join(", "))
+                tr!("{why}. Attach these files again, they were in the old account: {names}", why = why, names = left.join(", "))
             }
             Ok(()) => why.to_owned(),
-            Err(e) => format!("{why}. It is not saved on this computer: {e}"),
+            Err(e) => tr!("{why}. It is not saved on this computer: {e}", why = why, e = e),
         });
         cx.notify();
         true
@@ -600,7 +599,7 @@ impl ComposeView {
     /// Ask first: the dialog of the main window for a tab there, the own prompt of the
     /// window for a mail in a window of its own.
     pub(super) fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        const TITLE: &str = "Discard this mail?";
+        let title = tr!("Discard this mail?");
         // signed in or out since this mail was opened
         self.refresh_handle(cx);
         let on_server = match (self.dref.is_some(), self.draft(cx).encrypts()) {
@@ -616,9 +615,9 @@ impl ComposeView {
             if let Some(shell) = self.shell.upgrade() {
                 shell.update(cx, |s, cx| {
                     s.ask(
-                        TITLE,
+                        title,
                         text,
-                        "Discard",
+                        tr!("Discard"),
                         true,
                         move |_, cx| {
                             let _ = me.update(cx, |v, cx| v.discard_confirmed(None, cx));
@@ -631,9 +630,9 @@ impl ComposeView {
         }
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
-            TITLE,
+            title,
             Some(text),
-            &["Discard", "Cancel"],
+            &[tr!("Discard"), tr!("Cancel")],
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -654,7 +653,7 @@ impl ComposeView {
         if self.busy {
             // a save is running, without its result the server draft would stay
             self.discard_after_save = true;
-            self.status = Some("Discarding after the save...".into());
+            self.status = Some(tr!("Discarding after the save...").into());
             cx.notify();
             return;
         }
@@ -705,21 +704,21 @@ enum OnServer {
 fn discard_text(on_server: OnServer, signed_in: bool) -> &'static str {
     match (on_server, signed_in) {
         (OnServer::Draft, false) => {
-            "You are not signed in, so the saved draft stays in Drafts on the server. What you typed after the last save is lost."
+            tr!("You are not signed in, so the saved draft stays in Drafts on the server. What you typed after the last save is lost.")
         }
         (OnServer::Draft, true) => {
-            "The saved draft goes to Deleted Items. What you typed after the last save is lost."
+            tr!("The saved draft goes to Deleted Items. What you typed after the last save is lost.")
         }
         (OnServer::Saving, true) => {
-            "This mail is being saved to Drafts now. That copy goes to Deleted Items, what you typed after it is lost. When the save does not work everything is lost."
+            tr!("This mail is being saved to Drafts now. That copy goes to Deleted Items, what you typed after it is lost. When the save does not work everything is lost.")
         }
         (OnServer::Readable, true) => {
-            "What you wrote is thrown away, and the copy without encryption is deleted from the server. This can not be undone."
+            tr!("What you wrote is thrown away, and the copy without encryption is deleted from the server. This can not be undone.")
         }
         (OnServer::Readable, false) => {
-            "What you wrote is thrown away. The copy without encryption on the server is deleted when you are signed in again. This can not be undone."
+            tr!("What you wrote is thrown away. The copy without encryption on the server is deleted when you are signed in again. This can not be undone.")
         }
-        (OnServer::Nothing | OnServer::Saving, _) => "What you wrote is thrown away. This can not be undone.",
+        (OnServer::Nothing | OnServer::Saving, _) => tr!("What you wrote is thrown away. This can not be undone."),
     }
 }
 

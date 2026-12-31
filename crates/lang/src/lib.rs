@@ -171,6 +171,56 @@ pub fn fill(text: &str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
     out
 }
 
+/// The english text behind something that is on the screen, "3 mails verplaatst" gives
+/// "{n} mails moved". None in english, or when no text looks like it. The one with the
+/// most fixed letters wins, so "{a} {b}" does not take everything.
+pub fn source(shown: &str) -> Option<&'static str> {
+    // the english text is the key itself, there is nothing to find
+    if current() == "en" {
+        return None;
+    }
+    let texts = &now().texts;
+    texts
+        .iter()
+        .filter(|(_, v)| looks_like(shown, v))
+        .max_by_key(|(k, v)| (fixed(v), **k))
+        .map(|(k, _)| *k)
+}
+
+/// The parts of a text around its {values}.
+fn parts(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('{') {
+        let Some((_, left)) = after.split_once('}') else { break };
+        parts.push(before);
+        rest = left;
+    }
+    parts.push(rest);
+    parts
+}
+
+fn fixed(text: &str) -> usize {
+    parts(text).iter().flat_map(|p| p.chars()).filter(|c| c.is_alphabetic()).count()
+}
+
+fn looks_like(shown: &str, text: &str) -> bool {
+    let parts = parts(text);
+    let [first, middle @ .., last] = parts.as_slice() else { return shown == text };
+    // only values and no letters fits on everything
+    if fixed(text) < 4 {
+        return false;
+    }
+    let Some(mut rest) = shown.strip_prefix(first).and_then(|r| r.strip_suffix(last)) else { return false };
+    middle.iter().all(|p| match rest.split_once(p) {
+        Some((_, after)) => {
+            rest = after;
+            true
+        }
+        None => false,
+    })
+}
+
 /// `tr!("New mail")` is a `&'static str`, `tr!("{n} shown", n = 3)` a `String`.
 #[macro_export]
 macro_rules! tr {
@@ -228,6 +278,18 @@ mod tests {
         assert_eq!(fill("{b}, {a}", &[("a", &1), ("b", &2)]), "2, 1");
     }
 
+    #[test]
+    fn a_shown_text_is_found_back() {
+        assert!(looks_like("3 mails verplaatst", "{n} mails verplaatst"));
+        assert!(looks_like("Niet verplaatst: http 500", "Niet verplaatst: {e}"));
+        assert!(looks_like("Van Jan naar {Piet}", "Van {a} naar {b}"));
+        assert!(!looks_like("3 mails gewist", "{n} mails verplaatst"));
+        assert!(!looks_like("Verplaatst", "Verplaatsen"));
+        // the begin and the end may not use the same letters
+        assert!(!looks_like("mails", "mails{n}mails"));
+        assert!(!looks_like("whatever", "{a}: {b}"));
+    }
+
     /// The only test that changes the language: the others see english.
     #[test]
     fn shows_the_language_and_english_for_the_rest() {
@@ -242,7 +304,11 @@ mod tests {
         assert_eq!(tr!("New mail"), "Nieuwe mail");
         assert_eq!(tr!("this is not in any file"), "this is not in any file");
         assert_eq!(trn!(3, "{n} thing without translation", "{n} things without translation"), "3 things without translation");
+        // more keys can have this text, any of them is fine
+        assert!(source("Nieuwe mail").is_some_and(|k| text(k) == "Nieuwe mail"));
+        assert_eq!(source("zomaar iets dat nergens staat"), None);
         assert_eq!(set(Some("en")), "en");
+        assert_eq!(source("New mail"), None);
         assert_eq!(tr!("New mail"), "New mail");
     }
 

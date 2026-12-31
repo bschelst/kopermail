@@ -5,6 +5,7 @@
 //! Dictate, like in outlook: a small bar over the text with the microphone, what is said
 //! goes in at the cursor. Listening itself is in the crate `dictate`.
 
+use lang::{tk, tr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -29,11 +30,11 @@ static TURN: AtomicU64 = AtomicU64::new(0);
 const WAIT: Duration = Duration::from_millis(300);
 /// where to look when a microphone gives nothing, the place is not the same everywhere
 const MUTED_HINT: &str = if cfg!(target_os = "macos") {
-    "Allow Kopermail in System Settings > Privacy & Security > Microphone, and check that the microphone is not muted."
+    tk!("Allow Kopermail in System Settings > Privacy & Security > Microphone, and check that the microphone is not muted.")
 } else if cfg!(windows) {
-    "Check in Settings > Privacy & security > Microphone that desktop apps may use it, and that it is not muted."
+    tk!("Check in Settings > Privacy & security > Microphone that desktop apps may use it, and that it is not muted.")
 } else {
-    "It looks muted. Check the mute button of your headset and the sound settings of your system."
+    tk!("It looks muted. Check the mute button of your headset and the sound settings of your system.")
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -109,7 +110,7 @@ impl ComposeView {
     /// The Dictate button of the ribbon.
     pub(super) fn dictate_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let on = self.dictate.as_ref().is_some_and(|b| !b.closing || b.again);
-        crate::ribbon::sized("rb-dictate", IconName::Mic, "Dictate", true)
+        crate::ribbon::sized("rb-dictate", IconName::Mic, tr!("Dictate"), true)
             .selected(on)
             .on_click(cx.listener(|v, _, window, cx| v.toggle_dictate(window, cx)))
             .into_any_element()
@@ -393,7 +394,7 @@ impl ComposeView {
         Button::new("dictate-language")
             .ghost()
             .small()
-            .tooltip("Pick another language")
+            .tooltip(tr!("Pick another language"))
             .child(h_flex().gap_2().child(crate::speech_ui::speech_flag(bar.language.0)).child(bar.language.1))
             .dropdown_caret(true)
             .on_click(cx.listener(|v, _, window, cx| v.open_dictate_languages(window, cx)))
@@ -449,36 +450,36 @@ impl ComposeView {
         let body = match &bar.phase {
             _ if bar.help => body
                 .items_start()
-                .child(line("Speak in normal sentences, with a short pause after each one."))
-                .child(line("Commas and points come by themselves."))
-                .child(line("Say \"new line\" on its own for a new line."))
-                .child(line("Click the microphone to pause. The sound stays on this computer."))
-                .when(self.ai_profile(cx).is_some(), |d| d.child(line("The button with the stars lets your assistant correct the text.")))
-                .child(h_flex().gap_1().child(line("Listening for")).child(self.language_link(bar, cx))),
+                .child(line(tr!("Speak in normal sentences, with a short pause after each one.")))
+                .child(line(tr!("Commas and points come by themselves.")))
+                .child(line(tr!("Say \"new line\" on its own for a new line.")))
+                .child(line(tr!("Click the microphone to pause. The sound stays on this computer.")))
+                .when(self.ai_profile(cx).is_some(), |d| d.child(line(tr!("The button with the stars lets your assistant correct the text."))))
+                .child(h_flex().gap_1().child(line(tr!("Listening for"))).child(self.language_link(bar, cx))),
             Phase::NeedModel(None) => body
-                .child(line("Dictate needs a speech model on this computer, one time."))
-                .child(div().text_color(p.muted).child("The sound is never sent anywhere."))
+                .child(line(tr!("Dictate needs a speech model on this computer, one time.")))
+                .child(div().text_color(p.muted).child(tr!("The sound is never sent anywhere.")))
                 .child(self.get_model_button(cx)),
             Phase::NeedModel(Some(percent)) => body
-                .child(line(&format!("Downloading the speech model, {percent}%")))
-                .child(div().text_color(p.muted).child("Dictate starts when it is in.")),
-            Phase::Starting => body.child(line("Getting ready...")),
+                .child(line(&tr!("Downloading the speech model, {percent}%", percent = percent)))
+                .child(div().text_color(p.muted).child(tr!("Dictate starts when it is in."))),
+            Phase::Starting => body.child(line(tr!("Getting ready..."))),
             Phase::Listening | Phase::Paused if self.fix_question(cx).is_some() => body.children(self.fix_question(cx).map(|who| self.fix_ask(&who, p, cx))),
             Phase::Listening if bar.silent => body
-                .child(line("No sound from your microphone"))
-                .child(div().text_color(p.muted).text_center().child(MUTED_HINT)),
+                .child(line(tr!("No sound from your microphone")))
+                .child(div().text_color(p.muted).text_center().child(lang::text(MUTED_HINT))),
             Phase::Listening if bar.fresh && !bar.busy => {
-                body.child(line("Listening for")).child(self.language_link(bar, cx))
+                body.child(line(tr!("Listening for"))).child(self.language_link(bar, cx))
             }
-            Phase::Listening if bar.busy => body.child(line("Writing...")),
+            Phase::Listening if bar.busy => body.child(line(tr!("Writing..."))),
             Phase::Listening | Phase::Paused if self.fixes.problem.is_some() => body.children(self.fix_problem(p)),
-            Phase::Listening if self.fixes.busy() => body.child(line("Correcting...")),
+            Phase::Listening if self.fixes.busy() => body.child(line(tr!("Correcting..."))),
             Phase::Listening => return None,
-            Phase::Paused => body.child(line("Paused, click the microphone to go on")),
+            Phase::Paused => body.child(line(tr!("Paused, click the microphone to go on"))),
             Phase::Failed(why) => body
-                .child(line("Dictate stopped"))
+                .child(line(tr!("Dictate stopped")))
                 .child(div().text_color(p.muted).child(SharedString::from(why.clone())))
-                .child(div().text_color(p.muted).child("Click the microphone to try again")),
+                .child(div().text_color(p.muted).child(tr!("Click the microphone to try again"))),
         };
         Some(
             div()
@@ -509,8 +510,8 @@ impl ComposeView {
         v_flex()
             .gap_2()
             .items_center()
-            .child(div().text_center().child(format!("To correct it, the text you dictate goes to {who}.")))
-            .child(div().text_color(p.muted).child("That is asked once for this session."))
+            .child(div().text_center().child(tr!("To correct it, the text you dictate goes to {who}.", who = who)))
+            .child(div().text_color(p.muted).child(tr!("That is asked once for this session.")))
             .child(
                 h_flex()
                     .gap_2()
@@ -518,14 +519,14 @@ impl ComposeView {
                         Button::new("dictate-fix-allow")
                             .primary()
                             .small()
-                            .label("Allow")
+                            .label(tr!("Allow"))
                             .on_click(cx.listener(|v, _, _, cx| v.fix_allow(cx))),
                     )
                     .child(
                         Button::new("dictate-fix-no")
                             .outline()
                             .small()
-                            .label("Not now")
+                            .label(tr!("Not now"))
                             .on_click(cx.listener(|v, _, _, cx| v.fix_not_now(cx))),
                     ),
             )
@@ -537,7 +538,7 @@ impl ComposeView {
             v_flex()
                 .gap_1()
                 .items_center()
-                .child("Your text is not corrected")
+                .child(tr!("Your text is not corrected"))
                 .child(div().text_color(p.muted).text_center().child(SharedString::from(why))),
         )
     }
@@ -546,7 +547,7 @@ impl ComposeView {
     fn fix_button(&self, cx: &mut Context<Self>) -> Option<Button> {
         let (who, _) = self.ai_profile(cx)?;
         let on = self.fix_wanted(cx) && !self.fixes.not_now;
-        let tip = if on { format!("{} corrects what you dictate", who.name) } else { format!("Let {} correct what you dictate", who.name) };
+        let tip = if on { tr!("{name} corrects what you dictate", name = who.name) } else { tr!("Let {name} correct what you dictate", name = who.name) };
         Some(
             Button::new("dictate-fix")
                 .ghost()
@@ -562,8 +563,8 @@ impl ComposeView {
     /// text changes by itself.
     fn fix_pill(&self, p: &Palette) -> Option<AnyElement> {
         let text = match &self.fixes.problem {
-            Some(why) => format!("Your text is not corrected: {why}"),
-            None if self.fixes.busy() => "Correcting...".to_owned(),
+            Some(why) => tr!("Your text is not corrected: {why}", why = why),
+            None if self.fixes.busy() => tr!("Correcting...").to_owned(),
             None => return None,
         };
         Some(
@@ -596,7 +597,7 @@ impl ComposeView {
         Button::new("dictate-get")
             .primary()
             .small()
-            .label(format!("Download ({})", size_of(m)))
+            .label(tr!("Download ({m})", m = size_of(m)))
             .on_click(cx.listener(move |v, _, _, cx| {
                 if let Some(shell) = v.shell.upgrade() {
                     shell.update(cx, |s, cx| s.get_speech_model(m, cx));
@@ -609,10 +610,10 @@ impl ComposeView {
         let ready = !matches!(bar.phase, Phase::NeedModel(_) | Phase::Starting);
         let glow = MIC_SIZE + (GLOW_SIZE - MIC_SIZE) * f32::from(bar.glow) / GLOW_STEPS;
         let tip = match bar.phase {
-            Phase::Listening => "Pause",
-            Phase::Paused => "Go on",
-            Phase::Failed(_) => "Try again",
-            _ => "Dictate",
+            Phase::Listening => tr!("Pause"),
+            Phase::Paused => tr!("Go on"),
+            Phase::Failed(_) => tr!("Try again"),
+            _ => tr!("Dictate"),
         };
         div()
             .relative()
@@ -675,7 +676,7 @@ impl ComposeView {
                     .ghost()
                     .small()
                     .icon(IconName::Settings)
-                    .tooltip("Dictate settings")
+                    .tooltip(tr!("Dictate settings"))
                     .on_click(|_, _, cx| {
                         cx.defer(|cx| crate::app_menu::open_page(crate::settings::Section::Compose, cx));
                     }),
@@ -685,7 +686,7 @@ impl ComposeView {
                     .ghost()
                     .small()
                     .icon(IconName::CircleQuestionMark)
-                    .tooltip("How to dictate")
+                    .tooltip(tr!("How to dictate"))
                     .selected(bar.help)
                     .on_click(cx.listener(|v, _, _, cx| {
                         if let Some(b) = v.dictate.as_mut() {
@@ -700,7 +701,7 @@ impl ComposeView {
                     .ghost()
                     .small()
                     .icon(IconName::Close)
-                    .tooltip("Stop dictating")
+                    .tooltip(tr!("Stop dictating"))
                     .on_click(cx.listener(|v, _, _, cx| v.close_dictate(cx))),
             );
         Some(
@@ -723,7 +724,7 @@ impl ComposeView {
     pub(crate) fn demo_dictate(&mut self, how: &str, cx: &mut Context<Self>) {
         let phase = match how {
             "paused" => Phase::Paused,
-            "failed" => Phase::Failed("the microphone gives no sound".into()),
+            "failed" => Phase::Failed(tr!("the microphone gives no sound").into()),
             "model" => Phase::NeedModel(None),
             "getting" => Phase::NeedModel(Some(42)),
             _ => Phase::Listening,

@@ -200,7 +200,9 @@ pub(crate) fn subject_without_prefixes(s: &str) -> &str {
 }
 
 /// The name of a draft that goes to nobody yet, the outbox says it also like this.
-pub(crate) const NO_RECIPIENTS: &str = "(no recipients)";
+pub(crate) fn no_recipients() -> &'static str {
+    tr!("(no recipients)")
+}
 
 /// Who a row shows in stead of the sender, None when it shows the sender.
 fn shown_recipient(m: &MessageSummary, show_to: bool) -> Option<String> {
@@ -214,7 +216,7 @@ fn shown_recipient(m: &MessageSummary, show_to: bool) -> Option<String> {
 /// yet, then also To, before such a row had a empty circle and no name at all.
 pub fn row_name(m: &MessageSummary, show_to: bool) -> String {
     let name = shown_recipient(m, show_to).unwrap_or_else(|| m.from.trim().to_string());
-    if name.is_empty() && m.is_draft { NO_RECIPIENTS.to_owned() } else { name }
+    if name.is_empty() && m.is_draft { no_recipients().to_owned() } else { name }
 }
 
 /// The address the picture of a row is of. In Sent the row shows who it went to, the
@@ -310,7 +312,7 @@ pub fn group_of(m: &MessageSummary, sort: SortBy, show_to: bool) -> String {
             .chars()
             .next()
             .map(|c| c.to_uppercase().to_string())
-            .unwrap_or_else(|| "(no subject)".into()),
+            .unwrap_or_else(|| tr!("(no subject)").into()),
         SortBy::Importance => if m.high_importance { tr!("High") } else { tr!("Normal") }.into(),
         SortBy::Flag => if m.flagged { tr!("Flagged") } else { tr!("Not flagged") }.into(),
         SortBy::Files => if m.has_attachments {
@@ -446,7 +448,7 @@ mod tests {
         assert_eq!(row_name(&mail("", ""), false), "");
         // a draft to nobody says that, one with a name keeps it
         let draft = |from: &str| MessageSummary { is_draft: true, ..mail(from, "") };
-        assert_eq!(row_name(&draft(""), true), NO_RECIPIENTS);
+        assert_eq!(row_name(&draft(""), true), no_recipients());
         assert_eq!(row_name(&draft("Bart"), true), "Bart");
         // the group header says the same as the row
         assert_eq!(group_of(&mail("", "Shane <s@x.com>"), SortBy::From, false), "Shane");

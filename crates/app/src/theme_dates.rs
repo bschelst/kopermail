@@ -6,6 +6,7 @@
 //! (themes/dates.sh makes it from git, sign.sh signs it). A separate file so older
 //! versions of the app, with a strict index reader, keep reading the index.
 
+use lang::tr;
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -30,9 +31,9 @@ impl AddonSort {
 
     pub fn label(self) -> &'static str {
         match self {
-            AddonSort::Name => "Name",
-            AddonSort::Released => "Newest",
-            AddonSort::Updated => "Recently updated",
+            AddonSort::Name => tr!("Name"),
+            AddonSort::Released => tr!("Newest"),
+            AddonSort::Updated => tr!("Recently updated"),
         }
     }
 }

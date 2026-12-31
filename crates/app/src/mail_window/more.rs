@@ -5,6 +5,7 @@
 //! The ... of a mail window: what the ... of the reading pane has and the ribbon of
 //! this window misses. Translate, read, flag, plain text, forward as attachment, rule.
 
+use lang::tr;
 use super::*;
 use crate::translate_api;
 use crate::translate_view::Mt;
@@ -105,7 +106,7 @@ impl MailWindow {
             });
         });
         if opened.is_err() {
-            self.error = Some("The main window did not open, the rule is not made".into());
+            self.error = Some(tr!("The main window did not open, the rule is not made").into());
             cx.notify();
         }
     }
@@ -122,10 +123,10 @@ impl MailWindow {
             return;
         }
         if self.demo {
-            return self.mt_fail("Demo mode: nothing is sent to a translation service".into(), cx);
+            return self.mt_fail(tr!("Demo mode: nothing is sent to a translation service").into(), cx);
         }
         let Some(b) = self.body.as_ref() else {
-            return self.mt_fail("The mail is not loaded yet".into(), cx);
+            return self.mt_fail(tr!("The mail is not loaded yet").into(), cx);
         };
         let Some(shell) = self.shell.upgrade() else {
             return;
@@ -149,7 +150,7 @@ impl MailWindow {
         }
         let (text, cut) = translate_api::cap_text(&b.text);
         if text.trim().is_empty() {
-            return self.mt_fail("This mail has no text to translate".into(), cx);
+            return self.mt_fail(tr!("This mail has no text to translate").into(), cx);
         }
         let text = text.to_owned();
         let by = service.name();
@@ -165,7 +166,7 @@ impl MailWindow {
         cx.spawn(async move |this, cx| {
             let out = job
                 .await
-                .map_err(|_| "the translation stopped".to_owned())
+                .map_err(|_| tr!("the translation stopped").to_owned())
                 .and_then(|r| r);
             let _ = this.update(cx, |w, cx| {
                 if w.mt.round != round {
@@ -185,7 +186,7 @@ impl MailWindow {
                         tracing::info!("translate: {e}");
                         w.mt.state = Mt::Idle;
                         w.mt.showing = false;
-                        w.mt.note = Some(format!("Not translated: {e}"));
+                        w.mt.note = Some(tr!("Not translated: {e}", e = e));
                     }
                 }
                 cx.notify();
@@ -212,15 +213,15 @@ impl MailWindow {
             .is_some_and(|s| s.read(cx).mt_ready());
         let mt = ready.then(|| {
             if matches!(self.mt.state, Mt::Done { .. }) && !self.mt.showing {
-                "Show translation"
+                tr!("Show translation")
             } else {
-                "Translate"
+                tr!("Translate")
             }
         });
-        let read = if self.msg.is_read { "Mark as unread" } else { "Mark as read" };
-        let flag = if self.msg.flagged { "Clear flag" } else { "Flag" };
-        let plain = if self.text_only { "Show formatted" } else { "Show as plain text" };
-        ribbon::button("w-more", IconName::Ellipsis, "More")
+        let read = if self.msg.is_read { tr!("Mark as unread") } else { tr!("Mark as read") };
+        let flag = if self.msg.flagged { tr!("Clear flag") } else { tr!("Flag") };
+        let plain = if self.text_only { tr!("Show formatted") } else { tr!("Show as plain text") };
+        ribbon::button("w-more", IconName::Ellipsis, tr!("More"))
             .dropdown_menu(move |menu, _, _| {
                 let item = |label: &'static str, icon: IconName, f: fn(&mut MailWindow, &mut Context<MailWindow>)| {
                     let t = this.clone();
@@ -244,10 +245,10 @@ impl MailWindow {
                 if on_server {
                     menu = menu
                         .separator()
-                        .item(item("Forward as attachment", IconName::Paperclip, |w, cx| {
+                        .item(item(tr!("Forward as attachment"), IconName::Paperclip, |w, cx| {
                             w.forward_attached(cx)
                         }))
-                        .item(item("Create rule...", IconName::ListFilter, |w, cx| {
+                        .item(item(tr!("Create rule..."), IconName::ListFilter, |w, cx| {
                             w.create_rule(cx)
                         }));
                 }
@@ -294,13 +295,13 @@ impl MailWindow {
             Mt::Idle => self.page(p, cx),
             Mt::Busy { by } => v_flex()
                 .gap_2()
-                .child(line(format!("Translating with {by}...")))
+                .child(line(tr!("Translating with {by}...", by = by)))
                 .child(self.page(p, cx))
                 .into_any_element(),
             Mt::Done { text, cut, from, into, by } => {
                 let head = line(crate::views::translated::mt_title(from.as_deref(), into, by)).child(
                     Button::new("w-mt-original")
-                        .label("Show original")
+                        .label(tr!("Show original"))
                         .xsmall()
                         .ghost()
                         .on_click(cx.listener(|w, _, _, cx| w.show_original(cx))),
@@ -318,7 +319,7 @@ impl MailWindow {
                             div()
                                 .text_xs()
                                 .text_color(p.muted)
-                                .child("Translated the first part, the mail is longer."),
+                                .child(tr!("Translated the first part, the mail is longer.")),
                         )
                     })
                     .into_any_element()

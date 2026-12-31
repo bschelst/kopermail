@@ -203,7 +203,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if self.demo {
-            self.notice = Some("Demo mode: nothing was sent".into());
+            self.notice = Some(tr!("Demo mode: nothing was sent").into());
             return;
         }
         // a PGP mail that can not be protected (no key, a recipient without a key) goes
@@ -247,7 +247,7 @@ impl Shell {
             });
         });
         let subject = if draft.subject.trim().is_empty() {
-            "your mail".to_owned()
+            tr!("your mail").to_owned()
         } else {
             format!("\"{}\"", draft.subject.chars().take(60).collect::<String>())
         };
@@ -444,12 +444,10 @@ impl Shell {
         self.ensure_outbox_timer(cx);
         let when = crate::mailbox_ui::format_local(at);
         self.notice = Some(match saved {
-            Ok(()) => format!(
-                "Scheduled for {when}. It waits in the Local outbox, Kopermail sends it then when it is open"
-            ),
-            Err(_) => format!(
-                "Scheduled for {when}, but it could not be saved and is lost when the app closes"
-            ),
+            Ok(()) => tr!(
+                "Scheduled for {when}. It waits in the Local outbox, Kopermail sends it then when it is open", when = when),
+            Err(_) => tr!(
+                "Scheduled for {when}, but it could not be saved and is lost when the app closes", when = when),
         });
         cx.notify();
     }
@@ -503,7 +501,7 @@ impl Shell {
 
     pub fn undo_send(&mut self, cx: &mut Context<Self>) {
         if let Some(p) = self.pending_send.take() {
-            self.notice = Some("Sending canceled".into());
+            self.notice = Some(tr!("Sending canceled").into());
             let q = p.q.taken_back();
             self.reopen_from_outbox(q.account, q.row, (q.kind, q.draft, q.dref), cx);
         }
@@ -519,12 +517,12 @@ impl Shell {
         if !self.hidden_account(account) {
             return None;
         }
-        self.needs_account("Not sent", cx);
+        self.needs_account(tr!("Not sent"), cx);
         if self.hidden_account(&self.active_id) {
-            return Some(("Not sent: add an account first, then Send again", None));
+            return Some((tr!("Not sent: add an account first, then Send again"), None));
         }
         let next = Some(self.active_id.clone());
-        Some(("Not sent yet: check the From address, then Send again", next))
+        Some((tr!("Not sent yet: check the From address, then Send again"), next))
     }
 
     /// The first account keeps its id: a mail of it that stays in the outbox after a remove
@@ -533,7 +531,7 @@ impl Shell {
         // never removed in this run: then the mail stays, whatever the lists show
         let gone = self.first_life > 0 && self.hidden_account(&q.account);
         if gone {
-            self.notice = Some("Not sent: the account of that mail was removed".into());
+            self.notice = Some(tr!("Not sent: the account of that mail was removed").into());
             cx.notify();
         }
         gone
@@ -556,16 +554,18 @@ impl Shell {
         self.ensure_outbox_timer(cx);
         self.resume_merge(cx);
         let n = self.outbox.len();
-        let head = why.unwrap_or_else(|| "Offline".into());
+        let head = why.unwrap_or_else(|| tr!("Offline").into());
         // honest: only a saved mail survives a restart
         self.notice = Some(match saved {
             Ok(()) => {
-                format!("{head}: {n} mail(s) in the Local outbox, they go out when the account is online")
+                tr!("{head}: {n} mail(s) in the Local outbox, they go out when the account is online", head = head, n = n)
             }
             // its row of before is still there
-            Err(_) if on_disk => format!("{head}: {n} mail(s) in the Local outbox"),
-            Err(_) => format!(
-                "{head}: {n} mail(s) in the Local outbox, but this one could not be saved and is lost when the app closes"
+            Err(_) if on_disk => tr!("{head}: {n} mail(s) in the Local outbox", head = head, n = n),
+            Err(_) => tr!(
+                "{head}: {n} mail(s) in the Local outbox, but this one could not be saved and is lost when the app closes",
+                head = head,
+                n = n
             ),
         });
         cx.notify();

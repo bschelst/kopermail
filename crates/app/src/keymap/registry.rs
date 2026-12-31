@@ -6,7 +6,7 @@
 //! name for people, a group and the keys it has out of the box. The defaults here are
 //! the keys the app always had, a test holds them to that.
 
-use lang::{tk, tr};
+use lang::tk;
 use gpui::Action;
 
 use crate::editor as ed;
@@ -32,12 +32,17 @@ impl Group {
     ];
 
     pub fn label(self) -> &'static str {
+        lang::text(self.english())
+    }
+
+    /// the search finds the english name too, like with the commands
+    pub fn english(self) -> &'static str {
         match self {
-            Group::Mail => tr!("Mail"),
-            Group::Navigate => tr!("Move around"),
-            Group::Modules => tr!("Modules"),
-            Group::App => tr!("General"),
-            Group::Editor => tr!("Writing a mail"),
+            Group::Mail => tk!("Mail"),
+            Group::Navigate => tk!("Move around"),
+            Group::Modules => tk!("Modules"),
+            Group::App => tk!("General"),
+            Group::Editor => tk!("Writing a mail"),
         }
     }
 }

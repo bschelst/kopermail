@@ -11,13 +11,15 @@
 //! What goes and what not is decided in `orig_plan`, a file that can not go is named
 //! and Send asks before it goes without it.
 
+use lang::tr;
 use gpui::Context;
 use mail::attachments::AttachmentInfo;
 use mail::{Attachment, LinkAttachment};
 
 use super::ComposeView;
 use super::orig_plan::{
-    Missing, Plan, left_out, log_plan, merge_missing, not_allowed, placed, plan, same_file, wanted,
+    ALL_FILES, CAME_EMPTY, Missing, NO_LIST, Plan, left_out, log_plan, merge_missing, not_allowed, placed, plan, same_file,
+    wanted,
 };
 
 /// What came of the files of the original
@@ -91,7 +93,7 @@ async fn file_bytes(
         },
     };
     if bytes.is_empty() {
-        return Err("it came empty".into());
+        return Err(CAME_EMPTY.into());
     }
     Ok(bytes)
 }
@@ -195,7 +197,7 @@ pub(crate) async fn add_originals(
         // would make a retry of a "no"
         let names: Vec<String> = stop.iter().map(Missing::label).collect();
         tracing::warn!("outbox: not taken from the original: {}", names.join(", "));
-        let why = f.why.unwrap_or_else(|| "left out, open it to see which".into());
+        let why = f.why.unwrap_or_else(|| tr!("left out, open it to see which").into());
         anyhow::bail!("{ORIGINALS_NOT_IN}, {} file(s) missing: {why}", stop.len());
     }
     add_keys(&mut draft.item_copies, f.item_keys);
@@ -281,11 +283,11 @@ impl ComposeView {
             let Ok(Ok(f)) = task.await else {
                 let _ = this.update(cx, |v, cx| {
                     v.status = Some(
-                        "The files of the original could not be fetched. Add them yourself if they must go along"
+                        tr!("The files of the original could not be fetched. Add them yourself if they must go along")
                             .into(),
                     );
                     if files_too {
-                        let all = Missing::new("the files of the original mail", "the list could not be fetched");
+                        let all = Missing::new(ALL_FILES, NO_LIST);
                         merge_missing(&mut v.originals_missing, vec![all]);
                     }
                     v.originals_in(cx);
@@ -344,10 +346,8 @@ impl ComposeView {
         if !missing.is_empty() {
             let names: Vec<String> = missing.iter().map(Missing::label).collect();
             tracing::warn!("compose: not taken from the original: {}", names.join(", "));
-            self.status = Some(format!(
-                "Not taken from the original: {}. Add it yourself if it must go along",
-                names.join(", ")
-            ));
+            self.status = Some(tr!(
+                "Not taken from the original: {names}. Add it yourself if it must go along", names = names.join(", ")));
             merge_missing(&mut self.originals_missing, missing);
         }
         // after the files are in the list: a waiting Send takes them with it

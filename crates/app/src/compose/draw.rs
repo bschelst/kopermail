@@ -6,6 +6,7 @@
 //! the eraser takes a whole line away. "Insert drawing" makes a png of it and puts that
 //! in the text as a picture, so it goes out like any other picture in the mail.
 
+use lang::tr;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -258,13 +259,13 @@ impl ComposeView {
     /// The drawing into the text as a picture, the canvas empty again.
     pub(crate) fn draw_insert(&mut self, cx: &mut Context<Self>) {
         if !self.html {
-            self.error = Some("A drawing in the text needs HTML, turn HTML on".into());
+            self.error = Some(tr!("A drawing in the text needs HTML, turn HTML on").into());
             cx.notify();
             return;
         }
         let (w, h) = self.draw_size();
         let Some(bytes) = to_png(&self.draw.strokes, w, h) else {
-            self.error = Some("Draw something first".into());
+            self.error = Some(tr!("Draw something first").into());
             cx.notify();
             return;
         };
@@ -288,7 +289,7 @@ impl ComposeView {
                 self.draw.undone.clear();
                 self.draw.open = false;
             }
-            None => self.error = Some("The drawing could not be made into a picture".into()),
+            None => self.error = Some(tr!("The drawing could not be made into a picture").into()),
         }
         cx.notify();
     }

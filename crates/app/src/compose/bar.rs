@@ -5,6 +5,7 @@
 //! Compose toolbars: text format buttons, the options menus (importance, sensitivity,
 //! categories, send later, signatures, templates) and the send later field.
 
+use lang::tr;
 use chrono::{Duration as Days, Local, NaiveTime, TimeZone as _};
 use gpui::{Context, Div, IntoElement as _, ParentElement, Styled, WeakEntity, div};
 use gpui_kit::assets::IconName;
@@ -68,8 +69,8 @@ pub(super) fn short_send_time(at: i64, now: i64) -> String {
     let days = (at.date_naive() - now.date_naive()).num_days();
     match days {
         0 => at.format("%H:%M").to_string(),
-        1..=6 => at.format("%a").to_string(),
-        _ => at.format("%-d %b").to_string(),
+        1..=6 => at.format_localized("%a", lang::locale()).to_string(),
+        _ => at.format_localized("%-d %b", lang::locale()).to_string(),
     }
 }
 
@@ -91,18 +92,18 @@ pub(super) fn send_later_menu(
     };
     let hour = chrono::Utc::now().timestamp() + 3600;
     let menu = menu
-        .label("Send later")
-        .item(set("In 1 hour", Some(hour), false))
-        .item(set("Tomorrow morning (08:00)", tomorrow_morning(), false))
+        .label(tr!("Send later"))
+        .item(set(tr!("In 1 hour"), Some(hour), false))
+        .item(set(tr!("Tomorrow morning (08:00)"), tomorrow_morning(), false))
         .item(set(
-            "Tomorrow afternoon (13:00)",
+            tr!("Tomorrow afternoon (13:00)"),
             tomorrow_afternoon(),
             false,
         ))
-        .item(set("Pick a time...", None, true));
+        .item(set(tr!("Pick a time..."), None, true));
     // send now only makes sense when a time is set
     if scheduled {
-        menu.separator().item(set("Send now", None, false))
+        menu.separator().item(set(tr!("Send now"), None, false))
     } else {
         menu
     }
@@ -140,20 +141,20 @@ impl ComposeView {
                 "sensitivity",
                 IconName::ShieldAlert,
                 match sensitivity {
-                    Sensitivity::Normal => "Sensitivity",
-                    Sensitivity::Personal => "Personal",
-                    Sensitivity::Private => "Private",
-                    Sensitivity::Confidential => "Confidential",
+                    Sensitivity::Normal => tr!("Sensitivity"),
+                    Sensitivity::Personal => tr!("Personal"),
+                    Sensitivity::Private => tr!("Private"),
+                    Sensitivity::Confidential => tr!("Confidential"),
                 },
                 true,
             )
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 [
-                    (Sensitivity::Normal, "Normal"),
-                    (Sensitivity::Personal, "Personal"),
-                    (Sensitivity::Private, "Private"),
-                    (Sensitivity::Confidential, "Confidential"),
+                    (Sensitivity::Normal, tr!("Normal")),
+                    (Sensitivity::Personal, tr!("Personal")),
+                    (Sensitivity::Private, tr!("Private")),
+                    (Sensitivity::Confidential, tr!("Confidential")),
                 ]
                 .into_iter()
                 .fold(menu, |menu, (value, label)| {
@@ -177,9 +178,9 @@ impl ComposeView {
             let all = self.all_categories.clone();
             let chosen = self.categories.clone();
             let label = if chosen.is_empty() {
-                "Categorize".to_string()
+                tr!("Categorize").to_string()
             } else {
-                format!("Categories ({})", chosen.len())
+                tr!("Categories ({n})", n = chosen.len())
             };
             Button::new("categories")
                 .icon(IconName::Tag)
@@ -190,7 +191,7 @@ impl ComposeView {
                 .dropdown_menu(move |menu, _, _| {
                     if all.is_empty() {
                         return menu.item(
-                            PopupMenuItem::new("No categories yet, they load after a sync")
+                            PopupMenuItem::new(tr!("No categories yet, they load after a sync"))
                                 .disabled(true),
                         );
                     }
@@ -218,8 +219,8 @@ impl ComposeView {
             let this = this.clone();
             let scheduled = self.send_at.is_some();
             let label = match self.send_at {
-                Some(t) => format!("Send at {}", crate::mailbox_ui::format_local(t)),
-                None => "Send later".into(),
+                Some(t) => tr!("Send at {t}", t = crate::mailbox_ui::format_local(t)),
+                None => tr!("Send later").into(),
             };
             crate::ribbon::sized("send-later", IconName::Clock, label, true)
                 .dropdown_caret(true)
@@ -231,7 +232,7 @@ impl ComposeView {
             let sigs = self.signatures.clone();
             Button::new("signature")
                 .icon(IconName::Pencil)
-                .label("Signature")
+                .label(tr!("Signature"))
                 .small()
                 .ghost()
                 .dropdown_caret(true)
@@ -249,7 +250,7 @@ impl ComposeView {
                     });
                     let this = this.clone();
                     menu.separator().item(
-                        PopupMenuItem::new("Save the text as a signature").on_click(
+                        PopupMenuItem::new(tr!("Save the text as a signature")).on_click(
                             move |_, _, cx| {
                                 let _ = this.update(cx, |v, cx| {
                                     v.save_signature(cx);
@@ -273,7 +274,7 @@ impl ComposeView {
                 .collect();
             Button::new("templates")
                 .icon(IconName::File)
-                .label("Templates")
+                .label(tr!("Templates"))
                 .small()
                 .ghost()
                 .dropdown_caret(true)
@@ -281,7 +282,7 @@ impl ComposeView {
                     let menu = menu.scrollable(true).max_h(gpui::px(SNIPPET_MENU_MAX_H));
                     let none = {
                         let this = this.clone();
-                        PopupMenuItem::new("No template").on_click(move |_, window, cx| {
+                        PopupMenuItem::new(tr!("No template")).on_click(move |_, window, cx| {
                             let _ = this.update(cx, |v, cx| v.use_template(None, window, cx));
                         })
                     };
@@ -299,7 +300,7 @@ impl ComposeView {
                     });
                     let this = this.clone();
                     menu.separator().item(
-                        PopupMenuItem::new("Save this mail as a template").on_click(
+                        PopupMenuItem::new(tr!("Save this mail as a template")).on_click(
                             move |_, _, cx| {
                                 let _ = this.update(cx, |v, cx| {
                                     v.save_template(cx);
@@ -328,7 +329,7 @@ impl ComposeView {
         }
         h_flex()
             .gap_2()
-            .child(div().text_sm().text_color(p.muted).child("Send at"))
+            .child(div().text_sm().text_color(p.muted).child(tr!("Send at")))
             .child(
                 div()
                     .w(crate::theme::spx(200.))
@@ -336,7 +337,7 @@ impl ComposeView {
             )
             .child(
                 Button::new("schedule-set")
-                    .label("Set")
+                    .label(tr!("Set"))
                     .small()
                     .primary()
                     .on_click(cx.listener(|v, _, _, cx| {
@@ -348,10 +349,10 @@ impl ComposeView {
                                 v.show_schedule_input = false;
                                 v.error = None;
                             }
-                            Some(_) => v.error = Some("Pick a time later than now".into()),
+                            Some(_) => v.error = Some(tr!("Pick a time later than now").into()),
                             None => {
                                 let eg = crate::mailbox_ui::tomorrow_example();
-                                v.error = Some(format!("Write the time like {eg}"));
+                                v.error = Some(tr!("Write the time like {eg}", eg = eg));
                             }
                         }
                         cx.notify();
@@ -359,7 +360,7 @@ impl ComposeView {
             )
             .child(
                 Button::new("schedule-cancel")
-                    .label("Cancel")
+                    .label(tr!("Cancel"))
                     .small()
                     .on_click(cx.listener(|v, _, _, cx| {
                         // the old send time stays as it was

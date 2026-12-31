@@ -5,6 +5,7 @@
 //! The pens of the Draw tab: each pen in its own colour on the button, the chosen one
 //! pressed, and an arrow with colour and thickness for each pen, like outlook.
 
+use lang::{tk, tr};
 use gpui::{
     AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div,
     prelude::FluentBuilder as _, px,
@@ -22,21 +23,21 @@ use super::draw::Tool;
 const MARKER_ALPHA: u8 = 110;
 
 const PEN_COLORS: &[(&str, u32)] = &[
-    ("Black", 0x141414),
-    ("Red", 0xd21e1e),
-    ("Blue", 0x0f6cbd),
-    ("Green", 0x107c10),
-    ("Orange", 0xca5010),
-    ("Purple", 0x5c2e91),
+    (tk!("Black"), 0x141414),
+    (tk!("Red"), 0xd21e1e),
+    (tk!("Blue"), 0x0f6cbd),
+    (tk!("Green"), 0x107c10),
+    (tk!("Orange"), 0xca5010),
+    (tk!("Purple"), 0x5c2e91),
 ];
 const MARKER_COLORS: &[(&str, u32)] = &[
-    ("Yellow", 0xffe600),
-    ("Green", 0x3cdc3c),
-    ("Pink", 0xff5ac8),
-    ("Turquoise", 0x32d2f0),
+    (tk!("Yellow"), 0xffe600),
+    (tk!("Green"), 0x3cdc3c),
+    (tk!("Pink"), 0xff5ac8),
+    (tk!("Turquoise"), 0x32d2f0),
 ];
-const PEN_WIDTHS: &[(&str, f32)] = &[("Thin", 2.), ("Medium", 3.), ("Thick", 6.)];
-const MARKER_WIDTHS: &[(&str, f32)] = &[("Thin", 10.), ("Medium", 16.), ("Thick", 24.)];
+const PEN_WIDTHS: &[(&str, f32)] = &[(tk!("Thin"), 2.), (tk!("Medium"), 3.), (tk!("Thick"), 6.)];
+const MARKER_WIDTHS: &[(&str, f32)] = &[(tk!("Thin"), 10.), (tk!("Medium"), 16.), (tk!("Thick"), 24.)];
 
 /// colour and width of the black pen, the red pen and the highlighter
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -135,7 +136,7 @@ impl ComposeView {
             .ghost()
             .selected(on)
             .when_on(on)
-            .tooltip(format!("{label}: draw on the canvas"))
+            .tooltip(tr!("{label}: draw on the canvas", label = label))
             .child(if big {
                 v_flex()
                     .items_center()
@@ -162,15 +163,15 @@ impl ComposeView {
             .ghost()
             .w(px(16.))
             .when(big, |b| b.h(px(64.)))
-            .tooltip(format!("{label}: colour and thickness"))
+            .tooltip(tr!("{label}: colour and thickness", label = label))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
-                let mut menu = menu.label("Color");
+                let mut menu = menu.label(tr!("Color"));
                 for (name, c) in colors.iter().copied() {
                     let view = view.clone();
                     menu = menu.item(
                         PopupMenuItem::element(move |_, _| {
-                            h_flex().gap_2().items_center().child(swatch(gpui::rgb(c).into(), 14.)).child(name)
+                            h_flex().gap_2().items_center().child(swatch(gpui::rgb(c).into(), 14.)).child(lang::text(name))
                         })
                         .checked(c == now_rgb)
                         .on_click(move |_, _, cx| {
@@ -178,7 +179,7 @@ impl ComposeView {
                         }),
                     );
                 }
-                menu = menu.separator().label("Thickness");
+                menu = menu.separator().label(tr!("Thickness"));
                 for (name, w) in widths.iter().copied() {
                     let view = view.clone();
                     menu = menu.item(
@@ -187,7 +188,7 @@ impl ComposeView {
                                 .gap_2()
                                 .items_center()
                                 .child(div().w(px(18.)).h(px((w / 2.).clamp(1., 8.))).rounded_sm().bg(line_color))
-                                .child(name)
+                                .child(lang::text(name))
                         })
                         .checked((w - now_w).abs() < 0.1)
                         .on_click(move |_, _, cx| {

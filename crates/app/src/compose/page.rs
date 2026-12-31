@@ -4,6 +4,7 @@
 
 //! The page of a new mail: fields, text and bars.
 
+use lang::tr;
 use super::*;
 
 impl Render for ComposeView {
@@ -36,12 +37,12 @@ impl ComposeView {
         }
         h_flex()
             .gap_2()
-            .child(div().text_sm().text_color(p.muted).child("Link"))
+            .child(div().text_sm().text_color(p.muted).child(tr!("Link")))
             .child(div().flex_1().child(Input::new(&self.link_url).small()))
             .child(div().w(crate::theme::spx(180.)).child(Input::new(&self.link_name).small()))
             .child(
                 Button::new("link-add")
-                    .label("Add")
+                    .label(tr!("Add"))
                     .small()
                     .primary()
                     .on_click(cx.listener(|v, _, window, cx| v.add_link(window, cx))),

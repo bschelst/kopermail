@@ -5,6 +5,7 @@
 //! Find in the mail of this window, the same as in the reading pane: a field above the
 //! mail, the hits light up on the picture, Enter goes to the next one.
 
+use lang::tr;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::*;
@@ -30,7 +31,7 @@ impl MailWindow {
 
     pub(super) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.find.input.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in this mail"));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Find in this mail")));
             let sub = cx.subscribe_in(&input, window, |w, _, ev: &InputEvent, _, cx| {
                 match ev {
                     InputEvent::Change => {
@@ -134,8 +135,8 @@ impl MailWindow {
         let has_q = self.find_query(cx).is_some();
         let count = match (has_q, n) {
             (false, _) => String::new(),
-            (true, 0) => "No results".into(),
-            (true, n) => format!("{} of {n}", self.find.index.min(n - 1) + 1),
+            (true, 0) => tr!("No results").into(),
+            (true, n) => tr!("{i} of {n}", i = self.find.index.min(n - 1) + 1, n = n),
         };
         Some(
             h_flex()
@@ -153,7 +154,7 @@ impl MailWindow {
                         .icon(IconName::ChevronUp)
                         .xsmall()
                         .ghost()
-                        .tooltip("Previous (Shift+Enter)")
+                        .tooltip(tr!("Previous (Shift+Enter)"))
                         .on_click(cx.listener(|w, _, _, cx| w.find_step(false, cx))),
                 )
                 .child(
@@ -161,7 +162,7 @@ impl MailWindow {
                         .icon(IconName::ChevronDown)
                         .xsmall()
                         .ghost()
-                        .tooltip("Next (Enter)")
+                        .tooltip(tr!("Next (Enter)"))
                         .on_click(cx.listener(|w, _, _, cx| w.find_step(true, cx))),
                 )
                 .child(
@@ -169,7 +170,7 @@ impl MailWindow {
                         .icon(IconName::Close)
                         .xsmall()
                         .ghost()
-                        .tooltip("Close find (Esc)")
+                        .tooltip(tr!("Close find (Esc)"))
                         .on_click(cx.listener(|w, _, window, cx| w.close_find(window, cx))),
                 )
                 .into_any_element(),

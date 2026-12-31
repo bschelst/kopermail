@@ -6,6 +6,7 @@
 //! goes with the draft (`remind_at`), after the send the shell keeps a reminder, see
 //! crate::reply_remind.
 
+use lang::{tk, tr};
 use gpui::{Context, Div, Entity, ParentElement as _, Styled as _, div};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -39,9 +40,9 @@ impl Remind {
 
 /// The presets: (label, seconds from now).
 pub(super) const PRESETS: [(&str, i64); 3] = [
-    ("Tomorrow", DAY),
-    ("In 3 days", 3 * DAY),
-    ("In a week", 7 * DAY),
+    (tk!("Tomorrow"), DAY),
+    (tk!("In 3 days"), 3 * DAY),
+    (tk!("In a week"), 7 * DAY),
 ];
 
 /// A picked time for the reminder: in the future, not more then a year ahead.
@@ -52,13 +53,11 @@ pub(crate) fn valid_remind(at: i64, now: i64) -> bool {
 /// The typed custom time, or why not.
 pub(super) fn parse_remind(text: &str, now: i64) -> Result<i64, String> {
     let at = crate::mailbox_ui::parse_local(text).ok_or_else(|| {
-        format!(
-            "Write the time like {}",
-            crate::mailbox_ui::tomorrow_example()
-        )
+        tr!(
+            "Write the time like {eg}", eg = crate::mailbox_ui::tomorrow_example())
     })?;
     if !valid_remind(at, now) {
-        return Err("The reminder must be later than now, and within a year".into());
+        return Err(tr!("The reminder must be later than now, and within a year").into());
     }
     Ok(at)
 }
@@ -75,8 +74,8 @@ impl ComposeView {
         use gpui::IntoElement as _;
         let this = cx.entity().downgrade();
         let label = match self.remind.at {
-            Some(t) => format!("Remind {}", crate::mailbox_ui::format_local(t)),
-            None => "Remind me".into(),
+            Some(t) => tr!("Remind {t}", t = crate::mailbox_ui::format_local(t)),
+            None => tr!("Remind me").into(),
         };
         let icon = if self.remind.at.is_some() {
             IconName::Bell
@@ -85,7 +84,7 @@ impl ComposeView {
         };
         crate::ribbon::sized("remind-no-reply", icon, label, true)
             .dropdown_caret(true)
-            .tooltip("Remind me if nobody replies to this mail")
+            .tooltip(tr!("Remind me if nobody replies to this mail"))
             .dropdown_menu(move |menu, _, _| {
                 let set = |label: &'static str, secs: Option<i64>, custom: bool| {
                     let this = this.clone();
@@ -98,13 +97,13 @@ impl ComposeView {
                         });
                     })
                 };
-                let menu = menu.label("Remind me if no reply");
+                let menu = menu.label(tr!("Remind me if no reply"));
                 let menu = PRESETS.iter().fold(menu, |m, (label, secs)| {
-                    m.item(set(label, Some(*secs), false))
+                    m.item(set(lang::text(label), Some(*secs), false))
                 });
-                menu.item(set("Pick a time...", None, true))
+                menu.item(set(tr!("Pick a time..."), None, true))
                     .separator()
-                    .item(set("No reminder", None, false))
+                    .item(set(tr!("No reminder"), None, false))
             })
             .into_any_element()
     }
@@ -117,7 +116,7 @@ impl ComposeView {
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("Remind me if no reply by"),
+                    .child(tr!("Remind me if no reply by")),
             )
             .child(
                 div()
@@ -126,7 +125,7 @@ impl ComposeView {
             )
             .child(
                 Button::new("remind-set")
-                    .label("Set")
+                    .label(tr!("Set"))
                     .small()
                     .primary()
                     .on_click(cx.listener(|v, _, _, cx| {
@@ -144,7 +143,7 @@ impl ComposeView {
             )
             .child(
                 Button::new("remind-cancel")
-                    .label("Cancel")
+                    .label(tr!("Cancel"))
                     .small()
                     .on_click(cx.listener(|v, _, _, cx| {
                         // the old reminder stays as it was

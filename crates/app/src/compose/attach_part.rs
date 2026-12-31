@@ -4,6 +4,7 @@
 
 //! The attachments of a new mail: add, remove and the row that shows them.
 
+use lang::tr;
 use super::*;
 use mail::{CopyKind, LocalFile, MailApi as _, UploadedAttachment};
 
@@ -53,7 +54,7 @@ fn hides_a_copy(uploaded: &[UploadedAttachment], gone: &LocalFile, stays: &Local
 
 /// The file goes, but the user can not see it leave the draft: said once, its chip stays
 fn stays_note(name: &str) -> String {
-    format!("{name} is on the server draft already and can't be taken off there. Copy the text into a new mail to send it without this file.")
+    tr!("{name} is on the server draft already and can't be taken off there. Copy the text into a new mail to send it without this file.", name = name)
 }
 
 /// What `Draft::taken_off` keeps of a removed local file: only a copy of a file of the
@@ -244,7 +245,7 @@ impl ComposeView {
                     .text_color(p.accent)
                     .text_lg()
                     .child(IconName::Paperclip)
-                    .child("Drop to attach"),
+                    .child(tr!("Drop to attach")),
             )
     }
 
@@ -252,7 +253,7 @@ impl ComposeView {
         // cards like in the reading pane: tile in the colour of the program, name, size.
         // A click opens the file, the x takes it out of the mail
         let card = |id: (&'static str, usize), name: &str, content_type: &str, note: String| {
-            let tip = format!("Open {name}");
+            let tip = tr!("Open {name}", name = name);
             crate::att_cards::plain_card(id, name, content_type, note, p)
                 .cursor_pointer()
                 .tooltip(move |window, cx| {
@@ -279,7 +280,7 @@ impl ComposeView {
                             .icon(IconName::Close)
                             .xsmall()
                             .ghost()
-                            .tooltip("Remove")
+                            .tooltip(tr!("Remove"))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 cx.stop_propagation();
                                 v.remove_local(i);
@@ -290,14 +291,14 @@ impl ComposeView {
         }
         for (i, l) in self.links.iter().enumerate() {
             files = files.child(
-                crate::att_cards::plain_card(("link-att", i), &l.name, "", "Cloud file, sent as a link".into(), p)
+                crate::att_cards::plain_card(("link-att", i), &l.name, "", tr!("Cloud file, sent as a link").into(), p)
                     .border_color(p.accent)
                     .child(
                         Button::new(("remove-link", i))
                             .icon(IconName::Close)
                             .xsmall()
                             .ghost()
-                            .tooltip("Remove")
+                            .tooltip(tr!("Remove"))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 if i < v.links.len() {
                                     v.links.remove(i);
@@ -324,7 +325,7 @@ impl ComposeView {
                             .icon(IconName::Close)
                             .xsmall()
                             .ghost()
-                            .tooltip("Remove")
+                            .tooltip(tr!("Remove"))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 cx.stop_propagation();
                                 v.remove_existing(&id);

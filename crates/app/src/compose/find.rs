@@ -5,6 +5,7 @@
 //! Find in the mail you write, the quoted mail under it too: a field over the text,
 //! the hit gets selected and scrolled in sight, Enter goes to the next one.
 
+use lang::tr;
 use gpui::{Entity, Window, px};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
@@ -30,7 +31,7 @@ impl ComposeView {
 
     pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.find.input.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in this mail"));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Find in this mail")));
             let sub = cx.subscribe_in(&input, window, |v, _, ev: &InputEvent, window, cx| {
                 match ev {
                     InputEvent::Change => {
@@ -135,8 +136,8 @@ impl ComposeView {
         let has_q = self.find_query(cx).is_some();
         let count = match (has_q, n) {
             (false, _) => String::new(),
-            (true, 0) => "No results".into(),
-            (true, n) => format!("{} of {n}", self.find.index.min(n - 1) + 1),
+            (true, 0) => tr!("No results").into(),
+            (true, n) => tr!("{i} of {n}", i = self.find.index.min(n - 1) + 1, n = n),
         };
         Some(
             h_flex()
@@ -154,7 +155,7 @@ impl ComposeView {
                         .icon(IconName::ChevronUp)
                         .xsmall()
                         .ghost()
-                        .tooltip("Previous (Shift+Enter)")
+                        .tooltip(tr!("Previous (Shift+Enter)"))
                         .on_click(cx.listener(|v, _, _, cx| v.find_step(false, cx))),
                 )
                 .child(
@@ -162,7 +163,7 @@ impl ComposeView {
                         .icon(IconName::ChevronDown)
                         .xsmall()
                         .ghost()
-                        .tooltip("Next (Enter)")
+                        .tooltip(tr!("Next (Enter)"))
                         .on_click(cx.listener(|v, _, _, cx| v.find_step(true, cx))),
                 )
                 .child(
@@ -170,7 +171,7 @@ impl ComposeView {
                         .icon(IconName::Close)
                         .xsmall()
                         .ghost()
-                        .tooltip("Close find (Esc)")
+                        .tooltip(tr!("Close find (Esc)"))
                         .on_click(cx.listener(|v, _, window, cx| v.close_find(window, cx))),
                 )
                 .into_any_element(),

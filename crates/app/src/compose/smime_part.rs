@@ -6,6 +6,7 @@
 //! (can encrypt to them or not) and the question before an encrypted Send when
 //! someone has no certificate.
 
+use lang::tr;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -141,7 +142,7 @@ impl ComposeView {
             ribbon::sized(id, icon, label, true)
                 .when(on, |b| b.primary())
                 .tooltip(if no_cert {
-                    "Import your S/MIME certificate first (Settings > Encryption)"
+                    tr!("Import your S/MIME certificate first (Settings > Encryption)")
                 } else {
                     tip
                 })
@@ -167,17 +168,17 @@ impl ComposeView {
             b(
                 "rb-smime-sign",
                 IconName::BadgeCheck,
-                "Sign",
+                tr!("Sign"),
                 mode.sign,
-                "Sign with your S/MIME certificate, everyone can still read it",
+                tr!("Sign with your S/MIME certificate, everyone can still read it"),
                 false,
             ),
             b(
                 "rb-smime-encrypt",
                 IconName::Lock,
-                "Encrypt",
+                tr!("Encrypt"),
                 mode.encrypt,
-                "Encrypt with S/MIME: only recipients with a certificate can read it",
+                tr!("Encrypt with S/MIME: only recipients with a certificate can read it"),
                 true,
             ),
         ]
@@ -207,10 +208,10 @@ impl ComposeView {
             }
             seen.push(a);
             let (icon, color, tip) = match self.smime_book.state(a, now) {
-                smimemail::RecipientState::Ready => (IconName::Lock, p.success, "Can encrypt: a valid certificate is known"),
-                smimemail::RecipientState::Expired => (IconName::LockOpen, p.warning, "The certificate ran out: can not encrypt"),
+                smimemail::RecipientState::Ready => (IconName::Lock, p.success, tr!("Can encrypt: a valid certificate is known")),
+                smimemail::RecipientState::Expired => (IconName::LockOpen, p.warning, tr!("The certificate ran out: can not encrypt")),
                 smimemail::RecipientState::Missing | smimemail::RecipientState::Unusable => {
-                    (IconName::LockOpen, if mode.encrypt { p.danger } else { p.muted }, "No certificate: can not encrypt to this person")
+                    (IconName::LockOpen, if mode.encrypt { p.danger } else { p.muted }, tr!("No certificate: can not encrypt to this person"))
                 }
             };
             chips = chips.child(
@@ -303,10 +304,8 @@ impl ComposeView {
                         .flex_1()
                         .min_w_0()
                         .text_sm()
-                        .child(format!(
-                            "No valid S/MIME certificate for {} of the recipients, they can not read an encrypted mail:",
-                            who.len()
-                        ))
+                        .child(tr!(
+                            "No valid S/MIME certificate for {n} of the recipients, they can not read an encrypted mail:", n = who.len()))
                         .child(
                             div()
                                 .id("smime-missing")
@@ -315,21 +314,21 @@ impl ComposeView {
                                 .text_color(p.muted)
                                 .child(who.join(", ")),
                         )
-                        .when(self.sealed_quote, |d| d.child(super::checks::QUOTE_READABLE))
+                        .when(self.sealed_quote, |d| d.child(lang::text(super::checks::QUOTE_READABLE)))
                         .child(div().text_xs().text_color(p.muted).child(
-                            "A signed mail from them brings their certificate. Or remove them, or send without encryption.",
+                            tr!("A signed mail from them brings their certificate. Or remove them, or send without encryption."),
                         )),
                 )
                 .child(
                     Button::new("smime-send-plain")
-                        .label(if signs { "Send signed only" } else { "Send unencrypted" })
+                        .label(if signs { tr!("Send signed only") } else { tr!("Send unencrypted") })
                         .small()
                         .danger().outline()
                         .on_click(cx.listener(|v, _, window, cx| v.send_signed_only(window, cx))),
                 )
                 .child(
                     Button::new("smime-send-cancel")
-                        .label("Cancel")
+                        .label(tr!("Cancel"))
                         .small()
                         .outline()
                         .on_click(cx.listener(|v, _, _, cx| {

@@ -6,6 +6,7 @@
 //! outlook: big picture, name, title, the actions, then Contact, Organization and the
 //! last mails of this person.
 
+use lang::tr;
 use gpui::{
     Context, Div, FontWeight, InteractiveElement as _, ParentElement,
     StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _, px,
@@ -224,7 +225,7 @@ impl Shell {
                 .map(|t| t.with_timezone(&chrono::Local).format("%-d %b").to_string())
                 .unwrap_or_default();
             let subject = if m.subject.trim().is_empty() {
-                "(no subject)".to_owned()
+                tr!("(no subject)").to_owned()
             } else {
                 m.subject.clone()
             };

@@ -6,6 +6,7 @@
 //! In a window of its own they sit in the title bar, in a tab of the main window at
 //! the left of the compose header.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, Div, InteractiveElement as _, ParentElement as _,
     SharedString, Styled as _, Window, div, prelude::FluentBuilder as _, px,
@@ -59,26 +60,26 @@ impl ComposeView {
             .gap_0p5()
             .items_center()
             .child(
-                btn("qa-save", IconName::Save, "Save (Ctrl+S)", !self.busy)
+                btn("qa-save", IconName::Save, tr!("Save (Ctrl+S)"), !self.busy)
                     .on_click(cx.listener(|v, _, window, cx| v.save(false, window, cx))),
             )
             .child(
-                btn("qa-undo", IconName::Undo2, "Undo (Ctrl+Z)", undo).on_click(cx.listener(
+                btn("qa-undo", IconName::Undo2, tr!("Undo (Ctrl+Z)"), undo).on_click(cx.listener(
                     |v, _, _, cx| v.editor.update(cx, |e, cx| e.undo_step(cx)),
                 )),
             )
             .child(
-                btn("qa-redo", IconName::Redo2, "Redo (Ctrl+Y)", redo).on_click(cx.listener(
+                btn("qa-redo", IconName::Redo2, tr!("Redo (Ctrl+Y)"), redo).on_click(cx.listener(
                     |v, _, _, cx| v.editor.update(cx, |e, cx| e.redo_step(cx)),
                 )),
             )
             .when(!self.embedded, |row| {
                 row.child(
-                    btn("qa-prev", IconName::ArrowUp, "Previous Item (Ctrl+,)", prev)
+                    btn("qa-prev", IconName::ArrowUp, tr!("Previous Item (Ctrl+,)"), prev)
                         .on_click(cx.listener(|v, _, _, cx| v.step_item(-1, cx))),
                 )
                 .child(
-                    btn("qa-next", IconName::ArrowDown, "Next Item (Ctrl+.)", next)
+                    btn("qa-next", IconName::ArrowDown, tr!("Next Item (Ctrl+.)"), next)
                         .on_click(cx.listener(|v, _, _, cx| v.step_item(1, cx))),
                 )
             })
@@ -106,8 +107,8 @@ impl ComposeView {
 
     /// "subject - Message (HTML)" like the title of outlook.
     fn window_title(&self, cx: &gpui::App) -> SharedString {
-        let kind = if self.html { "HTML" } else { "Plain Text" };
-        format!("{} - Message ({kind})", self.tab_title(cx)).into()
+        let kind = if self.html { "HTML" } else { tr!("Plain Text") };
+        tr!("{subject} - Message ({kind})", subject = self.tab_title(cx), kind = kind).into()
     }
 
     /// The top bar of a compose window of its own: the quick buttons, the title and,

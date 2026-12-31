@@ -5,6 +5,7 @@
 //! The Table button of the ribbon: a grid to pick the size with the mouse, like
 //! outlook, and "Insert table..." for a size typed in.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, Div, InteractiveElement as _, IntoElement as _, MouseButton,
     ParentElement as _, SharedString, Styled as _, div, px,
@@ -28,16 +29,16 @@ pub(super) fn parse_size(rows: &str, cols: &str) -> Result<(usize, usize), Strin
     let r: usize = rows
         .trim()
         .parse()
-        .map_err(|_| "Rows must be a number".to_string())?;
+        .map_err(|_| tr!("Rows must be a number").to_string())?;
     let c: usize = cols
         .trim()
         .parse()
-        .map_err(|_| "Columns must be a number".to_string())?;
+        .map_err(|_| tr!("Columns must be a number").to_string())?;
     if !(1..=richtext::MAX_ROWS).contains(&r) {
-        return Err(format!("Rows must be 1 to {}", richtext::MAX_ROWS));
+        return Err(tr!("Rows must be 1 to {max}", max = richtext::MAX_ROWS));
     }
     if !(1..=richtext::MAX_COLS).contains(&c) {
-        return Err(format!("Columns must be 1 to {}", richtext::MAX_COLS));
+        return Err(tr!("Columns must be 1 to {max}", max = richtext::MAX_COLS));
     }
     Ok((r, c))
 }
@@ -50,7 +51,7 @@ impl ComposeView {
             self.error = None;
             self.show_table_form = false;
         } else {
-            self.error = Some("A table can not go inside a table".into());
+            self.error = Some(tr!("A table can not go inside a table").into());
         }
         let f = self.editor.read(cx).focus.clone();
         window.focus(&f, cx);
@@ -63,17 +64,17 @@ impl ComposeView {
         let hover = self.table_hover.clone();
         Popover::new("rb-table-pop")
             .trigger(
-                ribbon::sized("rb-table", IconName::Table, "Table", true)
-                    .tooltip("Insert a table")
+                ribbon::sized("rb-table", IconName::Table, tr!("Table"), true)
+                    .tooltip(tr!("Insert a table"))
                     .dropdown_caret(true),
             )
             .content(move |_, _, cx| {
                 let pop = cx.entity().downgrade();
                 let (hr, hc) = hover.get();
                 let label: SharedString = if hr == 0 {
-                    "Insert table".into()
+                    tr!("Insert table").into()
                 } else {
-                    format!("{hc} x {hr} table").into()
+                    tr!("{hc} x {hr} table", hc = hc, hr = hr).into()
                 };
                 let mut grid = v_flex().gap(px(2.));
                 for r in 1..=PICK {
@@ -113,7 +114,7 @@ impl ComposeView {
                     .child(
                         Button::new("rb-table-form")
                             .icon(IconName::Grid3x3)
-                            .label("Insert table...")
+                            .label(tr!("Insert table..."))
                             .small()
                             .ghost()
                             .on_click(move |_, window, cx| {
@@ -132,13 +133,13 @@ impl ComposeView {
     pub(super) fn table_row(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         h_flex()
             .gap_2()
-            .child(div().text_sm().text_color(p.muted).child("Table: rows"))
+            .child(div().text_sm().text_color(p.muted).child(tr!("Table: rows")))
             .child(div().w(crate::theme::spx(70.)).child(Input::new(&self.table_rows).small()))
-            .child(div().text_sm().text_color(p.muted).child("columns"))
+            .child(div().text_sm().text_color(p.muted).child(tr!("columns")))
             .child(div().w(crate::theme::spx(70.)).child(Input::new(&self.table_cols).small()))
             .child(
                 Button::new("table-form-insert")
-                    .label("Insert")
+                    .label(tr!("Insert"))
                     .small()
                     .primary()
                     .on_click(cx.listener(|v, _, window, cx| {
@@ -155,7 +156,7 @@ impl ComposeView {
             )
             .child(
                 Button::new("table-form-cancel")
-                    .label("Cancel")
+                    .label(tr!("Cancel"))
                     .small()
                     .ghost()
                     .on_click(cx.listener(|v, _, _, cx| {

@@ -5,6 +5,7 @@
 //! Mail merge: one mail with {{fields}} in it, sent to each person of a CSV file apart.
 //! The outbox sends them one by one, see outbox/merge.rs.
 
+use lang::{tr, trn};
 use std::io::Read as _;
 use std::path::Path;
 
@@ -50,30 +51,30 @@ fn files_size(d: &Draft) -> usize {
 /// Why this mail can not go as a mail merge.
 fn cannot(d: &Draft, people: usize) -> Option<&'static str> {
     if !(d.to.is_empty() && d.cc.is_empty() && d.bcc.is_empty()) {
-        return Some("The list says who gets this mail. Take the people out of To, Cc and Bcc first");
+        return Some(tr!("The list says who gets this mail. Take the people out of To, Cc and Bcc first"));
     }
     if d.pgp.is_some() || d.smime.is_some() || d.sealed_quote {
-        return Some("A mail merge can not be signed or encrypted. Switch that off first");
+        return Some(tr!("A mail merge can not be signed or encrypted. Switch that off first"));
     }
     if d.send_at.is_some() {
-        return Some("A mail merge can not be scheduled. Take the send time off first");
+        return Some(tr!("A mail merge can not be scheduled. Take the send time off first"));
     }
     if d.remind_at.is_some() {
-        return Some("A mail merge can not have a reminder. Take it off first");
+        return Some(tr!("A mail merge can not have a reminder. Take it off first"));
     }
     if files_size(d).saturating_mul(people) > MAX_ALL_FILES {
-        return Some("The files are too big to send to this many people. Send them as a link, or make them smaller");
+        return Some(tr!("The files are too big to send to this many people. Send them as a link, or make them smaller"));
     }
     None
 }
 
 /// The mail of person `i`.
 fn mail_for(d: &Draft, list: &MergeList, i: usize) -> Result<Draft, String> {
-    let to = list.address(i).ok_or("A person in the list has no mail address")?;
+    let to = list.address(i).ok_or(tr!("A person in the list has no mail address"))?;
     let value = |name: &str| list.value(i, name).map(str::to_owned);
     let kind = if d.html { Text::Html } else { Text::Plain };
     // looked at for all before the first one goes, else the list is sent for a part
-    let long = || format!("The mail to {to} gets too long with the text of the list");
+    let long = || tr!("The mail to {to} gets too long with the text of the list", to = to);
     let which = |e: String| if e == TOO_LONG { long() } else { e };
     // a character is 4 bytes at most
     let subject = fill(&d.subject, Text::Line, mail::MAX_SUBJECT_CHARS * 4, value).map_err(which)?;
@@ -101,7 +102,7 @@ fn all_mails(d: &Draft, list: &MergeList, max: usize) -> Result<Vec<Draft>, Stri
         let mail = mail_for(d, list, i)?;
         total += files_size(&mail);
         if total > max {
-            return Err("The mails get too big together with the text of the list. Make the mail or the list smaller".into());
+            return Err(tr!("The mails get too big together with the text of the list. Make the mail or the list smaller").into());
         }
         out.push(mail);
     }
@@ -116,20 +117,20 @@ fn question(d: &Draft, text: &str, list: &MergeList, warn: &[&str]) -> Result<Ve
     let more = if text.chars().count() > PREVIEW { "..." } else { "" };
     let short: String = text.chars().take(PREVIEW).collect();
     let mut out = vec![
-        format!("Send {} mails, one to each person of the list?", list.len()),
-        format!("The first one, to {}: \"{}\" {short}{more}", first.to.join(", "), first.subject),
-        format!("The addresses come from the column \"{}\".", list.email_column()),
+        tr!("Send {n} mails, one to each person of the list?", n = list.len()),
+        tr!("The first one, to {to}: \"{subject}\" {short}{more}", to = first.to.join(", "), subject = first.subject, short = short, more = more),
+        tr!("The addresses come from the column \"{column}\".", column = list.email_column()),
     ];
     let mut used = fields(&d.subject, Text::Line)?;
     used.extend(fields(&d.body, if d.html { Text::Html } else { Text::Plain })?);
     if used.is_empty() {
-        out.push("There is no field in this mail: everybody gets the same text.".into());
+        out.push(tr!("There is no field in this mail: everybody gets the same text.").into());
     }
     let mut told: Vec<String> = Vec::new();
     for f in used {
         let empty = (0..list.len()).filter(|&i| list.value(i, &f).is_none_or(str::is_empty)).count();
         if empty > 0 && !told.contains(&f) {
-            out.push(format!("\"{f}\" is empty for {empty} of them, there it stays blank."));
+            out.push(tr!("\"{f}\" is empty for {empty} of them, there it stays blank.", f = f, empty = empty));
             told.push(f);
         }
     }
@@ -140,7 +141,7 @@ fn question(d: &Draft, text: &str, list: &MergeList, warn: &[&str]) -> Result<Ve
 fn read_file(path: &Path) -> Result<MergeList, String> {
     let broken = |e: std::io::Error| {
         tracing::info!("mail merge: the list was not read: {e}");
-        "This file could not be read".to_owned()
+        tr!("This file could not be read").to_owned()
     };
     let mut bytes = Vec::new();
     // one more than allowed: read_list then says it is too big
@@ -153,14 +154,14 @@ fn read_file(path: &Path) -> Result<MergeList, String> {
 }
 
 fn people(n: usize) -> String {
-    if n == 1 { "1 person".into() } else { format!("{n} people") }
+    trn!(n, "{n} person", "{n} people")
 }
 
 fn left_out(list: &MergeList) -> Option<String> {
-    let bad = (list.bad > 0).then(|| format!("{} without a valid address", list.bad));
-    let doubles = (list.doubles > 0).then(|| format!("{} double", list.doubles));
+    let bad = (list.bad > 0).then(|| tr!("{bad} without a valid address", bad = list.bad));
+    let doubles = (list.doubles > 0).then(|| tr!("{doubles} double", doubles = list.doubles));
     let all: Vec<String> = bad.into_iter().chain(doubles).collect();
-    (!all.is_empty()).then(|| format!("left out: {}", all.join(", ")))
+    (!all.is_empty()).then(|| tr!("left out: {all}", all = all.join(", ")))
 }
 
 impl ComposeView {
@@ -172,10 +173,10 @@ impl ComposeView {
         Some(
             Button::new("compose-merge")
                 .icon(IconName::Users)
-                .label("Mail merge")
+                .label(tr!("Mail merge"))
                 .small()
                 .ghost()
-                .tooltip("Send this mail to each person of a list (a CSV file), with their own name in it")
+                .tooltip(tr!("Send this mail to each person of a list (a CSV file), with their own name in it"))
                 .on_click(cx.listener(|v, _, window, cx| v.pick_merge(window, cx)))
                 .into_any_element(),
         )
@@ -184,7 +185,7 @@ impl ComposeView {
     /// The mails are being made: closing now would throw them away without a word.
     pub(super) fn merge_keeps_open(&mut self, cx: &mut Context<Self>) -> bool {
         if self.merge.working {
-            self.status = Some("The mails are being made, a moment...".into());
+            self.status = Some(tr!("The mails are being made, a moment...").into());
             cx.notify();
         }
         self.merge.working
@@ -270,19 +271,19 @@ impl ComposeView {
 
     /// Everything that has to be right, also looked at again after the yes.
     fn merge_question(&self, cx: &Context<Self>) -> Result<(Vec<String>, u64), String> {
-        let Some((_, list)) = &self.merge.list else { return Err("Pick the list again".into()) };
+        let Some((_, list)) = &self.merge.list else { return Err(tr!("Pick the list again").into()) };
         if self.uploads_busy() > 0 {
-            return Err("A file is still being added. Wait for that, then Send again".into());
+            return Err(tr!("A file is still being added. Wait for that, then Send again").into());
         }
         if self.uploads_failed() {
-            return Err("A file did not upload. Retry it or remove it first.".into());
+            return Err(tr!("A file did not upload. Retry it or remove it first.").into());
         }
         let draft = self.draft(cx);
         if let Some(why) = cannot(&draft, list.len()) {
             return Err(why.into());
         }
         if self.dref.as_ref().is_some_and(|r| !mail::can_leave_server(&draft, r)) {
-            return Err("A file of this mail is only in the draft on the server, a mail merge can not take it along. Take it off first".into());
+            return Err(tr!("A file of this mail is only in the draft on the server, a mail merge can not take it along. Take it off first").into());
         }
         // Reply to and the rest, like any other mail
         self.check(&mail_for(&draft, list, 0)?)?;
@@ -344,17 +345,16 @@ impl ComposeView {
                     let n = mails.len();
                     v.shell
                         .update(cx, |s, cx| s.queue_merge(&account, mails, cx))
-                        .map_err(|_| "The main window is closed, nothing was sent".to_owned())?
+                        .map_err(|_| tr!("The main window is closed, nothing was sent").to_owned())?
                         .map(|()| n)
                 });
                 match queued {
                     Ok(n) => {
-                        let pictures = if failed > 0 { " The effects of some pictures could not be drawn, they went without." } else { "" };
+                        let pictures = if failed > 0 { tr!(" The effects of some pictures could not be drawn, they went without.") } else { "" };
                         v.merge = Merge {
-                            done: Some(format!(
+                            done: Some(tr!(
                                 "{n} mails are in the Local outbox and go out one by one, Stop is in the status bar. \
-                                 This mail stays open: it is your text, it is not sent itself.{pictures}"
-                            )),
+                                 This mail stays open: it is your text, it is not sent itself.{pictures}", n = n, pictures = pictures)),
                             pick: v.merge.pick,
                             ..Merge::default()
                         };
@@ -391,12 +391,12 @@ impl ComposeView {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .child(format!("Mail merge: {}, {name}", people(list.len()))),
+                    .child(tr!("Mail merge: {n}, {name}", n = people(list.len()), name = name)),
             )
             .children(left_out(list).map(|t| div().flex_none().text_color(p.muted).child(t)))
             .child(
                 Button::new("merge-off")
-                    .label("Remove list")
+                    .label(tr!("Remove list"))
                     .small()
                     .ghost()
                     .disabled(self.merge.working)
@@ -409,7 +409,7 @@ impl ComposeView {
             .flex_wrap()
             .gap_1()
             .items_center()
-            .child(div().text_color(p.muted).child("Put in the mail:"))
+            .child(div().text_color(p.muted).child(tr!("Put in the mail:")))
             .children(list.columns.iter().take(MAX_BUTTONS).enumerate().map(|(i, c)| {
                 let col = c.clone();
                 Button::new(("merge-field", i))
@@ -419,13 +419,13 @@ impl ComposeView {
                     .on_click(cx.listener(move |v, _, window, cx| v.insert_field(&col, window, cx)))
             }))
             .when(list.columns.len() > MAX_BUTTONS, |d| {
-                d.child(div().text_color(p.muted).child("or type {{the name of a column}}"))
+                d.child(div().text_color(p.muted).child(tr!("or type {field}", field = format!("{{{{{}}}}}", tr!("the name of a column")))))
             });
         // it stands out only when it asks something
         let (line, back) = if self.merge.ask.is_some() { (p.accent, p.selected) } else { (p.border, p.surface) };
         let bar = frame(v_flex()).border_color(line).bg(back).child(head).child(columns);
         if self.merge.working {
-            return Some(bar.child(div().text_color(p.muted).child("Making the mails...")));
+            return Some(bar.child(div().text_color(p.muted).child(tr!("Making the mails..."))));
         }
         Some(bar.children(self.merge.ask.as_ref().map(|(lines, _)| {
             h_flex()
@@ -439,12 +439,12 @@ impl ComposeView {
                 })))
                 .child(
                     Button::new("merge-go")
-                        .label(format!("Send {}", list.len()))
+                        .label(tr!("Send {n}", n = list.len()))
                         .small()
                         .primary()
                         .on_click(cx.listener(|v, _, window, cx| v.merge_go(window, cx))),
                 )
-                .child(Button::new("merge-no").label("Cancel").small().outline().on_click(cx.listener(|v, _, _, cx| {
+                .child(Button::new("merge-no").label(tr!("Cancel")).small().outline().on_click(cx.listener(|v, _, _, cx| {
                     v.merge.ask = None;
                     cx.notify();
                 })))
@@ -453,7 +453,7 @@ impl ComposeView {
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name().map_or_else(|| "The list".into(), |n| n.to_string_lossy().into_owned())
+    path.file_name().map_or_else(|| tr!("The list").into(), |n| n.to_string_lossy().into_owned())
 }
 
 fn short(column: &str) -> String {

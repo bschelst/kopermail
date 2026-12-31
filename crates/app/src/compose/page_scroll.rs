@@ -6,6 +6,7 @@
 //! the page along (like the reading pane), and the link under the mouse shows its
 //! real address at the bottom, a protected (safe links) one unwrapped.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, IntoElement as _, ParentElement as _, Pixels, Point, ScrollHandle,
     Styled as _, div,
@@ -68,9 +69,9 @@ impl ComposeView {
                 .child(crate::views::link_unwrap::status_link(&url, p))
                 // outlook says it the same way, a plain click is for typing
                 .child(div().flex_none().text_color(p.muted).child(if cfg!(target_os = "macos") {
-                    "Cmd+click to open"
+                    tr!("Cmd+click to open")
                 } else {
-                    "Ctrl+click to open"
+                    tr!("Ctrl+click to open")
                 }))
                 .into_any_element(),
         )

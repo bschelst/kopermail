@@ -8,6 +8,7 @@
 //! limit of a mail gets a warning on its chip and is not read at all. Send waits for
 //! the files that are still coming.
 
+use lang::{tr, trn};
 use std::io::Read as _;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -100,14 +101,11 @@ pub(crate) fn size_label(n: u64) -> String {
 pub(crate) fn too_big(size: u64, already: u64, limit: u64) -> Option<String> {
     let limit_mb = limit / MB;
     if size > limit {
-        Some(format!(
-            "{} is over the {limit_mb} MB a mail can carry. Share it as a link instead.",
-            size_label(size)
-        ))
+        Some(tr!(
+            "{size} is over the {limit_mb} MB a mail can carry. Share it as a link instead.", size = size_label(size), limit_mb = limit_mb))
     } else if already.saturating_add(size) > limit {
-        Some(format!(
-            "With the other files this mail would be over {limit_mb} MB"
-        ))
+        Some(tr!(
+            "With the other files this mail would be over {limit_mb} MB", limit_mb = limit_mb))
     } else {
         None
     }
@@ -117,29 +115,25 @@ pub(crate) fn too_big(size: u64, already: u64, limit: u64) -> Option<String> {
 fn skipped_note(total: usize, folders: usize, not_opened: &[String]) -> Option<String> {
     let mut say = Vec::new();
     if total > MAX_AT_ONCE {
-        say.push(format!(
-            "You can add {MAX_AT_ONCE} files at once, so the first {MAX_AT_ONCE} of the {total} were taken."
-        ));
+        say.push(tr!(
+            "You can add {max} files at once, so the first {max} of the {total} were taken.", max = MAX_AT_ONCE, total = total));
     }
     match folders {
         0 => {}
-        1 => say.push("A folder can't be attached. Zip it first.".into()),
-        n => say.push(format!("{n} folders can't be attached. Zip them first.")),
+        1 => say.push(tr!("A folder can't be attached. Zip it first.").into()),
+        n => say.push(tr!("{n} folders can't be attached. Zip them first.", n = n)),
     }
     match not_opened {
         [] => {}
-        [one] => say.push(format!("{one} could not be opened.")),
-        more => say.push(format!("{} files could not be opened.", more.len())),
+        [one] => say.push(tr!("{one} could not be opened.", one = one)),
+        more => say.push(tr!("{n} files could not be opened.", n = more.len())),
     }
     (!say.is_empty()).then(|| say.join(" "))
 }
 
 /// "Uploading 2 files…"
 pub(crate) fn waiting_label(n: usize) -> String {
-    match n {
-        1 => "Uploading 1 file…".into(),
-        n => format!("Uploading {n} files…"),
-    }
+    trn!(n, "Uploading {n} file…", "Uploading {n} files…")
 }
 
 /// Read a file in pieces, `done` follows. Stops (Err "stopped") when `stop` is set.
@@ -148,7 +142,7 @@ fn read_pieces(
     done: &AtomicU64,
     stop: &AtomicBool,
 ) -> Result<Vec<u8>, String> {
-    let mut f = std::fs::File::open(path).map_err(|e| format!("Could not open the file: {e}"))?;
+    let mut f = std::fs::File::open(path).map_err(|e| tr!("Could not open the file: {e}", e = e))?;
     let mut out = Vec::new();
     let mut buf = vec![0u8; PIECE];
     loop {
@@ -157,13 +151,13 @@ fn read_pieces(
         }
         let n = f
             .read(&mut buf)
-            .map_err(|e| format!("Could not read the file: {e}"))?;
+            .map_err(|e| tr!("Could not read the file: {e}", e = e))?;
         if n == 0 {
             return Ok(out);
         }
         out.extend_from_slice(&buf[..n]);
         if out.len() as u64 > MAX_TOTAL_ATTACHMENT_BYTES as u64 {
-            return Err("The file grew over the limit while it was read".into());
+            return Err(tr!("The file grew over the limit while it was read").into());
         }
         done.store(out.len() as u64, Ordering::Relaxed);
     }
@@ -376,7 +370,7 @@ impl ComposeView {
             // a name with "fail" in it fails half way, to see the error and Retry
             if p.name.to_lowercase().contains("fail") && now * 2 >= p.size {
                 p.phase =
-                    Phase::Failed("The server did not take the file (demo). Try again.".into());
+                    Phase::Failed(tr!("The server did not take the file (demo). Try again.").into());
                 p.bytes = None;
             } else if now >= p.size {
                 landed.push(p.id);
@@ -404,7 +398,7 @@ impl ComposeView {
                 .any(|u| matches!(u.phase, Phase::Failed(_)));
             if failed {
                 self.error =
-                    Some("Not sent: a file did not upload. Retry it or remove it first.".into());
+                    Some(tr!("Not sent: a file did not upload. Retry it or remove it first.").into());
             }
             self.uploads.fire = !failed;
         }
@@ -419,7 +413,7 @@ impl ComposeView {
     /// Send with files still coming: wait for them. True: the send waits.
     pub(super) fn send_waits_for_uploads(&mut self, anyway: bool, cx: &mut Context<Self>) -> bool {
         if self.uploads_failed() {
-            self.error = Some("A file did not upload. Retry it or remove it first.".into());
+            self.error = Some(tr!("A file did not upload. Retry it or remove it first.").into());
             cx.notify();
             return true;
         }
@@ -490,13 +484,13 @@ impl ComposeView {
                 .text_sm()
                 .text_color(p.muted)
                 .child(match self.uploads_busy() {
-                    0 => "Getting the files of the original mail… The mail goes out when they are in."
+                    0 => tr!("Getting the files of the original mail… The mail goes out when they are in.")
                         .to_owned(),
-                    n => format!("{} The mail goes out when the upload is done.", waiting_label(n)),
+                    n => tr!("{waiting} The mail goes out when the upload is done.", waiting = waiting_label(n)),
                 })
                 .child(
                     Button::new("upload-cancel-send")
-                        .label("Don't send")
+                        .label(tr!("Don't send"))
                         .xsmall()
                         .ghost()
                         .on_click(cx.listener(|v, _, _, cx| {
@@ -517,11 +511,11 @@ impl ComposeView {
         let bad = matches!(u.phase, Phase::Failed(_) | Phase::TooBig(_));
         let (note, icon) = match &u.phase {
             Phase::Reading => (
-                format!("Reading {}%", (u.part() * 100.) as u32),
+                tr!("Reading {percent}%", percent = (u.part() * 100.) as u32),
                 IconName::Paperclip,
             ),
             Phase::Sending => (
-                format!("Uploading {}%", (u.part() * 100.) as u32),
+                tr!("Uploading {percent}%", percent = (u.part() * 100.) as u32),
                 IconName::Upload,
             ),
             Phase::Failed(e) | Phase::TooBig(e) => (e.clone(), IconName::TriangleAlert),
@@ -530,11 +524,11 @@ impl ComposeView {
             .icon(IconName::Close)
             .xsmall()
             .ghost()
-            .tooltip(if u.busy() { "Stop" } else { "Remove" })
+            .tooltip(if u.busy() { tr!("Stop") } else { tr!("Remove") })
             .on_click(cx.listener(move |v, _, _, cx| v.stop_upload(id, cx)));
         let retry = matches!(u.phase, Phase::Failed(_)).then(|| {
             Button::new(("upload-retry", id as usize))
-                .label("Retry")
+                .label(tr!("Retry"))
                 .xsmall()
                 .ghost()
                 .on_click(cx.listener(move |v, _, _, cx| v.retry_upload(id, cx)))

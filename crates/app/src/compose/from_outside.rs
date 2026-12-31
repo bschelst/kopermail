@@ -5,6 +5,7 @@
 //! A new mail that starts with something in it: an email link of another program, or a
 //! mail that goes along as a file (Forward as attachment).
 
+use lang::tr;
 use gpui::Context;
 use mail::{Attachment, ComposeKind, Draft, MAX_TOTAL_ATTACHMENT_BYTES};
 
@@ -91,16 +92,16 @@ impl Shell {
             return;
         }
         let Some(h) = self.handle_for(&account) else {
-            self.notice = Some("Forward as attachment: sign in first, the mail comes from the server".into());
+            self.notice = Some(tr!("Forward as attachment: sign in first, the mail comes from the server").into());
             cx.notify();
             return;
         };
         let subject = m.subject;
         let id = crate::row_owner::real_id(&id).to_owned();
-        self.notice = Some("Getting the mail to forward...".into());
+        self.notice = Some(tr!("Getting the mail to forward...").into());
         self.server_via(
             h,
-            "Forward as attachment",
+            tr!("Forward as attachment"),
             move |h| async move { mail::folders::mime(&h, &id).await },
             move |shell, raw: String, cx| {
                 shell.notice = None;
@@ -114,13 +115,10 @@ impl Shell {
     fn forward_file(&mut self, account: String, subject: &str, bytes: Vec<u8>, cx: &mut Context<Self>) {
         if bytes.is_empty() || bytes.len() > MAX_TOTAL_ATTACHMENT_BYTES {
             self.notice = Some(if bytes.is_empty() {
-                "Forward as attachment: the server gave an empty mail".into()
+                tr!("Forward as attachment: the server gave an empty mail").into()
             } else {
-                format!(
-                    "That mail is {} MB, a mail can carry {} MB at most",
-                    bytes.len().div_ceil(1024 * 1024),
-                    MAX_TOTAL_ATTACHMENT_BYTES / (1024 * 1024)
-                )
+                tr!(
+                    "That mail is {n} MB, a mail can carry {max} MB at most", n = bytes.len().div_ceil(1024 * 1024), max = MAX_TOTAL_ATTACHMENT_BYTES / (1024 * 1024))
             });
             cx.notify();
             return;

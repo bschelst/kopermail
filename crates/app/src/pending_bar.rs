@@ -13,6 +13,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
 use store::PendingRow;
 
+use lang::{tr, trn};
+
+use crate::pending_panel::what_text;
 use crate::state::Shell;
 use crate::theme::Palette;
 
@@ -21,18 +24,14 @@ const MAX_LINES: usize = 6;
 
 /// "3 changes waiting"
 pub(crate) fn count_label(n: usize) -> String {
-    if n == 1 {
-        "1 change waiting".into()
-    } else {
-        format!("{n} changes waiting")
-    }
+    trn!(n, "{n} change waiting", "{n} changes waiting")
 }
 
-/// Short, per sort of change: "Mark read: 2", "Archive: 1"... and the last error.
+/// Short, per sort of change: "Mark as read: 2", "Move to Archive: 1"... and the last error.
 pub(crate) fn summary(rows: &[PendingRow]) -> String {
     let mut by_label: BTreeMap<&str, usize> = BTreeMap::new();
     for r in rows {
-        let label = r.op().map(|o| o.label()).unwrap_or("Unknown change");
+        let label = r.op().map(|o| what_text(o.label())).unwrap_or(tr!("Unknown change"));
         *by_label.entry(label).or_default() += 1;
     }
     let mut lines: Vec<String> = by_label
@@ -41,15 +40,17 @@ pub(crate) fn summary(rows: &[PendingRow]) -> String {
         .map(|(label, n)| format!("{label}: {n}"))
         .collect();
     if by_label.len() > MAX_LINES {
-        lines.push(format!("and {} more sorts", by_label.len() - MAX_LINES));
+        lines.push(trn!(by_label.len() - MAX_LINES, "and {n} more sort", "and {n} more sorts"));
     }
     let mut text = format!(
-        "Made without a connection, they go to the server when the account is online.\n{}",
+        "{}\n{}",
+        tr!("Made without a connection, they go to the server when the account is online."),
         lines.join("\n")
     );
     if let Some(e) = rows.iter().rev().find_map(|r| r.last_error.as_deref()) {
         let short: String = e.chars().take(120).collect();
-        text.push_str(&format!("\nLast try: {short}"));
+        text.push('\n');
+        text.push_str(&tr!("Last try: {short}", short = short));
     }
     text
 }
@@ -72,7 +73,7 @@ impl Shell {
             .filter(|r| r.last_error.is_some() && self.ready_handle(&r.account).is_some())
             .count();
         let (label, warn) = if busy {
-            (format!("Sending {}", count_label(n).replace(" waiting", "")), false)
+            (trn!(n, "Sending {n} change", "Sending {n} changes"), false)
         } else {
             crate::pending_panel::bar_label(n, failed, failed > 0)
         };
@@ -99,9 +100,9 @@ impl Shell {
     pub(crate) fn ask_discard_pending(&mut self, cx: &mut Context<Self>) {
         let n = self.pending_ops.len();
         self.ask(
-            format!("Drop {}?", count_label(n).replace(" waiting", "")),
-            "No mail is deleted. Only these changes are not sent, so the mails stay as the server has them, the next sync shows that.",
-            "Drop all",
+            trn!(n, "Drop {n} change?", "Drop {n} changes?"),
+            tr!("No mail is deleted. Only these changes are not sent, so the mails stay as the server has them, the next sync shows that."),
+            tr!("Drop all"),
             true,
             |s, cx| {
                 s.discard_pending(cx);
@@ -142,8 +143,8 @@ mod tests {
             row(&PendingOp::Move(Place::Archive), Some("timed out")),
         ];
         let text = summary(&rows);
-        assert!(text.contains("Mark read: 2"), "{text}");
-        assert!(text.contains("Archive: 1"), "{text}");
+        assert!(text.contains("Mark as read: 2"), "{text}");
+        assert!(text.contains("Move to Archive: 1"), "{text}");
         assert!(text.contains("Last try: timed out"), "{text}");
         assert_eq!(count_label(1), "1 change waiting");
         assert_eq!(count_label(3), "3 changes waiting");

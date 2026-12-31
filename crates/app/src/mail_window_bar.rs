@@ -6,6 +6,7 @@
 //! window, our own bar with the app icon, the subject and min/max/close. It moves the
 //! window, a double click maximizes. With "Use the system title bar": nothing here.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _,
     Window, div, prelude::FluentBuilder as _, px,
@@ -21,7 +22,7 @@ const BAR_H: f32 = 34.;
 /// The text in the bar: the subject, a mail without one says so.
 pub(crate) fn bar_title(subject: &str) -> SharedString {
     if subject.trim().is_empty() {
-        "(no subject)".into()
+        tr!("(no subject)").into()
     } else {
         subject.to_owned().into()
     }
@@ -83,7 +84,7 @@ mod tests {
 
     #[test]
     fn empty_subject_gets_a_title() {
-        assert_eq!(bar_title("  ").as_ref(), "(no subject)");
+        assert_eq!(bar_title("  ").as_ref(), tr!("(no subject)"));
         assert_eq!(bar_title("Plan").as_ref(), "Plan");
     }
 }

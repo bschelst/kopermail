@@ -6,6 +6,7 @@
 //! write it out from bullet points. It uses the assistant chosen in Settings > AI assistants,
 //! and only after "Allow for this session" (the same yes as the panel next to a mail).
 
+use lang::tr;
 use gpui::{
     Context, InteractiveElement as _, IntoElement as _, ParentElement, SharedString,
     StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _,
@@ -41,12 +42,12 @@ impl Rewrite {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Improve => "Improve",
-            Self::Shorter => "Shorter",
-            Self::Formal => "More formal",
-            Self::Translate(_) => "Translate",
-            Self::FromBullets => "From bullet points",
-            Self::Layout => "Improve layout",
+            Self::Improve => tr!("Improve"),
+            Self::Shorter => tr!("Shorter"),
+            Self::Formal => tr!("More formal"),
+            Self::Translate(_) => tr!("Translate"),
+            Self::FromBullets => tr!("From bullet points"),
+            Self::Layout => tr!("Improve layout"),
         }
     }
 
@@ -190,7 +191,7 @@ impl ComposeView {
             .unwrap_or_default();
         Button::new("cai-translate")
             .icon(IconName::Languages)
-            .label("Translate")
+            .label(tr!("Translate"))
             .small()
             .outline()
             .disabled(busy)
@@ -254,7 +255,7 @@ impl ComposeView {
         self.ai.target = target;
         self.ai.target_own = own;
         if text.trim().is_empty() {
-            self.ai.error = Some("Write something first, the AI works on your text".into());
+            self.ai.error = Some(tr!("Write something first, the AI works on your text").into());
             cx.notify();
             return;
         }
@@ -385,7 +386,7 @@ impl ComposeView {
             None => match super::layout::own_range(doc) {
                 Some((a, b)) => (a, b, false),
                 None => {
-                    self.ai.error = Some("Write something first, the AI works on your text".into());
+                    self.ai.error = Some(tr!("Write something first, the AI works on your text").into());
                     cx.notify();
                     return;
                 }
@@ -395,7 +396,7 @@ impl ComposeView {
         let part = super::layout::slice(doc, a, b);
         let sent = super::layout::outgoing(&part, &|cid| ed.picture_pixels(cid));
         if sent.html.len() > super::layout::MAX_HTML {
-            self.ai.error = Some("This text is too long for one go, select a part of it".into());
+            self.ai.error = Some(tr!("This text is too long for one go, select a part of it").into());
             cx.notify();
             return;
         }
@@ -477,7 +478,7 @@ impl ComposeView {
             .update(cx, |e, cx| e.replace_range_doc(a, b, &was, &doc, cx));
         if !done {
             self.ai.error = Some(
-                "The text changed meanwhile, use Insert to put the new layout at the cursor"
+                tr!("The text changed meanwhile, use Insert to put the new layout at the cursor")
                     .into(),
             );
             cx.notify();
@@ -518,14 +519,12 @@ impl ComposeView {
                     .text_color(p.danger)
                     .border_1()
                     .border_color(p.danger)
-                    .child("The text itself was changed, check before using it."),
+                    .child(tr!("The text itself was changed, check before using it.")),
             );
         }
         if res.missing > 0 {
-            col = col.child(div().text_xs().text_color(p.muted).child(format!(
-                "{} picture(s) were not in the answer, they are at the end now.",
-                res.missing
-            )));
+            col = col.child(div().text_xs().text_color(p.muted).child(tr!(
+                "{missing} picture(s) were not in the answer, they are at the end now.", missing = res.missing)));
         }
         col = col
             .child(
@@ -543,18 +542,18 @@ impl ComposeView {
                     .justify_end()
                     .child(
                         Button::new("cai-layout-insert")
-                            .label("Insert")
+                            .label(tr!("Insert"))
                             .small()
                             .outline()
-                            .tooltip("Put it where the cursor is")
+                            .tooltip(tr!("Put it where the cursor is"))
                             .on_click(cx.listener(|v, _, _, cx| v.ai_layout_insert(cx))),
                     )
                     .child(
                         Button::new("cai-layout-replace")
                             .label(if job.selection {
-                                "Replace the selection"
+                                tr!("Replace the selection")
                             } else {
-                                "Replace my text"
+                                tr!("Replace my text")
                             })
                             .small()
                             .primary()
@@ -565,7 +564,7 @@ impl ComposeView {
                 div()
                     .text_xs()
                     .text_color(p.muted)
-                    .child("Only the layout should change. Ctrl+Z takes it back."),
+                    .child(tr!("Only the layout should change. Ctrl+Z takes it back.")),
             );
         Some(col.into_any_element())
     }
@@ -583,7 +582,7 @@ impl ComposeView {
                 .update(cx, |e, cx| e.replace_range(a, b, &was, &answer, cx));
             if !done {
                 self.ai.error = Some(
-                    "The selected text changed meanwhile, use Insert to put the answer at the cursor"
+                    tr!("The selected text changed meanwhile, use Insert to put the answer at the cursor")
                         .into(),
                 );
                 cx.notify();
@@ -591,7 +590,7 @@ impl ComposeView {
             }
         } else {
             // never all of the mail, the quoted one under it would go too
-            self.ai.error = Some("The text changed meanwhile, use Insert to put the answer at the cursor".into());
+            self.ai.error = Some(tr!("The text changed meanwhile, use Insert to put the answer at the cursor").into());
             cx.notify();
             return;
         }
@@ -696,19 +695,16 @@ impl ComposeView {
                     div()
                         .text_sm()
                         .text_color(p.muted)
-                        .child("Pick an assistant first in Settings > AI assistants."),
+                        .child(tr!("Pick an assistant first in Settings > AI assistants.")),
                 )
             }
             Some((prof, false)) => {
                 panel = panel
-                    .child(div().text_sm().child(format!(
-                        "Your text goes to {}. That is asked once for this session.{}",
-                        prof.name,
-                        prof.risk_text()
-                    )))
+                    .child(div().text_sm().child(tr!(
+                        "Your text goes to {name}. That is asked once for this session.{risk}", name = prof.name, risk = prof.risk_text())))
                     .child(
                         Button::new("cai-allow")
-                            .label("Allow for this session")
+                            .label(tr!("Allow for this session"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|v, _, _, cx| v.ai_allow(cx))),
@@ -722,7 +718,7 @@ impl ComposeView {
                     grid = grid.child(
                         Button::new("cai-draft-reply")
                             .icon(IconName::Reply)
-                            .label("Draft a reply")
+                            .label(tr!("Draft a reply"))
                             .small()
                             .primary()
                             .disabled(busy)
@@ -789,18 +785,18 @@ impl ComposeView {
                         .justify_end()
                         .child(
                             Button::new("cai-insert")
-                                .label("Insert")
+                                .label(tr!("Insert"))
                                 .small()
                                 .outline()
-                                .tooltip("Put it where the cursor is")
+                                .tooltip(tr!("Put it where the cursor is"))
                                 .on_click(cx.listener(|v, _, _, cx| v.ai_insert(cx))),
                         )
                         .child(
                             Button::new("cai-replace")
                                 .label(if self.ai.target.is_some() && !self.ai.target_own {
-                                    "Replace the selection"
+                                    tr!("Replace the selection")
                                 } else {
-                                    "Replace my text"
+                                    tr!("Replace my text")
                                 })
                                 .small()
                                 .primary()
@@ -811,7 +807,7 @@ impl ComposeView {
                     div()
                         .text_xs()
                         .text_color(p.muted)
-                        .child("Check the text before you send it."),
+                        .child(tr!("Check the text before you send it.")),
                 );
         }
         // the focus in the panel (also a field in it): the same edge as the text gets

@@ -4,6 +4,7 @@
 
 //! Make the view of a new mail with all its fields.
 
+use lang::tr;
 use super::*;
 
 pub(super) fn input(
@@ -94,23 +95,23 @@ impl ComposeView {
         let to = input(window, cx, "", "");
         let cc = input(window, cx, "", "");
         let bcc = input(window, cx, "", "");
-        let reply_to = input(window, cx, "Replies go to", &join(&draft.reply_to));
-        let subject = input(window, cx, "Add a subject", &draft.subject);
+        let reply_to = input(window, cx, tr!("Replies go to"), &join(&draft.reply_to));
+        let subject = input(window, cx, tr!("Add a subject"), &draft.subject);
         let example = SharedString::from(crate::mailbox_ui::tomorrow_example());
         let schedule = input(window, cx, example.clone(), "");
         let remind_input = input(window, cx, example, "");
         let link_url = input(
             window,
             cx,
-            "https://... (OneDrive or SharePoint share link)",
+            tr!("https://... (OneDrive or SharePoint share link)"),
             "",
         );
-        let link_name = input(window, cx, "Name (optional)", "");
-        let hyperlink = input(window, cx, "https://... or name@example.com", "");
-        let table_rows = input(window, cx, "Rows", "3");
-        let table_cols = input(window, cx, "Columns", "3");
-        let emoji_search = input(window, cx, "Search emoji (english name)", "");
-        let book_search = input(window, cx, "Search people", "");
+        let link_name = input(window, cx, tr!("Name (optional)"), "");
+        let hyperlink = input(window, cx, tr!("https://... or name@example.com"), "");
+        let table_rows = input(window, cx, tr!("Rows"), "3");
+        let table_cols = input(window, cx, tr!("Columns"), "3");
+        let emoji_search = input(window, cx, tr!("Search emoji (english name)"), "");
+        let book_search = input(window, cx, tr!("Search people"), "");
         // web pictures of the quote: a content id now, the files come in the background
         let web_plan = match &init.original {
             Some((_, Some(b))) if fresh && draft.html && init.web_pictures => b
@@ -520,7 +521,7 @@ impl ComposeView {
                 // copies every file itself, ours on top were each file twice
                 ComposeKind::Forward(_) if !view.own_quote => {
                     tracing::info!("compose: the server forward takes the files of the original itself");
-                    view.status = Some("The files of the original go along, they show after the first save".into());
+                    view.status = Some(tr!("The files of the original go along, they show after the first save").into());
                 }
                 ComposeKind::Forward(id) => view.fetch_original_files(id, true, cx),
                 ComposeKind::Reply(id) | ComposeKind::ReplyAll(id) => {

@@ -7,6 +7,7 @@
 //! mail as one picture, so where its pictures are comes from a layout of the same html
 //! at the same width, made in the background after each drawing.
 
+use lang::trn;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -205,7 +206,7 @@ impl MailWindow {
             files = files.child(
                 div().h(crate::theme::spx(52.)).flex().items_center().child(
                     Button::new("w-files-all")
-                        .label(format!("Show all {} attachments", self.attachments.len()))
+                        .label(trn!(self.attachments.len(), "Show {n} attachment", "Show all {n} attachments"))
                         .xsmall()
                         .ghost()
                         .on_click(cx.listener(|w, _, _, cx| {

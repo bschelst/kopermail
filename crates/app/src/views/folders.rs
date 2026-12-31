@@ -294,7 +294,11 @@ impl Shell {
                     group,
                     name,
                     folded,
-                } => col.child(self.group_heading(group, name, folded, p, cx)),
+                } => {
+                    // the heading for the accounts without a group is ours, the others are of the user
+                    let name = if group.is_none() { tr!("Other accounts").to_owned() } else { name };
+                    col.child(self.group_heading(group, name, folded, p, cx))
+                }
                 settings::PaneItem::Account(id) if id == self.active_id => {
                     col.child(self.active_account_block(p, cx))
                 }

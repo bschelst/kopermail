@@ -8,7 +8,17 @@ use lang::tr;
 use super::*;
 
 /// Notices are info ("Sent") or problems ("... failed: ..."), only problems go red.
+/// The words are the english ones, so in an other language the english text is looked up.
 pub(crate) fn is_problem(n: &str) -> bool {
+    sounds_wrong(n) || lang::source(n).is_some_and(|k| sounds_wrong(&without_names(k)))
+}
+
+/// "{refused} not sent" has a name in it that sounds wrong, only the words around it count
+fn without_names(key: &str) -> String {
+    key.split('{').enumerate().map(|(i, s)| if i == 0 { s } else { s.split_once('}').map_or(s, |(_, t)| t) }).collect()
+}
+
+fn sounds_wrong(n: &str) -> bool {
     let l = n.to_ascii_lowercase();
     [
         "failed",

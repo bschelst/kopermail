@@ -6,6 +6,7 @@
 //! the spoken part goes out, and the answer comes back on the same place in the mail. When
 //! that part was changed by hand in the meantime it stays as it is.
 
+use lang::tr;
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -176,7 +177,7 @@ impl ComposeView {
         });
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(TOO_LONG).await;
-            let _ = this.update(cx, |v, cx| v.fixed(round, Err("the assistant gave no answer".into()), cx));
+            let _ = this.update(cx, |v, cx| v.fixed(round, Err(tr!("the assistant gave no answer").into()), cx));
         })
         .detach();
         cx.spawn(async move |this, cx| {
@@ -277,7 +278,7 @@ impl ComposeView {
     pub(super) fn demo_fix(&mut self, how: &str) {
         match how {
             "fixing" => self.fixes.out = Some(Piece { from: 0, text: String::new() }),
-            "nofix" => self.fixes.problem = Some("the assistant gave no answer".into()),
+            "nofix" => self.fixes.problem = Some(tr!("the assistant gave no answer").into()),
             _ => {}
         }
     }
