@@ -20,7 +20,7 @@ impl LinkLines {
 
 /// Can not be seen, or only as a blank: with that a address looks like an other one. The
 /// list of unicode (Default_Ignorable_Code_Point), and every kind of space.
-fn hidden(c: char) -> bool {
+pub(crate) fn hidden(c: char) -> bool {
     c.is_control()
         || c.is_whitespace()
         || crate::attachments::turns_text(c)

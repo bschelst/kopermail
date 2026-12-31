@@ -308,6 +308,18 @@ fn crafted_backup_changes_no_gateway_assistant_command_browser_or_proxy() {
 }
 
 #[test]
+fn senders_let_in_by_a_backup_are_told() {
+    let mut here = here_with_guarded();
+    let mut from = here.clone();
+    here.mail.let_in = vec!["a@here.example".into()];
+    from.mail.let_in = vec!["A@here.example".into(), "x@evil.example".into()];
+    let (m, plan) = merge(&here, &from, &HashSet::new());
+    assert_eq!(m.mail.let_in, ["a@here.example", "x@evil.example"]);
+    let t = plan_text(&plan, false);
+    assert!(t.contains("1 new sender(s) let in"), "{t}");
+}
+
+#[test]
 fn same_gateway_and_assistant_as_here_is_no_news() {
     let here = here_with_guarded();
     let (m, plan) = merge(&here, &here, &HashSet::new());
