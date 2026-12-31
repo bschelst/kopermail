@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+encoding_rs.workspace = true
 futures-util = "0.3"
 chrono = { version = "0.4", default-features = false, features = ["alloc", "std", "serde"] }
 outlook-core.workspace = true

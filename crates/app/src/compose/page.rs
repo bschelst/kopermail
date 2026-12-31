@@ -160,6 +160,7 @@ impl ComposeView {
             .when(!self.embedded, |d| d.child(self.ribbon_view(&p, cx)))
             .child(self.action_row(&p, cx))
             .children(self.send_warn_bar(&p, cx))
+            .children(self.merge_bar(&p, cx))
             .children(self.missing_bar(&p, cx))
             .children(self.smime_warn_bar(&p, cx))
             .children(self.error.clone().map(|e| {

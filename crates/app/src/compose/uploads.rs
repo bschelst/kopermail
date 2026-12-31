@@ -183,6 +183,10 @@ impl ComposeView {
         local + coming + self.existing_attachments().iter().map(|u| u.size).sum::<u64>()
     }
 
+    pub(super) fn uploads_failed(&self) -> bool {
+        self.uploads.list.iter().any(|u| matches!(u.phase, Phase::Failed(_)))
+    }
+
     pub(super) fn uploads_busy(&self) -> usize {
         self.uploads.list.iter().filter(|u| u.busy()).count()
     }
@@ -414,12 +418,7 @@ impl ComposeView {
 
     /// Send with files still coming: wait for them. True: the send waits.
     pub(super) fn send_waits_for_uploads(&mut self, anyway: bool, cx: &mut Context<Self>) -> bool {
-        if self
-            .uploads
-            .list
-            .iter()
-            .any(|u| matches!(u.phase, Phase::Failed(_)))
-        {
+        if self.uploads_failed() {
             self.error = Some("A file did not upload. Retry it or remove it first.".into());
             cx.notify();
             return true;

@@ -9,6 +9,11 @@ use gpui::Context;
 
 use crate::state::Shell;
 
+/// Can Retry on a card send this refused mail again?
+pub(crate) fn retry_goes(q: &crate::outbox::Queued) -> bool {
+    !(q.merge && (q.draft.maybe_sent.is_some() || q.refused.as_deref().is_some_and(crate::outbox::maybe_out)))
+}
+
 impl Shell {
     /// The address of an account for a notice, the open one too.
     pub(crate) fn notice_address(&self, account: &str) -> String {
@@ -31,19 +36,37 @@ impl Shell {
         })
     }
 
-    /// The refused mails of `account` wait for the server again, from try 0.
+    /// The refused mails of `account` wait for the server again, from try 0. Not those of a mail
+    /// merge that may have gone out: the card is about an other mail then, so it is not a yes.
     pub(crate) fn retry_refused(&mut self, account: &str, cx: &mut Context<Self>) {
         let mut list = std::mem::take(&mut self.outbox);
         let mut n = 0;
+        let mut merge = false;
+        let mut left = 0;
         for q in list.iter_mut().filter(|q| q.account == account && q.refused.is_some()) {
+            if !retry_goes(q) {
+                left += 1;
+                continue;
+            }
             q.refused = None;
             // the user saw that it may have gone out and wants it sent
             q.draft.maybe_sent = None;
             q.tries = 0;
+            merge |= q.merge;
             n += 1;
         }
         self.outbox = list;
+        if left > 0 {
+            self.outbox_panel = true;
+            self.local.panel = false;
+        }
         if n == 0 {
+            if left > 0 {
+                self.notice = Some(format!(
+                    "{left} mail(s) of the mail merge may have gone out: open them one by one in the Local outbox"
+                ));
+                cx.notify();
+            }
             return;
         }
         tracing::info!("outbox: {n} refused mail(s) of {account} are tried again");
@@ -55,6 +78,9 @@ impl Shell {
             self.notice = Some("Sending again...".into());
         }
         self.flush_outbox_for(account, cx);
+        if merge {
+            self.merge_again(cx);
+        }
         cx.notify();
     }
 
@@ -77,6 +103,7 @@ impl Shell {
             tries: 0,
             check: false,
             refused: Some(why.clone()),
+            merge: false,
         });
         self.toast(
             crate::bell::BellItem {
@@ -178,5 +205,29 @@ mod tests {
     #[test]
     fn the_demo_drawing_is_a_png() {
         assert!(super::demo_drawing_png().starts_with(b"\x89PNG"));
+    }
+
+    #[test]
+    fn retry_leaves_a_merge_mail_that_may_be_out() {
+        let q = |merge: bool, why: &str| crate::outbox::Queued {
+            account: "a".into(),
+            kind: mail::ComposeKind::New,
+            draft: mail::Draft::default(),
+            dref: None,
+            row: None,
+            tries: 0,
+            check: false,
+            refused: Some(why.into()),
+            merge,
+        };
+        assert!(super::retry_goes(&q(true, "550 no such user")));
+        assert!(!super::retry_goes(&q(true, imapmail::MAYBE_SENT)));
+        assert!(!super::retry_goes(&q(true, crate::outbox::merge::STOPPED)));
+        // refused in the end, but a try before that one broke halfway
+        let mut broke = q(true, "550 no such user");
+        broke.draft.maybe_sent = Some("mark".into());
+        assert!(!super::retry_goes(&broke));
+        // the card of a normal mail says it is that mail
+        assert!(super::retry_goes(&q(false, imapmail::MAYBE_SENT)));
     }
 }

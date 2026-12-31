@@ -41,6 +41,34 @@ impl Store {
         Ok(self.conn.last_insert_rowid())
     }
 
+    /// More mails at once, all of them or none. Gives their row ids, in the same order.
+    pub fn outbox_add_all(&mut self, account: &str, mails: &[Vec<u8>]) -> Result<Vec<i64>> {
+        if account.is_empty() {
+            return Err(StoreError::Invalid("outbox mail without account"));
+        }
+        if mails.iter().any(|m| m.is_empty() || m.len() > MAX_OUTBOX_BYTES) {
+            return Err(StoreError::Invalid("outbox mail is empty or too big"));
+        }
+        let tx = self.conn.transaction()?;
+        let mut ids = Vec::with_capacity(mails.len());
+        for data in mails {
+            tx.execute("INSERT INTO outbox (account, data) VALUES (?1, ?2)", params![account, data])?;
+            ids.push(tx.last_insert_rowid());
+        }
+        tx.commit()?;
+        Ok(ids)
+    }
+
+    /// More rows gone at once, all of them or none.
+    pub fn outbox_remove_all(&mut self, ids: &[i64]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for id in ids {
+            tx.execute("DELETE FROM outbox WHERE id = ?1", params![id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// The waiting mails of `account`, oldest first.
     pub fn outbox(&self, account: &str) -> Result<Vec<(i64, Vec<u8>)>> {
         let mut st = self
@@ -83,6 +111,20 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_merge_or_nothing() {
+        let mut s = Store::open_in_memory().unwrap();
+        let ids = s.outbox_add_all("a", &[b"one".to_vec(), b"two".to_vec(), b"three".to_vec()]).unwrap();
+        let rows = s.outbox("a").unwrap();
+        assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), ids);
+        assert_eq!(rows[2].1, b"three");
+        assert!(s.outbox_add_all("a", &[b"four".to_vec(), Vec::new()]).is_err());
+        assert!(s.outbox_add_all("", &[b"four".to_vec()]).is_err());
+        assert_eq!(s.outbox_count("a").unwrap(), 3);
+        s.outbox_remove_all(&ids[1..]).unwrap();
+        assert_eq!(s.outbox("a").unwrap(), vec![(ids[0], b"one".to_vec())]);
+    }
 
     #[test]
     fn add_list_remove_per_account() {

@@ -176,11 +176,21 @@ pub(crate) const WENT_BEFORE_FILES: &str =
     "an earlier version of this mail went out already, it is in Sent. Files or the quoted mail of it are not in this one any more: open it and add them before you send it again";
 
 pub(crate) fn maybe_out(why: &str) -> bool {
-    why == imapmail::MAYBE_SENT || why == WENT_BEFORE || why == WENT_BEFORE_FILES
+    why == imapmail::MAYBE_SENT || why == WENT_BEFORE || why == WENT_BEFORE_FILES || why == super::merge::STOPPED
+}
+
+/// Our own mail servers (imap, pop) answer in the json shape of outlook. The words in it
+/// are for the user, the path and the brackets are not
+pub(crate) fn said(why: &str) -> String {
+    why.find('{')
+        .and_then(|i| serde_json::from_str::<serde_json::Value>(&why[i..]).ok())
+        .and_then(|v| v["error"]["message"].as_str().map(str::to_owned))
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or_else(|| why.to_owned())
 }
 
 fn short_why(why: &str) -> String {
-    why.chars().take(120).collect()
+    said(why).chars().take(120).collect()
 }
 
 /// Plain words for the answers a user sees most, None for the rest

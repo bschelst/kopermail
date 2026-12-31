@@ -15,6 +15,7 @@ struct StoredRef<'a> {
     tries: u32,
     check: bool,
     refused: Option<&'a str>,
+    merge: bool,
 }
 
 /// A row read back, v:1 rows get the defaults for what they did not have.
@@ -30,6 +31,8 @@ pub(crate) struct Stored {
     pub check: bool,
     #[serde(default)]
     pub refused: Option<String>,
+    #[serde(default)]
+    pub merge: bool,
 }
 
 pub(crate) fn encode(q: &Queued) -> anyhow::Result<Vec<u8>> {
@@ -41,6 +44,7 @@ pub(crate) fn encode(q: &Queued) -> anyhow::Result<Vec<u8>> {
         tries: q.tries,
         check: q.check,
         refused: q.refused.as_deref(),
+        merge: q.merge,
     })?)
 }
 
@@ -50,6 +54,26 @@ pub(crate) fn decode(data: &[u8]) -> anyhow::Result<Stored> {
         anyhow::bail!("outbox row of an unknown version {}", s.v);
     }
     Ok(s)
+}
+
+/// The same row, now one that waits for the user. The mark of the try stays with it, so a
+/// new Send looks for that one first.
+pub(super) fn refused_row(data: &[u8], why: &str) -> anyhow::Result<Vec<u8>> {
+    let s = decode(data)?;
+    let mut q = Queued {
+        account: String::new(),
+        kind: s.kind,
+        draft: s.draft,
+        dref: s.dref,
+        row: None,
+        tries: s.tries,
+        check: true,
+        refused: Some(why.to_owned()),
+        merge: s.merge,
+    };
+    q.keep_mark();
+    q.check = false;
+    encode(&q)
 }
 
 /// A new mark for a mail that has none yet (or a odd one from a old row).
@@ -191,6 +215,7 @@ impl Shell {
         };
         let mut loaded = 0;
         let mut refused = Vec::new();
+        let mut merge_told = false;
         for (row, data) in rows {
             let known = self
                 .outbox
@@ -210,7 +235,10 @@ impl Shell {
                     let mut draft = st.draft;
                     // a v:1 row has no mark, it gets one for the next try
                     ensure_mark(&mut draft);
-                    if let Some(why) = &st.refused {
+                    // a merge with thirty wrong addresses: one card is enough, the list has them all
+                    if let Some(why) = &st.refused
+                        && !(st.merge && std::mem::replace(&mut merge_told, true))
+                    {
                         refused.push(why.clone());
                     }
                     self.outbox.push(Queued {
@@ -222,6 +250,7 @@ impl Shell {
                         tries: st.tries,
                         check: st.check,
                         refused: st.refused,
+                        merge: st.merge,
                     });
                     loaded += 1;
                 }
@@ -235,6 +264,7 @@ impl Shell {
             self.outbox_timer = None;
             self.ensure_outbox_timer(cx);
             self.flush_outbox_for(account, cx);
+            self.resume_merge(cx);
         }
         // refused before the restart: they stay in the Outbox, the bell tells it
         for why in refused {

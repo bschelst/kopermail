@@ -59,6 +59,7 @@ mod from_part;
 mod hours_calc;
 pub(crate) mod layout;
 mod mention;
+mod merge_part;
 mod page_scroll;
 mod picture_bar;
 mod quick_bar;
@@ -178,6 +179,8 @@ pub struct ComposeView {
     show_bcc: bool,
     /// the warnings of the last Send click (no subject, no file), Send again goes
     pub(super) send_warn: Option<Vec<&'static str>>,
+    /// the list of a mail merge
+    merge: merge_part::Merge,
     tab: ribbon::Tab,
     show_reply_to: bool,
     show_schedule_input: bool,

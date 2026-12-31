@@ -99,7 +99,8 @@ impl Shell {
             .text_sm();
         // more accounts: how many are connected and an arrow to their list
         bar = match self.status_accounts(p, cx) {
-            Some(all) => bar.child(all),
+            // a long message next to it gets shorter, not this one
+            Some(all) => bar.child(div().flex_1().min_w(crate::theme::spx(180.)).child(all)),
             None => {
                 let text = div()
                     .id("session-label")
@@ -149,6 +150,21 @@ impl Shell {
                         .build(window, cx)
                     }),
             );
+        }
+        // a mail merge on its way, with the way to stop it
+        let left = self.merge_left();
+        if left > 0 {
+            let state = if self.merge_paused() { ", it waits for the server" } else { "" };
+            bar = bar
+                .child(div().flex_none().text_color(p.text).child(format!("Mail merge: {left} to go{state}")))
+                .child(
+                    Button::new("stop-merge")
+                        .label("Stop")
+                        .xsmall()
+                        .primary()
+                        .tooltip("The mails that did not go yet are not sent")
+                        .on_click(cx.listener(|this, _, _, cx| this.stop_merge(cx))),
+                );
         }
         // changes made offline that wait for the server
         bar = bar.children(self.pending_status(p, cx));

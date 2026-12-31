@@ -264,6 +264,7 @@ pub struct Shell {
     pub(crate) mailbox_storage: crate::mailbox_storage::MailboxStorage,
     /// tries the outbox again every few minutes while mails wait
     pub(crate) outbox_timer: Option<Task<()>>,
+    pub(crate) merge_run: crate::outbox::merge::MergeRun,
     /// the newest release on GitHub, see update_check
     pub(crate) update: crate::update_check::UpdateCheck,
     /// changes of mails that wait for the server, of every account (the status bar)
