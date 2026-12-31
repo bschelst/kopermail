@@ -120,12 +120,16 @@ fn names(text: &str) -> BTreeSet<&str> {
 /// What is wrong in the file of one language.
 fn faults(en: &Texts, own: &Texts) -> Vec<String> {
     let mut out = Vec::new();
-    for (key, text) in own.iter().filter(|(_, t)| !t.trim().is_empty()) {
+    for (key, text) in own {
         let plural = base(key, en);
         let Some(english) = plural.map_or_else(|| en.get(key), |b| en.get(&format!("{b}_other"))) else {
             out.push(format!("{key:?} is not a text of the app"));
             continue;
         };
+        // not translated yet, shows in english
+        if text.trim().is_empty() {
+            continue;
+        }
         let (want, got) = (names(english), names(text));
         // "one mail" without the number is fine
         let fine = got == want || (plural.is_some() && got.iter().chain(&["n"]).copied().collect::<BTreeSet<_>>() == want);
@@ -187,5 +191,6 @@ fn finds_the_texts_and_the_faults() {
     assert_eq!(own("{n} c", "c {m}").len(), 1);
     assert_eq!(own("{n} mails_one", "{m} mail").len(), 1);
     assert_eq!(own("nothing", "niets").len(), 1);
+    assert_eq!(own("nothing", "").len(), 1, "a typo in the key, also when it is empty");
     assert_eq!(own("folder|Archive", "Arch\u{202e}ief").len(), 1);
 }

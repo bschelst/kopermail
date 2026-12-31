@@ -176,6 +176,8 @@ pub struct Shell {
     pub folder_filter_open: bool,
     /// the language the hints in the text boxes are in now, those are set only once
     pub hints_lang: &'static str,
+    /// the list of Settings > Regional
+    pub(crate) language_select: crate::settings::LanguageSelect,
     /// Some while a search is active, the list then shows these instead of the folder
     pub search_results: Option<Vec<MessageSummary>>,
     /// the newest local search while typing, older answers are dropped

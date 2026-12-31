@@ -25,6 +25,7 @@ mod snippet_vars;
 pub use snippet_edit::{SnippetEdit, SnippetKind};
 pub(crate) use storage_page::human_size;
 mod language_row;
+pub(crate) use language_row::{LanguageSelect, language_select};
 mod mail_pages;
 mod rules_page;
 mod rule_folder;

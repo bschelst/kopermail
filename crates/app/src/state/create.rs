@@ -59,6 +59,7 @@ impl Shell {
             }
         })
         .detach();
+        let language_select = crate::settings::language_select(window, cx);
         let addon_filter = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Search add-ons")
@@ -167,6 +168,7 @@ impl Shell {
             folder_filter,
             storage_filter,
             addon_filter,
+            language_select,
             folder_filter_open: false,
             hints_lang: "",
             search_results: None,

@@ -109,7 +109,7 @@ impl Shell {
     pub(crate) fn chosen_group_name(&self) -> String {
         self.groups()
             .chosen_group()
-            .map_or_else(|| "All accounts".to_owned(), |g| g.name.clone())
+            .map_or_else(|| lang::tr!("All accounts").to_owned(), |g| g.name.clone())
     }
 
     /// Show only this group (None: all accounts). The open account goes to the first

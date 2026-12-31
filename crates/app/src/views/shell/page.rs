@@ -80,6 +80,7 @@ impl Shell {
         self.scale = window.scale_factor();
         self.sync_folder_tabs();
         self.translate_hints(window, cx);
+        self.show_language(window, cx);
         if self.settings.agents.panel != "button" {
             // the AI panel is always there, its question field too
             self.ensure_ai_input(window, cx);
