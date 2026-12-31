@@ -143,24 +143,19 @@ impl Shell {
     }
 
     fn outbox_send_now(&mut self, account: String, row: Option<i64>, subject: String, cx: &mut Context<Self>) {
-        // Send now on a mail for later: its time is dropped, it goes like any other. One of a
-        // mail merge does not wait for its turn
-        if let Some(i) = find(&self.outbox, &account, row, &subject)
-            && (self.outbox[i].draft.send_at.is_some() || self.outbox[i].merge)
+        let at = find(&self.outbox, &account, row, &subject);
+        if let Some(i) = at.filter(|&i| self.outbox[i].merge) {
+            self.merge_now(i, cx);
+            return;
+        }
+        // Send now on a mail for later: its time is dropped, it goes like any other
+        if let Some(i) = at
+            && self.outbox[i].draft.send_at.is_some()
         {
             let mut q = self.outbox.remove(i);
             q.draft.send_at = None;
-            let merge = std::mem::take(&mut q.merge);
             if let Err(e) = self.save_row(&mut q) {
                 tracing::warn!("outbox: row of a mail of {account} not updated: {e:#}");
-                // still a merge mail on disk, so it could go a second time after a restart
-                if merge {
-                    q.merge = true;
-                    self.outbox.insert(i, q);
-                    self.notice = Some("The Local outbox can not be saved, the mail keeps waiting".into());
-                    cx.notify();
-                    return;
-                }
             }
             self.outbox.insert(i, q);
         }

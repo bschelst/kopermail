@@ -366,6 +366,8 @@ impl Shell {
         let failure = match classify(&e) {
             Failure::Transient if q.tries + 1 >= MAX_TRIES => {
                 tracing::warn!("outbox: {MAX_TRIES} tries for one mail, it stops here");
+                // the last try can be the one that went out, Retry has to know
+                q.check = q.check || ambiguous(&e);
                 Failure::Rejected
             }
             f => f,

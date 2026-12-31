@@ -126,7 +126,7 @@ fn split_rows(text: &str) -> Result<Vec<Vec<String>>, String> {
     let text = text.trim_start_matches(['\r', '\n']);
     // excel puts "sep=;" on top of some files
     let first = text.split(['\r', '\n']).next().unwrap_or("");
-    let told = first.trim_end().strip_prefix("sep=").filter(|s| s.chars().count() == 1);
+    let told = first.trim_end_matches(' ').strip_prefix("sep=").filter(|s| s.chars().count() == 1);
     let (text, sep) = match told.and_then(|s| s.chars().next()) {
         Some(c) => (text.get(first.len()..).unwrap_or(""), c),
         None => (text, separator(text)),
@@ -479,6 +479,8 @@ mod tests {
         for end in ["\n", "\r\n", "\r"] {
             let l = list(&["sep=;", "Name;Mail", "Ann;ann@example.com", ""].join(end));
             assert_eq!((l.len(), l.value(0, "Name")), (1, Some("Ann")), "{end:?}");
+            let l = list(&["sep=\t", "Name\tMail\tTown", "Ann\tann@example.com\tGent", ""].join(end));
+            assert_eq!(l.value(0, "Town"), Some("Gent"), "{end:?}");
             // a empty line on top
             let l = list(&["", "Name;Mail", "\"Ann\";ann@example.com"].join(end));
             assert_eq!(l.len(), 1, "{end:?}");

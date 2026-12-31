@@ -62,9 +62,13 @@ fn waits(q: &Queued) -> bool {
     q.merge && q.refused.is_none()
 }
 
-/// The first waiting merge mail of a account that is online.
+/// The first waiting merge mail of a account that is online. One that may be out already goes
+/// before the others: the look in Sent sees only the newest mails.
 fn next_of(list: &[Queued], online: impl Fn(&str) -> bool) -> Option<usize> {
-    list.iter().position(|q| waits(q) && online(&q.account))
+    let next = list.iter().position(|q| waits(q) && online(&q.account))?;
+    // only of the same account, else it can hold up an other one
+    let unsure = list.iter().position(|q| waits(q) && q.check && q.account == list[next].account);
+    unsure.or(Some(next))
 }
 
 /// What the clock does now.
@@ -216,6 +220,20 @@ impl Shell {
         }
     }
 
+    /// Send now on one of them: it does not wait for its turn, for the rest it stays a merge
+    /// mail (Stop, and never twice). Is an other one on its way, then it is the next.
+    pub(crate) fn merge_now(&mut self, i: usize, cx: &mut Context<Self>) {
+        let q = self.outbox.remove(i);
+        if self.ready_handle(&q.account).is_none() || !self.sending_rows.is_empty() {
+            self.outbox.insert(0, q);
+            self.notice = Some("This mail goes as soon as the mail merge can".into());
+        } else {
+            self.merge_run.on_way = q.row.map(|r| (q.account.clone(), r));
+            self.send_now(q, cx);
+        }
+        cx.notify();
+    }
+
     /// One went out. The notice comes with the last one, not a hundred times.
     pub(super) fn merge_sent(&mut self, account: &str, row: Option<i64>, late: &str, cx: &mut Context<Self>) {
         self.merge_run.refused = 0;
@@ -357,6 +375,13 @@ mod tests {
         assert_eq!(next_of(&list, |a| a == "a"), Some(3));
         assert_eq!(next_of(&list, |_| false), None);
         assert_eq!(next_of(&list[..2], |_| true), None);
+        // parked behind the others after a lost answer
+        let unsure = Queued { check: true, ..q("a", true, false) };
+        let list = [q("a", true, false), q("a", true, false), unsure];
+        assert_eq!(next_of(&list, |_| true), Some(2));
+        assert_eq!(next_of(&list[..2], |_| true), Some(0));
+        let other = Queued { check: true, ..q("b", true, false) };
+        assert_eq!(next_of(&[q("a", true, false), other], |_| true), Some(0));
     }
 
     #[test]
