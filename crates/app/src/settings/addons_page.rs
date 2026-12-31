@@ -390,7 +390,7 @@ impl Shell {
 
     /// The installed themes that fit the search, None is the built in look.
     fn installed_shown(&self, q: &str) -> Vec<Option<&UserTheme>> {
-        let default = fits(q, &["kopermail default normal standard"]).then_some(None);
+        let default = fits(q, &["kopermail default normal standard", tr!("Kopermail default")]).then_some(None);
         let mut themes: Vec<&UserTheme> = self
             .themes
             .installed
@@ -450,7 +450,7 @@ impl Shell {
     fn installed_cards(&self, q: &str, page: usize, p: &Palette, cx: &mut Context<Self>) -> Div {
         let now = self.settings.appearance.theme.clone();
         let list = self.installed_shown(q);
-        let none_found = !list.iter().any(Option::is_some);
+        let none_found = list.is_empty();
         let mut grid = div().flex().flex_wrap().gap_4();
         for t in list.into_iter().skip(page * PER_PAGE).take(PER_PAGE) {
             grid = grid.child(match t {

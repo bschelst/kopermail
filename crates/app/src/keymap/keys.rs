@@ -276,6 +276,23 @@ pub fn label(key: &str) -> String {
     caps(key).join("+").replace(&format!("+{}+", tr!("then")), &format!(" {} ", tr!("then")))
 }
 
+/// the english text in small letters, "ctrl+shift+r", so a search finds that in every langauge
+pub fn plain_label(key: &str) -> String {
+    // a - at the end is the minus key itself
+    let plus = |s: &str| match s.strip_suffix('-') {
+        Some(rest) => rest.replace('-', "+") + "-",
+        None => s.replace('-', "+"),
+    };
+    let strokes: Vec<String> = key.split_whitespace().map(plus).collect();
+    let main = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+    strokes
+        .join(" then ")
+        .to_lowercase()
+        .replace("secondary", main)
+        .replace("pageup", "pgup")
+        .replace("pagedown", "pgdn")
+}
+
 fn key_name(key: &str) -> String {
     let named = match key {
         "delete" => trc!("key|Del"),

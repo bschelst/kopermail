@@ -319,7 +319,7 @@ impl Shell {
             || c.group.label().to_lowercase().contains(q)
             || keys::keys_of(&self.settings.shortcuts, c)
                 .iter()
-                .any(|k| keys::label(k).to_lowercase().contains(q))
+                .any(|k| keys::label(k).to_lowercase().contains(q) || keys::plain_label(k).contains(q))
     }
 
     fn shortcut_row(&self, c: &'static Command, p: &Palette, cx: &mut Context<Self>) -> Div {
