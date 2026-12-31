@@ -26,6 +26,8 @@ pub(crate) struct MergeRun {
     /// nothing goes before this: the server was not there, or refused too many
     not_before: Option<Instant>,
     refused: u32,
+    /// a new list does not go before this, the undo time
+    first: Option<Instant>,
     /// this run has its card of a refused mail
     told: bool,
     /// the row of the mail that goes out now
@@ -35,6 +37,10 @@ pub(crate) struct MergeRun {
 }
 
 impl MergeRun {
+    fn undo_left(&self, now: Instant) -> Duration {
+        self.first.map_or(Duration::ZERO, |t| t.saturating_duration_since(now))
+    }
+
     fn end_break(&mut self) {
         self.not_before = None;
         self.refused = 0;
@@ -87,6 +93,7 @@ fn next_step(list: &[Queued], busy: bool, pause: Option<Duration>, online: impl 
 /// `maybe` of the `n` broke halfway before, the server can have those.
 fn stop_text(n: usize, maybe: usize) -> String {
     match maybe {
+        _ if n == 0 => "Mail merge stopped, the last mail was on its way already".to_owned(),
         0 => format!("Mail merge stopped, {n} mail(s) did not go out"),
         _ => format!("Mail merge stopped, {} mail(s) did not go out, {maybe} may have gone out", n - maybe),
     }
@@ -96,6 +103,11 @@ impl Shell {
     /// How many mails of a merge still have to go.
     pub(crate) fn merge_left(&self) -> usize {
         self.outbox.iter().filter(|q| waits(q)).count()
+    }
+
+    /// One is on its way now, Stop holds that one too when it breaks.
+    pub(crate) fn merge_busy(&self) -> bool {
+        self.merge_run.on_way.as_ref().is_some_and(|r| self.sending_rows.contains(r))
     }
 
     /// It waits longer because of the server, for the status bar.
@@ -132,7 +144,9 @@ impl Shell {
             self.merge_run.refused = 0;
         }
         self.merge_run.told = false;
-        self.start_merge(undo.max(FIRST), cx);
+        let first = undo.max(FIRST);
+        self.merge_run.first = Some(Instant::now() + first);
+        self.start_merge(first, cx);
         cx.notify();
         Ok(())
     }
@@ -173,7 +187,7 @@ impl Shell {
         if self.merge_left() > 0 {
             // only the break: a mail on its way stays known, else Stop does not hold it
             self.merge_run.end_break();
-            self.start_merge(PACE, cx);
+            self.start_merge(self.merge_run.undo_left(Instant::now()).max(PACE), cx);
         }
     }
 
@@ -376,7 +390,9 @@ mod tests {
     #[test]
     fn retry_only_ends_the_break() {
         let row = Some(("a".to_owned(), 1));
+        let now = Instant::now();
         let mut run = MergeRun {
+            first: Some(now + LONG_BREAK),
             not_before: Some(Instant::now() + LONG_BREAK),
             refused: 3,
             on_way: row.clone(),
@@ -385,6 +401,9 @@ mod tests {
         };
         run.end_break();
         assert!(run.not_before.is_none() && run.refused == 0);
+        // the undo time of a new list stays
+        assert_eq!(run.undo_left(now), LONG_BREAK);
+        assert_eq!(run.undo_left(now + LONG_BREAK), Duration::ZERO);
         assert_eq!((run.on_way, run.stopped), (row.clone(), row));
     }
 
@@ -399,6 +418,7 @@ mod tests {
 
     #[test]
     fn stop_tells_what_may_be_out() {
+        assert!(stop_text(0, 0).contains("on its way already"));
         assert_eq!(stop_text(3, 0), "Mail merge stopped, 3 mail(s) did not go out");
         assert_eq!(stop_text(3, 1), "Mail merge stopped, 2 mail(s) did not go out, 1 may have gone out");
     }

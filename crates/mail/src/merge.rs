@@ -25,7 +25,9 @@ const EMAIL_NAMES: [&str; 8] = [
     "mailadres",
 ];
 /// longer than this between {{ and }} is no field
-const MAX_FIELD: usize = 200;
+const MAX_NAME: usize = 100;
+/// the same as bytes in html, &quot; is one character
+const MAX_FIELD: usize = MAX_NAME * 7;
 
 /// The people of the file, each with a address that can be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +123,7 @@ fn separator(text: &str) -> char {
 }
 
 fn split_rows(text: &str) -> Result<Vec<Vec<String>>, String> {
+    let text = text.trim_start_matches(['\r', '\n']);
     // excel puts "sep=;" on top of some files
     let first = text.split(['\r', '\n']).next().unwrap_or("");
     let told = first.trim_end().strip_prefix("sep=").filter(|s| s.chars().count() == 1);
@@ -217,6 +220,9 @@ fn make_list(mut rows: Vec<Vec<String>>) -> Result<MergeList, String> {
     }
     // a address in the first line: there are no column names
     let head = if rows[0].iter().any(|c| usable(c).is_some()) { Vec::new() } else { rows.remove(0) };
+    if let Some(i) = head.iter().position(|h| h.chars().count() > MAX_NAME) {
+        return Err(format!("The name of column {} has more than {MAX_NAME} characters", i + 1));
+    }
     let columns: Vec<String> = (0..width)
         .map(|i| match head.get(i).map(|h| h.split_whitespace().collect::<Vec<_>>().join(" ")) {
             Some(h) if !h.is_empty() => h,
@@ -316,6 +322,11 @@ pub fn fill(src: &str, kind: Text, mut value: impl FnMut(&str) -> Option<String>
     Ok(out)
 }
 
+fn ends_line(tag: &str) -> bool {
+    let name = tag.trim_start_matches(['<', '/']).split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("");
+    ["br", "div", "p", "li", "td", "tr"].iter().any(|t| name.eq_ignore_ascii_case(t))
+}
+
 fn no_field_in(tag: &str) -> Result<(), String> {
     let low = tag.to_lowercase();
     if low.contains("{{") || low.contains("%7b%7b") {
@@ -380,6 +391,10 @@ fn field_at(s: &str, html: bool) -> Result<(String, String, &str), String> {
         let tag = if html && c == '<' { tag_at(rest) } else { "" };
         if tag.len() > 1 {
             no_field_in(tag)?;
+            // two lines on the screen are not one word
+            if ends_line(tag) {
+                name.push(' ');
+            }
             tags.push_str(tag);
             rest = &rest[tag.len()..];
         } else {
@@ -464,6 +479,9 @@ mod tests {
         for end in ["\n", "\r\n", "\r"] {
             let l = list(&["sep=;", "Name;Mail", "Ann;ann@example.com", ""].join(end));
             assert_eq!((l.len(), l.value(0, "Name")), (1, Some("Ann")), "{end:?}");
+            // a empty line on top
+            let l = list(&["", "Name;Mail", "\"Ann\";ann@example.com"].join(end));
+            assert_eq!(l.len(), 1, "{end:?}");
         }
     }
 
@@ -510,6 +528,11 @@ mod tests {
         assert!(no(b"Mail,Name,Sum\nann@example.com,Smith, Ann,500\n").contains("Line 2"));
         assert!(no(b"Mail;Name;name\na@example.com;x;y\n").contains("Two columns"));
         assert!(no(b"Mail;Name\na@example.com;\"x\" y\n").contains("Line 2"));
+        assert!(no(format!("Mail;{}\na@example.com;x\n", "x".repeat(MAX_NAME + 1)).as_bytes()).contains("column 2"));
+        let long = format!("{}&", "語".repeat(MAX_NAME - 1));
+        let l = list(&format!("Mail;{long}\na@example.com;x\n"));
+        let field = format!("{{{{{}}}}}", long.replace('&', "&amp;"));
+        assert_eq!(fill(&field, Text::Html, |n| l.value(0, n).map(str::to_owned)).unwrap(), "x");
         let cell = format!("Mail;Note\na@example.com;{}\n", "x".repeat(MAX_CELL + 1));
         assert!(no(cell.as_bytes()).contains("characters"));
         let many: String = (0..=MAX_PEOPLE).map(|i| format!("p{i}@example.com\n")).collect();
@@ -544,6 +567,8 @@ mod tests {
     fn reads_a_field_with_formatting_in_it() {
         let got = fill("{{First&nbsp;<b>na</b>me}} x", Text::Html, |n| Some(n.to_uppercase())).unwrap();
         assert_eq!(got, "FIRST NAME<b></b> x");
+        assert_eq!(fields("<div>{{First</div><div>Name}}</div>", Text::Html).unwrap(), ["First Name"]);
+        assert_eq!(fields("{{First<BR/>name}}", Text::Html).unwrap(), ["First name"]);
         assert_eq!(fields("{{a}} <i>{{b}}</i> {{a}}", Text::Html).unwrap(), ["a", "b", "a"]);
         assert_eq!(fields("<a title=\"x > y\">{{R&amp;D}}</a>", Text::Html).unwrap(), ["R&D"]);
     }

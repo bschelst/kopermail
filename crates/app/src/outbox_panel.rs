@@ -150,9 +150,17 @@ impl Shell {
         {
             let mut q = self.outbox.remove(i);
             q.draft.send_at = None;
-            q.merge = false;
+            let merge = std::mem::take(&mut q.merge);
             if let Err(e) = self.save_row(&mut q) {
                 tracing::warn!("outbox: row of a mail of {account} not updated: {e:#}");
+                // still a merge mail on disk, so it could go a second time after a restart
+                if merge {
+                    q.merge = true;
+                    self.outbox.insert(i, q);
+                    self.notice = Some("The Local outbox can not be saved, the mail keeps waiting".into());
+                    cx.notify();
+                    return;
+                }
             }
             self.outbox.insert(i, q);
         }

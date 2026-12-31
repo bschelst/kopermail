@@ -139,10 +139,16 @@ impl Shell {
         // Saved with the check on: after a restart it looks in Sent Items first, this
         // try may have gone out already
         let check_now = std::mem::replace(&mut q.check, true);
-        if let Err(e) = self.save_row(&mut q) {
-            tracing::warn!("outbox: mail not saved before the send, a restart now loses it: {e:#}");
-        }
+        let saved = self.save_row(&mut q);
         q.check = check_now;
+        if let Err(e) = saved {
+            tracing::warn!("outbox: mail not saved before the send, a restart now loses it: {e:#}");
+            // its row says it did not go yet, after a restart it would go a second time
+            if q.merge {
+                self.park(q, Some("The Local outbox can not be saved, the mail merge waits".into()), cx);
+                return;
+            }
+        }
         if let Some(r) = q.row {
             self.sending_rows.insert((q.account.clone(), r));
         }
@@ -333,7 +339,8 @@ impl Shell {
                 );
                 false
             }
-            CheckFailure::GoBlind if self.is_local_account(&q.account) => {
+            // one of a mail merge neither, nobody looks at each of those
+            CheckFailure::GoBlind if q.merge || self.is_local_account(&q.account) => {
                 self.refused(q, imapmail::MAYBE_SENT.to_owned(), cx);
                 return;
             }

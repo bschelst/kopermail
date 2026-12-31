@@ -368,9 +368,9 @@ impl ComposeView {
                         }
                         // typed on during the save: keep the window, that text is not saved yet
                         let changed = fingerprint(&v.draft(cx)) != print;
-                        if close && !changed {
+                        if close && !changed && !v.merge_keeps_open(cx) {
                             v.close_view(window, cx);
-                        } else if close {
+                        } else if close && changed {
                             v.status =
                                 Some("Saved, but you changed it meanwhile, save again".into());
                         }

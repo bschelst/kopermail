@@ -18,6 +18,7 @@ use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use mail::merge::{MAX_FILE_BYTES, MergeList, Text, fields, fill};
 use mail::{ComposeKind, Draft};
 
+use super::focus_field::Field;
 use super::{ComposeView, checks};
 use crate::theme::Palette;
 
@@ -237,7 +238,10 @@ impl ComposeView {
 
     fn insert_field(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let field = format!("{{{{{name}}}}}");
-        if !self.insert_at_focus(&field, Some(window), cx) {
+        // the cursor of a new mail is in To: never there, the list says who gets it
+        if self.focus_memo.last != Field::Subject || !self.insert_at_focus(&field, Some(window), cx) {
+            let text = self.editor.read(cx).focus.clone();
+            window.focus(&text, cx);
             self.editor.update(cx, |e, cx| e.insert_text(&field, cx));
         }
         self.merge.ask = None;

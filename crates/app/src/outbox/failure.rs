@@ -102,6 +102,10 @@ pub(super) fn ambiguous(e: &anyhow::Error) -> bool {
         "timed out",
         "timeout",
         "stopped before it answered",
+        // the page or the browser went away while it waited for the answer
+        "connection closed",
+        "connection reset",
+        "fetch in page failed",
     ]
     .iter()
     .any(|t| lower.contains(t))

@@ -549,6 +549,7 @@ impl Shell {
         if let Err(e) = &saved {
             tracing::warn!("outbox: mail of {} kept in memory only: {e:#}", q.account);
         }
+        let on_disk = q.row.is_some();
         self.outbox.push(q);
         self.ensure_outbox_timer(cx);
         self.resume_merge(cx);
@@ -559,6 +560,8 @@ impl Shell {
             Ok(()) => {
                 format!("{head}: {n} mail(s) in the Local outbox, they go out when the account is online")
             }
+            // its row of before is still there
+            Err(_) if on_disk => format!("{head}: {n} mail(s) in the Local outbox"),
             Err(_) => format!(
                 "{head}: {n} mail(s) in the Local outbox, but this one could not be saved and is lost when the app closes"
             ),
@@ -879,5 +882,7 @@ mod tests {
         assert!(matches!(classify(&gone), Failure::Rejected));
         // a plain send timeout is still a maybe
         assert!(ambiguous(&anyhow::anyhow!("send timed out")));
+        assert!(ambiguous(&anyhow::anyhow!("fetch in page failed: TypeError: Failed to fetch")));
+        assert!(ambiguous(&anyhow::anyhow!("browser connection closed during Runtime.evaluate")));
     }
 }

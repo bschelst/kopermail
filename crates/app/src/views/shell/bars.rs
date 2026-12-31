@@ -153,10 +153,14 @@ impl Shell {
         }
         // a mail merge on its way, with the way to stop it
         let left = self.merge_left();
-        if left > 0 {
-            let state = if self.merge_paused() { ", it waits for the server" } else { "" };
+        if left > 0 || self.merge_busy() {
+            let state = match left {
+                0 => "the last one goes now".to_owned(),
+                _ if self.merge_paused() => format!("{left} to go, it waits for the server"),
+                _ => format!("{left} to go"),
+            };
             bar = bar
-                .child(div().flex_none().text_color(p.text).child(format!("Mail merge: {left} to go{state}")))
+                .child(div().flex_none().text_color(p.text).child(format!("Mail merge: {state}")))
                 .child(
                     Button::new("stop-merge")
                         .label("Stop")
