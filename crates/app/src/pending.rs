@@ -440,6 +440,7 @@ impl Shell {
             self.tabs_forget(&account, &gone, cx);
             self.hits_leave(&account, &gone);
         }
+        self.learn_from_moves(&account, &changes);
         if self.demo || changes.is_empty() {
             return;
         }

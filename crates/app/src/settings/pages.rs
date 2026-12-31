@@ -187,6 +187,15 @@ impl Shell {
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_new_senders(cx))),
             )
+            .child(self.toggle(
+                "junk-filter",
+                "Learning junk filter",
+                Some("For IMAP and POP accounts. Learns on this computer from the mail in Junk and the mail you read, and moves new mail that looks like junk to Junk. It starts after 20 mails of both kinds. Mail from people you know always stays"),
+                m.junk_filter,
+                |s| s.mail.junk_filter = !s.mail.junk_filter,
+                p,
+                cx,
+            ))
             .child(
                 ui::toggle_row(
                     "fold-quotes",

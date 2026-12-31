@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod clock;
 pub mod focus;
+pub mod junk;
 pub mod search_query;
 pub mod sender_auth;
 pub mod start_command;

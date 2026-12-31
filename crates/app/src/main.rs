@@ -88,6 +88,7 @@ mod block_sender;
 mod ignore_conversation;
 mod imap_push;
 mod sender_safety;
+mod junk_filter;
 mod local_rules;
 mod eml_open;
 mod erase_later;

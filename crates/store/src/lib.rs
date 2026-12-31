@@ -5,6 +5,7 @@
 //! Local sqlite cache: folders, message summaries and drafts proposed by agents.
 
 mod folder_rows;
+mod junk_learned;
 mod message_rows;
 mod new_senders;
 mod old_end;

@@ -86,6 +86,7 @@ pub(super) fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(crate::taken_away::TAKEN_TABLE)?;
     // focus and rules done here for imap and pop mails
     conn.execute_batch(local_marks::LOCAL_MARKS_TABLE)?;
+    conn.execute_batch(crate::junk_learned::JUNK_TABLE)?;
     // person photos kept between starts (since 0.4.16)
     conn.execute_batch(photos::PHOTOS_TABLE)?;
     Ok(())
