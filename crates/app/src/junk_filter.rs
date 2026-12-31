@@ -74,16 +74,21 @@ pub(crate) fn junk_notice(n: usize) -> String {
     }
 }
 
-/// What the user said with these moves: (reported as junk, taken out of Junk).
-fn choices(changes: &[Change]) -> (Vec<String>, Vec<String>) {
-    let to = |place: &Place| {
+/// What the user said with these moves: (reported as junk, taken out of Junk). A mail that
+/// is dragged has the id of the folder and not Place::Inbox.
+fn choices(changes: &[Change], inbox: Option<&str>, spam: Option<&str>) -> (Vec<String>, Vec<String>) {
+    let to = |place: &Place, id: Option<&str>| {
         changes
             .iter()
-            .filter(|c| matches!(&c.op, PendingOp::Move(p) if p == place))
+            .filter(|c| match &c.op {
+                PendingOp::Move(Place::Folder(f)) => Some(f.as_str()) == id,
+                PendingOp::Move(p) => p == place,
+                _ => false,
+            })
             .map(|c| c.id.clone())
             .collect()
     };
-    (to(&Place::Junk), to(&Place::Inbox))
+    (to(&Place::Junk, spam), to(&Place::Inbox, inbox))
 }
 
 impl Shell {
@@ -113,8 +118,7 @@ impl Shell {
         if !self.junk_filter_on(account) {
             return;
         }
-        let (junk, good) = choices(changes);
-        if junk.is_empty() && good.is_empty() {
+        if !changes.iter().any(|c| matches!(c.op, PendingOp::Move(_))) {
             return;
         }
         let Some(store) = self.store_for(account) else {
@@ -123,6 +127,8 @@ impl Shell {
         let Ok(mut s) = store.lock() else {
             return;
         };
+        let id = |rank| s.folder_by_rank(rank).ok().flatten();
+        let (junk, good) = choices(changes, id(0).as_deref(), id(4).as_deref());
         for (ids, is_junk) in [(junk, true), (good, false)] {
             if let Err(e) = s.learn_choice(&ids, is_junk, now()) {
                 tracing::warn!("junk filter: a choice is not kept: {e}");
@@ -142,7 +148,13 @@ mod tests {
             Change::new("b", PendingOp::Move(Place::Inbox)),
             Change::new("c", PendingOp::Move(Place::Archive)),
             Change::new("d", PendingOp::Delete { permanent: false }),
+            Change::new("e", PendingOp::Move(Place::Folder("in".into()))),
+            Change::new("f", PendingOp::Move(Place::Folder("spam".into()))),
+            Change::new("g", PendingOp::Move(Place::Folder("other".into()))),
         ];
-        assert_eq!(choices(&list), (vec!["a".to_owned()], vec!["b".to_owned()]));
+        let own = |ids: [&str; 2]| ids.map(str::to_owned).to_vec();
+        assert_eq!(choices(&list, Some("in"), Some("spam")), (own(["a", "f"]), own(["b", "e"])));
+        // folders not known yet
+        assert_eq!(choices(&list, None, None), (vec!["a".to_owned()], vec!["b".to_owned()]));
     }
 }

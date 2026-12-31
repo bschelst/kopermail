@@ -440,7 +440,10 @@ impl Shell {
             self.tabs_forget(&account, &gone, cx);
             self.hits_leave(&account, &gone);
         }
-        self.learn_from_moves(&account, &changes);
+        // the filter does not learn from what it moved itself
+        if what != crate::local_rules::RUNNING_RULES {
+            self.learn_from_moves(&account, &changes);
+        }
         if self.demo || changes.is_empty() {
             return;
         }
