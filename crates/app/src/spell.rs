@@ -309,7 +309,7 @@ pub fn quote_start(text_of: impl Fn(usize) -> Option<String>, upto: usize) -> Op
         if wrote && (line.starts_with("On ") || line.starts_with("Op ")) {
             return Some(i);
         }
-        if matches!(header_label(line), Some("From:" | "Van:"))
+        if matches!(header_label(line), Some("From:" | "Van:" | "Von:"))
             && text_of(i + 1).is_some_and(|n| header_label(&n).is_some())
         {
             return Some(i);
@@ -441,10 +441,10 @@ impl Spell {
     }
 }
 
-/// labels of the header over a quoted mail, english and dutch like outlook writes them
+/// labels of the header over a quoted mail, english, dutch and german like outlook writes them
 const HEADER_LABELS: &[&str] = &[
     "From:", "Sent:", "To:", "Cc:", "Bcc:", "Date:", "Subject:", "Van:", "Verzonden:", "Aan:",
-    "Datum:", "Onderwerp:",
+    "Datum:", "Onderwerp:", "Von:", "Gesendet:", "An:", "Betreff:",
 ];
 /// a header has a few lines, more than this back is no header anymore
 const HEADER_MAX: usize = 12;
@@ -465,7 +465,7 @@ pub fn in_quote_header(text_of: impl Fn(usize) -> Option<String>, block: usize) 
             return false;
         };
         match header_label(&t) {
-            Some("From:" | "Van:") => return true,
+            Some("From:" | "Van:" | "Von:") => return true,
             Some(_) => {}
             None => return false,
         }
@@ -515,6 +515,16 @@ mod tests {
         let of = |i: usize| doc.get(i).map(|s| (*s).to_owned());
         let got: Vec<bool> = (0..doc.len()).map(|i| in_quote_header(of, i)).collect();
         assert_eq!(got, [false, false, false, true, true, true, true, true, false]);
+    }
+
+    /// a reply made with the german screen has german labels above the quoted mail
+    #[test]
+    fn german_quote_header_has_no_words_to_check() {
+        let doc = ["Hallo", "Von: Jan Peeters", "Gesendet: Montag", "An: Kim", "Cc: Bo", "Betreff: Planung", "Guten Tag"];
+        let of = |i: usize| doc.get(i).map(|s| s.to_string());
+        let got: Vec<bool> = (0..doc.len()).map(|i| in_quote_header(of, i)).collect();
+        assert_eq!(got, [false, true, true, true, true, true, false]);
+        assert_eq!(quote_start(of, 6), Some(1));
     }
 
     #[test]
