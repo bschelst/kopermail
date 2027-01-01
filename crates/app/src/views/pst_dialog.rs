@@ -6,6 +6,7 @@
 //! .pst and the folder of the account to copy them into. While the job runs it shows how
 //! far it is, with Stop.
 
+use lang::tr;
 use std::sync::atomic::Ordering::Relaxed;
 
 use gpui::prelude::FluentBuilder as _;
@@ -74,8 +75,8 @@ fn progress(job: &Job, p: &Palette) -> impl gpui::IntoElement {
     let part = done as f32 / total as f32;
     let line = match &job.result {
         Some((text, _)) => text.clone(),
-        None if skipped > 0 => format!("{done} of about {total} mails, {skipped} left out"),
-        None => format!("{done} of about {total} mails"),
+        None if skipped > 0 => tr!("{done} of about {total} mails, {skipped} left out", done = done, total = total, skipped = skipped),
+        None => tr!("{done} of about {total} mails", done = done, total = total),
     };
     let failed = job.result.as_ref().is_some_and(|(_, f)| *f);
     v_flex()
@@ -101,12 +102,12 @@ impl Shell {
         let running = job.is_some_and(Job::running);
         let (title, about) = match d.kind {
             DialogKind::Export => (
-                "Export to an Outlook data file (.pst)".to_owned(),
-                format!("Pick folders of {}. Mails, attachments, read and flag state go in the new file.", self.account_name(&self.active_id)),
+                tr!("Export to an Outlook data file (.pst)").to_owned(),
+                tr!("Pick folders of {account}. Mails, attachments, read and flag state go in the new file.", account = self.account_name(&self.active_id)),
             ),
             DialogKind::Import { slot } => (
-                format!("Import into {}", self.account_name(&self.active_id)),
-                format!("Copy folders of {} into one folder of this account. The data file is not changed.", self.pst.file(slot).map(|f| f.name.as_str()).unwrap_or("the data file")),
+                tr!("Import into {account}", account = self.account_name(&self.active_id)),
+                tr!("Copy folders of {name} into one folder of this account. The data file is not changed.", name = self.pst.file(slot).map(|f| f.name.as_str()).unwrap_or(tr!("the data file"))),
             ),
         };
         let mut body = v_flex().gap_3().px_6().pb_4();
@@ -122,14 +123,14 @@ impl Shell {
             };
             let all = h_flex()
                 .gap_2()
-                .child(Button::new("pst-all").label("Select all").ghost().small().on_click(cx.listener(|this, _, _, cx| this.pst_pick_all(true, cx))))
-                .child(Button::new("pst-none").label("Select none").ghost().small().on_click(cx.listener(|this, _, _, cx| this.pst_pick_all(false, cx))))
+                .child(Button::new("pst-all").label(tr!("Select all")).ghost().small().on_click(cx.listener(|this, _, _, cx| this.pst_pick_all(true, cx))))
+                .child(Button::new("pst-none").label(tr!("Select none")).ghost().small().on_click(cx.listener(|this, _, _, cx| this.pst_pick_all(false, cx))))
                 .child(div().flex_1())
-                .child(div().text_xs().text_color(p.muted).child(SharedString::from(format!("{} picked", d.picked.len()))));
+                .child(div().text_xs().text_color(p.muted).child(SharedString::from(tr!("{n} picked", n = d.picked.len()))));
             body = body.child(all).child(picks);
             if matches!(d.kind, DialogKind::Import { .. }) {
                 body = body
-                    .child(div().text_sm().font_weight(gpui::FontWeight::MEDIUM).child("Into this folder"))
+                    .child(div().text_sm().font_weight(gpui::FontWeight::MEDIUM).child(tr!("Into this folder")))
                     .child(target_list(&self.folders, d.target.as_deref(), p, cx));
             }
             if let Some(e) = &d.error {
@@ -137,8 +138,8 @@ impl Shell {
             }
         }
         let go_label = match d.kind {
-            DialogKind::Export => "Export...",
-            DialogKind::Import { .. } => "Copy",
+            DialogKind::Export => tr!("Export..."),
+            DialogKind::Import { .. } => tr!("Copy"),
         };
         let footer = h_flex()
             .px_6()
@@ -148,11 +149,11 @@ impl Shell {
             .bg(p.raised)
             .border_t_1()
             .border_color(p.border)
-            .when(running, |f| f.child(div().flex_1().text_xs().text_color(p.muted).child("Stop deletes the unfinished file")))
+            .when(running, |f| f.child(div().flex_1().text_xs().text_color(p.muted).child(tr!("Stop deletes the unfinished file"))))
             .child(
                 Button::new("pst-cancel")
                     .outline()
-                    .label(if running { "Stop" } else if job.is_some() { "Close" } else { "Cancel" })
+                    .label(if running { tr!("Stop") } else if job.is_some() { tr!("Close") } else { tr!("Cancel") })
                     .min_w(crate::theme::spx(96.))
                     .on_click(cx.listener(|this, _, _, cx| this.pst_dialog_cancel(cx))),
             )

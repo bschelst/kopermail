@@ -27,7 +27,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.needs_account("New folder", cx) {
+        if self.needs_account(tr!("New folder"), cx) {
             return;
         }
         // the box for a new folder stands under its parent, so that one must be open
@@ -83,19 +83,19 @@ impl Shell {
             return;
         }
         if self.demo {
-            self.notice = Some("Demo mode: folders are not changed".into());
+            self.notice = Some(tr!("Demo mode: folders are not changed").into());
             cx.notify();
             return;
         }
         match edit.target {
             FolderEditTarget::New { parent } => {
                 self.server(
-                    "Making the folder",
+                    tr!("Making the folder"),
                     move |h| async move {
                         mail::folders::create_folder(&h, parent.as_deref(), &name).await
                     },
                     |shell, _, cx| {
-                        shell.notice = Some("Folder made".into());
+                        shell.notice = Some(tr!("Folder made").into());
                         shell.start_sync(std::time::Duration::ZERO, cx);
                     },
                     cx,
@@ -104,7 +104,7 @@ impl Shell {
             FolderEditTarget::Rename { id } => {
                 let local = (id.clone(), name.clone());
                 self.server(
-                    "Renaming the folder",
+                    tr!("Renaming the folder"),
                     move |h| async move { mail::folders::rename_folder(&h, &id, &name).await },
                     move |shell, _, _| {
                         if let Ok(mut s) = shell.store.lock() {
@@ -138,10 +138,10 @@ impl Shell {
 
     fn delete_folder_now(&mut self, id: String, cx: &mut Context<Self>) {
         self.server(
-            "Deleting the folder",
+            tr!("Deleting the folder"),
             move |h| async move { mail::folders::delete_folder(&h, &id).await },
             |shell, _, cx| {
-                shell.notice = Some("Folder moved to Deleted Items".into());
+                shell.notice = Some(tr!("Folder moved to Deleted Items").into());
                 shell.start_sync(std::time::Duration::ZERO, cx);
             },
             cx,

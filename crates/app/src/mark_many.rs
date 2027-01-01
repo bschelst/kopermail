@@ -6,6 +6,7 @@
 //! server calls go one after the other in the bulk lane, so the normal requests
 //! (opening a mail) do not wait behind them.
 
+use lang::tr;
 use gpui::Context;
 use store::PendingOp;
 
@@ -88,7 +89,7 @@ impl Shell {
                 self.local_each(&on_mails, |s, id| s.set_flagged(id, on));
                 self.refresh_lists(cx);
                 let changes = changes_for(&on_mails, &PendingOp::Flag(on));
-                self.send_changes("Flagging", changes, |_, _, _| {}, cx);
+                self.send_changes(tr!("Flagging"), changes, |_, _, _| {}, cx);
             }
         }
         if matches!(what, Mark::Read)

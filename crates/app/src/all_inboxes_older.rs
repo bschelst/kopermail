@@ -5,6 +5,7 @@
 //! "::all-inboxes" went as it was to the server and gave "400 Id is malformed".
 //! Now every account in the view gets the page before its own oldest inbox mail.
 
+use lang::tr;
 use gpui::Context;
 
 use crate::accounts::ALL_INBOXES;
@@ -72,10 +73,10 @@ impl Shell {
                             shell.reload_from_store();
                         }
                         if let Some(e) = failed {
-                            shell.notice = Some(format!("Older mail not loaded for every account: {e}"));
+                            shell.notice = Some(tr!("Older mail not loaded for every account: {e}", e = e));
                         }
                     }
-                    Err(e) => shell.notice = Some(format!("Older mail not loaded: {e}")),
+                    Err(e) => shell.notice = Some(tr!("Older mail not loaded: {e}", e = e)),
                 }
                 cx.notify();
             });

@@ -6,6 +6,7 @@
 //! the list only turned around what was in the cache, so it started at a mail of last
 //! week.
 
+use lang::tr;
 use super::*;
 use std::sync::Weak;
 
@@ -127,13 +128,13 @@ impl Shell {
                                 shell.whole_folders.insert(asked);
                             }
                             Some(Some(e)) if open => {
-                                shell.notice = Some(format!("Oldest mail not loaded: {e}"));
+                                shell.notice = Some(tr!("Oldest mail not loaded: {e}", e = e));
                             }
                             _ => {}
                         }
                         shell.reload_from_store();
                     }
-                    Err(e) if open => shell.notice = Some(format!("Oldest mail not loaded: {e}")),
+                    Err(e) if open => shell.notice = Some(tr!("Oldest mail not loaded: {e}", e = e)),
                     Err(_) => {}
                 }
                 cx.notify();

@@ -165,7 +165,7 @@ impl Shell {
             Ok(h) => {
                 self.update_settings(move |s| s.lock.pin_hash = Some(h), cx);
                 self.lock.form = None;
-                self.notice = Some("PIN set".into());
+                self.notice = Some(tr!("PIN set").into());
             }
             Err(e) => {
                 if let Some(f) = self.lock.form.as_mut() {
@@ -186,7 +186,7 @@ impl Shell {
         }
         self.update_settings(|s| s.lock.pin_hash = None, cx);
         self.lock.form = None;
-        self.notice = Some("PIN removed, the app does not lock any more".into());
+        self.notice = Some(tr!("PIN removed, the app does not lock any more").into());
         cx.notify();
     }
 
@@ -326,7 +326,7 @@ impl Shell {
     /// Lock now (only with a pin). Every window hides its content.
     pub fn lock_now(&mut self, cx: &mut Context<Self>) {
         if !self.has_pin() {
-            self.notice = Some("Set a PIN first: Settings, Lock".into());
+            self.notice = Some(tr!("Set a PIN first: Settings, Lock").into());
             cx.notify();
             return;
         }

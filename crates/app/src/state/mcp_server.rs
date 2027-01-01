@@ -4,6 +4,7 @@
 
 //! The read only mail server for other programs: its tokens, port and accounts.
 
+use lang::tr;
 use super::*;
 
 /// For the mcp server: the pictures of the text of a mail the reader showed lately,
@@ -77,13 +78,13 @@ impl Shell {
         match mcp::load_tokens(&self.mcp_tokens_path(), &self.paths.mcp_token) {
             Ok(list) => self.mcp_tokens = list,
             Err(e) => {
-                self.notice = Some(format!("MCP tokens: {e:#}"));
+                self.notice = Some(tr!("MCP tokens: {e}", e = format!("{:#}", e)));
                 return;
             }
         }
         // the first time: one token, so the copy button works at once
         if self.mcp_tokens.is_empty() {
-            self.add_mcp_token("Default".into());
+            self.add_mcp_token(tr!("Default").into());
         }
         self.sync_token_set();
         self.refresh_mcp_accounts();
@@ -105,10 +106,9 @@ impl Shell {
                     Err(e) => {
                         tracing::warn!("local server on port {port} did not start: {e:#}");
                         shell.status_log.detail(format!("{e:#}"));
-                        shell.notice = Some(format!(
+                        shell.notice = Some(tr!(
                             "The local server for other apps could not start on port {port}. \
-                             Is the port in use? Pick another in Settings > Local server (MCP)"
-                        ))
+                             Is the port in use? Pick another in Settings > Local server (MCP)", port = port))
                     }
                 }
                 cx.notify();
@@ -120,7 +120,7 @@ impl Shell {
     /// A new token with a name; the server takes it at once.
     pub fn add_mcp_token(&mut self, name: String) -> Option<mcp::AccessToken> {
         if self.mcp_tokens.len() >= 50 {
-            self.notice = Some("That is a lot of tokens, delete some first".into());
+            self.notice = Some(tr!("That is a lot of tokens, delete some first").into());
             return None;
         }
         let token = mcp::AccessToken::generate();
@@ -130,7 +130,7 @@ impl Shell {
             token: token.clone(),
         });
         if let Err(e) = mcp::save_tokens(&self.mcp_tokens_path(), &self.valid_mcp_tokens()) {
-            self.notice = Some(format!("MCP token not saved: {e:#}"));
+            self.notice = Some(tr!("MCP token not saved: {e}", e = format!("{:#}", e)));
         }
         self.sync_token_set();
         Some(token)
@@ -155,12 +155,12 @@ impl Shell {
         self.notice = Some(match saved {
             Ok(()) => {
                 self.mcp_tokens = valid;
-                format!("Token \"{}\" deleted", gone.name)
+                tr!("Token \"{name}\" deleted", name = gone.name)
             }
             // it stays in the list, so it can be deleted again
             Err(e) => {
                 tracing::warn!("mcp token list not saved: {e:#}");
-                "The token is refused now, but the list could not be saved: it works again after a restart. Try to delete it again".into()
+                tr!("The token is refused now, but the list could not be saved: it works again after a restart. Try to delete it again").into()
             }
         });
         cx.notify();
@@ -169,15 +169,14 @@ impl Shell {
     /// A new port for the server: checked, saved, and the server moves to it.
     pub fn set_mcp_port(&mut self, port: Option<u16>, cx: &mut Context<Self>) {
         let Some(port) = port.filter(|p| *p >= 1024) else {
-            self.notice = Some("A port is a number from 1024 to 65535".into());
+            self.notice = Some(tr!("A port is a number from 1024 to 65535").into());
             cx.notify();
             return;
         };
         self.update_settings(move |s| s.mcp.port = port, cx);
         self.restart_mcp(cx);
-        self.notice = Some(format!(
-            "MCP is on port {port} now: give your agents the new address"
-        ));
+        self.notice = Some(tr!(
+            "MCP is on port {port} now: give your agents the new address", port = port));
     }
 
     /// The server again on an other port (the setting changed).

@@ -7,6 +7,7 @@
 //! parsed text), go straight into a temp file next to the target, and that file is
 //! renamed at the end. Runs in the background, shows how far it is, can be stopped.
 
+use lang::{tr, trn};
 use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -113,27 +114,25 @@ pub(crate) fn estimate(count: u64, avg_size: Option<u64>) -> String {
     let size = crate::views::list_columns::size_label(bytes.max(1));
     let mins = count / MAILS_PER_SEC / 60;
     let time = match mins {
-        0 => "less than a minute".to_owned(),
-        1 => "about a minute".to_owned(),
-        m if m < 120 => format!("about {m} minutes"),
-        m => format!("about {} hours", m / 60),
+        0 => tr!("less than a minute").to_owned(),
+        1 => tr!("about a minute").to_owned(),
+        m if m < 120 => tr!("about {n} minutes", n = m),
+        m => tr!("about {n} hours", n = m / 60),
     };
-    format!("about {size}, {time}")
+    tr!("about {size}, {time}", size = size, time = time)
 }
 
 fn question(what: &str, count: u64, avg: Option<u64>) -> String {
-    format!(
-        "{count} mails from {what}, {}. It runs in the background, you can go on working.\n\n\
-         The .mbox file is not encrypted: anyone who can open it can read these mails.",
-        estimate(count, avg)
-    )
+    tr!(
+        "{count} mails from {what}, {size}. It runs in the background, you can go on working.\n\n\
+         The .mbox file is not encrypted: anyone who can open it can read these mails.", count = count, what = what, size = estimate(count, avg))
 }
 
 impl Shell {
     fn mbox_busy(&mut self, cx: &mut Context<Self>) -> bool {
         let busy = self.mbox_job.as_ref().is_some_and(MboxJob::running);
         if busy {
-            self.notice = Some("An .mbox export is running already".into());
+            self.notice = Some(tr!("An .mbox export is running already").into());
             cx.notify();
         }
         busy
@@ -176,7 +175,7 @@ impl Shell {
             self.mbox_count(&account, &f),
             self.avg_size(&account, std::slice::from_ref(&id)),
         );
-        self.ask("Export to .mbox?", text, "Export...", false, move |s, cx| s.pick_mbox_file(f, cx), cx);
+        self.ask(tr!("Export to .mbox?"), text, tr!("Export..."), false, move |s, cx| s.pick_mbox_file(f, cx), cx);
     }
 
     fn pick_mbox_file(&mut self, f: Folder, cx: &mut Context<Self>) {
@@ -188,7 +187,7 @@ impl Shell {
                 let total = f.total as usize;
                 let t = Target { folder: f.id.clone(), file: path.clone(), total: f.total };
                 let account = s.active_id.clone();
-                let title = format!("Exporting {} to {}", f.name, path.display());
+                let title = tr!("Exporting {name} to {path}", name = f.name, path = path.display());
                 s.start_mbox(title, &account, vec![t], total, cx)
             });
         })
@@ -203,7 +202,7 @@ impl Shell {
         }
         let folders = self.folders_of(&account);
         if folders.is_empty() {
-            self.notice = Some("This account has no folders to export".into());
+            self.notice = Some(tr!("This account has no folders to export").into());
             cx.notify();
             return;
         }
@@ -211,13 +210,14 @@ impl Shell {
         let total: u64 = folders.iter().map(|f| self.mbox_count(&account, f)).sum();
         let name = self.account_name(&account);
         let text = format!(
-            "{}\n\nEvery folder becomes its own .mbox file, in a new folder.",
-            question(&format!("{} folders of {name}", ids.len()), total, self.avg_size(&account, &ids))
+            "{}\n\n{}",
+            question(&trn!(ids.len(), "{n} folder of {name}", "{n} folders of {name}", name = name), total, self.avg_size(&account, &ids)),
+            tr!("Every folder becomes its own .mbox file, in a new folder.")
         );
         self.ask(
-            "Export the account to .mbox?",
+            tr!("Export the account to .mbox?"),
             text,
-            "Pick a folder...",
+            tr!("Pick a folder..."),
             false,
             move |s, cx| s.pick_mbox_dir(account, cx),
             cx,
@@ -229,7 +229,7 @@ impl Shell {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Export here".into()),
+            prompt: Some(tr!("Export here").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(dirs))) = pick.await else { return };
@@ -242,7 +242,7 @@ impl Shell {
     fn start_mbox_account(&mut self, account: &str, dir: PathBuf, cx: &mut Context<Self>) {
         let name = mail::mbox_paths::safe_name(&self.account_name(account));
         let day = chrono::Local::now().format("%Y-%m-%d");
-        let root = free_dir(&dir, &format!("{name} mbox {day}"));
+        let root = free_dir(&dir, &tr!("{name} mbox {day}", name = name, day = day));
         let folders = self.folders_of(account);
         let targets: Vec<Target> = mail::mbox_paths::tree_paths(&folders)
             .into_iter()
@@ -252,7 +252,7 @@ impl Shell {
             })
             .collect();
         let total = folders.iter().map(|f| f.total as usize).sum();
-        let title = format!("Exporting {} to {}", self.account_name(account), root.display());
+        let title = tr!("Exporting {account} to {root}", account = self.account_name(account), root = root.display());
         self.start_mbox(title, account, targets, total, cx);
     }
 
@@ -295,7 +295,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(source) = self.mbox_source(account, &targets) else {
-            self.notice = Some("Sign in first, the mails come from the account".into());
+            self.notice = Some(tr!("Sign in first, the mails come from the account").into());
             cx.notify();
             return;
         };
@@ -368,26 +368,26 @@ fn end_text(
 ) -> (String, bool) {
     let (done, skipped) = (c.done.load(Relaxed), c.skipped.load(Relaxed));
     let written = done.saturating_sub(skipped);
-    let left = if skipped > 0 { format!(", {skipped} skipped") } else { String::new() };
+    let left = if skipped > 0 { tr!(", {skipped} skipped", skipped = skipped) } else { String::new() };
     match out {
         Ok(Ok(files)) => {
-            let files = if files == 1 { String::new() } else { format!(" in {files} files") };
+            let files = if files == 1 { String::new() } else { tr!(" in {files} files", files = files) };
             // more than counted: mail came in during the export, that is fine and no
             // error. Less: mails moved away meanwhile (paging by skip), say so
             let off = want.filter(|w| done < *w);
             let server = off.map_or(String::new(), |w| {
-                format!(", {} of the {w} on the server not (moved during the export?)", w - done)
+                tr!(", {n} of the {all} on the server not (moved during the export?)", n = w - done, all = w)
             });
             (
-                format!(".mbox export done: {written} mails written{files}{left}{server}"),
+                tr!(".mbox export done: {written} mails written{files}{left}{server}", written = written, files = files, left = left, server = server),
                 skipped > 0 || off.is_some(),
             )
         }
         Ok(Err(e)) if pstmail::is_cancelled(&e) => {
-            (format!(".mbox export stopped after {written} mails, the unfinished file was removed"), true)
+            (tr!(".mbox export stopped after {written} mails, the unfinished file was removed", written = written), true)
         }
-        Ok(Err(e)) => (format!(".mbox export failed: {e:#}"), true),
-        Err(e) => (format!(".mbox export crashed: {e}"), true),
+        Ok(Err(e)) => (tr!(".mbox export failed: {e}", e = format!("{:#}", e)), true),
+        Err(e) => (tr!(".mbox export crashed: {e}", e = e), true),
     }
 }
 
@@ -513,14 +513,8 @@ fn demo_mime(m: &outlook_core::MessageSummary, body: Option<&outlook_core::Messa
     let date = chrono::DateTime::from_timestamp(m.received, 0).unwrap_or_default().to_rfc2822();
     let text = body.map_or_else(|| m.preview.clone(), |b| b.text.clone());
     format!(
-        "From: {} <{}>\r\nTo: you@example.com\r\nSubject: {}\r\nDate: {date}\r\nMessage-ID: <{}@demo.invalid>\r\n\
-         MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n{}\r\n",
-        one(&m.from),
-        one(&m.from_address),
-        one(&m.subject),
-        one(&m.id),
-        text.replace('\n', "\r\n"),
-    )
+        "From: {from} <{from_address}>\r\nTo: you@example.com\r\nSubject: {subject}\r\nDate: {date}\r\nMessage-ID: <{id}@demo.invalid>\r\n\
+         MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n{n}\r\n", from = one(&m.from), from_address = one(&m.from_address), subject = one(&m.subject), date = date, id = one(&m.id), n = text.replace('\n', "\r\n"))
     .into_bytes()
 }
 

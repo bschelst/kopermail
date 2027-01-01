@@ -227,7 +227,7 @@ impl Shell {
         let langs = self.settings.agents.translate_into.clone();
         Button::new("qa-ai")
             .icon(IconName::Sparkles)
-            .label("AI")
+            .label(tr!("AI"))
             .ghost()
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {

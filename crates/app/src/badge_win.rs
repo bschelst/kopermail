@@ -81,6 +81,7 @@ pub(crate) use imp::set_overlay;
 
 #[cfg(windows)]
 mod imp {
+    use lang::tr;
     use std::cell::{Cell, RefCell};
     use std::time::{Duration, Instant};
 
@@ -149,7 +150,7 @@ mod imp {
         let Some(icon) = make_icon(&text) else {
             return false;
         };
-        let desc: Vec<u16> = format!("{text} unread")
+        let desc: Vec<u16> = tr!("{text} unread", text = text)
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();

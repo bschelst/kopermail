@@ -6,6 +6,7 @@
 //! outlook. The mail is laid out narrower or wider and then all its places are made
 //! bigger or smaller, so it still wraps in the pane and links and selection stay right.
 
+use lang::tr;
 use std::time::Duration;
 
 use gpui::{AppContext as _, Context, Entity, IntoElement, ParentElement as _, Styled as _, div};
@@ -175,9 +176,9 @@ impl Shell {
                 .flex_none()
                 .items_center()
                 .gap_1()
-                .child(step("zoom-out", IconName::Minus, "Smaller mail text", false, cx))
+                .child(step("zoom-out", IconName::Minus, tr!("Smaller mail text"), false, cx))
                 .child(div().w(crate::theme::spx(SLIDER_W)).px_1().child(Slider::new(&self.zoom_slider)))
-                .child(step("zoom-in", IconName::Plus, "Bigger mail text (Ctrl and the mouse wheel over the mail works too)", true, cx))
+                .child(step("zoom-in", IconName::Plus, tr!("Bigger mail text (Ctrl and the mouse wheel over the mail works too)"), true, cx))
                 .child(
                     // a fixed width, else the bar moves with every number
                     div().w(crate::theme::spx(48.)).child(
@@ -186,7 +187,7 @@ impl Shell {
                             .xsmall()
                             .ghost()
                             .text_color(p.muted)
-                            .tooltip("Back to 100%")
+                            .tooltip(tr!("Back to 100%"))
                             .on_click(cx.listener(|s, _, window, cx| s.set_mail_zoom(100, window, cx))),
                     ),
                 ),

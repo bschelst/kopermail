@@ -5,6 +5,7 @@
 //! No account at all yet (onboarding closed with Later): one clear page in the mail
 //! list with the logo and a big button to add an account, not a row of loose hints.
 
+use lang::tr;
 use gpui::{Context, IntoElement as _, ParentElement, Styled, div, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -36,7 +37,7 @@ impl Shell {
                     .text_xl()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child("No account yet"),
+                    .child(tr!("No account yet")),
             )
             .child(
                 div()
@@ -44,12 +45,12 @@ impl Shell {
                     .text_sm()
                     .text_center()
                     .text_color(p.muted)
-                    .child("Add a Microsoft 365, Outlook.com or IMAP account to see your mail here."),
+                    .child(tr!("Add a Microsoft 365, Outlook.com or IMAP account to see your mail here.")),
             )
             .child(
                 Button::new("no-account-add")
                     .icon(IconName::Plus)
-                    .label("Add an account")
+                    .label(tr!("Add an account"))
                     .large()
                     .primary()
                     .on_click(cx.listener(|this, _, _, cx| {

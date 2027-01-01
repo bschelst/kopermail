@@ -374,7 +374,7 @@ impl Cards {
                     );
                 }
                 if let Some(why) = risk {
-                    m = m.item(PopupMenuItem::label(format!("{why}. Save it first.")));
+                    m = m.item(PopupMenuItem::label(tr!("{why}. Save it first.", why = why)));
                 }
                 if crate::att_actions::has_bytes(&a) {
                     m = m

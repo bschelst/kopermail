@@ -4,10 +4,11 @@
 
 //! Get more or newer mail of a folder.
 
+use lang::{tk, tr};
 use super::*;
 
 /// the page of the session loaded again in the middle of it, twice
-const OLDER_LOST: &str = "Older mail not loaded: the connection was starting again. Try it once more";
+const OLDER_LOST: &str = tk!("Older mail not loaded: the connection was starting again. Try it once more");
 
 impl Shell {
     /// More rows: first what the cache has, then older mail from the server.
@@ -71,7 +72,7 @@ impl Shell {
         };
         self.fetching_older = true;
         // a new try: the same message shows again when this one is lost too
-        if self.notice.as_deref() == Some(OLDER_LOST) {
+        if self.notice.as_deref() == Some(lang::text(OLDER_LOST)) {
             self.notice = None;
         }
         let account = self.account_gen;
@@ -112,10 +113,10 @@ impl Shell {
                     // plain words in the bar, the error itself is in the list of messages
                     Ok(Err(e)) if crate::session_lost::search_lost(&e) => {
                         shell.status_log.detail(format!("{e:#}"));
-                        shell.notice = Some(OLDER_LOST.into());
+                        shell.notice = Some(lang::text(OLDER_LOST).into());
                     }
-                    Ok(Err(e)) => shell.notice = Some(format!("Older mail not loaded: {e:#}")),
-                    Err(e) => shell.notice = Some(format!("Older mail not loaded: {e}")),
+                    Ok(Err(e)) => shell.notice = Some(tr!("Older mail not loaded: {e}", e = format!("{:#}", e))),
+                    Err(e) => shell.notice = Some(tr!("Older mail not loaded: {e}", e = e)),
                 }
                 cx.notify();
             });
@@ -127,19 +128,19 @@ impl Shell {
     /// mailbox. The status bar says how it went.
     pub(crate) fn sync_one_folder(&mut self, folder: String, cx: &mut Context<Self>) {
         if self.demo {
-            self.notice = Some("Demo mode, nothing to sync".into());
+            self.notice = Some(tr!("Demo mode, nothing to sync").into());
             return;
         }
         let Some(h) = self.handle.clone() else {
-            self.notice = Some("Sign in first".into());
+            self.notice = Some(tr!("Sign in first").into());
             return;
         };
         let name = self
             .folders
             .iter()
             .find(|f| f.id == folder)
-            .map_or_else(|| "the folder".to_owned(), |f| f.name.clone());
-        self.notice = Some(format!("Syncing {name}..."));
+            .map_or_else(|| tr!("the folder").to_owned(), |f| f.name.clone());
+        self.notice = Some(tr!("Syncing {name}...", name = name));
         let store = self.store.clone();
         let asked = folder.clone();
         let task = self
@@ -149,9 +150,9 @@ impl Shell {
             let out = task.await;
             let _ = this.update(cx, |shell, cx| {
                 shell.notice = Some(match out {
-                    Ok(Ok(n)) => format!("{name} synced, newest {n} mails checked"),
-                    Ok(Err(e)) => format!("{name} not synced: {e:#}"),
-                    Err(e) => format!("{name} not synced: {e}"),
+                    Ok(Ok(n)) => tr!("{name} synced, newest {n} mails checked", name = name, n = n),
+                    Ok(Err(e)) => tr!("{name} not synced: {e}", name = name, e = format!("{:#}", e)),
+                    Err(e) => tr!("{name} not synced: {e}", name = name, e = e),
                 });
                 shell.reload_from_store();
                 // imap and pop: Focused/Other and the local rules on what came new

@@ -436,7 +436,7 @@ impl Shell {
         self.others.push(rt);
         self.refresh_mcp_accounts();
         self.open_if_first(&new_id, cx);
-        self.notice = Some("Account added, it signs in now".into());
+        self.notice = Some(tr!("Account added, it signs in now").into());
         Ok(())
     }
 

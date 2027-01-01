@@ -5,6 +5,7 @@
 //! The welcome popup at the very first start: logo, name, and which account to begin
 //! with. Not everyone has a work account, so nothing signs in before a choice is made.
 
+use lang::tr;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
@@ -45,19 +46,19 @@ impl Choice {
 
     fn title(self) -> &'static str {
         match self {
-            Choice::Work => "Microsoft 365",
+            Choice::Work => tr!("Microsoft 365"),
             Choice::Personal => "Outlook.com",
             Choice::Gmail => "Gmail",
-            Choice::Other => "iCloud, Yahoo or other (IMAP, POP3)",
+            Choice::Other => tr!("iCloud, Yahoo or other (IMAP, POP3)"),
         }
     }
 
     fn text(self) -> &'static str {
         match self {
-            Choice::Work => "A work or school account, with calendar, Teams, OneDrive and Org",
-            Choice::Personal => "A personal Microsoft account: outlook.com, hotmail, live",
-            Choice::Gmail => "Gmail with an app password (or Sign in with Google, that needs a Google client id)",
-            Choice::Other => "Any mail server with IMAP or POP3 and SMTP, with an (app) password",
+            Choice::Work => tr!("A work or school account, with calendar, Teams, OneDrive and Org"),
+            Choice::Personal => tr!("A personal Microsoft account: outlook.com, hotmail, live"),
+            Choice::Gmail => tr!("Gmail with an app password (or Sign in with Google, that needs a Google client id)"),
+            Choice::Other => tr!("Any mail server with IMAP or POP3 and SMTP, with an (app) password"),
         }
     }
 }
@@ -93,7 +94,7 @@ impl Shell {
         if !self.no_account() {
             return false;
         }
-        self.notice = Some(format!("{what}: add an account first"));
+        self.notice = Some(tr!("{what}: add an account first", what = what));
         self.onboarding = true;
         cx.notify();
         true
@@ -137,7 +138,7 @@ impl Shell {
             Choice::Work => {
                 self.mark_for_gateway(crate::accounts::PRIMARY, cx);
                 self.start_session(cx);
-                self.notice = Some("Sign in with your work or school account".into());
+                self.notice = Some(tr!("Sign in with your work or school account").into());
             }
             Choice::Personal => self.add_personal_account(cx),
             Choice::Gmail => {
@@ -180,13 +181,13 @@ impl Shell {
                     .text_3xl()
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(p.text)
-                    .child(format!("Welcome to {name}")),
+                    .child(tr!("Welcome to {name}", name = name)),
             )
             .child(
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("Pick the account to start with. More can be added later in Settings."),
+                    .child(tr!("Pick the account to start with. More can be added later in Settings.")),
             );
         let choices = Choice::ALL
             .iter()
@@ -203,9 +204,9 @@ impl Shell {
             .border_color(p.border)
             .child(
                 Button::new("onboard-later")
-                    .label("Later")
+                    .label(tr!("Later"))
                     .outline()
-                    .tooltip("You can add an account later in Settings > Accounts.")
+                    .tooltip(tr!("You can add an account later in Settings > Accounts."))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.onboarding = false;
                         cx.notify();
@@ -320,7 +321,7 @@ fn choice_row(c: Choice, p: &Palette, cx: &mut Context<Shell>) -> impl gpui::Int
                     .border_color(p.accent)
                     .text_xs()
                     .text_color(p.accent)
-                    .child("Most used"),
+                    .child(tr!("Most used")),
             )
         })
         .on_click(cx.listener(move |this, _, window, cx| this.onboard_pick(c, window, cx)))

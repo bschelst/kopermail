@@ -84,7 +84,7 @@ impl Shell {
     /// Ctrl+Shift+V: the same box, with only the folders to move the mails to.
     pub(crate) fn open_move_jump(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         if self.targets().is_empty() {
-            self.notice = Some("Select a mail first".into());
+            self.notice = Some(tr!("Select a mail first").into());
             cx.notify();
             return;
         }

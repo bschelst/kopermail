@@ -183,7 +183,7 @@ impl Shell {
     pub(crate) fn open_account_edit(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let entry = self.extra_entry(&id);
         if entry.is_none() && id != PRIMARY {
-            self.notice = Some("That account is not there anymore".into());
+            self.notice = Some(tr!("That account is not there anymore").into());
             cx.notify();
             return;
         }
@@ -431,9 +431,9 @@ impl Shell {
         }
         if restart {
             self.reconnect_account(&f.id, old.as_ref().map(|o| o.kind.clone()), cx);
-            self.notice = Some("Account saved, it connects again".into());
+            self.notice = Some(tr!("Account saved, it connects again").into());
         } else {
-            self.notice = Some("Account saved".into());
+            self.notice = Some(tr!("Account saved").into());
         }
         cx.notify();
     }

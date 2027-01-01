@@ -10,6 +10,7 @@ mod news;
 mod moving;
 mod bulk;
 
+use lang::tr;
 pub(crate) use files::save_state;
 pub(crate) use news::{MailNote, turns_text};
 
@@ -109,7 +110,7 @@ impl Shell {
         if self.selected().is_some_and(|m| m.has_attachments) && self.handle.is_some() {
             let mid = id.to_owned();
             self.server(
-                "Listing attachments",
+                tr!("Listing attachments"),
                 move |h| async move { mail::attachments::list(&h, &mid).await },
                 {
                     let id = id.to_owned();
@@ -206,9 +207,9 @@ impl Shell {
         self.refresh_lists(cx);
         self.notice = Some(
             if pin {
-                "Pinned (only in this app)"
+                tr!("Pinned (only in this app)")
             } else {
-                "Unpinned"
+                tr!("Unpinned")
             }
             .into(),
         );
@@ -226,7 +227,7 @@ impl Shell {
         self.selected_message = None;
         self.body = None;
         self.refresh_lists(cx);
-        self.notice = Some("Snoozed (only in this app, keep it running)".into());
+        self.notice = Some(tr!("Snoozed (only in this app, keep it running)").into());
     }
 
     /// Snoozed mail whose time came: unread again, on the server too.
@@ -268,7 +269,7 @@ impl Shell {
             changes.push((t.account.clone(), Change::new(t.id.clone(), PendingOp::Categories(next))));
         }
         self.keep_local_choice(&on);
-        self.send_changes("Categorizing", changes, |_, _, _| {}, cx);
+        self.send_changes(tr!("Categorizing"), changes, |_, _, _| {}, cx);
         self.refresh_lists(cx);
     }
 
@@ -284,7 +285,7 @@ impl Shell {
         self.selection.clear();
         self.refresh_lists(cx);
         let changes = changes_for(&on, &PendingOp::Focused(focused));
-        self.send_changes("Moving between Focused and Other", changes, |_, _, _| {}, cx);
+        self.send_changes(tr!("Moving between Focused and Other"), changes, |_, _, _| {}, cx);
         if always
             && let Some(addr) = sender.as_ref().filter(|a| !a.is_empty())
             && self.is_local_account(&self.active_id)
@@ -295,7 +296,7 @@ impl Shell {
         }
         if always && let Some(addr) = sender.filter(|a| !a.is_empty()) {
             self.server(
-                "Always move this sender",
+                tr!("Always move this sender"),
                 move |h| async move { mail::always_focus(&h, &addr, focused).await },
                 |_, _, _| {},
                 cx,
@@ -319,7 +320,7 @@ impl Shell {
             return;
         }
         if self.demo {
-            self.notice = Some("Demo: there is no server to search".into());
+            self.notice = Some(tr!("Demo: there is no server to search").into());
             return;
         }
         if self.search_server_query(&text, cx) {
@@ -334,7 +335,7 @@ impl Shell {
         let folder = self.server_scope_folder();
         let since = self.removals_so_far();
         self.server_or(
-            "Search",
+            tr!("Search"),
             move |h| async move {
                 crate::search_run::server_search(&h, &text, folder.as_deref()).await
             },
@@ -372,7 +373,7 @@ impl Shell {
                     (own.len(), own.iter().filter(|m| !before.contains(&m.id)).count())
                 };
                 shell.server_search_end(&asked, Ok((found, new)));
-                shell.notice = Some(format!("{found} found on the server"));
+                shell.notice = Some(tr!("{found} found on the server", found = found));
                 shell.show_results(Some(hits));
                 shell.server_search = true;
             },
@@ -393,7 +394,7 @@ impl Shell {
             return;
         }
         self.server(
-            "Opening the draft",
+            tr!("Opening the draft"),
             move |h| async move { mail::load_draft(&h, &id).await },
             |shell, (draft, dref), cx| {
                 shell.open_compose_with(ComposeKind::New, Some((draft, Some(dref))), cx)
@@ -405,14 +406,14 @@ impl Shell {
     /// Ask a name, make the category on the server and put it on the selected mail.
     pub fn new_category(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         self.ask_text(
-            "New category",
-            "It is kept for the whole mailbox. The selected mail gets it right away.",
-            "Name",
-            "Create",
+            tr!("New category"),
+            tr!("It is kept for the whole mailbox. The selected mail gets it right away."),
+            tr!("Name"),
+            tr!("Create"),
             |s, name, cx| {
                 let preset = (s.categories.len() % 25) as u8;
                 s.server(
-                    "Creating the category",
+                    tr!("Creating the category"),
                     move |h| async move { mail::mailbox::create_category(&h, &name, preset).await },
                     |shell, cat, cx| {
                         let name = cat.name.clone();

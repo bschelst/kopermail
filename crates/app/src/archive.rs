@@ -5,6 +5,7 @@
 //! The in-place archive of a microsoft 365 account: found once per account (kept in
 //! memory), its folders loaded when opened, the mails only read. No move, delete or flag.
 
+use lang::tr;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
@@ -47,13 +48,13 @@ pub struct ArchiveState {
 /// A clear line for a failed archive call.
 fn error_text(e: &anyhow::Error) -> String {
     match archive::refused_status(e) {
-        Some(401 | 403) => "The In-Place Archive is not open for this app: the server refused \
-                            the permission. Use Outlook on the web for the archive."
+        Some(401 | 403) => tr!("The In-Place Archive is not open for this app: the server refused \
+                            the permission. Use Outlook on the web for the archive.")
             .into(),
-        Some(404) => "This archive folder was not found on the server.".into(),
-        Some(308) => "The archive moved this folder and the redirect could not be followed.".into(),
-        Some(s) => format!("The archive API refused the request (http {s})."),
-        None => format!("The archive could not be read: {e:#}"),
+        Some(404) => tr!("This archive folder was not found on the server.").into(),
+        Some(308) => tr!("The archive moved this folder and the redirect could not be followed.").into(),
+        Some(s) => tr!("The archive API refused the request (http {status}).", status = s),
+        None => tr!("The archive could not be read: {e}", e = format!("{:#}", e)),
     }
 }
 
@@ -70,16 +71,16 @@ impl Shell {
         // an opened .pst is read only too, its mails are copied with "Import into account"
         let pst_mail = self.selected_message.as_deref().is_some_and(|m| m.starts_with(pstmail::FOLDER_PREFIX));
         if self.in_pst() || pst_mail {
-            self.notice = Some("An opened .pst file is read only here".into());
+            self.notice = Some(tr!("An opened .pst file is read only here").into());
             return true;
         }
         if self.in_archive() {
-            self.notice = Some("The In-Place Archive is read only here".into());
+            self.notice = Some(tr!("The In-Place Archive is read only here").into());
             return true;
         }
         // its rows are no server mails: open one to change, send or delete it
         if self.in_local_box() {
-            self.notice = Some("Open the mail to change it, send it or delete it".into());
+            self.notice = Some(tr!("Open the mail to change it, send it or delete it").into());
             return true;
         }
         false
@@ -320,11 +321,11 @@ impl Shell {
             return None;
         }
         Some(if self.archive.list_loading {
-            "Loading the archive folder...".into()
+            tr!("Loading the archive folder...").into()
         } else if let Some(e) = &self.archive.list_error {
             e.clone()
         } else {
-            "This archive folder is empty.".into()
+            tr!("This archive folder is empty.").into()
         })
     }
 }

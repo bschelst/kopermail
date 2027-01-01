@@ -30,7 +30,7 @@ pub(crate) fn saved_text(updated: i64, now: chrono::DateTime<chrono::Local>) -> 
     if at.date_naive() == now.date_naive() {
         tr!("Saved on this computer {at}", at = at.format("%H:%M"))
     } else {
-        tr!("Saved on this computer {at}", at = at.format_localized("%-d %b %H:%M", lang::locale()))
+        tr!("Saved on this computer {at}", at = at.format_localized(lang::date("%-d %b %H:%M"), lang::locale()))
     }
 }
 

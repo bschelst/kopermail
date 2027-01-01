@@ -152,7 +152,7 @@ impl Shell {
             Ok(h) => {
                 self.update_settings(move |s| s.lock.pattern_hash = Some(h), cx);
                 self.lock.pattern_form = None;
-                self.notice = Some("Pattern set, the PIN still works too".into());
+                self.notice = Some(tr!("Pattern set, the PIN still works too").into());
             }
             Err(e) => {
                 if let Some(f) = self.lock.pattern_form.as_mut() {
@@ -172,7 +172,7 @@ impl Shell {
         }
         self.update_settings(|s| s.lock.pattern_hash = None, cx);
         self.lock.pattern_form = None;
-        self.notice = Some("Pattern removed, unlock with the PIN".into());
+        self.notice = Some(tr!("Pattern removed, unlock with the PIN").into());
         cx.notify();
     }
 

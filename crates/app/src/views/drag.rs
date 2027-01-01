@@ -5,6 +5,7 @@
 //! Drag and drop: mails onto a folder move them there, a folder onto another folder
 //! moves it under that one. Like outlook.
 
+use lang::tr;
 use std::rc::Rc;
 
 use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, px};
@@ -86,7 +87,7 @@ impl Shell {
 
     pub fn drop_folder(&mut self, dragged: &DraggedFolder, onto: String, cx: &mut Context<Self>) {
         if dragged.id == onto || self.folder_is_below(&onto, &dragged.id) {
-            self.notice = Some("A folder can not go into itself".into());
+            self.notice = Some(tr!("A folder can not go into itself").into());
             cx.notify();
             return;
         }
@@ -99,16 +100,16 @@ impl Shell {
             .unwrap_or_default();
         let id = dragged.id.clone();
         self.ask(
-            format!("Move \"{name}\"?"),
-            format!("The folder and everything in it go under \"{target}\"."),
-            "Move",
+            tr!("Move \"{name}\"?", name = name),
+            tr!("The folder and everything in it go under \"{target}\".", target = target),
+            tr!("Move"),
             false,
             move |s, cx| {
                 s.server(
-                    "Moving the folder",
+                    tr!("Moving the folder"),
                     move |h| async move { mail::folders::move_folder(&h, &id, &onto).await },
                     |shell, _, cx| {
-                        shell.notice = Some("Folder moved".into());
+                        shell.notice = Some(tr!("Folder moved").into());
                         shell.start_sync(std::time::Duration::ZERO, cx);
                     },
                     cx,

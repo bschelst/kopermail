@@ -226,7 +226,7 @@ fn open_store(paths: &Paths, demo: bool) -> Result<(store::Store, CacheInfo)> {
         let info = CacheInfo {
             encrypted: false,
             key_in_file: false,
-            note: "Demo: in memory, nothing on disk".into(),
+            note: lang::tr!("Demo: in memory, nothing on disk").into(),
         };
         return Ok((s, info));
     }
@@ -237,7 +237,7 @@ fn open_store(paths: &Paths, demo: bool) -> Result<(store::Store, CacheInfo)> {
         let info = CacheInfo {
             encrypted: false,
             key_in_file: source == vault::KeySource::KeyFile,
-            note: "In memory, the removed account is not cleaned up yet".into(),
+            note: lang::tr!("In memory, the removed account is not cleaned up yet").into(),
         };
         return Ok((store::Store::open_in_memory()?, info));
     }
@@ -249,7 +249,15 @@ fn open_store(paths: &Paths, demo: bool) -> Result<(store::Store, CacheInfo)> {
     let info = CacheInfo {
         encrypted: true,
         key_in_file: source == vault::KeySource::KeyFile,
-        note: format!("Encrypted with SQLCipher, key in the {}", source.label()),
+        note: match source {
+            vault::KeySource::Keyring => {
+                lang::tr!("Encrypted with SQLCipher, key in the system keyring")
+            }
+            vault::KeySource::KeyFile => lang::tr!(
+                "Encrypted with SQLCipher, key in the key file (no keyring found, less safe)"
+            ),
+        }
+        .into(),
     };
     Ok((store, info))
 }
@@ -595,6 +603,8 @@ fn main() -> Result<()> {
     };
     // before anything makes a text
     lang::set(settings.general.language.as_deref());
+    // the date picker and the text fields have there own texts
+    gpui_kit::component::set_locale(lang::current());
     let log_dir = paths
         .database
         .parent()

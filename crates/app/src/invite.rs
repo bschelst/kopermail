@@ -5,6 +5,7 @@
 //! The meeting card on top of an invite mail: when, where, who, and the answer buttons.
 //! The event is asked once per mail (cached here), an ordinary mail gives None.
 
+use lang::tr;
 use chrono::Local;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{Context, Div, FontWeight, ParentElement as _, SharedString, Styled as _, div};
@@ -33,29 +34,29 @@ pub(crate) fn span_text(start: i64, end: i64, all_day: bool) -> String {
         return String::new();
     };
     if all_day {
-        return format!("{} (all day)", s.format("%A %-d %B %Y"));
+        return tr!("{day} (all day)", day = s.format_localized(lang::date("%A %-d %B %Y"), lang::locale()));
     }
     if s.date_naive() == end.date_naive() {
         format!(
             "{} {}-{}",
-            s.format("%A %-d %B %Y"),
+            s.format_localized(lang::date("%A %-d %B %Y"), lang::locale()),
             s.format("%H:%M"),
             end.format("%H:%M")
         )
     } else {
         format!(
             "{} - {}",
-            s.format("%a %-d %b %H:%M"),
-            end.format("%a %-d %b %H:%M")
+            s.format_localized(lang::date("%a %-d %b %H:%M"), lang::locale()),
+            end.format_localized(lang::date("%a %-d %b %H:%M"), lang::locale())
         )
     }
 }
 
 fn answer_text(r: Response) -> Option<&'static str> {
     match r {
-        Response::Accepted => Some("You accepted"),
-        Response::TentativelyAccepted => Some("You answered maybe"),
-        Response::Declined => Some("You declined"),
+        Response::Accepted => Some(tr!("You accepted")),
+        Response::TentativelyAccepted => Some(tr!("You answered maybe")),
+        Response::Declined => Some(tr!("You declined")),
         _ => None,
     }
 }
@@ -182,7 +183,7 @@ impl Shell {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.danger)
-                    .child("Canceled"),
+                    .child(tr!("Canceled")),
             )
         });
         info = info.child(
@@ -204,7 +205,7 @@ impl Shell {
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child(format!("Organizer: {}", e.organizer)),
+                    .child(tr!("Organizer: {organizer}", organizer = e.organizer)),
             );
         }
         let tone = if gone { p.danger } else { p.accent };
@@ -251,9 +252,9 @@ impl Shell {
                     Button::new("inv-remove")
                         .outline()
                         .icon(IconName::Trash)
-                        .label("Remove from calendar")
+                        .label(tr!("Remove from calendar"))
                         .small()
-                        .tooltip("The organizer canceled it, take it out of your calendar")
+                        .tooltip(tr!("The organizer canceled it, take it out of your calendar"))
                         .on_click(cx.listener(move |this, _, _, cx| this.cal_delete(&ev, cx))),
                 );
             }
@@ -263,21 +264,21 @@ impl Shell {
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("This meeting is not in your calendar yet"),
+                    .child(tr!("This meeting is not in your calendar yet")),
             );
         } else if !e.is_organizer {
             if let Some(t) = answer_text(e.response) {
                 buttons = buttons.child(div().text_sm().text_color(p.muted).child(t));
             }
             for (key, label, icon, answer) in [
-                ("inv-yes", "Accept", IconName::Check, Response::Accepted),
+                ("inv-yes", tr!("Accept"), IconName::Check, Response::Accepted),
                 (
                     "inv-maybe",
-                    "Tentative",
+                    tr!("Tentative"),
                     IconName::CircleQuestionMark,
                     Response::TentativelyAccepted,
                 ),
-                ("inv-no", "Decline", IconName::Close, Response::Declined),
+                ("inv-no", tr!("Decline"), IconName::Close, Response::Declined),
             ] {
                 let m = mail.to_owned();
                 buttons = buttons.child(
@@ -287,7 +288,7 @@ impl Shell {
                         .small()
                         .when(e.response == answer, |b| b.primary())
                         .when(e.response != answer, |b| b.outline())
-                        .tooltip(format!("{label} and let the organizer know"))
+                        .tooltip(tr!("{label} and let the organizer know", label = label))
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.invite_answer(&m, answer, cx)),
                         ),
@@ -302,13 +303,13 @@ impl Shell {
                 Button::new("inv-propose")
                     .outline()
                     .icon(IconName::Clock)
-                    .label("Propose new time")
+                    .label(tr!("Propose new time"))
                     .small()
                     .disabled(off)
                     .tooltip(if off {
-                        "The organizer does not allow new time proposals"
+                        tr!("The organizer does not allow new time proposals")
                     } else {
-                        "Answer tentative or decline and propose another time"
+                        tr!("Answer tentative or decline and propose another time")
                     })
                     .on_click(cx.listener(move |this, _, window, cx| this.propose_open(&m, window, cx))),
             ));
@@ -318,9 +319,9 @@ impl Shell {
                 Button::new("inv-join")
                     .outline()
                     .icon(IconName::ExternalLink)
-                    .label("Join")
+                    .label(tr!("Join"))
                     .small()
-                    .tooltip("Join the online meeting, Settings > Calendar says where")
+                    .tooltip(tr!("Join the online meeting, Settings > Calendar says where"))
                     .on_click(cx.listener(move |this, _, _, cx| this.open_link(&url, cx))),
             );
         }
@@ -332,9 +333,9 @@ impl Shell {
                 Button::new("inv-cal")
                     .outline()
                     .icon(IconName::Calendar)
-                    .label("Show in calendar")
+                    .label(tr!("Show in calendar"))
                     .small()
-                    .tooltip("Open this meeting in the calendar")
+                    .tooltip(tr!("Open this meeting in the calendar"))
                     .on_click(cx.listener(move |this, _, _, cx| this.invite_in_calendar(&m, cx))),
             ),
         );
@@ -379,11 +380,11 @@ impl Shell {
         let mut col = v_flex().gap_1().min_w_0().child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child("Unverified sender"),
+                .child(tr!("Unverified sender")),
         );
         col = col.child(div().text_sm().child(
-            "The mail server could not confirm this mail comes from who it says. \
-             Be careful with links, attachments and requests for money or passwords.",
+            tr!("The mail server could not confirm this mail comes from who it says. \
+             Be careful with links, attachments and requests for money or passwords."),
         ));
         // the open details show the checks one by one
         if !reason.is_empty() && self.verify_open.as_deref() != Some(mail) {
@@ -391,7 +392,7 @@ impl Shell {
                 div()
                     .text_xs()
                     .text_color(p.muted)
-                    .child(format!("Why: {}", crate::sender_verify::plain_reason(reason))),
+                    .child(tr!("Why: {reason}", reason = crate::sender_verify::plain_reason(reason))),
             );
         }
         if !junk {
@@ -405,9 +406,9 @@ impl Shell {
                     Button::new("warn-report")
                         .outline()
                         .icon(IconName::ShieldAlert)
-                        .label("Report junk")
+                        .label(tr!("Report junk"))
                         .small()
-                        .tooltip("Move this mail to Junk, the server learns from it")
+                        .tooltip(tr!("Move this mail to Junk, the server learns from it"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.move_targets(mail::MoveTarget::Junk, cx)
                         })),
@@ -418,9 +419,9 @@ impl Shell {
                             Button::new("warn-verify")
                                 .outline()
                                 .icon(IconName::BadgeCheck)
-                                .label("Verify sender…")
+                                .label(tr!("Verify sender…"))
                                 .small()
-                                .tooltip("See what the server checked, then mark the sender as verified")
+                                .tooltip(tr!("See what the server checked, then mark the sender as verified"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.toggle_verify(&mail, cx)
                                 })),
@@ -490,14 +491,14 @@ impl Shell {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .child("This mail is in Junk. Pictures from the internet stay blocked."),
+                        .child(tr!("This mail is in Junk. Pictures from the internet stay blocked.")),
                 )
                 .child(
                     Button::new("not-junk")
                         .outline()
-                        .label("It's not junk")
+                        .label(tr!("It's not junk"))
                         .small()
-                        .tooltip("Move it back to the Inbox")
+                        .tooltip(tr!("Move it back to the Inbox"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.move_targets(mail::MoveTarget::Inbox, cx)
                         })),
@@ -540,9 +541,9 @@ impl Shell {
         );
         // the settings keep only real looking addresses, say it when this one is not
         self.notice = Some(if self.settings.mail.verified_senders.contains(&shown) {
-            format!("No more unverified warning for {shown}")
+            tr!("No more unverified warning for {shown}", shown = shown)
         } else {
-            format!("{shown} is not a full address, the warning stays")
+            tr!("{shown} is not a full address, the warning stays", shown = shown)
         });
         cx.notify();
     }
@@ -564,7 +565,7 @@ impl Shell {
             },
             cx,
         );
-        self.notice = Some(format!("Pictures from {shown} now always load"));
+        self.notice = Some(tr!("Pictures from {shown} now always load", shown = shown));
         self.render_mail(true, cx);
     }
 }

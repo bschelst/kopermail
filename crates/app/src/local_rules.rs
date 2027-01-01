@@ -10,6 +10,7 @@ mod translate;
 mod pass;
 mod edit;
 
+use lang::{tk, tr};
 pub(crate) use translate::{check_local, check_local_fields, from_rule, to_rule};
 use pass::{PassOut, lower_address, people, rules_notice, rules_pass};
 pub(crate) use pass::{Run, facts_of};
@@ -30,7 +31,7 @@ use crate::pending::Change;
 use crate::state::Shell;
 
 /// What the moves of the rules and the junk filter are called.
-pub(crate) const RUNNING_RULES: &str = "Running rules";
+pub(crate) const RUNNING_RULES: &str = tk!("Running rules");
 
 /// a body is fetched for a rule only up to this size, a bigger mail uses its preview
 const MAX_RULE_FETCH: u64 = 2 * 1024 * 1024;
@@ -313,7 +314,7 @@ impl Shell {
                     Ok(out) => s.after_rules_pass(account, out, run, cx),
                     Err(e) => {
                         tracing::warn!("rules pass stopped: {e}");
-                        s.notice = Some("The rules stopped half way, see the log".into());
+                        s.notice = Some(tr!("The rules stopped half way, see the log").into());
                     }
                 }
                 cx.notify();
@@ -413,10 +414,8 @@ impl Shell {
         }
         let on: Vec<_> = ids.iter().map(|id| self.target_of(id)).collect();
         self.keep_local_choice(&on);
-        self.notice = Some(format!(
-            "Mail from {addr} goes to {} from now on",
-            if focused { "Focused" } else { "Other" }
-        ));
+        self.notice = Some(tr!(
+            "Mail from {addr} goes to {focused} from now on", addr = addr, focused = if focused { tr!("Focused") } else { tr!("Other") }));
         self.refresh_lists(cx);
     }
 }

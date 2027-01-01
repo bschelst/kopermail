@@ -12,6 +12,7 @@ mod open;
 
 mod pics;
 
+use lang::tr;
 use std::sync::{Arc, Mutex};
 
 use gpui::{
@@ -163,7 +164,7 @@ impl MailWindow {
             self.body = Some(crate::demo::body_for(&self.msg));
             self.draw(cx);
         } else {
-            self.error = Some("Not signed in and not in the cache".into());
+            self.error = Some(tr!("Not signed in and not in the cache").into());
         }
         if let Some(list) = kept {
             self.attachments = list.into_iter().filter(|a| !a.inline).collect();
@@ -384,7 +385,7 @@ impl MailWindow {
     /// that scrolls. 200 people were a wall over the whole window before.
     fn people(&self, b: &outlook_core::MessageBody, p: &crate::theme::Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
         let open = self.people_open;
-        let lines: Vec<crate::views::people_fit::PeopleLine> = [("To", &b.to), ("Cc", &b.cc)]
+        let lines: Vec<crate::views::people_fit::PeopleLine> = [(tr!("To"), &b.to), (tr!("Cc"), &b.cc)]
             .into_iter()
             .filter_map(|(label, list)| crate::views::people_fit::PeopleLine::new(label, list))
             .collect();
@@ -410,7 +411,7 @@ impl MailWindow {
             .icon(if open { IconName::ChevronUp } else { IconName::ChevronDown })
             .xsmall()
             .ghost()
-            .tooltip(if open { "Show less" } else { "Show all recipients" })
+            .tooltip(if open { tr!("Show less") } else { tr!("Show all recipients") })
             .on_click(cx.listener(|w, _, _, cx| {
                 w.people_open = !w.people_open;
                 cx.notify();

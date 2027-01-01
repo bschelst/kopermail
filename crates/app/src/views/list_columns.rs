@@ -153,7 +153,7 @@ pub(crate) fn size_label(bytes: u64) -> String {
     match bytes {
         0 => String::new(),
         b if b < KB * KB => format!("{} KB", b.div_ceil(KB)),
-        b => format!("{:.1} MB", b as f64 / (KB * KB) as f64),
+        b => lang::number(format!("{:.1} MB", b as f64 / (KB * KB) as f64)),
     }
 }
 

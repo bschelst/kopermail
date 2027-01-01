@@ -6,6 +6,7 @@
 //! opens under it and scrolls, with more then MENU_SEARCH_FROM accounts it gets a search
 //! field on top. With one account there is nothing to pick, then it is not shown.
 
+use lang::tr;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -160,7 +161,7 @@ impl Shell {
                     .max_h(px(LIST_MAX_H))
                     .overflow_y_scroll();
                 if found.is_empty() {
-                    rows = rows.child(div().p_2().text_sm().text_color(p.muted).child("No account with that name"));
+                    rows = rows.child(div().p_2().text_sm().text_color(p.muted).child(tr!("No account with that name")));
                 }
                 for (i, e) in found.into_iter().enumerate() {
                     let (t, f, id, pop) = (this.clone(), pick.clone(), e.id.clone(), pop.clone());

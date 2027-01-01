@@ -6,6 +6,7 @@
 //! of the open account takes on the server against its quota, per folder, with Empty.
 //! And the "your mailbox is n% full" bar under the folders, from the same numbers.
 
+use lang::tr;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -243,7 +244,7 @@ impl Shell {
         let Some(h) = self.handle_for(&account) else {
             self.mailbox_storage.account = account;
             self.mailbox_storage.load =
-                Some(Load::Failed("The account is not connected yet.".into()));
+                Some(Load::Failed(tr!("The account is not connected yet.").into()));
             cx.notify();
             return;
         };
@@ -271,10 +272,10 @@ impl Shell {
                     }
                     Ok(Ok(Err(e))) => {
                         tracing::warn!("mailbox storage of {account}: {e:#}");
-                        Load::Failed(format!("The server did not give the sizes: {e:#}"))
+                        Load::Failed(tr!("The server did not give the sizes: {e}", e = format!("{:#}", e)))
                     }
-                    Ok(Err(_)) => Load::Failed("The server did not answer in time.".into()),
-                    Err(e) => Load::Failed(format!("Counting stopped: {e}")),
+                    Ok(Err(_)) => Load::Failed(tr!("The server did not answer in time.").into()),
+                    Err(e) => Load::Failed(tr!("Counting stopped: {e}", e = e)),
                 };
                 s.mailbox_storage.load = Some(load);
                 cx.notify();

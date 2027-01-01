@@ -7,6 +7,7 @@
 //! Rules page and goes off or away there. On the server for Microsoft 365, in
 //! Kopermail for imap, pop3 and Gmail.
 
+use lang::tr;
 use gpui::Context;
 use mail::MoveTarget;
 use mail::folders::{BulkAction, Pick};
@@ -16,7 +17,7 @@ use crate::state::Shell;
 
 /// The name of a block rule, so it is easy to find back on the Rules page.
 pub(crate) fn block_rule_name(address: &str) -> String {
-    format!("Blocked: {address}")
+    tr!("Blocked: {address}", address = address)
 }
 
 /// The rule of a block: everything from `address` to the Junk folder `junk`, and no
@@ -49,32 +50,30 @@ impl Shell {
     /// "Block sender" on the open or picked mail: ask, then the rule and the sweep.
     pub(crate) fn block_sender(&mut self, cx: &mut Context<Self>) {
         let Some(m) = self.selected().cloned() else {
-            self.notice = Some("Open a mail of the sender first".into());
+            self.notice = Some(tr!("Open a mail of the sender first").into());
             return;
         };
         let Some(address) = sender_address(&m.from, &m.from_address) else {
-            self.notice = Some("This mail has no sender address to block".into());
+            self.notice = Some(tr!("This mail has no sender address to block").into());
             return;
         };
         let own = self.own_addresses(&self.active_id);
         if own.iter().any(|a| a.eq_ignore_ascii_case(&address)) {
-            self.notice = Some("That is your own address, it can not be blocked".into());
+            self.notice = Some(tr!("That is your own address, it can not be blocked").into());
             return;
         }
         let Some(junk) = self.junk_folder_id() else {
-            self.notice = Some("This account has no Junk folder to send blocked mail to".into());
+            self.notice = Some(tr!("This account has no Junk folder to send blocked mail to").into());
             return;
         };
         let folder = m.folder_id.clone();
-        let text = format!(
+        let text = tr!(
             "New mail from {address} goes to Junk from now on, and their mails in this folder \
-             go there now. To undo it, delete the rule \"{}\" in Settings > Rules.",
-            block_rule_name(&address)
-        );
+             go there now. To undo it, delete the rule \"{rule}\" in Settings > Rules.", address = address, rule = block_rule_name(&address));
         self.ask(
-            format!("Block {address}?"),
+            tr!("Block {address}?", address = address),
             text,
-            "Block",
+            tr!("Block"),
             true,
             move |s, cx| s.save_block_rule(address, junk, folder, cx),
             cx,
@@ -93,7 +92,7 @@ impl Shell {
             return;
         }
         self.run_bulk(
-            "Block",
+            tr!("Block"),
             folder,
             Pick::From(address),
             BulkAction::Move(MoveTarget::Junk),
@@ -128,11 +127,11 @@ impl Shell {
             return;
         }
         if self.demo {
-            self.notice = Some("Demo mode: the block rule is not saved on a server".into());
+            self.notice = Some(tr!("Demo mode: the block rule is not saved on a server").into());
             return;
         }
         self.server(
-            "Blocking the sender",
+            tr!("Blocking the sender"),
             move |h| async move {
                 let list = mail::mailbox::rules(&h).await?;
                 if list
@@ -179,7 +178,7 @@ impl Shell {
         }
         if rules.len() >= settings::MAX_LOCAL_RULES {
             self.notice =
-                Some("That is the most rules one account can have, delete one first".into());
+                Some(tr!("That is the most rules one account can have, delete one first").into());
             return false;
         }
         let mut kept = crate::local_rules::from_rule(&rule);
@@ -222,9 +221,9 @@ fn is_block_of(from: &[String], move_to: Option<&str>, rule: &Rule) -> bool {
 
 fn block_notice(new: bool) -> String {
     if new {
-        "Sender blocked, new mail of them goes to Junk".into()
+        tr!("Sender blocked, new mail of them goes to Junk").into()
     } else {
-        "This sender was already blocked, their mails go to Junk".into()
+        tr!("This sender was already blocked, their mails go to Junk").into()
     }
 }
 

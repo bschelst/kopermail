@@ -10,6 +10,7 @@ mod pictures;
 mod drawing;
 mod ahead;
 
+use lang::tr;
 pub(crate) use pictures::{fetch_quote_pictures, page_of, public_proxy, tracker_free};
 use pictures::with_web_pictures;
 pub use drawing::{NoBrowser, draw, pdf_of};
@@ -530,7 +531,7 @@ impl Shell {
                         }
                     }
                     Ok(Err(e)) => shell.mail_view.error = Some(format!("{e:#}")),
-                    Err(e) => shell.mail_view.error = Some(format!("render crashed: {e}")),
+                    Err(e) => shell.mail_view.error = Some(tr!("render crashed: {e}", e = e)),
                 }
                 cx.notify();
             });

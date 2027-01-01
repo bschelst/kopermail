@@ -269,7 +269,7 @@ impl Shell {
                                 this.drop_mails(d, drop_id.clone(), cx);
                             } else {
                                 this.notice = Some(
-                                    "Mail can only move to a folder of the same account".into(),
+                                    tr!("Mail can only move to a folder of the same account").into(),
                                 );
                                 cx.notify();
                             }

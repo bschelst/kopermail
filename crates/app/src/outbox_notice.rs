@@ -5,6 +5,7 @@
 //! The card of a mail the server refused: it waits in the Local outbox, the card has
 //! Open again (back in a compose) and Retry (send it once more as it is).
 
+use lang::{tr, trn};
 use gpui::Context;
 
 use crate::state::Shell;
@@ -29,9 +30,9 @@ impl Shell {
         .filter(|a| !a.is_empty())
         .unwrap_or_else(|| {
             if account == self.active_id {
-                "this account".into()
+                tr!("this account").into()
             } else {
-                "an other account".into()
+                tr!("an other account").into()
             }
         })
     }
@@ -62,9 +63,9 @@ impl Shell {
         }
         if n == 0 {
             if left > 0 {
-                self.notice = Some(format!(
-                    "{left} mail(s) of the mail merge may have gone out: open them one by one in the Local outbox"
-                ));
+                self.notice = Some(trn!(left,
+                    "{n} mail of the mail merge may have gone out: open it in the Local outbox",
+                    "{n} mails of the mail merge may have gone out: open them one by one in the Local outbox"));
                 cx.notify();
             }
             return;
@@ -73,9 +74,9 @@ impl Shell {
         // the rows get the cleared mark too, so a restart does not bring the refusal back
         self.save_rows_of(account);
         if self.ready_handle(account).is_none() {
-            self.notice = Some("Not signed in, the mail waits in the Local outbox for the connection".into());
+            self.notice = Some(tr!("Not signed in, the mail waits in the Local outbox for the connection").into());
         } else {
-            self.notice = Some("Sending again...".into());
+            self.notice = Some(tr!("Sending again...").into());
         }
         self.flush_outbox_for(account, cx);
         if merge {
@@ -155,7 +156,7 @@ impl Shell {
         let (open_acct, retry_acct) = (account.to_owned(), account.to_owned());
         let open = Button::new(("toast-outbox-open", toast as usize))
             .icon(IconName::SquarePen)
-            .label("Open again")
+            .label(tr!("Open again"))
             .small()
             .outline()
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -166,7 +167,7 @@ impl Shell {
             }));
         let retry = Button::new(("toast-outbox-retry", toast as usize))
             .icon(IconName::RefreshCw)
-            .label("Retry")
+            .label(tr!("Retry"))
             .small()
             .primary()
             .on_click(cx.listener(move |this, _, _, cx| {

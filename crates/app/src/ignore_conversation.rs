@@ -7,7 +7,7 @@
 //! for Microsoft 365 the same as for imap, pop3 and Gmail. "Stop ignoring" on a mail
 //! of it takes it off the list (the mails stay where they are).
 
-use lang::tr;
+use lang::{tr, trn};
 use gpui::Context;
 use outlook_core::MessageSummary;
 use store::{PendingOp, Place};
@@ -53,12 +53,12 @@ impl Shell {
     /// "Ignore conversation" on the open mail, or "Stop ignoring" when it is already.
     pub(crate) fn toggle_ignore_conversation(&mut self, cx: &mut Context<Self>) {
         let Some(m) = self.selected().cloned() else {
-            self.notice = Some("Open a mail of the conversation first".into());
+            self.notice = Some(tr!("Open a mail of the conversation first").into());
             return;
         };
         let conv = m.conversation_id.clone();
         if conv.is_empty() {
-            self.notice = Some("This mail is not part of a conversation".into());
+            self.notice = Some(tr!("This mail is not part of a conversation").into());
             return;
         }
         let account = self.active_id.clone();
@@ -71,7 +71,7 @@ impl Shell {
                 },
                 cx,
             );
-            self.notice = Some("No longer ignored, new mail of it stays in the Inbox".into());
+            self.notice = Some(tr!("No longer ignored, new mail of it stays in the Inbox").into());
             return;
         }
         let subject = crate::list_view::subject_without_prefixes(&m.subject).to_owned();
@@ -108,9 +108,8 @@ impl Shell {
         let keep = move |folder: &str| ranks.get(folder).is_some_and(|r| KEEP_RANKS.contains(r));
         let n = self.delete_conversation(&account, &conv, &keep, cx);
         self.notice = Some(match n {
-            0 => "Conversation ignored, new mail of it goes to Deleted Items".to_owned(),
-            1 => "Conversation ignored, 1 mail moved to Deleted Items".to_owned(),
-            n => format!("Conversation ignored, {n} mails moved to Deleted Items"),
+            0 => tr!("Conversation ignored, new mail of it goes to Deleted Items").to_owned(),
+            n => trn!(n, "Conversation ignored, {n} mail moved to Deleted Items", "Conversation ignored, {n} mails moved to Deleted Items"),
         });
     }
 
@@ -145,7 +144,7 @@ impl Shell {
             // after a sync the number was taken before these went
             self.recount_other(account);
             self.refresh_lists(cx);
-            self.send_changes_for(account.to_owned(), "Ignoring a conversation", changes, |_, _, _| {}, cx);
+            self.send_changes_for(account.to_owned(), tr!("Ignoring a conversation"), changes, |_, _, _| {}, cx);
         }
         n
     }

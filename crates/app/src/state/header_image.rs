@@ -4,6 +4,7 @@
 
 //! The own picture in the header and the checks before a picture is drawn.
 
+use lang::tr;
 use super::*;
 
 /// The top bar picture of the settings, None when there is none or it can not be read.
@@ -100,7 +101,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Use as background".into()),
+            prompt: Some(tr!("Use as background").into()),
         });
         let target = self
             .paths
@@ -129,7 +130,7 @@ impl Shell {
                     cx.notify();
                 }
                 Err(e) => {
-                    s.notice = Some(format!("That picture can not be used: {e}"));
+                    s.notice = Some(tr!("That picture can not be used: {e}", e = e));
                     cx.notify();
                 }
             });

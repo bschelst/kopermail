@@ -200,9 +200,9 @@ impl Shell {
             cx,
         );
         self.notice = Some(match until {
-            None => "Notifications are on again".into(),
-            Some(0) => "This account is quiet until you turn it on again".into(),
-            Some(_) => "This account is quiet for a while".into(),
+            None => tr!("Notifications are on again").into(),
+            Some(0) => tr!("This account is quiet until you turn it on again").into(),
+            Some(_) => tr!("This account is quiet for a while").into(),
         });
         cx.notify();
     }
