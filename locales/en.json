@@ -1702,6 +1702,7 @@
   "Mails from {mark} get no warning anymore, also a faked one. Settings > Privacy & security takes it back.": "Mails from {mark} get no warning anymore, also a faked one. Settings > Privacy & security takes it back.",
   "Mails in the local cache, and their part of the mails on the server": "Mails in the local cache, and their part of the mails on the server",
   "Mails in the local cache, {bodies} of them with their whole text": "Mails in the local cache, {bodies} of them with their whole text",
+  "Mails in this answer, click to open": "Mails in this answer, click to open",
   "Mails on the server": "Mails on the server",
   "Mails on the server at the last sync.": "Mails on the server at the last sync.",
   "Mails that fit a rule get their sender and subject in its colour in the message list, also in All inboxes. The first rule that fits wins. Only the look changes, the mail stays where it is.": "Mails that fit a rule get their sender and subject in its colour in the message list, also in All inboxes. The first rule that fits wins. Only the look changes, the mail stays where it is.",

@@ -67,6 +67,8 @@ impl SearchAi {
 pub struct ResultsContext {
     pub count: usize,
     pub text: String,
+    /// the mails in the text, number 1 first
+    pub mails: Vec<crate::ai::FoundMail>,
 }
 
 /// The question for the assistant: the operators with their syntax, then the wish.
@@ -196,7 +198,11 @@ fn flat(text: &str, max: usize) -> String {
 
 /// The found mails as text for the AI panel: date, sender, subject and a short preview,
 /// the first MAX_RESULTS of them.
-pub(crate) fn results_context(query: &str, hits: &[MessageSummary]) -> ResultsContext {
+pub(crate) fn results_context(
+    query: &str,
+    hits: &[MessageSummary],
+    target_of: impl Fn(&str) -> crate::row_owner::Target,
+) -> ResultsContext {
     let shown = hits.len().min(MAX_RESULTS);
     let mut text = format!(
         "These {shown} mails were found with the search \"{}\"",
@@ -222,7 +228,12 @@ pub(crate) fn results_context(query: &str, hits: &[MessageSummary]) -> ResultsCo
             flat(&m.preview, PREVIEW_CHARS)
         ));
     }
-    ResultsContext { count: shown, text }
+    let mails = hits
+        .iter()
+        .take(shown)
+        .map(|m| crate::ai::FoundMail(target_of(&m.id)))
+        .collect();
+    ResultsContext { count: shown, text, mails }
 }
 
 impl Shell {
@@ -383,7 +394,7 @@ impl Shell {
             return;
         };
         let query = self.search.read(cx).value().trim().to_owned();
-        self.ai.results = Some(results_context(&query, hits));
+        self.ai.results = Some(results_context(&query, hits, |id| self.target_of(id)));
         self.ai.answer = None;
         self.ai.error = None;
         if self.ai.dismissed || self.ai_small() || !self.ai.open {

@@ -704,6 +704,7 @@ impl Shell {
                                 .border_color(p.border)
                                 .child(super::answer_view("ai-answer", &a)),
                         )
+                        .children(self.cited_rows(p, cx))
                         // one line under the answer: the reminder left, the actions right
                         .child(
                             h_flex()

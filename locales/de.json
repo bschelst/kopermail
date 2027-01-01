@@ -1702,6 +1702,7 @@
   "Mails from {mark} get no warning anymore, also a faked one. Settings > Privacy & security takes it back.": "Bei Mails von {mark} erscheint keine Warnung mehr, auch nicht bei gefälschten. Rückgängig machen Sie das unter Einstellungen > Datenschutz und Sicherheit.",
   "Mails in the local cache, and their part of the mails on the server": "Mails im lokalen Cache und ihr Anteil an den Mails auf dem Server",
   "Mails in the local cache, {bodies} of them with their whole text": "Mails im lokalen Cache, davon {bodies} mit vollständigem Text",
+  "Mails in this answer, click to open": "Mails in dieser Antwort, zum Öffnen klicken",
   "Mails on the server": "Mails auf dem Server",
   "Mails on the server at the last sync.": "Mails auf dem Server bei der letzten Synchronisierung.",
   "Mails that fit a rule get their sender and subject in its colour in the message list, also in All inboxes. The first rule that fits wins. Only the look changes, the mail stays where it is.": "Trifft eine Regel auf eine Mail zu, erscheinen Absender und Betreff in der Nachrichtenliste in der Farbe der Regel, auch in \"Alle Posteingänge\". Die erste zutreffende Regel gilt. Nur das Aussehen ändert sich, die Mail bleibt, wo sie ist.",

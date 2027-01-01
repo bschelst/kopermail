@@ -8,6 +8,8 @@
 //! the machine before the user said yes once in this session.
 
 mod busy;
+mod found;
+pub(crate) use found::FoundMail;
 mod settings_page;
 mod view;
 
@@ -116,6 +118,8 @@ pub struct AiState {
     pub started: Option<std::time::Instant>,
     pub task: Option<AiTask>,
     pub answer: Option<String>,
+    /// the found mails the answer names, rows under it open them
+    pub cited: Vec<FoundMail>,
     pub error: Option<String>,
     /// found mails of a search, a question goes about them in stead of the open mail
     pub results: Option<crate::search_ai::ResultsContext>,
@@ -374,7 +378,7 @@ impl Shell {
         let instruction = if about_results {
             format!(
                 "Answer this question about the mails below, found with a search. Use only \
-                 what is in the list: {question}", question = question)
+                 what is in the list. {numbers} {question}", numbers = found::ASK_NUMBERS, question = question)
         } else if on_calendar && task == AiTask::Ask && calendar_wide {
             format!(
                 "Answer this question about my calendar (busy times and working hours below): {question}", question = question)
@@ -388,12 +392,15 @@ impl Shell {
         self.ai.started = Some(std::time::Instant::now());
         self.ai.task = Some(task);
         self.ai.answer = None;
+        self.ai.cited.clear();
         self.ai.error = None;
         self.ai.generation += 1;
         let generation = self.ai.generation;
         let profile = with_key(profile);
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         self.ai.stop = Some(stop_tx);
+        // the list of this question, the search can be a other one when the answer comes
+        let list = self.ai.results.as_ref().filter(|_| about_results).map(|r| r.mails.clone());
         let job = self.rt.spawn(run(
             profile,
             prompt,
@@ -409,7 +416,10 @@ impl Shell {
                 s.ai.busy = false;
                 s.ai.stop = None;
                 match out {
-                    Ok(Ok(text)) => s.ai.answer = Some(text.trim().to_owned()),
+                    Ok(Ok(text)) => match &list {
+                        Some(l) => s.ai.show_found(&text, l),
+                        None => s.ai.answer = Some(text.trim().to_owned()),
+                    },
                     Ok(Err(e)) => s.ai.error = Some(e),
                     Err(e) => s.ai.error = Some(e.to_string()),
                 }
