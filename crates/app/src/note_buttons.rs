@@ -56,8 +56,9 @@ impl Click {
 /// The buttons, as (key, label). One mail gets all, a pile only what can't go wrong.
 /// "open" is the button, "default" the click on the text: a linux desktop shows
 /// "default" never as a button, so Open was missing there. Windows and macOS give the
-/// text click without asking it, there "default" would be a second Open.
-pub(crate) fn buttons(mails: usize, locked: bool) -> &'static [(&'static str, &'static str)] {
+/// text click without asking it, there "default" would be a second Open. The labels are in
+/// the language of the app, a click is compared with the same ones later.
+pub(crate) fn buttons(mails: usize, locked: bool) -> Vec<(&'static str, &'static str)> {
     #[cfg(target_os = "linux")]
     const ONE: &[(&str, &str)] =
         &[("open", tk!("Open")), ("archive", tk!("Archive")), ("read", tk!("Mark as read")), ("delete", tk!("Delete")), ("default", tk!("Open"))];
@@ -67,13 +68,14 @@ pub(crate) fn buttons(mails: usize, locked: bool) -> &'static [(&'static str, &'
     const PILE: &[(&str, &str)] = &[("open", tk!("Open")), ("read", tk!("Mark as read")), ("default", tk!("Open"))];
     #[cfg(not(target_os = "linux"))]
     const PILE: &[(&str, &str)] = &[("open", tk!("Open")), ("read", tk!("Mark as read"))];
-    match mails {
+    let list = match mails {
         // locked: nobody may touch the mail from the desktop
         _ if locked => &[],
         0 => &[],
         1 => ONE,
         _ => PILE,
-    }
+    };
+    list.iter().map(|(key, label)| (*key, lang::text(label))).collect()
 }
 
 pub(crate) fn room_for_buttons() -> bool {
@@ -94,7 +96,7 @@ fn key_of(r: &notify_rust::NotificationResponse, list: &[(&str, &str)]) -> Optio
     match r {
         notify_rust::NotificationResponse::Default => Some("default".into()),
         notify_rust::NotificationResponse::Action(a) => {
-            list.iter().find(|(k, l)| k == a || l == a || lang::source(a) == Some(*l)).map(|(k, _)| (*k).to_owned())
+            list.iter().find(|(k, l)| k == a || l == a).map(|(k, _)| (*k).to_owned())
         }
         _ => None,
     }
@@ -105,10 +107,10 @@ fn key_of(r: &notify_rust::NotificationResponse, list: &[(&str, &str)]) -> Optio
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn show_with_buttons(
     note: &mut notify_rust::Notification,
-    list: &'static [(&'static str, &'static str)],
+    list: Vec<(&'static str, &'static str)>,
 ) -> Option<impl FnOnce() -> Option<String> + Send + 'static> {
-    for (key, label) in list {
-        note.action(key, lang::text(label));
+    for (key, label) in &list {
+        note.action(key, label);
     }
     // windows shows it now and gives the answers on a channel
     #[cfg(windows)]
@@ -118,7 +120,7 @@ pub(crate) fn show_with_buttons(
     let handle = notify_rust::NotificationHandle::new(note.clone());
     Some(move || {
         let mut key = None;
-        let _ = handle.wait_for_response(|r: &notify_rust::NotificationResponse| key = key_of(r, list));
+        let _ = handle.wait_for_response(|r: &notify_rust::NotificationResponse| key = key_of(r, &list));
         key
     })
 }
@@ -254,13 +256,23 @@ mod tests {
     fn an_answer_gives_our_key() {
         use notify_rust::NotificationResponse as R;
         let list = buttons(1, false);
-        assert_eq!(key_of(&R::Default, list).as_deref(), Some("default"));
+        assert_eq!(key_of(&R::Default, &list).as_deref(), Some("default"));
         assert_eq!(Click::of("default"), Some(Click::Open));
-        assert_eq!(key_of(&R::Action("Open".into()), list).as_deref(), Some("open"));
-        assert_eq!(key_of(&R::Action("archive".into()), list).as_deref(), Some("archive"));
+        assert_eq!(key_of(&R::Action("Open".into()), &list).as_deref(), Some("open"));
+        assert_eq!(key_of(&R::Action("archive".into()), &list).as_deref(), Some("archive"));
         // macOS gives the label back
-        assert_eq!(key_of(&R::Action("Mark as read".into()), list).as_deref(), Some("read"));
-        assert_eq!(key_of(&R::Action("other".into()), list), None);
+        assert_eq!(key_of(&R::Action("Mark as read".into()), &list).as_deref(), Some("read"));
+        assert_eq!(key_of(&R::Action("other".into()), &list), None);
+    }
+
+    /// "Archiveren" was looked up as the english "Archiving", then the click did nothing
+    #[test]
+    fn a_translated_label_gives_its_own_key() {
+        use notify_rust::NotificationResponse as R;
+        let list = [("open", "Openen"), ("archive", "Archiveren"), ("read", "Als gelezen markeren"), ("delete", "Verwijderen")];
+        for (key, label) in list {
+            assert_eq!(key_of(&R::Action(label.into()), &list).as_deref(), Some(key));
+        }
     }
 
     #[test]

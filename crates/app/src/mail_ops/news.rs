@@ -209,7 +209,7 @@ impl Shell {
                     sound: n.sound.then_some(n.sound_name.as_str()),
                 };
                 // over our own bus code, there the click is checked on who sends it
-                match crate::note_bus::show(&text, list) {
+                match crate::note_bus::show(&text, &list) {
                     Ok(shown) => {
                         self.mail_note = Some(MailNote {
                             id: shown.id,
