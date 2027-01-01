@@ -7,7 +7,7 @@
 //! name or the card and goes CLOSE_MS after both are left. The pin keeps it open, X
 //! closes it, a click somewhere else too. Used by the reading pane and the mail window.
 
-use lang::tr;
+use lang::{tr, trc};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -399,7 +399,7 @@ fn card<V: 'static>(
                         .xsmall()
                         .ghost()
                         .when(pinned, |b| b.outline())
-                        .tooltip(if pinned { tr!("Unpin") } else { tr!("Pin, keep the card open") })
+                        .tooltip(if pinned { trc!("card|Unpin") } else { tr!("Pin, keep the card open") })
                         .on_click(cx.listener({
                             let place = place.clone();
                             move |_, _, _, cx| {

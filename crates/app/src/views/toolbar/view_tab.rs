@@ -4,7 +4,7 @@
 
 //! The View and Help tabs of the ribbon.
 
-use lang::tr;
+use lang::{tr, trc};
 use super::*;
 
 impl Shell {
@@ -139,7 +139,7 @@ impl Shell {
                 (tr!("Compact"), layout == settings::ListLayout::Compact, |s| {
                     s.list_columns.layout = settings::ListLayout::Compact
                 }),
-                (tr!("Columns"), layout == settings::ListLayout::Columns, |s| {
+                (trc!("list|Columns"), layout == settings::ListLayout::Columns, |s| {
                     s.list_columns.layout = settings::ListLayout::Columns
                 }),
             ],

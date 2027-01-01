@@ -12,7 +12,7 @@ use crate::state::Shell;
 use crate::theme::Palette;
 
 /// the columns of an account line, so the buttons stand under each other
-const SIGN_W: f32 = 96.;
+const SIGN_W: f32 = 112.;
 const REMOVE_W: f32 = 112.;
 const ARROW_W: f32 = 28.;
 const EDIT_W: f32 = 96.;

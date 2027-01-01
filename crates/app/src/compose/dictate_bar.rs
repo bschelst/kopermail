@@ -86,17 +86,24 @@ enum Said {
 
 /// "New line" alone in a sentence, in the languages most used here.
 fn said(text: &str) -> Said {
-    let plain = text.trim().trim_end_matches(['.', '!', ',', '…']).to_lowercase();
+    let plain = text.trim().trim_end_matches(['.', '!', ',', '…', '。', '，', '！']).to_lowercase();
     match plain.as_str() {
         "" => Said::Nothing,
-        "new line" | "nieuwe regel" | "nieuwe lijn" | "nouvelle ligne" | "à la ligne" | "neue zeile" => Said::NewLine,
+        "new line" | "nieuwe regel" | "nieuwe lijn" | "nouvelle ligne" | "à la ligne" | "neue zeile" | "nueva línea"
+        | "nova linha" | "换行" | "新行" => Said::NewLine,
         _ => Said::Words(text.trim().to_owned()),
     }
+}
+
+/// Chinese and japanese signs and their punctuation, those go without spaces.
+fn no_spaces(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{ff00}'..='\u{ffef}')
 }
 
 /// A space in front, unless the text starts a line or there is one already.
 fn spaced(before: &str, words: &str) -> String {
     match before.chars().last() {
+        Some(c) if no_spaces(c) && words.chars().next().is_some_and(no_spaces) => words.to_owned(),
         Some(c) if !c.is_whitespace() && !matches!(c, '(' | '[' | '"' | '“' | '\'') => format!(" {words}"),
         _ => words.to_owned(),
     }
@@ -769,12 +776,15 @@ mod tests {
         assert_eq!(spaced("Dag Jan,", "hoe"), " hoe");
         assert_eq!(spaced("Dag ", "Jan"), "Jan");
         assert_eq!(spaced("(", "zo"), "zo");
+        assert_eq!(spaced("你好。", "谢谢"), "谢谢");
+        assert_eq!(spaced("你好", "Jan"), " Jan");
     }
 
     #[test]
     fn a_new_line_only_when_said_alone() {
         assert_eq!(said(" New line."), Said::NewLine);
         assert_eq!(said("Nieuwe regel"), Said::NewLine);
+        assert_eq!([said("Nueva línea."), said("Nova linha"), said("换行。")], [Said::NewLine, Said::NewLine, Said::NewLine]);
         assert_eq!(said("Een nieuwe regel is beter."), Said::Words("Een nieuwe regel is beter.".into()));
         assert_eq!(said("  "), Said::Nothing);
     }

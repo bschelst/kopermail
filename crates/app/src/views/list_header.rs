@@ -6,7 +6,7 @@
 //! column (again turns it around), a drag on a border resizes, right click has
 //! Arrange By, Field Chooser and the rest.
 
-use lang::{tr, trn};
+use lang::{tr, trc, trn};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -78,7 +78,7 @@ impl Shell {
         };
         let extra = extra
             + longer(tr!("Filter"), "Filter")
-            + longer(tr!("Columns"), "Columns")
+            + longer(trc!("list|Columns"), "Columns")
             + longer(&tr!("By {what}", what = tr!("Date")), "By Date");
         let more = extra + longer(&trn!(shown, "{n} shown", "{n} shown"), &format!("{shown} shown"));
         let (count, labels) = (wide(TITLE_FULL_W + more), wide(TITLE_LABELS_W + extra));
@@ -198,7 +198,7 @@ impl Shell {
             } else {
                 IconName::Table
             })
-            .when(labels, |b| b.label(if columns { tr!("Compact") } else { tr!("Columns") }))
+            .when(labels, |b| b.label(if columns { tr!("Compact") } else { trc!("list|Columns") }))
             .small()
             .ghost()
             .tooltip(if columns {
@@ -348,7 +348,7 @@ impl Shell {
             c => {
                 let text = match c {
                     ListColumn::From if show_to => tr!("To"),
-                    ListColumn::Received if show_to => tr!("Sent"),
+                    ListColumn::Received if show_to => trc!("date|Sent"),
                     c => c.label(),
                 };
                 div().truncate().child(text).into_any_element()
@@ -359,7 +359,7 @@ impl Shell {
         let (drop_line, ghost_bg, ghost_border, ghost_text) = (p.accent, p.surface, p.accent, p.text);
         let ghost_label: SharedString = match col {
             ListColumn::From if show_to => tr!("To").into(),
-            ListColumn::Received if show_to => tr!("Sent").into(),
+            ListColumn::Received if show_to => trc!("date|Sent").into(),
             c => c.label().into(),
         };
         h_flex()

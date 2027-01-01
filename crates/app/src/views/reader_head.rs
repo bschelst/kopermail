@@ -7,7 +7,7 @@
 //! "..." from the right, never a second row), row 2 the To and Cc lines over the whole
 //! width with the date at the right.
 
-use lang::tr;
+use lang::{tr, trc};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -537,7 +537,7 @@ impl Shell {
                     .gap_1()
                     .text_color(p.flag)
                     .child(IconName::Flag)
-                    .child(tr!("Flagged")),
+                    .child(trc!("mail|Flagged")),
             );
         }
         if m.pinned {

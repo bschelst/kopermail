@@ -31,12 +31,18 @@ pub(crate) fn full_date(unix: i64, fmt: TimeFormat) -> String {
         return String::new();
     };
     // the time apart: am and pm are empty in many languages, 3:05 could be both then
-    format!("{}, {}", t.format_localized(lang::date("%A %-d %B %Y"), lang::locale()), clock(&t, fmt))
+    day_and_clock(&t, fmt)
 }
 
 /// The same for the head over a quoted mail, in the language of the app like outlook does.
 pub(crate) fn full_date_sent(unix: i64, fmt: TimeFormat) -> String {
-    local_time(unix).map_or_else(String::new, |t| format!("{}, {}", t.format_localized(lang::date("%A %-d %B %Y"), lang::locale()), clock(&t, fmt)))
+    local_time(unix).map_or_else(String::new, |t| day_and_clock(&t, fmt))
+}
+
+fn day_and_clock(t: &DateTime<Local>, fmt: TimeFormat) -> String {
+    // chinese writes no comma between the day and the time
+    let between = if lang::current() == "zh-CN" { " " } else { ", " };
+    format!("{}{between}{}", t.format_localized(lang::date("%A %-d %B %Y"), lang::locale()), clock(t, fmt))
 }
 
 fn local_time(unix: i64) -> Option<DateTime<Local>> {

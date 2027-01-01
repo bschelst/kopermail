@@ -121,9 +121,9 @@ pub fn locale() -> chrono::Locale {
 }
 
 /// A number that is written the english way ("1,234.5") how this language writes it:
-/// "1.234,5" in dutch, flemish and german.
+/// "1.234,5" in dutch, german, spanish and portuguese. Chinese writes it like english.
 pub fn number(english: String) -> String {
-    if matches!(current(), "nl" | "nl-BE" | "vls" | "de") { swap_marks(&english) } else { english }
+    if matches!(current(), "nl" | "nl-BE" | "vls" | "de" | "es" | "pt-BR") { swap_marks(&english) } else { english }
 }
 
 fn swap_marks(number: &str) -> String {
@@ -140,17 +140,45 @@ fn swap_marks(number: &str) -> String {
 /// The pattern of a date, how this language writes it: "23 December" is "23. Dezember" in
 /// german. `day.format_localized(lang::date("%a %-d %b"), lang::locale())`.
 pub fn date(pattern: &'static str) -> &'static str {
-    if current() == "de" { with_dots(pattern) } else { pattern }
+    let code = current();
+    if !matches!(code, "de" | "es" | "pt-BR" | "zh-CN") {
+        return pattern;
+    }
+    // only the handful of patterns from the code get in here, so it stays small
+    static SEEN: Mutex<BTreeMap<(&'static str, &'static str), &'static str>> = Mutex::new(BTreeMap::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    seen.entry((code, pattern)).or_insert_with(|| Box::leak(date_in(code, pattern).into_boxed_str()))
 }
 
-fn with_dots(pattern: &'static str) -> &'static str {
-    // only the handful of patterns from the code get in here, so it stays small
-    static SEEN: Mutex<BTreeMap<&'static str, &'static str>> = Mutex::new(BTreeMap::new());
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    seen.entry(pattern).or_insert_with(|| {
-        let dots = pattern.replace("%-d %", "%-d. %").replace("%A %-d", "%A, %-d").replace("%a %-d", "%a, %-d");
-        Box::leak(dots.into_boxed_str())
-    })
+fn date_in(code: &str, pattern: &str) -> String {
+    let comma = |p: &str| p.replace("%A %-d", "%A, %-d").replace("%a %-d", "%a, %-d");
+    match code {
+        "de" => comma(&pattern.replace("%-d %", "%-d. %")),
+        // "miércoles, 23 de diciembre de 2026", a short month goes without the "de"
+        "es" | "pt-BR" => comma(pattern).replace("%-d %B", "%-d de %B").replace("%B %Y", "%B de %Y"),
+        "zh-CN" => chinese_date(pattern),
+        _ => pattern.to_owned(),
+    }
+}
+
+/// The big part comes first: year, month, day, day of the week, time.
+fn chinese_date(pattern: &str) -> String {
+    let (day, time) = pattern.strip_suffix(" %H:%M").map_or((pattern, ""), |d| (d, " %H:%M"));
+    let (week, rest) = match day.split_once(' ') {
+        Some((w @ ("%a" | "%A"), rest)) => (w, rest),
+        _ if matches!(day, "%a" | "%A") => (day, ""),
+        _ => ("", day),
+    };
+    let rest = match rest {
+        "%-d %b" | "%-d %B" => "%-m月%-d日",
+        "%-d %b %Y" | "%-d %B %Y" => "%Y年%-m月%-d日",
+        "%b %Y" | "%B %Y" => "%Y年%-m月",
+        other => other,
+    };
+    // the short name is only "三"
+    let week = if week == "%a" { "周%a" } else { week };
+    let space = if rest.is_empty() || week.is_empty() { "" } else { " " };
+    format!("{rest}{space}{week}{time}")
 }
 
 /// The names of days and months come from the glibc locales, those have a country too. For
@@ -195,8 +223,19 @@ fn pick(wanted: &[String]) -> usize {
     wanted
         .iter()
         .map(|w| clean(w))
-        .find_map(|w| find(&w).or_else(|| find(w.split('-').next().unwrap_or(""))))
+        .find_map(|w| find(&w).or_else(|| find(w.split('-').next().unwrap_or(""))).or_else(|| find(nearest(&w)?)))
         .unwrap_or(0)
+}
+
+/// A language we only have in one variant. Traditional chinese is an other script, so Taiwan
+/// and Hong Kong do not get the simplified one without asking.
+fn nearest(code: &str) -> Option<&'static str> {
+    let mut parts = code.split('-');
+    match parts.next()? {
+        "pt" => Some("pt-br"),
+        "zh" if !parts.any(|p| matches!(p, "hant" | "tw" | "hk" | "mo")) => Some("zh-cn"),
+        _ => None,
+    }
 }
 
 /// Is there a language with this code? For a settings file that somebody changed by hand.
@@ -286,8 +325,9 @@ fn fixed(text: &str) -> usize {
 fn looks_like(shown: &str, text: &str) -> bool {
     let parts = parts(text);
     let [first, middle @ .., last] = parts.as_slice() else { return shown == text };
-    // only values and no letters fits on everything
-    if fixed(text) < 4 {
+    // only values and no letters fits on everything. A chinese sign says more than a letter
+    let least = if text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)) { 2 } else { 4 };
+    if fixed(text) < least {
         return false;
     }
     let Some(mut rest) = shown.strip_prefix(first).and_then(|r| r.strip_suffix(last)) else { return false };
@@ -346,6 +386,12 @@ mod tests {
         // the first one is not there: the next one of the user
         assert_eq!(code(&["xx-YY", "nl"]), "nl");
         assert_eq!(code(&["xx"]), "en");
+        assert_eq!([code(&["pt-PT"]), code(&["pt_BR.UTF-8"]), code(&["es-MX"])], ["pt-BR", "pt-BR", "es"]);
+        for c in ["zh", "zh_CN.UTF-8", "zh-Hans-CN", "zh-SG"] {
+            assert_eq!(code(&[c]), "zh-CN", "{c}");
+        }
+        // an other script: english, or the next one of the user
+        assert_eq!([code(&["zh_TW.UTF-8"]), code(&["zh-Hant-HK"]), code(&["zh-HK", "nl"])], ["en", "en", "nl"]);
         assert_eq!(code(&["C.UTF-8"]), "en");
         assert_eq!(code(&[]), "en");
         assert!(known("nl") && !known("../nl") && !known(""));
@@ -430,10 +476,27 @@ mod tests {
     #[test]
     fn german_dates_have_dots() {
         let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 23).unwrap();
-        let show = |p| day.format_localized(with_dots(p), chrono::Locale::de_DE).to_string();
+        let show = |p| day.format_localized(&date_in("de", p), chrono::Locale::de_DE).to_string();
         assert_eq!(show("%A %-d %B %Y"), "Mittwoch, 23. Dezember 2026");
         assert_eq!(show("%a %-d %b"), "Mi, 23. Dez");
         assert_eq!(show("%B %Y"), "Dezember 2026");
+    }
+
+    #[test]
+    fn spanish_portuguese_and_chinese_dates_read_well() {
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 23).unwrap().and_hms_opt(9, 5, 0).unwrap().and_utc();
+        let show = |c, p| day.format_localized(&date_in(c, p), dates(c)).to_string();
+        assert_eq!(show("es", "%A %-d %B %Y"), "miércoles, 23 de diciembre de 2026");
+        assert_eq!(show("es", "%B %Y"), "diciembre de 2026");
+        assert_eq!(show("es", "%-d %b %Y"), "23 dic 2026");
+        assert_eq!(show("pt-BR", "%A %-d %B"), "quarta, 23 de dezembro");
+        assert_eq!(show("zh-CN", "%A %-d %B %Y %H:%M"), "2026年12月23日 星期三 09:05");
+        assert_eq!(show("zh-CN", "%a %-d %b"), "12月23日 周三");
+        assert_eq!(show("zh-CN", "%-d %b %H:%M"), "12月23日 09:05");
+        assert_eq!(show("zh-CN", "%B %Y"), "2026年12月");
+        assert_eq!([show("zh-CN", "%a"), show("zh-CN", "%A")], ["周三", "星期三"]);
+        // only numbers: nothing to change
+        assert_eq!(show("zh-CN", "%Y-%m-%d"), "2026-12-23");
     }
 
     #[test]

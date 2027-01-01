@@ -8,7 +8,7 @@
 //! page with the system so its browser shows the print dialog; the pdf comes from the
 //! render browser the app already has.
 
-use lang::{tk, tr};
+use lang::{tk, tr, trc};
 use std::future::Future;
 use std::path::PathBuf;
 
@@ -184,7 +184,7 @@ pub(crate) fn page(h: &Header, body: &Body, dialog: bool) -> String {
         row(tr!("From"), &h.from),
         row(tr!("To"), &h.to.join("; ")),
         row(tr!("Cc"), &h.cc.join("; ")),
-        row(tr!("Sent"), &when),
+        row(trc!("date|Sent"), &when),
         if dialog { DIALOG_SCRIPT } else { "" },
     )
 }

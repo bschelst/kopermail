@@ -284,7 +284,7 @@ impl Shell {
                     "undo",
                     &[0, 5, 10, 30],
                     m.undo_send_secs,
-                    "s",
+                    |v| tr!("{secs} s", secs = v),
                     |s, v| s.mail.undo_send_secs = v,
                     p,
                     cx,
@@ -343,7 +343,7 @@ impl Shell {
                     "sync-every",
                     &[0, 5, 15, 30, 60],
                     m.sync_every_mins,
-                    "min",
+                    |v| tr!("{n} min", n = v),
                     |s, v| s.mail.sync_every_mins = v,
                     p,
                     cx,
@@ -452,7 +452,7 @@ impl Shell {
         id: &'static str,
         values: &[u32],
         current: u32,
-        unit: &'static str,
+        label: fn(u32) -> String,
         set: fn(&mut settings::Settings, u32),
         p: &Palette,
         cx: &mut Context<Self>,
@@ -462,7 +462,7 @@ impl Shell {
             let label = if v == 0 {
                 tr!("Off").to_string()
             } else {
-                format!("{v} {unit}")
+                label(v)
             };
             row = row.child(ui::segment((id, i), label, p, v == current).on_click(
                 cx.listener(move |this, _, _, cx| this.update_settings(|s| set(s, v), cx)),

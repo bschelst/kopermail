@@ -4,7 +4,7 @@
 
 //! The buttons and chips above the calendar.
 
-use lang::tr;
+use lang::{tr, trc};
 use super::*;
 
 impl Shell {
@@ -295,7 +295,7 @@ impl Shell {
                     .icon(IconName::ChevronRight)
                     .small()
                     .ghost()
-                    .tooltip(tr!("Forward"))
+                    .tooltip(trc!("calendar|Forward"))
                     .on_click(cx.listener(|this, _, _, cx| this.cal_step(true, cx))),
             )
             .child(
