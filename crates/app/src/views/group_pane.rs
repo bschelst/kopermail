@@ -279,7 +279,7 @@ fn heading_card(
                             div()
                                 .text_sm()
                                 .text_color(muted)
-                                .child(format!("{} unread", total)),
+                                .child(tr!("{total} unread", total = total)),
                         ),
                 )
                 .child(list)

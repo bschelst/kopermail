@@ -4,6 +4,7 @@
 
 //! Open a new mail, a reply or a draft in a tab or in its own window.
 
+use lang::tr;
 use super::*;
 
 /// A window of its own for a mail being written (new, or popped out of its tab).
@@ -297,7 +298,7 @@ impl Shell {
         cx.defer(move |cx| {
             if let Err(e) = open_compose_window(title, init, system_bar, cx) {
                 let _ = me.update(cx, |s, cx| {
-                    s.notice = Some(format!("Cannot open the compose window: {e}"));
+                    s.notice = Some(tr!("Cannot open the compose window: {e}", e = e));
                     cx.notify();
                 });
             }

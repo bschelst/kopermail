@@ -4,6 +4,7 @@
 
 //! Reading picked files for attachments, and the content type guess.
 
+use lang::tr;
 use std::path::PathBuf;
 
 use gpui::{Context, ImageFormat};
@@ -56,18 +57,13 @@ pub(crate) fn read_attachments(
             .unwrap_or_else(|| "attachment".into());
         // a big file goes in pieces, one file can be as big as the whole mail may be
         if meta.len() > MAX_TOTAL_ATTACHMENT_BYTES as u64 {
-            return Err(format!(
-                "{name} is {} MB, a mail can carry {} MB at most",
-                meta.len().div_ceil(1024 * 1024),
-                MAX_TOTAL_ATTACHMENT_BYTES / (1024 * 1024)
-            ));
+            return Err(tr!(
+                "{name} is {n} MB, a mail can carry {max} MB at most", name = name, n = meta.len().div_ceil(1024 * 1024), max = MAX_TOTAL_ATTACHMENT_BYTES / (1024 * 1024)));
         }
         total = total.saturating_add(meta.len());
         if total > MAX_TOTAL_ATTACHMENT_BYTES as u64 {
-            return Err(format!(
-                "Attachments are limited to {} MB per mail",
-                MAX_TOTAL_ATTACHMENT_BYTES / (1024 * 1024)
-            ));
+            return Err(tr!(
+                "Attachments are limited to {max} MB per mail", max = MAX_TOTAL_ATTACHMENT_BYTES / (1024 * 1024)));
         }
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let content_type = guess_content_type(&name).to_owned();
@@ -103,18 +99,18 @@ impl super::ComposeView {
     /// A picture pasted in the text: an inline attachment, like Insert picture.
     pub(crate) fn paste_picture(&mut self, image: &gpui::Image, cx: &mut Context<Self>) {
         if !self.html {
-            self.error = Some("Pictures in the text need HTML, turn HTML on".into());
+            self.error = Some(tr!("Pictures in the text need HTML, turn HTML on").into());
             cx.notify();
             return;
         }
         let Some((ext, content_type, bytes)) = pasted_picture(image) else {
-            self.error = Some("The pasted picture could not be read".into());
+            self.error = Some(tr!("The pasted picture could not be read").into());
             cx.notify();
             return;
         };
         let already: usize = self.attachments.iter().map(|a| a.bytes.len()).sum();
         if already.saturating_add(bytes.len()) > MAX_TOTAL_ATTACHMENT_BYTES {
-            self.error = Some("The picture is too big for this mail".into());
+            self.error = Some(tr!("The picture is too big for this mail").into());
             cx.notify();
             return;
         }
@@ -135,7 +131,7 @@ impl super::ComposeView {
                     .update(cx, |e, cx| e.insert_picture(&cid, pic, cx));
                 self.attachments.push(file);
             }
-            None => self.error = Some("The pasted picture could not be read".into()),
+            None => self.error = Some(tr!("The pasted picture could not be read").into()),
         }
         cx.notify();
     }
@@ -146,9 +142,9 @@ impl super::ComposeView {
         let already: usize = self.attachments.iter().map(|a| a.bytes.len()).sum();
         let added: usize = files.iter().map(|a| a.bytes.len()).sum();
         let why = if !self.html {
-            Some("Pictures in the text need HTML, turn HTML on")
+            Some(tr!("Pictures in the text need HTML, turn HTML on"))
         } else if already.saturating_add(added) > MAX_TOTAL_ATTACHMENT_BYTES {
-            Some("The pictures are too big for this mail")
+            Some(tr!("The pictures are too big for this mail"))
         } else {
             None
         };

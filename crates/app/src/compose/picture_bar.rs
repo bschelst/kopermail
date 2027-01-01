@@ -5,6 +5,7 @@
 //! The bar over the text when a picture is selected: border, shadow, 3d frame, round
 //! corners and size. Every click is one undo step in the editor.
 
+use lang::{tk, tr};
 use gpui::{Context, Div, ParentElement as _, SharedString, Styled as _, div, prelude::*, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -17,10 +18,10 @@ use crate::theme::Palette;
 
 /// grey, black, the accent blue of outlook, a lighter blue
 pub(super) const SWATCHES: [(u32, &str); 4] = [
-    (0x808080, "Grey"),
-    (0x000000, "Black"),
-    (0x0f6cbd, "Accent"),
-    (0x2b88d8, "Blue"),
+    (0x808080, tk!("Grey")),
+    (0x000000, tk!("Black")),
+    (0x0f6cbd, tk!("Accent")),
+    (0x2b88d8, tk!("Blue")),
 ];
 
 fn label(p: &Palette, text: &'static str) -> Div {
@@ -142,9 +143,9 @@ impl ComposeView {
         };
         let mut border = h_flex().gap_1();
         for (b, icon, tip) in [
-            (Border::None, IconName::Ban, "No border"),
-            (Border::Thin, IconName::Square, "Thin border"),
-            (Border::Thick, IconName::SquareSquare, "Thick border"),
+            (Border::None, IconName::Ban, tr!("No border")),
+            (Border::Thin, IconName::Square, tr!("Thin border")),
+            (Border::Thick, IconName::SquareSquare, tr!("Thick border")),
         ] {
             border = border.child(self.fx_button(
                 SharedString::from(format!("picfx-border-{tip}")),
@@ -159,7 +160,7 @@ impl ComposeView {
         border = border.child(div().w(px(4.)));
         for (c, name) in SWATCHES {
             let on = fx.border != Border::None && fx.border_color == c;
-            border = border.child(self.swatch(c, name, on, p, cx));
+            border = border.child(self.swatch(c, lang::text(name), on, p, cx));
         }
         // any other colour: the full picker, its button shows the colour now
         let other = fx.border != Border::None && !SWATCHES.iter().any(|(c, _)| *c == fx.border_color);
@@ -167,7 +168,7 @@ impl ComposeView {
             div()
                 .id("picfx-more-colors")
                 .when(other, |d| d.border_b_2().border_color(p.accent))
-                .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("More colours").build(window, cx))
+                .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(tr!("More colours")).build(window, cx))
                 .child(ColorPicker::new(&self.border_picker).small().icon(IconName::Palette)),
         );
         let effects = h_flex()
@@ -175,8 +176,8 @@ impl ComposeView {
             .child(self.fx_button(
                 "picfx-shadow",
                 IconName::Layers,
-                Some("Shadow"),
-                "A soft shadow under the picture",
+                Some(tr!("Shadow")),
+                tr!("A soft shadow under the picture"),
                 fx.shadow,
                 |f| f.shadow = !f.shadow,
                 cx,
@@ -185,7 +186,7 @@ impl ComposeView {
                 "picfx-bevel",
                 IconName::Box,
                 Some("3D"),
-                "A raised 3D frame",
+                tr!("A raised 3D frame"),
                 fx.bevel,
                 |f| f.bevel = !f.bevel,
                 cx,
@@ -193,8 +194,8 @@ impl ComposeView {
             .child(self.fx_button(
                 "picfx-rounded",
                 IconName::SquareRoundCorner,
-                Some("Rounded"),
-                "Round corners",
+                Some(tr!("Rounded")),
+                tr!("Round corners"),
                 fx.rounded,
                 |f| f.rounded = !f.rounded,
                 cx,
@@ -219,21 +220,21 @@ impl ComposeView {
                             .small()
                             .text_color(p.muted),
                     )
-                    .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Picture")),
+                    .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(tr!("Picture"))),
             )
             .child(sep(p).self_center())
-            .child(group("Border", border))
+            .child(group(tr!("Border"), border))
             .child(sep(p).self_center())
-            .child(group("Effects", effects))
+            .child(group(tr!("Effects"), effects))
             .child(sep(p).self_center())
-            .child(group("Size", h_flex().child(self.size_menu(fx.scale))))
+            .child(group(tr!("Size"), h_flex().child(self.size_menu(fx.scale))))
             .child(sep(p).self_center())
             .child(
                 self.fx_button(
                     "picfx-reset",
                     IconName::RotateCcw,
-                    Some("Reset"),
-                    "Back to the picture as it was",
+                    Some(tr!("Reset")),
+                    tr!("Back to the picture as it was"),
                     false,
                     |f| *f = ImageFx::default(),
                     cx,
@@ -253,7 +254,7 @@ impl ComposeView {
             .small()
             .ghost()
             .dropdown_caret(true)
-            .tooltip("Size of the picture in the mail")
+            .tooltip(tr!("Size of the picture in the mail"))
             .dropdown_menu(move |mut menu, _, _| {
                 for z in SCALES {
                     let editor = editor.clone();

@@ -6,6 +6,7 @@
 //! gives per person (days, start, end, a windows time zone), is now inside them for
 //! most of them, and when is the next moment it is.
 
+use lang::tr;
 use chrono::{DateTime, Datelike as _, Duration, FixedOffset, TimeZone as _, Timelike as _, Utc};
 use chrono_tz::Tz;
 use serde_json::Value;
@@ -189,7 +190,7 @@ pub(crate) fn suggest(list: &[WorkHours], now: DateTime<Utc>) -> Option<DateTime
 /// "Thu 3 Dec at 08:00" in the local time of this computer, the same way the rest of the app shows dates
 pub(crate) fn label(at: DateTime<Utc>) -> String {
     let l = at.with_timezone(&chrono::Local);
-    l.format("%a %-d %b at %H:%M").to_string()
+    tr!("{day} at {time}", day = l.format_localized("%a %-d %b", lang::locale()), time = l.format("%H:%M"))
 }
 
 /// How long a known answer counts.

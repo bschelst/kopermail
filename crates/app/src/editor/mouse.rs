@@ -4,6 +4,7 @@
 
 //! Clicks and drags in the editor.
 
+use lang::tr;
 use super::*;
 
 /// The right click menu of the text: suggestions for a wrong word first, then the
@@ -21,7 +22,7 @@ pub(super) fn spell_menu(
     if let (Some(word), Some(spell)) = (word, crate::spell::get()) {
         let tips = spell.suggest_in(word, lang);
         if tips.is_empty() {
-            menu = menu.item(PopupMenuItem::new("No suggestions").disabled(true));
+            menu = menu.item(PopupMenuItem::new(tr!("No suggestions")).disabled(true));
         }
         for t in tips {
             let e = this.clone();
@@ -32,7 +33,7 @@ pub(super) fn spell_menu(
         }
         let (e, w) = (this.clone(), word.to_owned());
         menu = menu.item(
-            PopupMenuItem::new("Add to dictionary")
+            PopupMenuItem::new(tr!("Add to dictionary"))
                 .icon(gpui_kit::assets::IconName::BookPlus)
                 .on_click(move |_, _, cx| {
                     crate::spell::add_own(&w);
@@ -50,9 +51,9 @@ pub(super) fn spell_menu(
             })
     };
     use gpui_kit::assets::IconName;
-    menu.item(item("Cut", IconName::Scissors, ClipCmd::Cut))
-        .item(item("Copy", IconName::Copy, ClipCmd::Copy))
-        .item(item("Paste", IconName::ClipboardPaste, ClipCmd::Paste))
+    menu.item(item(tr!("Cut"), IconName::Scissors, ClipCmd::Cut))
+        .item(item(tr!("Copy"), IconName::Copy, ClipCmd::Copy))
+        .item(item(tr!("Paste"), IconName::ClipboardPaste, ClipCmd::Paste))
 }
 
 impl RichEditor {

@@ -34,9 +34,9 @@ pub(crate) fn full_date(unix: i64, fmt: TimeFormat) -> String {
     format!("{}, {}", t.format_localized("%A %-d %B %Y", lang::locale()), clock(&t, fmt))
 }
 
-/// The same in english, for the head over a quoted mail: that goes to other people.
+/// The same for the head over a quoted mail, in the language of the app like outlook does.
 pub(crate) fn full_date_sent(unix: i64, fmt: TimeFormat) -> String {
-    local_time(unix).map_or_else(String::new, |t| format!("{}, {}", t.format("%A %-d %B %Y"), clock(&t, fmt)))
+    local_time(unix).map_or_else(String::new, |t| format!("{}, {}", t.format_localized("%A %-d %B %Y", lang::locale()), clock(&t, fmt)))
 }
 
 fn local_time(unix: i64) -> Option<DateTime<Local>> {

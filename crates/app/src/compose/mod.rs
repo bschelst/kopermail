@@ -19,6 +19,7 @@ mod saving;
 mod attach_part;
 mod open;
 
+use lang::tr;
 pub(crate) use people::{cached_suggestions, contact_matches, demo_matches, last_token, merge_found, server_suggestions, suggest_token, with_suggestion};
 use people::cached_recipients;
 use pictures::{big_original, no_effect_note, pictures_of, with_baked};
@@ -376,11 +377,11 @@ const SAVE_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn kind_title(kind: &ComposeKind, editing: bool) -> &'static str {
     match kind {
-        ComposeKind::New if editing => "Draft",
-        ComposeKind::New => "New mail",
-        ComposeKind::Reply(_) => "Reply",
-        ComposeKind::ReplyAll(_) => "Reply all",
-        ComposeKind::Forward(_) => "Forward",
+        ComposeKind::New if editing => tr!("Draft"),
+        ComposeKind::New => tr!("New mail"),
+        ComposeKind::Reply(_) => tr!("Reply"),
+        ComposeKind::ReplyAll(_) => tr!("Reply all"),
+        ComposeKind::Forward(_) => tr!("Forward"),
     }
 }
 
@@ -420,7 +421,9 @@ fn fingerprint(d: &Draft) -> u64 {
 }
 
 /// A contact group in the suggestions starts with this, a pick of it adds the members.
-pub(crate) const GROUP_MARK: &str = "Group · ";
+pub(crate) fn group_mark() -> &'static str {
+    tr!("Group · ")
+}
 
 /// The original mail under a reply or forward, like outlook writes it: a line, From,
 /// Sent, To, Cc, Subject, then the mail itself. It is plain editor text, so it can be
@@ -442,11 +445,11 @@ fn quote_html(
             h.push_str(&format!("<div><b>{label}:</b> {}</div>", esc(value)));
         }
     };
-    field("From", &from);
-    field("Sent", &crate::views::full_date_sent(m.received, fmt));
-    field("To", &b.to.join("; "));
-    field("Cc", &b.cc.join("; "));
-    field("Subject", &m.subject);
+    field(tr!("From"), &from);
+    field(tr!("Sent"), &crate::views::full_date_sent(m.received, fmt));
+    field(tr!("To"), &b.to.join("; "));
+    field(tr!("Cc"), &b.cc.join("; "));
+    field(tr!("Subject"), &m.subject);
     h.push_str("<div><br></div>");
     // a huge original (5 MB) made the editor lay out for seconds on every change: the
     // first part is quoted, all of it goes along as a file (see big_original)
@@ -502,7 +505,7 @@ impl ComposeView {
     pub(crate) fn tab_title(&self, cx: &gpui::App) -> String {
         let subject = self.subject.read(cx).value().trim().to_owned();
         if subject.is_empty() {
-            "(no subject)".into()
+            tr!("(no subject)").into()
         } else {
             subject.chars().take(60).collect()
         }

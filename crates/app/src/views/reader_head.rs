@@ -70,7 +70,7 @@ fn date_is_tight(column: f32) -> bool {
 /// The name on top of a draft, never the sender: that is you.
 fn draft_name(to: &str) -> String {
     let names = crate::list_view::names_of(to);
-    if names.is_empty() { crate::list_view::NO_RECIPIENTS.to_owned() } else { names }
+    if names.is_empty() { crate::list_view::no_recipients().to_owned() } else { names }
 }
 
 /// Same for an open mail: a draft has only "...", you go on writing it and don't answer it.
@@ -674,7 +674,7 @@ mod tests {
     #[test]
     fn a_draft_shows_who_it_goes_to() {
         assert_eq!(draft_name("Ann <ann@x.be>; <bob@x.be>"), "Ann; bob@x.be");
-        assert_eq!(draft_name(""), crate::list_view::NO_RECIPIENTS);
+        assert_eq!(draft_name(""), crate::list_view::no_recipients());
     }
 
     #[test]

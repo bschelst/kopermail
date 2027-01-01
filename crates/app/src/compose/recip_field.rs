@@ -6,6 +6,7 @@
 //! then the people as tokens (a circle, the name underlined, a ;) that wrap onto more
 //! lines. Typing at the end adds somebody, ; , or Enter makes the text a token.
 
+use lang::tr;
 use std::sync::Arc;
 
 use gpui::{
@@ -34,6 +35,15 @@ pub(super) const BOOK_W: f32 = 80.;
 pub(super) const BOOK_H: f32 = 30.;
 /// the big Send at the left, over the To and Cc lines
 const SEND_W: f32 = 60.;
+/// "Verzenden" broke in two on 60 px, a longer word gets a wider button
+const SEND_W_LONG: f32 = 86.;
+const SEND_SHORT: usize = 7;
+
+/// Not smaller when it goes from Send to Sending, so it looks at both words.
+fn send_w() -> f32 {
+    let long = [tr!("Send"), tr!("Sending")].iter().any(|t| t.chars().count() > SEND_SHORT);
+    if long { SEND_W_LONG } else { SEND_W }
+}
 /// above and under each address line
 const LINE_PAD: f32 = 3.;
 /// the token field: one line of tokens and its padding, then the rule under it
@@ -72,9 +82,9 @@ fn field_no(f: AddressField) -> usize {
 
 pub(super) fn field_label(f: AddressField) -> &'static str {
     match f {
-        AddressField::To => "To",
-        AddressField::Cc => "Cc",
-        AddressField::Bcc => "Bcc",
+        AddressField::To => tr!("To"),
+        AddressField::Cc => tr!("Cc"),
+        AddressField::Bcc => tr!("Bcc"),
     }
 }
 
@@ -136,23 +146,23 @@ fn token_menu(
     let copy = addr.to_owned();
     let mut menu = menu
         .item(
-            PopupMenuItem::new("Open contact card").on_click(move |_, _, cx| {
+            PopupMenuItem::new(tr!("Open contact card")).on_click(move |_, _, cx| {
                 let _ = open.update(cx, |v, cx| v.open_card(f, i, cx));
             }),
         )
         .item(
-            PopupMenuItem::new("Copy address").on_click(move |_, _, cx| {
+            PopupMenuItem::new(tr!("Copy address")).on_click(move |_, _, cx| {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
             }),
         )
-        .item(PopupMenuItem::new("Remove").on_click(move |_, _, cx| {
+        .item(PopupMenuItem::new(tr!("Remove")).on_click(move |_, _, cx| {
             let _ = rm.update(cx, |v, cx| v.remove_token(f, i, cx));
         }))
         .separator();
     for to in FIELDS.into_iter().filter(|t| *t != f) {
         let mv = this.clone();
         menu = menu.item(
-            PopupMenuItem::new(format!("Move to {}", field_label(to))).on_click(move |_, _, cx| {
+            PopupMenuItem::new(tr!("Move to {to}", to = field_label(to))).on_click(move |_, _, cx| {
                 let _ = mv.update(cx, |v, cx| v.move_token(f, i, to, cx));
             }),
         );
@@ -333,7 +343,7 @@ impl ComposeView {
         let tip = SharedString::from(if valid {
             entry.trim().to_owned()
         } else {
-            format!("Not a valid address: {}", entry.trim())
+            tr!("Not a valid address: {entry}", entry = entry.trim())
         });
         let this = cx.entity().downgrade();
         let drag_name = name.clone();
@@ -538,8 +548,8 @@ impl ComposeView {
         let busy = self.sending || waits;
         let hover = p.selected;
         let tip = SharedString::from(match self.send_at {
-            Some(t) => format!("Sends at {}", crate::mailbox_ui::format_local(t)),
-            None => "Send".to_owned(),
+            Some(t) => tr!("Sends at {t}", t = crate::mailbox_ui::format_local(t)),
+            None => tr!("Send").to_owned(),
         });
         let later = self.send_at.is_some();
         // the big button is 60 px, only a short form of the time fits next to the clock
@@ -549,7 +559,7 @@ impl ComposeView {
         div()
             .relative()
             .flex_none()
-            .w(crate::theme::spx(SEND_W))
+            .w(crate::theme::spx(send_w()))
             .h(crate::theme::spx(SEND_H))
             .child(
                 v_flex()
@@ -583,7 +593,7 @@ impl ComposeView {
                             .into_any_element(),
                     })
                     // "Sending…" did not fit in the 60 px
-                    .child(if busy { "Sending" } else { "Send" })
+                    .child(if busy { tr!("Sending") } else { tr!("Send") })
                     .on_click(cx.listener(move |v, _, window, cx| {
                         if !v.sending && !v.send_waiting() {
                             v.send(window, cx);
@@ -597,7 +607,7 @@ impl ComposeView {
                         .xsmall()
                         .ghost()
                         .tab_stop(false)
-                        .tooltip("Send later")
+                        .tooltip(tr!("Send later"))
                         // above: below it covered the first item of the menu
                         .tooltip_placement(gpui_kit::component::Placement::Top)
                         .dropdown_menu(move |menu, _, _| {
@@ -640,7 +650,7 @@ impl ComposeView {
                             .text_sm()
                             .text_color(p.muted)
                             .text_center()
-                            .child("Reply to"),
+                            .child(tr!("Reply to")),
                     )
                     .child(
                         div()
@@ -682,7 +692,7 @@ impl ComposeView {
                     .text_sm()
                     .text_color(p.muted)
                     .text_center()
-                    .child("Subject"),
+                    .child(tr!("Subject")),
             )
             .child(
                 div()

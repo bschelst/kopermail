@@ -5,6 +5,7 @@
 //! The list behind the To, Cc and Bcc buttons: the contacts with a search above them.
 //! A click adds a person and the list stays open, a second click takes them off again.
 
+use lang::tr;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -23,7 +24,7 @@ use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use super::people::group_line;
 use super::recip_field::{BOOK_H, BOOK_W, field_label, person_row};
 use super::recips::{self, address_of, is_valid, key_of, shown_name};
-use super::{AddressField, ComposeView, GROUP_MARK};
+use super::{AddressField, ComposeView, group_mark};
 
 const WIDTH: f32 = 400.;
 const ROW_H: f32 = 48.;
@@ -54,7 +55,7 @@ impl Row {
 
     fn group(g: &settings::ContactGroup) -> Self {
         Self {
-            entry: format!("{GROUP_MARK}{} ({})", g.name, g.members.len()),
+            entry: format!("{}{} ({})", group_mark(), g.name, g.members.len()),
             name: g.name.clone(),
             under: group_line(&g.members),
             keys: g.members.iter().map(|m| key_of(m)).collect(),
@@ -274,14 +275,11 @@ impl ComposeView {
     fn book_status(&self, cx: &App) -> String {
         let loading = self.shell.upgrade().is_some_and(|s| s.read(cx).people.loading);
         if self.book.looking {
-            "Looking in the address book...".into()
+            tr!("Looking in the address book...").into()
         } else if loading {
-            "Loading your contacts...".into()
+            tr!("Loading your contacts...").into()
         } else {
-            match self.book.rows.len() {
-                1 => "1 found".into(),
-                n => format!("{n} found"),
-            }
+            tr!("{n} found", n = self.book.rows.len())
         }
     }
 
@@ -291,11 +289,11 @@ impl ComposeView {
         if self.book.rows.is_empty() {
             let query = self.book_query(cx);
             let text = if self.book.looking {
-                "Looking...".to_owned()
+                tr!("Looking...").to_owned()
             } else if query.is_empty() {
-                "No contacts yet. Type a name or an address".to_owned()
+                tr!("No contacts yet. Type a name or an address").to_owned()
             } else {
-                format!("Nobody found for \"{query}\"")
+                tr!("Nobody found for \"{query}\"", query = query)
             };
             return div()
                 .h(height)
@@ -390,7 +388,7 @@ impl ComposeView {
                     )
                     .child(
                         Button::new("book-done")
-                            .label("Done")
+                            .label(tr!("Done"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|v, _, window, cx| v.book_close(window, cx))),
@@ -428,7 +426,7 @@ impl ComposeView {
                     .h(crate::theme::spx(BOOK_H))
                     // not in the Tab order, Tab hops between the fields like outlook
                     .tab_stop(false)
-                    .tooltip("Pick people from your contacts"),
+                    .tooltip(tr!("Pick people from your contacts")),
             )
             .content(move |_, _, cx| match view.upgrade() {
                 Some(v) => v.update(cx, |v, cx| v.book_panel(f, cx)),

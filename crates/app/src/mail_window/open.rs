@@ -4,6 +4,7 @@
 
 //! Open a mail in its own window.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -37,7 +38,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let title: SharedString = if msg.subject.is_empty() {
-            "(no subject)".into()
+            tr!("(no subject)").into()
         } else {
             msg.subject.clone().into()
         };
@@ -153,7 +154,7 @@ impl Shell {
             });
             if let Err(e) = opened {
                 let _ = me.update(cx, |s, cx| {
-                    s.notice = Some(format!("Cannot open the mail window: {e}"));
+                    s.notice = Some(tr!("Cannot open the mail window: {e}", e = e));
                     cx.notify();
                 });
             }

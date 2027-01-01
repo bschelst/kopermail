@@ -6,6 +6,7 @@
 //! each draft that only lives on this computer. Open puts it back in a compose (the
 //! row stays until a save to the server or Discard), Delete asks first.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div,
@@ -23,28 +24,28 @@ use crate::theme::Palette;
 /// "Saved on this computer 14:05", or with the day when it is not today
 pub(crate) fn saved_text(updated: i64, now: chrono::DateTime<chrono::Local>) -> String {
     let Some(at) = chrono::DateTime::from_timestamp(updated, 0) else {
-        return "Saved on this computer".to_owned();
+        return tr!("Saved on this computer").to_owned();
     };
     let at = at.with_timezone(&chrono::Local);
     if at.date_naive() == now.date_naive() {
-        format!("Saved on this computer {}", at.format("%H:%M"))
+        tr!("Saved on this computer {at}", at = at.format("%H:%M"))
     } else {
-        format!("Saved on this computer {}", at.format("%-d %b %H:%M"))
+        tr!("Saved on this computer {at}", at = at.format_localized("%-d %b %H:%M", lang::locale()))
     }
 }
 
 /// what Delete loses: all of it, or only what was changed offline
 pub(crate) fn delete_text(shown: &str, on_server: bool) -> String {
     if on_server {
-        format!("\"{shown}\" is deleted from this computer. What you changed offline is lost, the older copy in Drafts stays.")
+        tr!("\"{shown}\" is deleted from this computer. What you changed offline is lost, the older copy in Drafts stays.", shown = shown)
     } else {
-        format!("\"{shown}\" is deleted from this computer. It was never saved to Drafts, so it is gone for good.")
+        tr!("\"{shown}\" is deleted from this computer. It was never saved to Drafts, so it is gone for good.", shown = shown)
     }
 }
 
 fn subject_of(d: &LocalDraft) -> String {
     let s = d.draft.subject.trim();
-    if s.is_empty() { "(no subject)".to_owned() } else { s.to_owned() }
+    if s.is_empty() { tr!("(no subject)").to_owned() } else { s.to_owned() }
 }
 
 impl Shell {
@@ -57,9 +58,9 @@ impl Shell {
             .flex_none()
             .child(
                 Button::new(("ld-open", i))
-                    .label("Open")
+                    .label(tr!("Open"))
                     .small()
-                    .tooltip("Go on with it, it stays here until it is saved to Drafts")
+                    .tooltip(tr!("Go on with it, it stays here until it is saved to Drafts"))
                     .on_click(cx.listener(move |s, _, _, cx| s.local_draft_open(a1.clone(), row, cx))),
             )
             .child(
@@ -67,13 +68,13 @@ impl Shell {
                     .icon(IconName::Trash)
                     .small()
                     .ghost()
-                    .tooltip("Delete it from this computer")
+                    .tooltip(tr!("Delete it from this computer"))
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.local_draft_delete(a2.clone(), row, subj.clone(), cx)
                     })),
             );
         let when = if open {
-            "Open in a compose now".to_owned()
+            tr!("Open in a compose now").to_owned()
         } else {
             saved_text(d.updated, chrono::Local::now())
         };
@@ -142,7 +143,7 @@ impl Shell {
         let mut rows: Vec<AnyElement> =
             order.iter().enumerate().map(|(i, d)| self.local_draft_row(i, d, p, cx)).collect();
         if rows.is_empty() {
-            rows.push(empty_row("No local drafts. A draft lands here when the server can't take it.", p));
+            rows.push(empty_row(tr!("No local drafts. A draft lands here when the server can't take it."), p));
         }
         let close = Button::new("ld-close").icon(IconName::Close).small().ghost().on_click(cx.listener(
             |s, _, _, cx| {
@@ -152,23 +153,23 @@ impl Shell {
         ));
         Some(panel_frame(
             ("local-drafts-panel", "local-drafts-list"),
-            format!("Local drafts ({})", self.local.list.len()),
+            tr!("Local drafts ({n})", n = self.local.list.len()),
             close,
             rows,
-            "Encrypted on this computer. They go to Drafts by themselves when the account is online.",
+            tr!("Encrypted on this computer. They go to Drafts by themselves when the account is online."),
             p,
         ))
     }
     /// Back into a compose, the row stays until a server save or Discard.
     pub(crate) fn local_draft_open(&mut self, account: String, row: i64, cx: &mut Context<Self>) {
         if self.local_draft_is_open(&account, row, cx) {
-            self.notice = Some("This draft is open already".into());
+            self.notice = Some(tr!("This draft is open already").into());
             cx.notify();
             return;
         }
         if self.local_uploading(&account) {
             // else the compose and the upload both make a server draft
-            self.notice = Some("This draft is being saved to Drafts now, open it there in a moment".into());
+            self.notice = Some(tr!("This draft is being saved to Drafts now, open it there in a moment").into());
             cx.notify();
             return;
         }
@@ -185,26 +186,26 @@ impl Shell {
 
     pub(crate) fn local_draft_delete(&mut self, account: String, row: i64, subject: String, cx: &mut Context<Self>) {
         if self.local_uploading(&account) {
-            self.notice = Some("This draft is being saved to Drafts now, delete it there in a moment".into());
+            self.notice = Some(tr!("This draft is being saved to Drafts now, delete it there in a moment").into());
             cx.notify();
             return;
         }
-        let shown = if subject.trim().is_empty() { "(no subject)".to_owned() } else { subject };
+        let shown = if subject.trim().is_empty() { tr!("(no subject)").to_owned() } else { subject };
         let on_server = self.local.list.iter().any(|d| d.account == account && d.row == row && d.dref.is_some());
         // ask, not ask_choice: that one gave Cancel and Keep side by side
         self.ask(
-            "Delete this draft?",
+            tr!("Delete this draft?"),
             delete_text(&shown, on_server),
-            "Delete",
+            tr!("Delete"),
             true,
             move |s, cx| {
                 if s.local_draft_is_open(&account, row, cx) {
-                    s.notice = Some("This draft is open, close or discard it there".into());
+                    s.notice = Some(tr!("This draft is open, close or discard it there").into());
                 } else {
                     let old = s.local.list.iter().find(|d| d.account == account && d.row == row);
                     let old = old.map(|d| d.draft.leaving.clone()).unwrap_or_default();
                     s.drop_local_draft(&account, row, cx);
-                    s.notice = Some("Local draft deleted".into());
+                    s.notice = Some(tr!("Local draft deleted").into());
                     s.erase_leaving(&account, old, cx);
                 }
                 cx.notify();

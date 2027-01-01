@@ -6,23 +6,24 @@
 //! the mail is kept in the encrypted cache of its account instead, and closing just
 //! closes. A later save to the server, a send or Discard removes that copy again.
 
+use lang::{tk, tr};
 use gpui::{Context, Window};
 
 use super::{ComposeView, fingerprint};
 
 pub(crate) const LOCAL_STATUS: &str =
-    "Saved on this computer (offline). It goes to Drafts when the account is online";
+    tk!("Saved on this computer (offline). It goes to Drafts when the account is online");
 
 /// Encrypt is on: the server may not have the text
-pub(crate) const SEALED_STATUS: &str = "Encrypt is on: this draft is only on this computer";
+pub(crate) const SEALED_STATUS: &str = tk!("Encrypt is on: this draft is only on this computer");
 /// the same, but a file or the quoted mail is only in the draft on the server
-const SEALED_LEFT: &str = "Encrypt is on: what you type now stays on this computer. The older draft on the \
-     server stays till you send, it has files or a quoted mail that are only there";
+const SEALED_LEFT: &str = tk!("Encrypt is on: what you type now stays on this computer. The older draft on the \
+     server stays till you send, it has files or a quoted mail that are only there");
 
 /// the server did not delete it
-const SEALED_FAILED: &str = "The older readable draft is still on the mail server, deleting it is tried again";
+const SEALED_FAILED: &str = tk!("The older readable draft is still on the mail server, deleting it is tried again");
 /// see `mail::Draft::maybe_sent`: a draft on the server can not hold that mark
-const MAYBE_STATUS: &str = "Saved on this computer. An earlier try to send it may have gone out, so it is not put in Drafts";
+const MAYBE_STATUS: &str = tk!("Saved on this computer. An earlier try to send it may have gone out, so it is not put in Drafts");
 
 /// Not to Drafts on the server: Encrypt is on (it could read the text), or the mail may
 /// have gone out already and only the copy here knows that.
@@ -62,10 +63,10 @@ impl ComposeView {
             Err(e) => {
                 tracing::warn!("draft not saved to Drafts ({why}) and not kept here: {e}");
                 self.status = None;
-                self.error = Some(format!("Not saved: {why}"));
+                self.error = Some(tr!("Not saved: {why}", why = why));
                 if close {
                     // the x wanted it closed, the failed save may not keep it open
-                    self.ask_close_unsaved(format!("Not saved to Drafts: {why}"), window, cx);
+                    self.ask_close_unsaved(tr!("Not saved to Drafts: {why}", why = why), window, cx);
                 }
             }
         }
@@ -75,18 +76,18 @@ impl ComposeView {
     /// The text as it is on screen now goes in the local row (a new one the first time).
     pub(super) fn keep_local(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         if self.demo {
-            return Err("the demo saves nothing".into());
+            return Err(tr!("the demo saves nothing").into());
         }
-        let shell = self.shell.upgrade().ok_or("the main window is gone")?;
+        let shell = self.shell.upgrade().ok_or(tr!("the main window is gone"))?;
         // draft() says it when the files of the original are still coming
         let draft = self.draft(cx);
         let print = fingerprint(&draft);
         let status = if draft.encrypts() {
-            SEALED_STATUS
+            lang::text(SEALED_STATUS)
         } else if draft.maybe_sent.is_some() {
-            MAYBE_STATUS
+            lang::text(MAYBE_STATUS)
         } else {
-            LOCAL_STATUS
+            lang::text(LOCAL_STATUS)
         };
         let (account, row, kind, dref) =
             (self.account.clone(), self.local_row, self.kind.clone(), self.dref.clone());
@@ -109,7 +110,7 @@ impl ComposeView {
             return;
         }
         if let Err(e) = self.keep_here(cx) {
-            self.error = Some(format!("Not saved on this computer: {e}"));
+            self.error = Some(tr!("Not saved on this computer: {e}", e = e));
         }
         cx.notify();
     }
@@ -128,7 +129,7 @@ impl ComposeView {
             return Err(e);
         }
         if self.dref.is_some() && self.draft(cx).encrypts() {
-            self.status = Some(SEALED_LEFT.into());
+            self.status = Some(lang::text(SEALED_LEFT).into());
         }
         self.retract(cx);
         Ok(())
@@ -163,7 +164,7 @@ impl ComposeView {
                     tracing::warn!("local draft not updated: {e}");
                 }
                 if !left.is_empty() {
-                    v.status = Some(SEALED_FAILED.into());
+                    v.status = Some(lang::text(SEALED_FAILED).into());
                 }
                 cx.notify();
             });

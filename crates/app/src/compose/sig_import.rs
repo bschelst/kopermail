@@ -8,6 +8,7 @@
 //! program throws a `<style>` away often. The pictures go in as data: so the signature
 //! is one text in the settings. It is cleaned like any html we send.
 
+use lang::tr;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -43,7 +44,7 @@ pub(crate) fn import_file(path: &Path) -> Result<(String, String)> {
         .file_stem()
         .map(|s| s.to_string_lossy().trim().to_owned())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Imported signature".into());
+        .unwrap_or_else(|| tr!("Imported signature").into());
     Ok((name, text))
 }
 

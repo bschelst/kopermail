@@ -5,6 +5,7 @@
 //! The Unsubscribe link next to the sender of a newsletter, and what a click does:
 //! the one click POST of RFC 8058, a mail to the list, or the page in the browser.
 
+use lang::tr;
 use gpui::{
     Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div,
@@ -38,9 +39,9 @@ impl Shell {
     ) -> Option<impl IntoElement> {
         let u = self.unsubscribe_of(mail)?;
         let tip = match u.action()? {
-            Action::Post(_) => "Leave this mailing list",
-            Action::Mail(_) => "Leave this mailing list, a mail is sent for it",
-            Action::Browser(_) => "Opens the page of the list in your browser",
+            Action::Post(_) => tr!("Leave this mailing list"),
+            Action::Mail(_) => tr!("Leave this mailing list, a mail is sent for it"),
+            Action::Browser(_) => tr!("Opens the page of the list in your browser"),
         };
         let id = mail.to_owned();
         let hover = p.accent;
@@ -53,7 +54,7 @@ impl Shell {
                 .cursor_pointer()
                 .hover(move |s| s.underline().text_color(hover))
                 .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx))
-                .child("Unsubscribe")
+                .child(tr!("Unsubscribe"))
                 .on_click(cx.listener(move |this, _, _, cx| this.ask_unsubscribe(&id, cx))),
         )
     }
@@ -77,13 +78,13 @@ impl Shell {
             _ => target.clone(),
         };
         let yes = if matches!(action, Action::Browser(_)) {
-            "Open page"
+            tr!("Open page")
         } else {
-            "Unsubscribe"
+            tr!("Unsubscribe")
         };
         let id = mail.to_owned();
         self.ask(
-            format!("Unsubscribe via {host}?"),
+            tr!("Unsubscribe via {host}?", host = host),
             text,
             yes,
             false,
@@ -97,16 +98,16 @@ impl Shell {
             Action::Browser(url) => match mail::format::safe_link(&url) {
                 Some(u) => {
                     cx.open_url(&u);
-                    self.notice = Some("Unsubscribe page opened in your browser".into());
+                    self.notice = Some(tr!("Unsubscribe page opened in your browser").into());
                 }
-                None => self.notice = Some("Unsubscribe failed: the link was blocked".into()),
+                None => self.notice = Some(tr!("Unsubscribe failed: the link was blocked").into()),
             },
             Action::Post(_) | Action::Mail(_) if self.demo => {
                 self.unsubscribed(mail);
-                self.notice = Some("Unsubscribed (demo, nothing was sent)".into());
+                self.notice = Some(tr!("Unsubscribed (demo, nothing was sent)").into());
             }
             Action::Post(url) => {
-                self.notice = Some("Unsubscribing...".into());
+                self.notice = Some(tr!("Unsubscribing...").into());
                 let job = self.rt.spawn(one_click(url));
                 self.after_unsubscribe(mail, job, cx);
             }
@@ -114,11 +115,11 @@ impl Shell {
                 // from the account that got the newsletter, also in All inboxes
                 let owner = self.account_of_mail(mail);
                 let Some(h) = self.handle_for(&owner) else {
-                    self.notice = Some("Unsubscribe failed: sign in first".into());
+                    self.notice = Some(tr!("Unsubscribe failed: sign in first").into());
                     return;
                 };
                 let (name, addr) = self.identity_of(&owner);
-                self.notice = Some("Unsubscribing...".into());
+                self.notice = Some(tr!("Unsubscribing...").into());
                 let job = self.rt.spawn(async move {
                     let mime = mail::unsubscribe::mailto_mime(&name, &addr, &m)?;
                     mail::send_mime(&h, &mime).await
@@ -147,10 +148,10 @@ impl Shell {
             let (ok, text) = match job.await {
                 Ok(Ok(())) => (
                     true,
-                    "Unsubscribed, the list should stop sending mail".to_owned(),
+                    tr!("Unsubscribed, the list should stop sending mail").to_owned(),
                 ),
-                Ok(Err(e)) => (false, format!("Unsubscribe failed: {e:#}")),
-                Err(_) => (false, "Unsubscribe failed".to_owned()),
+                Ok(Err(e)) => (false, tr!("Unsubscribe failed: {e}", e = format!("{:#}", e))),
+                Err(_) => (false, tr!("Unsubscribe failed").to_owned()),
             };
             let _ = this.update(cx, |s, cx| {
                 if ok {
@@ -173,18 +174,17 @@ fn question_text(action: &Action, target: &str, from: &str, me: &str) -> String 
     let of = if from.is_empty() {
         String::new()
     } else {
-        format!(" from {from}")
+        tr!(" from {from}", from = from)
     };
     match action {
-        Action::Post(_) => format!(
-            "{target} is told to stop sending you mail{of}. This happens at once, there is no undo."
-        ),
+        Action::Post(_) => tr!(
+            "{target} is told to stop sending you mail{of}. This happens at once, there is no undo.", target = target, of = of),
         Action::Browser(_) => {
-            format!("The page of {target} opens in your browser, finish it there.")
+            tr!("The page of {target} opens in your browser, finish it there.", target = target)
         }
         Action::Mail(m) => {
             let account = if me.is_empty() {
-                "your account".to_owned()
+                tr!("your account").to_owned()
             } else {
                 me.to_owned()
             };
@@ -193,18 +193,14 @@ fn question_text(action: &Action, target: &str, from: &str, me: &str) -> String 
             if shown.len() < body.len() {
                 shown.push_str("...");
             }
-            let mut text = format!(
-                "A mail is sent from {account} to {} to stop the mail{of}.\n\nSubject: {}\nText: {}",
-                m.to,
-                m.subject_text(),
-                shown.trim()
-            );
+            let mut text = tr!(
+                "A mail is sent from {account} to {to} to stop the mail{of}.\n\nSubject: {subject}\nText: {shown}", account = account, to = m.to, of = of, subject = m.subject_text(), shown = shown.trim());
             let sender_domain = from.rsplit_once('@').map_or("", |(_, d)| d);
             if !mail::unsubscribe::same_owner(&m.domain(), sender_domain) {
-                text.push_str(&format!(
-                    "\n\nCareful: {} is not the domain of the sender{}. Only go on when you trust it.",
-                    m.domain(),
-                    if sender_domain.is_empty() {
+                text.push_str(&tr!(
+                    "\n\nCareful: {domain} is not the domain of the sender{sender}. Only go on when you trust it.",
+                    domain = m.domain(),
+                    sender = if sender_domain.is_empty() {
                         String::new()
                     } else {
                         format!(" ({sender_domain})")

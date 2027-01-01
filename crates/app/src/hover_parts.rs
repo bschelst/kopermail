@@ -87,7 +87,7 @@ pub(crate) fn subtitle(i: &CardInfo) -> String {
 
 fn until_text(until: Option<i64>) -> Option<String> {
     let at = chrono::DateTime::from_timestamp(until?, 0)?.with_timezone(&chrono::Local);
-    Some(at.format("%a %-d %b %Y").to_string())
+    Some(at.format_localized("%a %-d %b %Y", lang::locale()).to_string())
 }
 
 /// First line and small line of the status box, None when there is nothing to say.

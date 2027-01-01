@@ -5,6 +5,7 @@
 //! The big ribbon of a mail in a narrow window: what does not fit can be scrolled to, with
 //! a small arrow at the side where more is. Before it was just cut off.
 
+use lang::tr;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, Pixels, ScrollHandle, div, px};
 use gpui_kit::assets::IconName;
@@ -79,9 +80,9 @@ impl ComposeView {
 
     fn strip_arrow(&self, right: bool, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (id, icon, tip) = if right {
-            ("strip-right", IconName::ChevronRight, "More buttons")
+            ("strip-right", IconName::ChevronRight, tr!("More buttons"))
         } else {
-            ("strip-left", IconName::ChevronLeft, "Back")
+            ("strip-left", IconName::ChevronLeft, tr!("Back"))
         };
         let hover = p.raised;
         div()

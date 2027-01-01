@@ -158,14 +158,14 @@ impl Shell {
     /// "Let in": all mail of this sender in the inbox from now on.
     pub(crate) fn let_sender_in(&mut self, cx: &mut Context<Self>) {
         let Some(address) = self.picked_new_sender() else {
-            self.notice = Some("Open a mail of a new sender first".into());
+            self.notice = Some(tr!("Open a mail of a new sender first").into());
             return;
         };
         let add = address.clone();
         // in front: a full list drops the oldest, those are known by their mail already
         self.update_settings(move |s| s.mail.let_in.insert(0, add), cx);
         self.show_new_senders(self.new_senders.open, cx);
-        self.notice = Some(format!("Mail from {address} comes in the inbox now"));
+        self.notice = Some(tr!("Mail from {address} comes in the inbox now", address = address));
     }
 
     /// The line on top: how many wait and who. Open: the way back and the two choices.

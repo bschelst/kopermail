@@ -4,6 +4,7 @@
 
 //! What the window of one mail shows.
 
+use lang::tr;
 use super::*;
 
 impl MailWindow {
@@ -17,7 +18,7 @@ impl MailWindow {
                     .whitespace_normal()
                     .child(SharedString::from(b.text.clone()))
                     .into_any_element(),
-                None => crate::ui::busy("Loading the message...", p).into_any_element(),
+                None => crate::ui::busy(tr!("Loading the message..."), p).into_any_element(),
             };
         };
         let (w, h) = (m.width as f32, m.height as f32);
@@ -83,9 +84,8 @@ impl MailWindow {
                         }
                         let again = same.is_some();
                         if let (Some((shown, real)), false) = (warn, again) {
-                            let text = format!(
-                                "This link says {shown} but opens {real}. Click it again to open it anyway."
-                            );
+                            let text = tr!(
+                                "This link says {shown} but opens {real}. Click it again to open it anyway.", shown = shown, real = real);
                             w.link_warned = Some((u, text, std::time::Instant::now()));
                             cx.notify();
                             return;
@@ -157,7 +157,7 @@ impl MailWindow {
                 let can_mt = this.upgrade().is_some_and(|w| w.read(cx).can_translate_selection(cx));
                 let menu = if can_mt {
                     menu.item(
-                        gpui_kit::component::menu::PopupMenuItem::new("Translate selection")
+                        gpui_kit::component::menu::PopupMenuItem::new(tr!("Translate selection"))
                             .icon(IconName::Languages)
                             .on_click(move |_, _, cx| {
                                 let _ = t.update(cx, |w, cx| w.translate_selection(at, cx));
@@ -168,14 +168,14 @@ impl MailWindow {
                     menu
                 };
                 menu.item(
-                    gpui_kit::component::menu::PopupMenuItem::new("Copy")
+                    gpui_kit::component::menu::PopupMenuItem::new(tr!("Copy"))
                         .icon(IconName::Copy)
                         .on_click(move |_, _, cx| {
                             let _ = a.update(cx, |w, cx| w.copy(cx));
                         }),
                 )
                 .item(
-                    gpui_kit::component::menu::PopupMenuItem::new("Select all").icon(IconName::MousePointerClick).on_click(
+                    gpui_kit::component::menu::PopupMenuItem::new(tr!("Select all")).icon(IconName::MousePointerClick).on_click(
                         move |_, _, cx| {
                             let _ = b.update(cx, |w, cx| w.select_all(cx));
                         },
@@ -209,7 +209,7 @@ impl MailWindow {
                     self.act(
                         "w-reply",
                         IconName::Reply,
-                        "Reply",
+                        tr!("Reply"),
                         cx,
                         |s, id, _, cx| s.open_compose_front(ComposeKind::Reply(id), cx),
                         false,
@@ -217,7 +217,7 @@ impl MailWindow {
                     self.act(
                         "w-reply-all",
                         IconName::ReplyAll,
-                        "Reply all",
+                        tr!("Reply all"),
                         cx,
                         |s, id, _, cx| s.open_compose_front(ComposeKind::ReplyAll(id), cx),
                         false,
@@ -225,7 +225,7 @@ impl MailWindow {
                     self.act(
                         "w-forward",
                         IconName::Forward,
-                        "Forward",
+                        tr!("Forward"),
                         cx,
                         |s, id, _, cx| s.open_compose_front(ComposeKind::Forward(id), cx),
                         false,
@@ -238,7 +238,7 @@ impl MailWindow {
                     self.act(
                         "w-delete",
                         IconName::Trash,
-                        "Delete",
+                        tr!("Delete"),
                         cx,
                         // closes the window it self, in Deleted Items only after the yes
                         |s, id, reader, cx| s.delete_from_window(id, reader, cx),
@@ -247,7 +247,7 @@ impl MailWindow {
                     self.act(
                         "w-archive",
                         IconName::Archive,
-                        "Archive",
+                        tr!("Archive"),
                         cx,
                         |s, id, _, cx| s.remove_message_id(id, Some(MoveTarget::Archive), cx),
                         true,
@@ -255,7 +255,7 @@ impl MailWindow {
                     self.act(
                         "w-junk",
                         IconName::ShieldAlert,
-                        "Junk",
+                        tr!("Junk"),
                         cx,
                         |s, id, _, cx| s.remove_message_id(id, Some(MoveTarget::Junk), cx),
                         true,
@@ -265,10 +265,10 @@ impl MailWindow {
             ))
             .child(ribbon::group(
                 vec![
-                    ribbon::button("w-print", IconName::Printer, "Print")
+                    ribbon::button("w-print", IconName::Printer, tr!("Print"))
                         .on_click(cx.listener(|w, _, _, cx| w.print(false, cx)))
                         .into_any_element(),
-                    ribbon::button("w-pdf", IconName::Download, "Save as PDF...")
+                    ribbon::button("w-pdf", IconName::Download, tr!("Save as PDF..."))
                         .on_click(cx.listener(|w, _, _, cx| w.print(true, cx)))
                         .into_any_element(),
                 ],
@@ -276,7 +276,7 @@ impl MailWindow {
             ))
             .child(ribbon::group(
                 vec![
-                    ribbon::button("w-find", IconName::Search, "Find")
+                    ribbon::button("w-find", IconName::Search, tr!("Find"))
                         .on_click(cx.listener(|w, _, window, cx| w.open_find(window, cx)))
                         .into_any_element(),
                     // the rest of the ... of the reading pane: translate, read, flag, ...
@@ -313,7 +313,7 @@ impl MailWindow {
                     .child(
                         crate::views::reader::pickable(
                             "w-subject-text",
-                            if m.subject.is_empty() { "(no subject)" } else { &m.subject },
+                            if m.subject.is_empty() { tr!("(no subject)") } else { &m.subject },
                         )
                         .scrollable(false)
                         .max_lines(2),
@@ -432,11 +432,11 @@ impl MailWindow {
                         .items_center()
                         .text_sm()
                         .child(div().flex_1().min_w(crate::theme::spx(160.)).text_color(p.muted).child(
-                            "Pictures from the internet are blocked to protect your privacy.",
+                            tr!("Pictures from the internet are blocked to protect your privacy."),
                         ))
                         .child(
                             Button::new("w-pictures")
-                                .label("Show pictures")
+                                .label(tr!("Show pictures"))
                                 .xsmall()
                                 .ghost()
                                 .on_click(cx.listener(|w, _, _, cx| {

@@ -5,6 +5,7 @@
 //! The spelling language of one text: "All languages" (every loaded dictionary, like
 //! before) or one of them. The right click menu of a wrong word can change it too.
 
+use lang::tr;
 use gpui::{Context, ParentElement as _, Styled as _, Window, px};
 use gpui_kit::component::h_flex;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -33,7 +34,7 @@ impl RichEditor {
 
 /// "All languages" or the name of the language, for the chip and the menu.
 pub(crate) fn label(lang: Option<&str>) -> String {
-    lang.map_or_else(|| "All languages".to_owned(), crate::spell_offers::name_of)
+    lang.map_or_else(|| tr!("All languages").to_owned(), crate::spell_offers::name_of)
 }
 
 /// The flag of a dictionary code, when it has one.
@@ -69,7 +70,7 @@ pub(super) fn language_submenu(
     let now = lang.map(str::to_owned);
     let this = this.clone();
     menu.submenu(
-        format!("Language: {}", label(lang)),
+        tr!("Language: {label}", label = label(lang)),
         window,
         cx,
         move |m, _, _| {

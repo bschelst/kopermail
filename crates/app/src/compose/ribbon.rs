@@ -5,6 +5,7 @@
 //! The compose window laid out like outlook: ribbon tabs Message, Insert, Format text,
 //! Options; then Send and Discard; then To with Cc and Bcc at its end, and the subject.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, Div, IntoElement as _, ParentElement, Styled, div,
     prelude::*,
@@ -68,21 +69,21 @@ impl ComposeView {
     }
 
     fn attach_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        ribbon::sized("rb-attach", IconName::Paperclip, "Attach file", true)
+        ribbon::sized("rb-attach", IconName::Paperclip, tr!("Attach file"), true)
             .on_click(cx.listener(|v, _, window, cx| v.attach(window, cx)))
             .into_any_element()
     }
 
     fn picture_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        ribbon::sized("rb-picture", IconName::Image, "Pictures", true)
-            .tooltip("Put a picture in the text")
+        ribbon::sized("rb-picture", IconName::Image, tr!("Pictures"), true)
+            .tooltip(tr!("Put a picture in the text"))
             .on_click(cx.listener(|v, _, window, cx| v.insert_pictures(window, cx)))
             .into_any_element()
     }
 
     fn share_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        ribbon::sized("rb-share", IconName::CloudUpload, "Share link", true)
-            .tooltip("Attach a OneDrive or SharePoint file as a link")
+        ribbon::sized("rb-share", IconName::CloudUpload, tr!("Share link"), true)
+            .tooltip(tr!("Attach a OneDrive or SharePoint file as a link"))
             .on_click(cx.listener(|v, _, _, cx| {
                 v.show_link_input = !v.show_link_input;
                 cx.notify();
@@ -102,7 +103,7 @@ impl ComposeView {
             }
         };
         vec![
-            importance("rb-high", IconName::TriangleAlert, "High importance", high)
+            importance("rb-high", IconName::TriangleAlert, tr!("High importance"), high)
                 .on_click(cx.listener(move |v, _, _, cx| {
                     v.importance = if high {
                         Importance::Normal
@@ -112,7 +113,7 @@ impl ComposeView {
                     cx.notify();
                 }))
                 .into_any_element(),
-            importance("rb-low", IconName::ArrowDown, "Low importance", low)
+            importance("rb-low", IconName::ArrowDown, tr!("Low importance"), low)
                 .on_click(cx.listener(move |v, _, _, cx| {
                     v.importance = if low {
                         Importance::Normal
@@ -135,7 +136,7 @@ impl ComposeView {
                     cx.notify();
                 }))
                 .into_any_element(),
-            ribbon::button("rb-plain", IconName::FileText, "Plain text")
+            ribbon::button("rb-plain", IconName::FileText, tr!("Plain text"))
                 .when(!html, |b| b.primary())
                 .on_click(cx.listener(|v, _, _, cx| {
                     v.html = false;
@@ -153,11 +154,11 @@ impl ComposeView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         vec![
-            self.tab_button(Tab::Message, "Message", p, cx),
-            self.tab_button(Tab::Insert, "Insert", p, cx),
-            self.tab_button(Tab::Format, "Format text", p, cx),
-            self.tab_button(Tab::Draw, "Draw", p, cx),
-            self.tab_button(Tab::Options, "Options", p, cx),
+            self.tab_button(Tab::Message, tr!("Message"), p, cx),
+            self.tab_button(Tab::Insert, tr!("Insert"), p, cx),
+            self.tab_button(Tab::Format, tr!("Format text"), p, cx),
+            self.tab_button(Tab::Draw, tr!("Draw"), p, cx),
+            self.tab_button(Tab::Options, tr!("Options"), p, cx),
         ]
     }
 
@@ -183,7 +184,7 @@ impl ComposeView {
                 .px_2()
                 .text_xs()
                 .text_color(p.muted)
-                .child("Plain text mail, switch to HTML under Format text for formatting")
+                .child(tr!("Plain text mail, switch to HTML under Format text for formatting"))
                 .into_any_element()
         };
         let mut strip = ribbon::strip_wrap(p);
@@ -276,13 +277,13 @@ impl ComposeView {
                     .children(ribbon::flat(self.smime_buttons(cx), p))
                     .children(ribbon::flat(
                         vec![
-                            toggle("rb-bcc", "Bcc", self.show_bcc)
+                            toggle("rb-bcc", tr!("Bcc"), self.show_bcc)
                                 .on_click(cx.listener(|v, _, _, cx| {
                                     v.show_bcc = !v.show_bcc;
                                     cx.notify();
                                 }))
                                 .into_any_element(),
-                            toggle("rb-reply-to", "Direct replies to", self.show_reply_to)
+                            toggle("rb-reply-to", tr!("Direct replies to"), self.show_reply_to)
                                 .on_click(cx.listener(|v, _, _, cx| {
                                     v.show_reply_to = !v.show_reply_to;
                                     cx.notify();
@@ -298,7 +299,7 @@ impl ComposeView {
                         vec![
                             toggle(
                                 "rb-read-receipt",
-                                "Request a read receipt",
+                                tr!("Request a read receipt"),
                                 self.read_receipt,
                             )
                             .on_click(cx.listener(|v, _, _, cx| {
@@ -308,7 +309,7 @@ impl ComposeView {
                             .into_any_element(),
                             toggle(
                                 "rb-delivery-receipt",
-                                "Request a delivery receipt",
+                                tr!("Request a delivery receipt"),
                                 self.delivery_receipt,
                             )
                             .on_click(cx.listener(|v, _, _, cx| {
@@ -330,9 +331,9 @@ impl ComposeView {
     fn draw_groups(&self, p: &Palette, cx: &mut Context<Self>) -> Vec<Div> {
         use super::draw::Tool;
         let open = self.draw.open;
-        let black = self.pen_button("dr-black", "Black pen", Tool::Black, cx);
-        let red = self.pen_button("dr-red", "Red pen", Tool::Red, cx);
-        let marker = self.pen_button("dr-marker", "Highlighter", Tool::Highlighter, cx);
+        let black = self.pen_button("dr-black", tr!("Black pen"), Tool::Black, cx);
+        let red = self.pen_button("dr-red", tr!("Red pen"), Tool::Red, cx);
+        let marker = self.pen_button("dr-marker", tr!("Highlighter"), Tool::Highlighter, cx);
         let tool = |id: &'static str, icon: IconName, label: &'static str, t: Tool| {
             ribbon::sized(id, icon, label, true)
                 .selected(open && self.draw.tool == t)
@@ -344,35 +345,35 @@ impl ComposeView {
             black,
             red,
             marker,
-            tool("dr-eraser", IconName::Eraser, "Eraser", Tool::Eraser),
+            tool("dr-eraser", IconName::Eraser, tr!("Eraser"), Tool::Eraser),
         ];
         let undo = vec![
-            ribbon::button("dr-undo", IconName::Undo, "Undo")
+            ribbon::button("dr-undo", IconName::Undo, tr!("Undo"))
                 .on_click(cx.listener(|v, _, _, cx| v.draw_undo(cx)))
                 .into_any_element(),
-            ribbon::button("dr-redo", IconName::Redo, "Redo")
+            ribbon::button("dr-redo", IconName::Redo, tr!("Redo"))
                 .on_click(cx.listener(|v, _, _, cx| v.draw_redo(cx)))
                 .into_any_element(),
-            ribbon::button("dr-clear", IconName::Trash, "Clear")
+            ribbon::button("dr-clear", IconName::Trash, tr!("Clear"))
                 .on_click(cx.listener(|v, _, _, cx| v.draw_clear(cx)))
                 .into_any_element(),
         ];
         let insert = vec![
-            ribbon::sized("dr-canvas", IconName::Square, "Drawing canvas", true)
+            ribbon::sized("dr-canvas", IconName::Square, tr!("Drawing canvas"), true)
                 .when(open, |b| b.outline())
-                .tooltip("Show or hide the canvas to draw on")
+                .tooltip(tr!("Show or hide the canvas to draw on"))
                 .on_click(cx.listener(|v, _, _, cx| v.draw_toggle_canvas(cx)))
                 .into_any_element(),
-            ribbon::sized("dr-insert", IconName::Image, "Insert drawing", true)
-                .tooltip("Put the drawing in the mail as a picture")
+            ribbon::sized("dr-insert", IconName::Image, tr!("Insert drawing"), true)
+                .tooltip(tr!("Put the drawing in the mail as a picture"))
                 .on_click(cx.listener(|v, _, _, cx| v.draw_insert(cx)))
                 .into_any_element(),
         ];
         if ribbon::is_big() {
             vec![
-                ribbon::big_group("Undo", vec![], undo, p),
-                ribbon::big_group("Drawing tools", tools, vec![], p),
-                ribbon::big_group("Insert", insert, vec![], p),
+                ribbon::big_group(tr!("Undo"), vec![], undo, p),
+                ribbon::big_group(tr!("Drawing tools"), tools, vec![], p),
+                ribbon::big_group(tr!("Insert"), insert, vec![], p),
             ]
         } else {
             vec![
@@ -415,16 +416,16 @@ impl ComposeView {
             b(
                 "rb-pgp-sign",
                 IconName::Pencil,
-                "Sign",
+                tr!("Sign"),
                 PgpMode::Sign,
-                "Sign with your PGP key, everyone can still read it",
+                tr!("Sign with your PGP key, everyone can still read it"),
             ),
             b(
                 "rb-pgp-encrypt",
                 IconName::ShieldAlert,
-                "Encrypt",
+                tr!("Encrypt"),
                 PgpMode::Encrypt,
-                "Encrypt with PGP: only the recipients (with a PGP key) can read it, and it is signed",
+                tr!("Encrypt with PGP: only the recipients (with a PGP key) can read it, and it is signed"),
             ),
         ]
     }
@@ -442,12 +443,12 @@ impl ComposeView {
         };
         let editor = self.editor.clone();
         // the editor keeps no formatting from other programs: paste is text only
-        let paste = ribbon::large("rb-paste", IconName::Clipboard, "Paste")
+        let paste = ribbon::large("rb-paste", IconName::Clipboard, tr!("Paste"))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 let editor = editor.clone();
-                menu.label("Paste options").item(
-                    gpui_kit::component::menu::PopupMenuItem::new("Keep text only")
+                menu.label(tr!("Paste options")).item(
+                    gpui_kit::component::menu::PopupMenuItem::new(tr!("Keep text only"))
                         .icon(IconName::Clipboard)
                         .on_click(move |_, window, cx| {
                             editor.update(cx, |e, cx| e.clipboard_cmd(ClipCmd::Paste, window, cx));
@@ -457,20 +458,20 @@ impl ComposeView {
             .into_any_element();
         vec![
             ribbon::big_group(
-                "Clipboard",
+                tr!("Clipboard"),
                 vec![paste],
                 vec![
-                    cmd("rb-cut", IconName::Scissors, "Cut", ClipCmd::Cut, false),
-                    cmd("rb-copy", IconName::Copy, "Copy", ClipCmd::Copy, false),
+                    cmd("rb-cut", IconName::Scissors, tr!("Cut"), ClipCmd::Cut, false),
+                    cmd("rb-copy", IconName::Copy, tr!("Copy"), ClipCmd::Copy, false),
                 ],
                 p,
             ),
             ribbon::big_group(
-                "Undo",
+                tr!("Undo"),
                 vec![],
                 vec![
-                    cmd("rb-undo", IconName::Undo2, "Undo", ClipCmd::Undo, false),
-                    cmd("rb-redo", IconName::Redo2, "Redo", ClipCmd::Redo, false),
+                    cmd("rb-undo", IconName::Undo2, tr!("Undo"), ClipCmd::Undo, false),
+                    cmd("rb-redo", IconName::Redo2, tr!("Redo"), ClipCmd::Redo, false),
                 ],
                 p,
             ),
@@ -494,7 +495,7 @@ impl ComposeView {
                 if let Some(f) = f {
                     strip = strip
                         .child(ribbon::rows_group(
-                            "Text",
+                            tr!("Text"),
                             vec![
                                 vec![f.font, f.size],
                                 vec![f.bold, f.italic, f.underline, f.highlight, f.color],
@@ -502,7 +503,7 @@ impl ComposeView {
                             p,
                         ))
                         .child(ribbon::rows_group(
-                            "Paragraph",
+                            tr!("Paragraph"),
                             vec![
                                 vec![f.bullets, f.numbers, f.outdent, f.indent],
                                 vec![f.style],
@@ -510,14 +511,14 @@ impl ComposeView {
                             p,
                         ))
                         .child(ribbon::big_group(
-                            "Insert",
+                            tr!("Insert"),
                             vec![self.attach_button(cx), self.emoji_button(cx)],
                             vec![f.link, m.signature],
                             p,
                         ));
                 } else {
                     strip = strip.child(ribbon::big_group(
-                        "Insert",
+                        tr!("Insert"),
                         vec![self.attach_button(cx), self.emoji_button(cx)],
                         vec![m.signature],
                         p,
@@ -525,19 +526,19 @@ impl ComposeView {
                 }
                 strip = strip
                     .child(ribbon::big_group(
-                        "Tags",
+                        tr!("Tags"),
                         vec![],
                         self.importance_buttons(cx),
                         p,
                     ))
                     .child(ribbon::big_group(
-                        "Templates",
+                        tr!("Templates"),
                         vec![],
                         [m.template, self.var_button(cx)].into_iter().chain(self.merge_button(cx)).collect(),
                         p,
                     ))
                     .when(dictate::AVAILABLE, |d| {
-                        d.child(ribbon::big_group("Voice", vec![self.dictate_button(cx)], vec![], p))
+                        d.child(ribbon::big_group(tr!("Voice"), vec![self.dictate_button(cx)], vec![], p))
                     });
             }
             Tab::Insert => {
@@ -554,13 +555,13 @@ impl ComposeView {
                     small.insert(0, f.link);
                 }
                 small.extend(self.merge_button(cx));
-                strip = strip.child(ribbon::big_group("Include", big, small, p));
+                strip = strip.child(ribbon::big_group(tr!("Include"), big, small, p));
             }
             Tab::Format => {
                 if let Some(f) = f {
                     strip = strip
                         .child(ribbon::rows_group(
-                            "Text",
+                            tr!("Text"),
                             vec![
                                 vec![f.font, f.size],
                                 vec![
@@ -576,17 +577,17 @@ impl ComposeView {
                             p,
                         ))
                         .child(ribbon::rows_group(
-                            "Paragraph",
+                            tr!("Paragraph"),
                             vec![
                                 vec![f.bullets, f.numbers, f.outdent, f.indent, f.quote],
                                 vec![f.align_left, f.align_center, f.align_right, f.align_justify],
                             ],
                             p,
                         ))
-                        .child(ribbon::big_group("Styles", vec![], vec![f.style], p));
+                        .child(ribbon::big_group(tr!("Styles"), vec![], vec![f.style], p));
                 }
                 strip = strip.child(ribbon::big_group(
-                    "Format",
+                    tr!("Format"),
                     vec![],
                     self.format_choice(cx),
                     p,
@@ -595,20 +596,20 @@ impl ComposeView {
             Tab::Draw => strip = strip.children(self.draw_groups(p, cx)),
             Tab::Options => {
                 strip = strip
-                    .child(ribbon::big_group("Send", vec![m.later, m.remind], vec![], p))
+                    .child(ribbon::big_group(tr!("Send"), vec![m.later, m.remind], vec![], p))
                     .child(ribbon::big_group("PGP", self.pgp_buttons(cx), vec![], p))
                     .child(ribbon::big_group("S/MIME", self.smime_buttons(cx), vec![], p))
                     .child(ribbon::big_group(
-                        "Show",
+                        tr!("Show"),
                         vec![],
                         vec![
-                            toggle("rb-bcc", "Bcc", self.show_bcc)
+                            toggle("rb-bcc", tr!("Bcc"), self.show_bcc)
                                 .on_click(cx.listener(|v, _, _, cx| {
                                     v.show_bcc = !v.show_bcc;
                                     cx.notify();
                                 }))
                                 .into_any_element(),
-                            toggle("rb-reply-to", "Direct replies to", self.show_reply_to)
+                            toggle("rb-reply-to", tr!("Direct replies to"), self.show_reply_to)
                                 .on_click(cx.listener(|v, _, _, cx| {
                                     v.show_reply_to = !v.show_reply_to;
                                     cx.notify();
@@ -619,12 +620,12 @@ impl ComposeView {
                         p,
                     ))
                     .child(ribbon::big_group(
-                        "Tracking",
+                        tr!("Tracking"),
                         vec![],
                         vec![
                             toggle(
                                 "rb-read-receipt",
-                                "Request a read receipt",
+                                tr!("Request a read receipt"),
                                 self.read_receipt,
                             )
                             .on_click(cx.listener(|v, _, _, cx| {
@@ -634,7 +635,7 @@ impl ComposeView {
                             .into_any_element(),
                             toggle(
                                 "rb-delivery-receipt",
-                                "Request a delivery receipt",
+                                tr!("Request a delivery receipt"),
                                 self.delivery_receipt,
                             )
                             .on_click(cx.listener(|v, _, _, cx| {
@@ -646,7 +647,7 @@ impl ComposeView {
                         p,
                     ))
                     .child(ribbon::big_group(
-                        "Labels",
+                        tr!("Labels"),
                         vec![m.sensitivity],
                         {
                             let mut v = self.importance_buttons(cx);
@@ -683,8 +684,8 @@ impl ComposeView {
             .children(from)
             .child(div().flex_1())
             .child(
-                ribbon::button("compose-find", IconName::Search, "Find")
-                    .tooltip("Find in this mail (Ctrl+F)")
+                ribbon::button("compose-find", IconName::Search, tr!("Find"))
+                    .tooltip(tr!("Find in this mail (Ctrl+F)"))
                     .on_click(cx.listener(|v, _, window, cx| {
                         if v.find.open {
                             v.close_find(window, cx)
@@ -696,7 +697,7 @@ impl ComposeView {
             .when(self.ai_on(cx), |r| {
                 r.child(
                     ribbon::button("compose-ai", IconName::Sparkles, "AI")
-                        .tooltip("Improve, shorten, translate or write out your text")
+                        .tooltip(tr!("Improve, shorten, translate or write out your text"))
                         .on_click(cx.listener(|v, _, _, cx| {
                             v.ai.open = !v.ai.open;
                             cx.notify();
@@ -708,9 +709,9 @@ impl ComposeView {
                     "preview",
                     IconName::Eye,
                     if self.preview_on {
-                        "Back to editing"
+                        tr!("Back to editing")
                     } else {
-                        "Preview"
+                        tr!("Preview")
                     },
                 )
                 .on_click(cx.listener(|v, _, _, cx| {
@@ -725,7 +726,7 @@ impl ComposeView {
                 ribbon::button(
                     "save-draft",
                     IconName::Save,
-                    if self.busy { "Saving..." } else { "Save draft" },
+                    if self.busy { tr!("Saving...") } else { tr!("Save draft") },
                 )
                 .disabled(self.busy)
                 .on_click(cx.listener(|v, _, window, cx| v.save(false, window, cx))),
@@ -735,9 +736,9 @@ impl ComposeView {
                     "discard",
                     IconName::Trash,
                     if self.discard_armed {
-                        "Discard?"
+                        tr!("Discard?")
                     } else {
-                        "Discard"
+                        tr!("Discard")
                     },
                 )
                 .on_click(cx.listener(|v, _, window, cx| v.discard(window, cx))),
@@ -747,7 +748,7 @@ impl ComposeView {
                     ribbon::icon(
                         "pop-out",
                         IconName::ExternalLink,
-                        "Open in a window of its own",
+                        tr!("Open in a window of its own"),
                         false,
                     )
                     .on_click(cx.listener(|v, _, _, cx| {

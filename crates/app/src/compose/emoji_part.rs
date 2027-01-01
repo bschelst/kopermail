@@ -5,6 +5,7 @@
 //! The Emoji button of the ribbon: a picker with a search on the english names, the
 //! groups of unicode, and the ones used last on top. A click puts it at the cursor.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
@@ -28,15 +29,15 @@ const MAX_HITS: usize = 270;
 pub(super) fn groups() -> Vec<(emojis::Group, &'static str)> {
     use emojis::Group as G;
     vec![
-        (G::SmileysAndEmotion, "Smileys"),
-        (G::PeopleAndBody, "People"),
-        (G::AnimalsAndNature, "Animals and nature"),
-        (G::FoodAndDrink, "Food and drink"),
-        (G::TravelAndPlaces, "Travel and places"),
-        (G::Activities, "Activities"),
-        (G::Objects, "Objects"),
-        (G::Symbols, "Symbols"),
-        (G::Flags, "Flags"),
+        (G::SmileysAndEmotion, tr!("Smileys")),
+        (G::PeopleAndBody, tr!("People")),
+        (G::AnimalsAndNature, tr!("Animals and nature")),
+        (G::FoodAndDrink, tr!("Food and drink")),
+        (G::TravelAndPlaces, tr!("Travel and places")),
+        (G::Activities, tr!("Activities")),
+        (G::Objects, tr!("Objects")),
+        (G::Symbols, tr!("Symbols")),
+        (G::Flags, tr!("Flags")),
     ]
 }
 
@@ -111,13 +112,13 @@ fn pick_lines(query: &str, group: emojis::Group, recent: &[String]) -> Vec<PickL
     if !query.trim().is_empty() {
         let hits = search(query);
         if hits.is_empty() {
-            out.push(title(format!("Nothing found for \"{}\"", query.trim())));
+            out.push(title(tr!("Nothing found for \"{query}\"", query = query.trim())));
             return out;
         }
         out.push(title(if hits.len() >= MAX_HITS {
-            format!("First {MAX_HITS} found, type more to narrow it")
+            tr!("First {max} found, type more to narrow it", max = MAX_HITS)
         } else {
-            format!("{} found", hits.len())
+            tr!("{n} found", n = hits.len())
         }));
         push_lines(&mut out, &hits, 0);
         return out;
@@ -127,14 +128,14 @@ fn pick_lines(query: &str, group: emojis::Group, recent: &[String]) -> Vec<PickL
         .filter_map(|e| emojis::get(e).map(|x| x.as_str()))
         .collect();
     if !recent.is_empty() {
-        out.push(title("Recently used".into()));
+        out.push(title(tr!("Recently used").into()));
         push_lines(&mut out, &recent, 10_000);
     }
     let label = groups()
         .into_iter()
         .find(|(g, _)| *g == group)
         .map(|(_, l)| l)
-        .unwrap_or("Smileys");
+        .unwrap_or(tr!("Smileys"));
     out.push(title(label.into()));
     push_lines(&mut out, of_group(group), 20_000);
     out
@@ -382,8 +383,8 @@ impl ComposeView {
         let view = cx.entity().downgrade();
         Popover::new("rb-emoji-pop")
             .trigger(
-                ribbon::sized("rb-emoji", IconName::FaceSlightlySmiling, "Emoji", true)
-                    .tooltip("Insert an emoji")
+                ribbon::sized("rb-emoji", IconName::FaceSlightlySmiling, tr!("Emoji"), true)
+                    .tooltip(tr!("Insert an emoji"))
                     .dropdown_caret(true),
             )
             .content(move |_, window, cx| {

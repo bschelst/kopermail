@@ -7,6 +7,7 @@
 //! When the account is online again it goes to the server Drafts and the row goes.
 //! A draft open in a compose is left alone, that compose saves it itself.
 
+use lang::{tk, tr, trn};
 use std::time::Duration;
 
 use gpui::{Context, Task, WeakEntity};
@@ -24,7 +25,7 @@ use crate::state::Shell;
 /// or a open one that closed since have no Ready to wait for)
 const RETRY_EVERY: Duration = Duration::from_secs(2 * 60);
 /// start of the notice when the server took none, it goes when no draft waits anymore
-const NOT_SAVED: &str = "A local draft could not be saved to Drafts";
+const NOT_SAVED: &str = tk!("A local draft could not be saved to Drafts");
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const ROW_VERSION: u8 = 1;
 
@@ -111,10 +112,7 @@ fn ensure_mark(draft: &mut Draft, old: Option<&str>) {
 }
 
 pub(crate) fn saved_notice(n: usize) -> String {
-    match n {
-        1 => "1 local draft saved to Drafts".to_owned(),
-        n => format!("{n} local drafts saved to Drafts"),
-    }
+    trn!(n, "{n} local draft saved to Drafts", "{n} local drafts saved to Drafts")
 }
 
 /// Would the save to the server drop a recipient that is no address (yet)?
@@ -314,7 +312,7 @@ impl Shell {
         let of = account.to_owned();
         self.send_changes_for(
             account.to_owned(),
-            "Discarding the draft",
+            tr!("Discarding the draft"),
             ids.iter().map(|id| Change::new(id, PendingOp::Delete { permanent: false })).collect(),
             move |shell, sent, cx| {
                 // the count next to Drafts was one too high till the whole folder list was read
@@ -337,7 +335,7 @@ impl Shell {
         if self.local.list.is_empty() {
             self.local.panel = false;
             self.local.last_error = None;
-            self.status_log.solved(NOT_SAVED);
+            self.status_log.solved(lang::text(NOT_SAVED));
         }
         if let Some(store) = self.store_for(account) {
             let res = store.lock().map(|mut s| s.local_draft_remove(row));
@@ -355,14 +353,14 @@ impl Shell {
         self.local.open.retain(|(a, r, _)| !(a == account && *r == row));
         let this = self.local.list.iter().find(|d| d.account == account && d.row == row);
         let why = match this {
-            Some(d) if d.draft.encrypts() => Some("Encrypt is on, so the mail server does not get its text. It is under Local drafts"),
-            Some(d) if d.draft.maybe_sent.is_some() => Some("an earlier try to send it may have gone out. It is under Local drafts"),
-            Some(d) if loses_recipients(&d.draft) => Some("a recipient is not a full address yet. Open it under Local drafts to fix it"),
-            Some(d) if d.draft.originals.is_some() => Some("the files of the original are not in yet. Open it under Local drafts to fetch them"),
+            Some(d) if d.draft.encrypts() => Some(tr!("Encrypt is on, so the mail server does not get its text. It is under Local drafts")),
+            Some(d) if d.draft.maybe_sent.is_some() => Some(tr!("an earlier try to send it may have gone out. It is under Local drafts")),
+            Some(d) if loses_recipients(&d.draft) => Some(tr!("a recipient is not a full address yet. Open it under Local drafts to fix it")),
+            Some(d) if d.draft.originals.is_some() => Some(tr!("the files of the original are not in yet. Open it under Local drafts to fetch them")),
             _ => None,
         };
         if let Some(why) = why {
-            self.notice = Some(format!("Draft kept on this computer only: {why}"));
+            self.notice = Some(tr!("Draft kept on this computer only: {why}", why = why));
             cx.notify();
         }
         self.upload_local_drafts_for(account, cx);
@@ -611,7 +609,7 @@ impl Shell {
         } else if let Some(e) = failed
             && self.local.last_error.as_deref() != Some(e.as_str())
         {
-            self.notice = Some(format!("{NOT_SAVED}, it stays on this computer: {e}"));
+            self.notice = Some(tr!("A local draft could not be saved to Drafts, it stays on this computer: {e}", e = e));
             self.local.last_error = Some(e);
         }
         cx.notify();

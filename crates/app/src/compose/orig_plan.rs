@@ -6,6 +6,7 @@
 //! without any fetching, so they can be tested. A forward takes every file like
 //! outlook, what can not go is named with the reason, never left off without a word.
 
+use lang::{tk, trn};
 use mail::Attachment;
 use mail::attachments::AttachmentInfo;
 
@@ -13,7 +14,13 @@ use mail::attachments::AttachmentInfo;
 pub(crate) const MAX_ORIG_BYTES: u64 = mail::MAX_TOTAL_ATTACHMENT_BYTES as u64;
 
 /// the reason for a file over the limit, also shown to the user
-pub(crate) const TOO_BIG: &str = "too big for a mail";
+pub(crate) const TOO_BIG: &str = tk!("too big for a mail");
+const NO_FILES: &str = tk!("a reply takes no files");
+pub(crate) const CAME_EMPTY: &str = tk!("it came empty");
+pub(crate) const NO_LIST: &str = tk!("the list could not be fetched");
+pub(crate) const ALL_FILES: &str = tk!("the files of the original mail");
+/// our own words in a `Missing`, a server error is not in here
+const WORDS: [&str; 5] = [TOO_BIG, NO_FILES, CAME_EMPTY, NO_LIST, ALL_FILES];
 
 /// What happens with one file of the original
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +50,7 @@ pub(crate) fn plan(a: &AttachmentInfo, files_too: bool) -> Plan {
         return match (picture, a.size > MAX_ORIG_BYTES) {
             (true, false) => Plan::File,
             (true, true) => Plan::Skip(TOO_BIG),
-            _ => Plan::Skip("a reply takes no files"),
+            _ => Plan::Skip(NO_FILES),
         };
     }
     if let Some(url) = &a.link {
@@ -112,7 +119,9 @@ impl Missing {
 
     /// "plan.pdf (too big for a mail)"
     pub(crate) fn label(&self) -> String {
-        format!("{} ({})", self.name, self.why)
+        // the note in the draft keeps the english one, only the screen is translated
+        let shown = |t: &str| WORDS.into_iter().find(|w| *w == t).map_or_else(|| t.to_owned(), |w| lang::text(w).to_owned());
+        format!("{} ({})", shown(&self.name), shown(&self.why))
     }
 
     pub(crate) fn note(&self) -> mail::MissingFile {
@@ -174,11 +183,7 @@ pub(crate) fn must_ask(missing: &[Missing], said_yes: bool) -> bool {
 pub(crate) fn ask_text(missing: &[Missing]) -> String {
     let list: Vec<String> = missing.iter().map(Missing::label).collect();
     let n = missing.len();
-    let head = if n == 1 {
-        "1 file of the original mail can not go along".to_owned()
-    } else {
-        format!("{n} files of the original mail can not go along")
-    };
+    let head = trn!(n, "{n} file of the original mail can not go along", "{n} files of the original mail can not go along");
     format!("{head}: {}", list.join(", "))
 }
 
@@ -221,7 +226,7 @@ mod tests {
         assert_eq!(plan(&odd, true), Plan::File);
         assert!(left_out(&[no_cid.clone(), odd], true).is_empty());
         // a reply does not take files, also not these
-        assert_eq!(plan(&no_cid, false), Plan::Skip("a reply takes no files"));
+        assert_eq!(plan(&no_cid, false), Plan::Skip(NO_FILES));
         assert!(left_out(&[no_cid], false).is_empty());
     }
 

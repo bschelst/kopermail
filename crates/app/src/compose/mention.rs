@@ -6,6 +6,7 @@
 //! people under the cursor (the recipients first, then contacts, recent addresses and
 //! the directory). A pick puts the name in as a mailto link and the person on To.
 
+use lang::{tr, trn};
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
@@ -270,9 +271,8 @@ impl ComposeView {
 /// the line under the @ list, "Top 1 results." read wrong
 fn hits_line(n: usize) -> String {
     match n {
-        1 => "1 result".to_owned(),
-        n if n >= MAX_HITS => format!("Top {MAX_HITS} results"),
-        n => format!("{n} results"),
+        n if n >= MAX_HITS => tr!("Top {max} results", max = MAX_HITS),
+        n => trn!(n, "{n} result", "{n} results"),
     }
 }
 

@@ -4,6 +4,7 @@
 
 //! The To, Cc and Bcc side of a new mail: suggestions, groups and the people of a reply.
 
+use lang::tr;
 use super::*;
 
 /// The part after the last , or ; is what the suggestions are for.
@@ -29,13 +30,13 @@ fn group_matches(groups: &[settings::ContactGroup], token: &str) -> Vec<String> 
         .iter()
         .filter(|g| g.name.to_lowercase().contains(&t))
         .take(SUGGESTIONS as usize)
-        .map(|g| format!("{GROUP_MARK}{} ({})", g.name, g.members.len()))
+        .map(|g| format!("{}{} ({})", group_mark(), g.name, g.members.len()))
         .collect()
 }
 
 /// The members of the group a suggestion line stands for, None for a normal line.
 fn group_members(groups: &[settings::ContactGroup], line: &str) -> Option<Vec<String>> {
-    let rest = line.strip_prefix(GROUP_MARK)?;
+    let rest = line.strip_prefix(group_mark())?;
     let name = rest.rsplit_once(" (").map_or(rest, |(n, _)| n);
     groups
         .iter()
@@ -52,7 +53,7 @@ pub(super) fn group_line(members: &[String]) -> String {
         .collect();
     match members.len().saturating_sub(names.len()) {
         0 => names.join(", "),
-        more => format!("{} and {more} more", names.join(", ")),
+        more => tr!("{names} and {more} more", names = names.join(", "), more = more),
     }
 }
 
@@ -279,7 +280,7 @@ impl ComposeView {
                 }
             }
             // a group line that is no group anymore (changed in between): add nothing
-            None if pick.starts_with(GROUP_MARK) => {}
+            None if pick.starts_with(group_mark()) => {}
             None => {
                 self.recips.add(field, pick);
             }

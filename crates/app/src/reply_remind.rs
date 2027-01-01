@@ -8,6 +8,7 @@
 //! in the bell as "No reply yet". A reply came, then it goes away without a word.
 //! Only what the cache knows is used, the server is not asked.
 
+use lang::tr;
 use serde::{Deserialize, Serialize};
 
 use mail::{ComposeKind, Draft};
@@ -175,8 +176,8 @@ pub(crate) fn has_reply(
 /// What the bell says.
 pub(crate) fn bell_title(r: &Reminder) -> String {
     let s = r.subject.trim();
-    let s = if s.is_empty() { "(no subject)" } else { s };
-    format!("No reply yet: {s}")
+    let s = if s.is_empty() { tr!("(no subject)") } else { s };
+    tr!("No reply yet: {s}", s = s)
 }
 
 fn decode(data: &[u8]) -> Vec<Reminder> {
@@ -435,8 +436,8 @@ impl Shell {
     fn bell_no_reply(&mut self, r: &Reminder, open: Option<String>, cx: &mut gpui::Context<Self>) {
         let who = match r.to.split_first() {
             None => String::new(),
-            Some((first, [])) => format!("To {first}"),
-            Some((first, rest)) => format!("To {first} +{} more", rest.len()),
+            Some((first, [])) => tr!("To {first}", first = first),
+            Some((first, rest)) => tr!("To {first} +{n} more", first = first, n = rest.len()),
         };
         let item = BellItem {
             when: chrono::Utc::now().timestamp(),

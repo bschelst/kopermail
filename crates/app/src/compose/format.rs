@@ -6,6 +6,7 @@
 //! (Normal, Heading 1-3, Quote), font, size, bold, italic, underline, strikethrough,
 //! colours, lists, indent, alignment, links, and signatures and templates.
 
+use lang::{tk, tr};
 use gpui::{
     AnyElement, Context, Div, IntoElement as _, ParentElement, Styled, div,
     prelude::FluentBuilder as _,
@@ -37,32 +38,32 @@ const FONTS: &[&str] = &[
 const CARET_ICON_W: f32 = 38.;
 const SIZES: &[u16] = &[8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
 const COLORS: &[(&str, u32)] = &[
-    ("Black", 0x000000),
-    ("White", 0xffffff),
-    ("Dark gray", 0x595959),
-    ("Red", 0xc50f1f),
-    ("Dark red", 0x750b1c),
-    ("Orange", 0xca5010),
-    ("Gold", 0xc19c00),
-    ("Green", 0x107c10),
-    ("Teal", 0x038387),
-    ("Blue", 0x0f6cbd),
-    ("Dark blue", 0x003966),
-    ("Purple", 0x5c2e91),
+    (tk!("Black"), 0x000000),
+    (tk!("White"), 0xffffff),
+    (tk!("Dark gray"), 0x595959),
+    (tk!("Red"), 0xc50f1f),
+    (tk!("Dark red"), 0x750b1c),
+    (tk!("Orange"), 0xca5010),
+    (tk!("Gold"), 0xc19c00),
+    (tk!("Green"), 0x107c10),
+    (tk!("Teal"), 0x038387),
+    (tk!("Blue"), 0x0f6cbd),
+    (tk!("Dark blue"), 0x003966),
+    (tk!("Purple"), 0x5c2e91),
 ];
 const HIGHLIGHTS: &[(&str, u32)] = &[
-    ("Yellow", 0xffff00),
-    ("Bright green", 0x00ff00),
-    ("Turquoise", 0x00ffff),
-    ("Pink", 0xff00ff),
-    ("Light gray", 0xd9d9d9),
+    (tk!("Yellow"), 0xffff00),
+    (tk!("Bright green"), 0x00ff00),
+    (tk!("Turquoise"), 0x00ffff),
+    (tk!("Pink"), 0xff00ff),
+    (tk!("Light gray"), 0xd9d9d9),
 ];
 const STYLES: &[(&str, Kind)] = &[
-    ("Normal", Kind::Paragraph),
-    ("Heading 1", Kind::Heading(1)),
-    ("Heading 2", Kind::Heading(2)),
-    ("Heading 3", Kind::Heading(3)),
-    ("Quote", Kind::Quote),
+    (tk!("Normal"), Kind::Paragraph),
+    (tk!("Heading 1"), Kind::Heading(1)),
+    (tk!("Heading 2"), Kind::Heading(2)),
+    (tk!("Heading 3"), Kind::Heading(3)),
+    (tk!("Quote"), Kind::Quote),
 ];
 
 /// A stored signature as html for the start text of a new mail.
@@ -140,12 +141,12 @@ impl ComposeView {
             (e.text(), e.html())
         };
         if text.trim().is_empty() {
-            self.error = Some("Write something first, then save it as a template".into());
+            self.error = Some(tr!("Write something first, then save it as a template").into());
             return;
         }
         let subject = self.subject.read(cx).value().to_string();
         let name = if subject.trim().is_empty() {
-            name_from(&text, "Template")
+            name_from(&text, tr!("Template"))
         } else {
             subject.trim().chars().take(40).collect()
         };
@@ -169,7 +170,7 @@ impl ComposeView {
                 cx,
             );
         });
-        self.status = Some(format!("Saved as template \"{name}\""));
+        self.status = Some(tr!("Saved as template \"{name}\"", name = name));
     }
 
     pub(super) fn save_signature(&mut self, cx: &mut Context<Self>) {
@@ -178,10 +179,10 @@ impl ComposeView {
             (e.text(), e.html())
         };
         if text.trim().is_empty() {
-            self.error = Some("Write the signature in the text first".into());
+            self.error = Some(tr!("Write the signature in the text first").into());
             return;
         }
-        let name = name_from(&text, "Signature");
+        let name = name_from(&text, tr!("Signature"));
         let sig = Signature {
             name: name.clone(),
             text: html,
@@ -198,9 +199,8 @@ impl ComposeView {
                 cx,
             );
         });
-        self.status = Some(format!(
-            "Saved as signature \"{name}\", pick defaults in Settings, Mail"
-        ));
+        self.status = Some(tr!(
+            "Saved as signature \"{name}\", pick defaults in Settings, Mail", name = name));
     }
 
     fn apply_link(&mut self, cx: &mut Context<Self>) {
@@ -218,7 +218,7 @@ impl ComposeView {
                 self.show_hyperlink = false;
                 self.error = None;
             }
-            None => self.error = Some("That is not a web or mail address".into()),
+            None => self.error = Some(tr!("That is not a web or mail address").into()),
         }
         cx.notify();
     }
@@ -229,18 +229,18 @@ impl ComposeView {
         }
         h_flex()
             .gap_2()
-            .child(div().text_sm().text_color(p.muted).child("Link to"))
+            .child(div().text_sm().text_color(p.muted).child(tr!("Link to")))
             .child(div().flex_1().child(Input::new(&self.hyperlink).small()))
             .child(
                 Button::new("hyperlink-apply")
-                    .label("Insert")
+                    .label(tr!("Insert"))
                     .small()
                     .primary()
                     .on_click(cx.listener(|v, _, _, cx| v.apply_link(cx))),
             )
             .child(
                 Button::new("hyperlink-remove")
-                    .label("Remove link")
+                    .label(tr!("Remove link"))
                     .small()
                     .danger().outline()
                     .on_click(cx.listener(|v, _, _, cx| {
@@ -269,11 +269,11 @@ impl ComposeView {
         let style = self.editor.read(cx).current_style();
         let link = Button::new("fmt-link")
             .icon(IconName::Link)
-            .label("Link")
+            .label(tr!("Link"))
             .small()
             .when(style.link.is_some(), |b| b.primary())
             .when(style.link.is_none(), |b| b.ghost())
-            .tooltip("Insert link")
+            .tooltip(tr!("Insert link"))
             .on_click(cx.listener(|v, _, window, cx| v.toggle_link_box(window, cx)));
         FormatParts {
             link: link.into_any_element(),
@@ -352,7 +352,7 @@ pub(crate) fn format_parts_for(
         let style_label = STYLES
             .iter()
             .find(|(_, k)| *k == kind)
-            .map_or("Normal", |(n, _)| n)
+            .map_or(tr!("Normal"), |(n, _)| lang::text(n))
             .to_string();
         let styles: Vec<(String, bool, Act)> = STYLES
             .iter()
@@ -363,7 +363,7 @@ pub(crate) fn format_parts_for(
                         e.set_kind(k, cx)
                     }
                 });
-                ((*n).to_string(), kind == k, act)
+                (lang::text(n).to_string(), kind == k, act)
             })
             .collect();
         let font_now = style.font.as_deref().map(first_family);
@@ -394,10 +394,10 @@ pub(crate) fn format_parts_for(
             })
             .collect();
         let aligns: Vec<(String, bool, Act)> = [
-            ("Align left", Align::Left),
-            ("Center", Align::Center),
-            ("Align right", Align::Right),
-            ("Justify", Align::Justify),
+            (tr!("Align left"), Align::Left),
+            (tr!("Center"), Align::Center),
+            (tr!("Align right"), Align::Right),
+            (tr!("Justify"), Align::Justify),
         ]
         .into_iter()
         .map(|(n, a)| {
@@ -439,33 +439,33 @@ pub(crate) fn format_parts_for(
             Align::Right => IconName::TextAlignEnd,
             Align::Justify => IconName::TextAlignJustify,
         };
-        let align_menu = menu_icon("fmt-align", align_icon, "Alignment", aligns);
+        let align_menu = menu_icon("fmt-align", align_icon, tr!("Alignment"), aligns);
         let more_items: Vec<(String, bool, Act)> = vec![
             (
-                "Bullets".into(),
+                tr!("Bullets").into(),
                 kind == Kind::Bullet,
                 Box::new(|e, cx| e.set_kind(Kind::Bullet, cx)),
             ),
             (
-                "Numbering".into(),
+                tr!("Numbering").into(),
                 kind == Kind::Numbered,
                 Box::new(|e, cx| e.set_kind(Kind::Numbered, cx)),
             ),
             (
-                "Strikethrough".into(),
+                tr!("Strikethrough").into(),
                 style.strike,
                 Box::new(|e, cx| e.toggle(cx, |s| s.strike, |s, v| s.strike = v)),
             ),
-            ("Clear all formatting".into(), false, Box::new(|e, cx| e.clear_format(cx))),
-            ("Decrease indent".into(), false, Box::new(|e, cx| e.indent(false, cx))),
-            ("Increase indent".into(), false, Box::new(|e, cx| e.indent(true, cx))),
+            (tr!("Clear all formatting").into(), false, Box::new(|e, cx| e.clear_format(cx))),
+            (tr!("Decrease indent").into(), false, Box::new(|e, cx| e.indent(false, cx))),
+            (tr!("Increase indent").into(), false, Box::new(|e, cx| e.indent(true, cx))),
             (
-                "Quote".into(),
+                tr!("Quote").into(),
                 kind == Kind::Quote,
                 Box::new(|e, cx| e.set_kind(Kind::Quote, cx)),
             ),
         ];
-        let more = menu_icon("fmt-more", IconName::Ellipsis, "More formatting", more_items);
+        let more = menu_icon("fmt-more", IconName::Ellipsis, tr!("More formatting"), more_items);
         FormatParts {
             align_menu: align_menu.into_any_element(),
             more: more.into_any_element(),
@@ -475,28 +475,28 @@ pub(crate) fn format_parts_for(
             bold: any(tool(
                 "fmt-bold",
                 IconName::Bold,
-                "Bold (Ctrl+B)",
+                tr!("Bold (Ctrl+B)"),
                 style.bold,
                 Box::new(|e, cx| e.toggle(cx, |s| s.bold, |s, v| s.bold = v)),
             )),
             italic: any(tool(
                 "fmt-italic",
                 IconName::Italic,
-                "Italic (Ctrl+I)",
+                tr!("Italic (Ctrl+I)"),
                 style.italic,
                 Box::new(|e, cx| e.toggle(cx, |s| s.italic, |s, v| s.italic = v)),
             )),
             underline: any(tool(
                 "fmt-underline",
                 IconName::Underline,
-                "Underline (Ctrl+U)",
+                tr!("Underline (Ctrl+U)"),
                 style.underline,
                 Box::new(|e, cx| e.toggle(cx, |s| s.underline, |s, v| s.underline = v)),
             )),
             strike: any(tool(
                 "fmt-strike",
                 IconName::Strikethrough,
-                "Strikethrough",
+                tr!("Strikethrough"),
                 style.strike,
                 Box::new(|e, cx| e.toggle(cx, |s| s.strike, |s, v| s.strike = v)),
             )),
@@ -517,59 +517,59 @@ pub(crate) fn format_parts_for(
             bullets: any(tool(
                 "fmt-bullets",
                 IconName::List,
-                "Bullets",
+                tr!("Bullets"),
                 kind == Kind::Bullet,
                 Box::new(|e, cx| e.set_kind(Kind::Bullet, cx)),
             )),
             numbers: any(tool(
                 "fmt-numbers",
                 IconName::ListOrdered,
-                "Numbering",
+                tr!("Numbering"),
                 kind == Kind::Numbered,
                 Box::new(|e, cx| e.set_kind(Kind::Numbered, cx)),
             )),
             outdent: any(tool(
                 "fmt-outdent",
                 IconName::ListIndentDecrease,
-                "Decrease indent",
+                tr!("Decrease indent"),
                 false,
                 Box::new(|e, cx| e.indent(false, cx)),
             )),
             indent: any(tool(
                 "fmt-indent",
                 IconName::ListIndentIncrease,
-                "Increase indent",
+                tr!("Increase indent"),
                 false,
                 Box::new(|e, cx| e.indent(true, cx)),
             )),
             align_left: any(align_btn(
                 "fmt-al",
                 IconName::TextAlignStart,
-                "Align left",
+                tr!("Align left"),
                 Align::Left,
             )),
             align_center: any(align_btn(
                 "fmt-ac",
                 IconName::TextAlignCenter,
-                "Center",
+                tr!("Center"),
                 Align::Center,
             )),
             align_right: any(align_btn(
                 "fmt-ar",
                 IconName::TextAlignEnd,
-                "Align right",
+                tr!("Align right"),
                 Align::Right,
             )),
             align_justify: any(align_btn(
                 "fmt-aj",
                 IconName::TextAlignJustify,
-                "Justify",
+                tr!("Justify"),
                 Align::Justify,
             )),
             quote: any(tool(
                 "fmt-quote",
                 IconName::Quote,
-                "Quote",
+                tr!("Quote"),
                 kind == Kind::Quote,
                 Box::new(|e, cx| e.set_kind(Kind::Quote, cx)),
             )),
@@ -577,7 +577,7 @@ pub(crate) fn format_parts_for(
             clear: any(tool(
                 "fmt-clear",
                 IconName::Eraser,
-                "Clear all formatting",
+                tr!("Clear all formatting"),
                 false,
                 Box::new(|e, cx| e.clear_format(cx)),
             )),

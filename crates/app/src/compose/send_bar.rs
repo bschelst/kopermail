@@ -4,6 +4,7 @@
 
 //! The bar under Send when something looks forgotten, and the dark page switch.
 
+use lang::tr;
 use gpui::{AnyElement, Context, Div, IntoElement as _, ParentElement, SharedString, Styled, div};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
@@ -47,18 +48,18 @@ impl ComposeView {
                         .min_w_0()
                         .text_sm()
                         .children(warn.iter().map(|w| div().child(SharedString::from(*w))))
-                        .child(div().text_color(p.muted).child("Send it like this?")),
+                        .child(div().text_color(p.muted).child(tr!("Send it like this?"))),
                 )
                 .child(
                     Button::new("send-anyway")
-                        .label("Send anyway")
+                        .label(tr!("Send anyway"))
                         .small()
                         .primary()
                         .on_click(cx.listener(|v, _, window, cx| v.send_now(window, cx))),
                 )
                 .child(
                     Button::new("send-cancel")
-                        .label("Cancel")
+                        .label(tr!("Cancel"))
                         .small()
                         .outline()
                         .on_click(cx.listener(|v, _, _, cx| {
@@ -94,11 +95,11 @@ impl ComposeView {
                         .min_w_0()
                         .text_sm()
                         .child(div().child(SharedString::from(text)))
-                        .child(div().text_color(p.muted).child("Send the mail without them?")),
+                        .child(div().text_color(p.muted).child(tr!("Send the mail without them?"))),
                 )
                 .child(
                     Button::new("send-without-missing")
-                        .label("Send without them")
+                        .label(tr!("Send without them"))
                         .small()
                         .danger()
                         .on_click(cx.listener(|v, _, window, cx| {
@@ -109,7 +110,7 @@ impl ComposeView {
                 )
                 .child(
                     Button::new("send-missing-cancel")
-                        .label("Cancel")
+                        .label(tr!("Cancel"))
                         .small()
                         .outline()
                         .on_click(cx.listener(|v, _, _, cx| {
@@ -123,8 +124,8 @@ impl ComposeView {
     /// Options > Dark page: a dark page while writing in dark mode, saved in settings.
     pub(super) fn dark_page_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
         let on = dark_page();
-        super::bar::toggle_button("rb-dark-page", "Dark page", on)
-            .tooltip("In dark mode, write on a dark page. The mail is sent as normal.")
+        super::bar::toggle_button("rb-dark-page", tr!("Dark page"), on)
+            .tooltip(tr!("In dark mode, write on a dark page. The mail is sent as normal."))
             .on_click(cx.listener(move |v, _, _, cx| {
                 // at once on screen, the settings follow
                 set_dark_page(!on);
@@ -152,8 +153,8 @@ impl ComposeView {
         h_flex()
             .gap_1()
             .child(
-                switch("show-bcc", "Bcc", self.show_bcc)
-                    .tooltip("Show or hide the Bcc line")
+                switch("show-bcc", tr!("Bcc"), self.show_bcc)
+                    .tooltip(tr!("Show or hide the Bcc line"))
                     .on_click(cx.listener(|v, _, _, cx| {
                         v.show_bcc = !v.show_bcc;
                         cx.notify();

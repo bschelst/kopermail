@@ -6,7 +6,7 @@
 //! (folders, accounts, people, mails, events, settings, commands). This part is only
 //! the list itself, what is shown and in which order, the view is in jump_view.rs.
 
-use lang::tr;
+use lang::{tr, trc};
 use std::collections::HashSet;
 
 use gpui_kit::assets::IconName;
@@ -96,16 +96,16 @@ impl Cmd {
 
     fn words(self) -> &'static str {
         match self {
-            Cmd::NewMail => "compose write message",
-            Cmd::NewEvent => "meeting appointment calendar",
-            Cmd::NewContact => "person people address",
-            Cmd::Sync => "send receive refresh",
-            Cmd::GoOffline => "offline disconnect stop",
-            Cmd::Stats => "statistics numbers chart",
-            Cmd::Calendar => "agenda week",
-            Cmd::People => "contacts",
-            Cmd::Todo => "tasks",
-            Cmd::Shortcuts => "keys help",
+            Cmd::NewMail => trc!("search words|compose write message"),
+            Cmd::NewEvent => trc!("search words|meeting appointment calendar"),
+            Cmd::NewContact => trc!("search words|person people address"),
+            Cmd::Sync => trc!("search words|send receive refresh"),
+            Cmd::GoOffline => trc!("search words|offline disconnect stop"),
+            Cmd::Stats => trc!("search words|statistics numbers chart"),
+            Cmd::Calendar => trc!("search words|agenda week"),
+            Cmd::People => trc!("search words|contacts"),
+            Cmd::Todo => trc!("search words|tasks"),
+            Cmd::Shortcuts => trc!("search words|keys help"),
         }
     }
 
@@ -324,7 +324,7 @@ fn mails(s: &Sources, when: &dyn Fn(i64) -> String) -> Vec<Item> {
         .iter()
         .take(MAIL_MAX)
         .map(|(acc, folder, id, subject, from, at)| {
-            let title = if subject.trim().is_empty() { "(no subject)" } else { subject };
+            let title = if subject.trim().is_empty() { tr!("(no subject)") } else { subject };
             item(
                 Group::Mails,
                 title,
@@ -396,7 +396,7 @@ fn group_commands(groups: &[(String, String)], q: &str) -> Vec<Item> {
     let all = (tr!("Show all accounts").to_owned(), None);
     std::iter::once(all)
         .chain(groups.iter().map(|(id, n)| (tr!("Switch to group {n}", n = n), Some(id.clone()))))
-        .filter(|(t, _)| q.is_empty() || hit(&format!("{t} account group"), q))
+        .filter(|(t, _)| q.is_empty() || hit(&tr!("{t} account group", t = t), q))
         .map(|(t, id)| item(Group::Commands, &t, "", Look::Icon(IconName::Users), Target::Group(id)))
         .collect()
 }

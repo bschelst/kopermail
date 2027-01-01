@@ -5,6 +5,7 @@
 //! The questions before Send: no subject, or the text talks about a file that is not
 //! there.
 
+use lang::{tk, tr};
 /// Only what was written now, the quoted mail under a reply is cut off.
 pub(super) fn own_part(text: &str) -> &str {
     let mut at = 0;
@@ -56,27 +57,27 @@ pub(super) fn mentions_attachment(text: &str) -> bool {
 pub(super) fn send_warnings(subject: &str, text: &str, has_files: bool) -> Vec<&'static str> {
     let mut out = Vec::new();
     if subject.trim().is_empty() {
-        out.push("This mail has no subject.");
+        out.push(tr!("This mail has no subject."));
     }
     if !has_files && mentions_attachment(text) {
-        out.push("The text mentions an attachment, but no file is attached.");
+        out.push(tr!("The text mentions an attachment, but no file is attached."));
     }
     out
 }
 
-pub(super) const QUOTE_READABLE: &str = "The mail in the quote came in encrypted. Without Encrypt \
-     everybody on the way can read it, your mail provider too.";
+pub(super) const QUOTE_READABLE: &str = tk!("The mail in the quote came in encrypted. Without Encrypt \
+     everybody on the way can read it, your mail provider too.");
 
 /// The same for what Encrypt does not hide.
 pub(super) fn seal_warnings(d: &mail::Draft) -> Vec<&'static str> {
     let mut out = Vec::new();
     if d.sealed_quote && !d.encrypts() {
-        out.push(QUOTE_READABLE);
+        out.push(lang::text(QUOTE_READABLE));
     }
     if d.encrypts() && !d.bcc.is_empty() {
         out.push(
-            "An encrypted mail says for which keys it is, so the others can find out who is in Bcc. \
-             Send those people their own mail if nobody may know.",
+            tr!("An encrypted mail says for which keys it is, so the others can find out who is in Bcc. \
+             Send those people their own mail if nobody may know."),
         );
     }
     out

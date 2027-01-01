@@ -6,6 +6,7 @@
 //! a big avatar, the name, Send email and Copy address, then Overview and Contact
 //! with what the contacts and the directory know. X or Esc closes it.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div,
@@ -257,7 +258,7 @@ impl ComposeView {
                             .child(
                                 Button::new("card-mail")
                                     .icon(IconName::Mail)
-                                    .label("Send email")
+                                    .label(tr!("Send email"))
                                     .small()
                                     .ghost()
                                     .on_click(move |_, _, cx| {
@@ -272,7 +273,7 @@ impl ComposeView {
                             .child(
                                 Button::new("card-copy")
                                     .icon(IconName::Copy)
-                                    .label("Copy address")
+                                    .label(tr!("Copy address"))
                                     .small()
                                     .ghost()
                                     .on_click(move |_, _, cx| {
@@ -289,7 +290,7 @@ impl ComposeView {
                         .icon(IconName::X)
                         .small()
                         .outline()
-                        .tooltip("Close (Esc)")
+                        .tooltip(tr!("Close (Esc)"))
                         .on_click(cx.listener(|v, _, _, cx| v.close_card(cx))),
                 ),
             )
@@ -323,24 +324,24 @@ impl ComposeView {
             .px_5()
             .border_b_1()
             .border_color(p.border)
-            .child(item("card-tab-overview", "Overview", CardTab::Overview, cx))
-            .child(item("card-tab-contact", "Contact", CardTab::Contact, cx))
+            .child(item("card-tab-overview", tr!("Overview"), CardTab::Overview, cx))
+            .child(item("card-tab-contact", tr!("Contact"), CardTab::Contact, cx))
     }
 
     fn card_overview(&self, card: &Card, p: &Palette) -> Div {
         let i = &card.info;
         let mut work = Vec::new();
         if !i.title.is_empty() {
-            work.push(field(IconName::Briefcase, "Job title", &i.title, false, p));
+            work.push(field(IconName::Briefcase, tr!("Job title"), &i.title, false, p));
         }
         if !i.department.is_empty() {
-            work.push(field(IconName::Building2, "Department", &i.department, false, p));
+            work.push(field(IconName::Building2, tr!("Department"), &i.department, false, p));
         }
         if let Some(ph) = i.phones.first() {
-            work.push(field(IconName::Phone, "Phone", ph, true, p));
+            work.push(field(IconName::Phone, tr!("Phone"), ph, true, p));
         }
         if let Some((n, _)) = &i.manager {
-            work.push(field(IconName::User, "Manager", n, false, p));
+            work.push(field(IconName::User, tr!("Manager"), n, false, p));
         }
         v_flex()
             .px_6()
@@ -350,14 +351,14 @@ impl ComposeView {
                 div()
                     .text_base()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Contact information"),
+                    .child(tr!("Contact information")),
             )
             .child(
                 h_flex()
                     .flex_wrap()
                     .gap_x_8()
                     .gap_y_3()
-                    .child(field(IconName::Mail, "Email", &card.addr, true, p))
+                    .child(field(IconName::Mail, tr!("Email"), &card.addr, true, p))
                     .children(work),
             )
             .child(rule(p))
@@ -366,7 +367,7 @@ impl ComposeView {
                     div()
                         .text_xs()
                         .text_color(p.muted)
-                        .child("Looking up the directory..."),
+                        .child(tr!("Looking up the directory...")),
                 )
             })
     }
@@ -377,16 +378,16 @@ impl ComposeView {
             .px_6()
             .py_4()
             .gap_3()
-            .child(field(IconName::Mail, "Email", &card.addr, true, p));
+            .child(field(IconName::Mail, tr!("Email"), &card.addr, true, p));
         for ph in &i.phones {
-            col = col.child(field(IconName::Phone, "Phone", ph, true, p));
+            col = col.child(field(IconName::Phone, tr!("Phone"), ph, true, p));
         }
         let rows = [
-            (IconName::Briefcase, "Job title", &i.title),
-            (IconName::Building2, "Department", &i.department),
-            (IconName::Building2, "Company", &i.company),
-            (IconName::Building2, "Office", &i.office),
-            (IconName::MapPin, "Location", &i.location),
+            (IconName::Briefcase, tr!("Job title"), &i.title),
+            (IconName::Building2, tr!("Department"), &i.department),
+            (IconName::Building2, tr!("Company"), &i.company),
+            (IconName::Building2, tr!("Office"), &i.office),
+            (IconName::MapPin, tr!("Location"), &i.location),
         ];
         for (icon, label, v) in rows {
             if !v.is_empty() {
@@ -399,14 +400,14 @@ impl ComposeView {
             } else {
                 format!("{n} ({a})")
             };
-            col = col.child(field(IconName::User, "Manager", &shown, false, p));
+            col = col.child(field(IconName::User, tr!("Manager"), &shown, false, p));
         }
         if i.phones.is_empty() && i.title.is_empty() && i.manager.is_none() && !card.loading {
             col = col.child(
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("Nothing more is known about this person."),
+                    .child(tr!("Nothing more is known about this person.")),
             );
         }
         col

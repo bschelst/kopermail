@@ -6,6 +6,7 @@
 //! with why, and lets you open it again, send it now or delete it. Before there was
 //! only the count and no place to see the mails behind it.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
@@ -31,18 +32,16 @@ const PANEL_MAX_H: f32 = 420.;
 pub(crate) fn status_text(q: &Queued) -> String {
     let later = q.draft.send_at.filter(|&at| at > chrono::Utc::now().timestamp());
     match (&q.refused, q.tries) {
-        (Some(why), _) if crate::outbox::maybe_out(why) => format!("Waits for you: {why}"),
-        (Some(why), _) => format!("Not sent: {}", crate::outbox::said(why)),
+        (Some(why), _) if crate::outbox::maybe_out(why) => tr!("Waits for you: {why}", why = why),
+        (Some(why), _) => tr!("Not sent: {why}", why = crate::outbox::said(why)),
         // before the tries: this one tells why it does not just go again
-        (None, _) if q.check => "May have gone out already, Sent is checked before it goes again".to_owned(),
-        (None, _) if later.is_some() => format!(
-            "Scheduled for {}",
-            crate::mailbox_ui::format_local(later.unwrap_or_default())
-        ),
-        (None, 0) if q.merge => "Waits for its turn in the mail merge".to_owned(),
-        (None, 0) => "Waits until the account is online".to_owned(),
-        (None, 1) => "Tried once, tries again soon".to_owned(),
-        (None, n) => format!("Tried {n} times, tries again soon"),
+        (None, _) if q.check => tr!("May have gone out already, Sent is checked before it goes again").to_owned(),
+        (None, _) if later.is_some() => tr!(
+            "Scheduled for {later}", later = crate::mailbox_ui::format_local(later.unwrap_or_default())),
+        (None, 0) if q.merge => tr!("Waits for its turn in the mail merge").to_owned(),
+        (None, 0) => tr!("Waits until the account is online").to_owned(),
+        (None, 1) => tr!("Tried once, tries again soon").to_owned(),
+        (None, n) => tr!("Tried {n} times, tries again soon", n = n),
     }
 }
 
@@ -66,9 +65,9 @@ pub(crate) fn to_text(q: &Queued) -> String {
 pub(crate) fn recipients_text(d: &mail::Draft) -> String {
     let all: Vec<&String> = d.to.iter().chain(&d.cc).chain(&d.bcc).collect();
     match all.split_first() {
-        None => crate::list_view::NO_RECIPIENTS.to_owned(),
+        None => crate::list_view::no_recipients().to_owned(),
         Some((first, [])) => (*first).clone(),
-        Some((first, rest)) => format!("{first} +{} more", rest.len()),
+        Some((first, rest)) => tr!("{first} +{n} more", first = first, n = rest.len()),
     }
 }
 
@@ -97,7 +96,7 @@ impl Shell {
             self.outbox_panel = false;
             let q = q.taken_back();
             if q.draft.maybe_sent.is_some() {
-                self.notice = Some("This mail may have gone out already, Sent is checked first when you send it".into());
+                self.notice = Some(tr!("This mail may have gone out already, Sent is checked first when you send it").into());
             }
             self.reopen_from_outbox(q.account, q.row, (q.kind, q.draft, q.dref), cx);
         }
@@ -111,9 +110,9 @@ impl Shell {
             self.outbox_panel = false;
             let q = q.taken_back();
             self.notice = Some(if q.draft.maybe_sent.is_some() {
-                "The mail is a draft again, but an earlier try may have gone out already".into()
+                tr!("The mail is a draft again, but an earlier try may have gone out already").into()
             } else {
-                "Send cancelled, the mail is a draft again".into()
+                tr!("Send cancelled, the mail is a draft again").into()
             });
             self.reopen_from_outbox(q.account, q.row, (q.kind, unscheduled(q.draft), q.dref), cx);
         }
@@ -121,16 +120,16 @@ impl Shell {
     }
 
     fn outbox_delete(&mut self, account: String, row: Option<i64>, subject: String, cx: &mut Context<Self>) {
-        let shown = if subject.trim().is_empty() { "(no subject)".to_owned() } else { subject.clone() };
+        let shown = if subject.trim().is_empty() { tr!("(no subject)").to_owned() } else { subject.clone() };
         // ask, not ask_choice: that one gave Cancel and Keep side by side
         self.ask(
-            "Delete this mail?",
-            format!("\"{shown}\" is deleted from the Local outbox and is not sent."),
-            "Delete",
+            tr!("Delete this mail?"),
+            tr!("\"{shown}\" is deleted from the Local outbox and is not sent.", shown = shown),
+            tr!("Delete"),
             true,
             move |s, cx| {
                 if let Some(q) = s.outbox_take(&account, row, &subject) {
-                    s.notice = Some("Mail deleted from the Local outbox".into());
+                    s.notice = Some(tr!("Mail deleted from the Local outbox").into());
                     s.erase_leaving(&account, q.draft.leaving, cx);
                     if s.outbox.is_empty() {
                         s.outbox_panel = false;
@@ -160,10 +159,8 @@ impl Shell {
             self.outbox.insert(i, q);
         }
         if self.ready_handle(&account).is_none() {
-            self.notice = Some(format!(
-                "{} is not online yet, the mail goes as soon as it is",
-                self.account_name(&account)
-            ));
+            self.notice = Some(tr!(
+                "{account} is not online yet, the mail goes as soon as it is", account = self.account_name(&account)));
             cx.notify();
             return;
         }
@@ -172,7 +169,7 @@ impl Shell {
 
     fn outbox_row(&self, i: usize, q: &Queued, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let subject = if q.draft.subject.trim().is_empty() {
-            "(no subject)".to_owned()
+            tr!("(no subject)").to_owned()
         } else {
             q.draft.subject.clone()
         };
@@ -186,27 +183,25 @@ impl Shell {
             .gap_1()
             .child(
                 Button::new(("ob-open", i))
-                    .label("Open")
+                    .label(tr!("Open"))
                     .small()
-                    .tooltip("Open it again to change it, it leaves the Local outbox")
+                    .tooltip(tr!("Open it again to change it, it leaves the Local outbox"))
                     .on_click(cx.listener(move |s, _, _, cx| s.outbox_open(acct.clone(), row, subj.clone(), cx))),
             )
             .when_some(later.filter(|_| !refused), |d, at| {
                 d.child(
                     Button::new(("ob-cancel", i))
-                        .label("Cancel send")
+                        .label(tr!("Cancel send"))
                         .small()
-                        .tooltip(format!(
-                            "Scheduled for {}. Cancel: it goes back to a compose as a draft, without the time",
-                            crate::mailbox_ui::format_local(at)
-                        ))
+                        .tooltip(tr!(
+                            "Scheduled for {at}. Cancel: it goes back to a compose as a draft, without the time", at = crate::mailbox_ui::format_local(at)))
                         .on_click(cx.listener(move |s, _, _, cx| s.outbox_cancel_send(a4.clone(), row, s4.clone(), cx))),
                 )
             })
             .when(!refused, |d| {
                 d.child(
                     Button::new(("ob-send", i))
-                        .label("Send now")
+                        .label(tr!("Send now"))
                         .small()
                         .on_click(cx.listener(move |s, _, _, cx| s.outbox_send_now(a3.clone(), row, s3.clone(), cx))),
                 )
@@ -216,7 +211,7 @@ impl Shell {
                     .icon(IconName::Trash)
                     .small()
                     .ghost()
-                    .tooltip("Delete, it is not sent")
+                    .tooltip(tr!("Delete, it is not sent"))
                     .on_click(cx.listener(move |s, _, _, cx| s.outbox_delete(a2.clone(), row, s2.clone(), cx))),
             );
         v_flex()
@@ -299,7 +294,7 @@ impl Shell {
                 .iter()
                 .enumerate()
                 .map(|(i, d)| {
-                    let why = format!("Only on this computer, {}", self.account_name(&d.account));
+                    let why = tr!("Only on this computer, {account}", account = self.account_name(&d.account));
                     row(format!("{LOCAL_ROW}{i}"), &d.draft, why, d.updated)
                 })
                 .collect(),
@@ -375,7 +370,7 @@ impl Shell {
         accounts.sort();
         accounts.dedup();
         if accounts.is_empty() {
-            self.notice = Some("Nothing waits in the Local outbox".into());
+            self.notice = Some(tr!("Nothing waits in the Local outbox").into());
             cx.notify();
             return;
         }
@@ -388,9 +383,9 @@ impl Shell {
             self.flush_outbox_for(a, cx);
         }
         self.notice = Some(if offline.is_empty() {
-            "Sending the mail of the Local outbox".into()
+            tr!("Sending the mail of the Local outbox").into()
         } else {
-            format!("Sending what can go; not online yet: {}", offline.join(", "))
+            tr!("Sending what can go; not online yet: {offline}", offline = offline.join(", "))
         });
         cx.notify();
     }
@@ -401,7 +396,7 @@ impl Shell {
         accounts.sort();
         accounts.dedup();
         if accounts.is_empty() {
-            self.notice = Some("There are no local drafts".into());
+            self.notice = Some(tr!("There are no local drafts").into());
             cx.notify();
             return;
         }
@@ -415,11 +410,11 @@ impl Shell {
         }
         let all_encrypted = self.local.list.iter().all(|d| d.draft.encrypts());
         self.notice = Some(if all_encrypted {
-            "Mails with Encrypt on stay on this computer until you send them".into()
+            tr!("Mails with Encrypt on stay on this computer until you send them").into()
         } else if offline.is_empty() {
-            "Saving the local drafts to Drafts on the server".into()
+            tr!("Saving the local drafts to Drafts on the server").into()
         } else {
-            format!("Saving what can go; not online yet: {}", offline.join(", "))
+            tr!("Saving what can go; not online yet: {offline}", offline = offline.join(", "))
         });
         cx.notify();
     }
@@ -432,7 +427,7 @@ impl Shell {
         let mut rows: Vec<AnyElement> =
             self.outbox.iter().enumerate().map(|(i, q)| self.outbox_row(i, q, p, cx)).collect();
         if rows.is_empty() {
-            rows.push(empty_row("Nothing waits to be sent.", p));
+            rows.push(empty_row(tr!("Nothing waits to be sent."), p));
         }
         let close = Button::new("ob-close")
             .icon(IconName::Close)
@@ -444,10 +439,10 @@ impl Shell {
             }));
         Some(panel_frame(
             ("outbox-panel", "outbox-list"),
-            format!("Local outbox ({})", self.outbox.len()),
+            tr!("Local outbox ({n})", n = self.outbox.len()),
             close,
             rows,
-            "Kept on this computer. A waiting mail goes out by itself when its account is online.",
+            tr!("Kept on this computer. A waiting mail goes out by itself when its account is online."),
             p,
         ))
     }

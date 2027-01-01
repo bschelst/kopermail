@@ -6,6 +6,7 @@
 //! the colour it puts on, a click there puts that colour on, the arrow picks another
 //! one. The last picked colour stays for the next click (in every editor of the app).
 
+use lang::tr;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use gpui::{
@@ -50,15 +51,22 @@ impl Which {
 
     fn none_label(self) -> &'static str {
         match self {
-            Which::Highlight => "No highlight",
-            Which::Font => "Automatic",
+            Which::Highlight => tr!("No highlight"),
+            Which::Font => tr!("Automatic"),
+        }
+    }
+
+    fn pick_tip(self) -> &'static str {
+        match self {
+            Which::Highlight => tr!("Pick a highlight color"),
+            Which::Font => tr!("Pick a font color"),
         }
     }
 
     fn tip(self) -> &'static str {
         match self {
-            Which::Highlight => "Highlight",
-            Which::Font => "Font color",
+            Which::Highlight => tr!("Highlight"),
+            Which::Font => tr!("Font color"),
         }
     }
 
@@ -136,12 +144,12 @@ pub(crate) fn split_button(
         .small()
         .ghost()
         .w(px(16.))
-        .tooltip(format!("Pick a {}", which.tip().to_lowercase()))
+        .tooltip(which.pick_tip())
         .dropdown_caret(true)
         .dropdown_menu(move |menu, _, _| {
             let mut menu = menu;
             let mut entries: Vec<(&'static str, Option<u32>)> = vec![(which.none_label(), None)];
-            entries.extend(list.iter().map(|(n, c)| (*n, Some(*c))));
+            entries.extend(list.iter().map(|(n, c)| (lang::text(n), Some(*c))));
             for (name, c) in entries {
                 let editor = editor.clone();
                 let item = PopupMenuItem::element(move |_, _| {

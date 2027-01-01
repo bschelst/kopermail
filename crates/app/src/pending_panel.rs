@@ -5,6 +5,7 @@
 //! The panel of "N changes waiting": each waiting change on its own line, what it is,
 //! the mail, the account, when it was made and why it failed, with Retry and Drop.
 
+use lang::{tr, trn};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Context, FontWeight, InteractiveElement as _, ParentElement as _,
@@ -39,10 +40,18 @@ pub(crate) struct RowView {
 /// What the change does, in words a person uses.
 pub(crate) fn what_text(label: &str) -> &str {
     match label {
-        "Mark read" => "Mark as read",
-        "Mark unread" => "Mark as unread",
-        "Archive" => "Move to Archive",
-        "Categories" => "Set categories",
+        "Mark read" => tr!("Mark as read"),
+        "Mark unread" => tr!("Mark as unread"),
+        "Archive" => tr!("Move to Archive"),
+        "Categories" => tr!("Set categories"),
+        "Flag" => tr!("Flag"),
+        "Unflag" => tr!("Unflag"),
+        "To Focused" => tr!("Move to Focused"),
+        "To Other" => tr!("Move to Other"),
+        "Move to Junk" => tr!("Move to Junk"),
+        "Delete" => tr!("Delete"),
+        "Move" => tr!("Move"),
+        "Delete permanently" => tr!("Delete permanently"),
         other => other,
     }
 }
@@ -57,7 +66,7 @@ pub(crate) fn row_text(
     attempts: u32,
     error: Option<&str>,
 ) -> (String, String) {
-    let subject = subject.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("a mail");
+    let subject = subject.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(tr!("a mail"));
     let title = format!("{} · {subject}", what_text(label));
     let failure = error.map(str::trim).filter(|e| !e.is_empty()).map(|e| {
         let first = e.lines().next().unwrap_or(e);
@@ -66,9 +75,8 @@ pub(crate) fn row_text(
             short.push('…');
         }
         match attempts {
-            0 => format!("failed: {short}"),
-            1 => format!("failed 1 time: {short}"),
-            n => format!("failed {n} times: {short}"),
+            0 => tr!("failed: {short}", short = short),
+            n => trn!(n as usize, "failed {n} time: {short}", "failed {n} times: {short}", short = short),
         }
     });
     let detail = [Some(account.trim().to_owned()), Some(when.trim().to_owned()), failure]
@@ -84,8 +92,7 @@ pub(crate) fn row_text(
 /// online and the changes still wait.
 pub(crate) fn bar_label(n: usize, failed: usize, online: bool) -> (String, bool) {
     if failed > 0 && online {
-        let what = if failed == 1 { "1 change failed".to_owned() } else { format!("{failed} changes failed") };
-        return (format!("{what}, see why"), true);
+        return (trn!(failed, "{n} change failed, see why", "{n} changes failed, see why"), true);
     }
     (super::pending_bar::count_label(n), false)
 }
@@ -93,7 +100,7 @@ pub(crate) fn bar_label(n: usize, failed: usize, online: bool) -> (String, bool)
 fn when_text(unix: i64) -> String {
     chrono::DateTime::from_timestamp(unix, 0)
         .filter(|_| unix > 0)
-        .map(|t| t.with_timezone(&chrono::Local).format("%-d %b %H:%M").to_string())
+        .map(|t| t.with_timezone(&chrono::Local).format_localized("%-d %b %H:%M", lang::locale()).to_string())
         .unwrap_or_default()
 }
 
@@ -103,7 +110,7 @@ impl Shell {
         self.pending_ops
             .iter()
             .map(|r: &PendingRow| {
-                let label = r.op().map(|o| o.label()).unwrap_or("Unknown change");
+                let label = r.op().map(|o| o.label()).unwrap_or(tr!("Unknown change"));
                 let subject = self
                     .store_of(&r.account)
                     .and_then(|st| st.lock().ok().and_then(|s| s.message(&r.target).ok().flatten()))
@@ -131,7 +138,7 @@ impl Shell {
     /// server has it after the next sync.
     pub(crate) fn drop_pending_row(&mut self, account: &str, id: i64, cx: &mut Context<Self>) {
         if self.pending_replaying.iter().any(|a| a == account) {
-            self.notice = Some("These changes are being sent right now, try again in a moment".into());
+            self.notice = Some(tr!("These changes are being sent right now, try again in a moment").into());
             return;
         }
         if let Some(st) = self.store_of(account)
@@ -192,10 +199,10 @@ pub(crate) fn panel(
                 )
                 .child(
                     Button::new(("pending-retry", i))
-                        .label("Retry")
+                        .label(tr!("Retry"))
                         .xsmall()
                         .outline()
-                        .tooltip("Send the waiting changes of this account now")
+                        .tooltip(tr!("Send the waiting changes of this account now"))
                         .on_click(move |_, _, cx| {
                             let a = acc_r.clone();
                             let _ = retry.update(cx, |s, cx| {
@@ -206,10 +213,10 @@ pub(crate) fn panel(
                 )
                 .child(
                     Button::new(("pending-drop", i))
-                        .label("Drop")
+                        .label(tr!("Drop"))
                         .xsmall()
                         .outline()
-                        .tooltip("Do not send this change, the mail stays as the server has it")
+                        .tooltip(tr!("Do not send this change, the mail stays as the server has it"))
                         .on_click(move |_, _, cx| {
                             let a = acc_d.clone();
                             let _ = drop.update(cx, |s, cx| s.drop_pending_row(&a, id, cx));
@@ -228,7 +235,7 @@ pub(crate) fn panel(
                 .child(SharedString::from(super::pending_bar::count_label(rows.len()))),
         )
         .child(div().text_xs().text_color(p.muted).child(
-            "Made while the account was not online. They go to the server when it is.",
+            tr!("Made while the account was not online. They go to the server when it is."),
         ))
         .child(list)
         .when(more > 0, |d| {
@@ -240,7 +247,7 @@ pub(crate) fn panel(
                 .justify_end()
                 .child(
                     Button::new("pending-drop-all")
-                        .label("Drop all…")
+                        .label(tr!("Drop all…"))
                         .xsmall()
                         .outline()
                         .on_click(move |_, _, cx| {
@@ -249,7 +256,7 @@ pub(crate) fn panel(
                 )
                 .child(
                     Button::new("pending-retry-all")
-                        .label("Try all again now")
+                        .label(tr!("Try all again now"))
                         .xsmall()
                         .primary()
                         .on_click(move |_, _, cx| {

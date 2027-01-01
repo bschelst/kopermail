@@ -5,6 +5,7 @@
 //! Template variables in the mail window: a template is filled in when it is used,
 //! and "Insert variable" (or typing {{) puts the value of one in the text.
 
+use lang::tr;
 use std::rc::Rc;
 
 use gpui::{AnyElement, Context, IntoElement as _, Window};
@@ -134,10 +135,10 @@ impl ComposeView {
     pub(super) fn var_button(&self, cx: &mut Context<Self>) -> AnyElement {
         Button::new("compose-vars")
             .icon(IconName::Braces)
-            .label("Insert variable")
+            .label(tr!("Insert variable"))
             .small()
             .ghost()
-            .tooltip("A date, a name, the quote... at the cursor. Or type {{")
+            .tooltip(tr!("A date, a name, the quote... at the cursor. Or type {{"))
             .on_click(cx.listener(|v, _, window, cx| v.open_vars(window, cx)))
             .into_any_element()
     }

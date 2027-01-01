@@ -6,6 +6,7 @@
 //! The list of tabs itself is in mail_tabs.rs. Showing a tab goes trough open_message,
 //! so the body comes from the cache like for a click in the list.
 
+use lang::tr;
 use gpui::{
     Context, Div, InteractiveElement as _, MouseButton, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
@@ -91,7 +92,7 @@ impl Shell {
         // the tab that stays was of the account before
         let keep = keep.filter(|_| self.active_id == before);
         let Some(new) = self.tab_for(&id) else {
-            self.notice = Some("This mail can not open in a tab".into());
+            self.notice = Some(tr!("This mail can not open in a tab").into());
             return;
         };
         let keep = keep.and_then(|k| self.tab_for(&k));
@@ -251,7 +252,7 @@ impl Shell {
             let on = active == Some(i);
             let hover = p.selected;
             let subject = if t.subject.trim().is_empty() {
-                "(no subject)".to_owned()
+                tr!("(no subject)").to_owned()
             } else {
                 t.subject.clone()
             };

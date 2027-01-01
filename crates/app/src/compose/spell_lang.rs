@@ -6,6 +6,7 @@
 //! flag under the text. "All languages" is how it always was. The pick is kept per
 //! person (first To address), the next mail to them starts with it.
 
+use lang::tr;
 use std::collections::BTreeMap;
 
 use gpui::prelude::FluentBuilder as _;
@@ -105,7 +106,7 @@ impl ComposeView {
         let chip = Button::new("spell-lang")
             .ghost()
             .xsmall()
-            .tooltip("Spelling language of this mail")
+            .tooltip(tr!("Spelling language of this mail"))
             .child(
                 h_flex()
                     .gap_1()

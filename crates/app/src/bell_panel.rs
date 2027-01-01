@@ -195,7 +195,7 @@ impl Shell {
                         }
                         // one click by accident is easy, so it can come back
                         this.offer_undo(
-                            "Notifications cleared",
+                            tr!("Notifications cleared"),
                             Some(crate::undo::UndoAction::Notifications { items, unseen }),
                             cx,
                         );
@@ -238,7 +238,7 @@ impl Shell {
         let (badge, what) = match (&it.target, it.mention) {
             (BellTarget::Event(_), _) => (IconName::Calendar, it.text.clone()),
             (BellTarget::Mail(_), true) => {
-                (IconName::AtSign, format!("{} mentioned you", it.title))
+                (IconName::AtSign, tr!("{title} mentioned you", title = it.title))
             }
             (BellTarget::Mail(_), false) => (IconName::Mail, it.title.clone()),
             (BellTarget::Outbox(_), _) => (IconName::Mail, it.text.clone()),

@@ -5,6 +5,7 @@
 //! Open a file of the mail you are writing: a click on its chip shows a picture or a
 //! document in the viewer, a mail in a mail window, the rest with its own program.
 
+use lang::tr;
 use std::sync::Arc;
 
 use gpui::{AnyElement, AppContext as _, Context, Entity, Window};
@@ -57,7 +58,7 @@ impl HeldFiles {
                 .iter()
                 .find(|(id, _)| id == mid)
                 .map(|(_, b)| b.to_vec())
-                .ok_or_else(|| "the file is closed, open it again".to_owned())
+                .ok_or_else(|| tr!("the file is closed, open it again").to_owned())
         })
     }
 }
@@ -83,7 +84,7 @@ impl ComposeView {
             return;
         };
         let Some(h) = self.handle.clone().filter(|_| !self.demo) else {
-            self.error = Some("Sign in first, the file is not on this computer".into());
+            self.error = Some(tr!("Sign in first, the file is not on this computer").into());
             cx.notify();
             return;
         };
@@ -97,7 +98,7 @@ impl ComposeView {
             content_id: None,
             link: None,
         };
-        self.status = Some(format!("Opening {}...", u.name));
+        self.status = Some(tr!("Opening {name}...", name = u.name));
         cx.notify();
         let task = self.rt.spawn(async move { mail::attachments::download(&h, &mid, &info).await });
         cx.spawn_in(window, async move |this, cx| {
@@ -106,8 +107,8 @@ impl ComposeView {
                 v.status = None;
                 match got {
                     Ok(Ok(b)) => v.open_bytes(u.name, String::new(), b, window, cx),
-                    Ok(Err(e)) => v.error = Some(format!("{} could not be opened: {e:#}", u.name)),
-                    Err(e) => v.error = Some(format!("{} could not be opened: {e}", u.name)),
+                    Ok(Err(e)) => v.error = Some(tr!("{name} could not be opened: {e}", name = u.name, e = format!("{:#}", e))),
+                    Err(e) => v.error = Some(tr!("{name} could not be opened: {e}", name = u.name, e = e)),
                 }
                 cx.notify();
             });
@@ -194,8 +195,8 @@ impl Shell {
     pub(crate) fn open_held_file(&mut self, name: String, bytes: Result<Vec<u8>, String>, cx: &mut Context<Self>) {
         match (bytes, crate::open_files::dir()) {
             (Ok(b), Ok(d)) => self.save_kept(d, name, b, None, cx),
-            (Err(e), _) => self.notice = Some(format!("{name} could not be opened: {e}")),
-            (_, Err(e)) => self.notice = Some(format!("Cannot open: {e}")),
+            (Err(e), _) => self.notice = Some(tr!("{name} could not be opened: {e}", name = name, e = e)),
+            (_, Err(e)) => self.notice = Some(tr!("Cannot open: {e}", e = e)),
         }
         cx.notify();
     }
