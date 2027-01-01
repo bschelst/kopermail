@@ -212,8 +212,10 @@ fn usable(cell: &str) -> Option<&str> {
     // a character you can not see makes it look like the address of somebody else, and so
     // does a other address as the name
     let to = has_address(cell).filter(|a| !a.chars().any(hidden))?;
-    // the wide @ of asian keyboards looks the same, a thin blank is hardly seen
-    let name = visible(name).replace(['\u{ff20}', '\u{fe6b}'], "@");
+    // the wide @ and dot of asian keyboards look the same, a thin blank is hardly seen
+    let name = visible(name)
+        .replace(['\u{ff20}', '\u{fe6b}'], "@")
+        .replace(['\u{ff0e}', '\u{3002}', '\u{ff61}', '\u{fe52}'], ".");
     let ends = |c: char| matches!(c, ' ' | '"' | '(' | ')' | '[' | ']' | '\u{201c}' | '\u{201d}');
     let bare = |w: &str| w.trim_matches(['.', ':', '\'', ',', ';', '\u{2018}', '\u{2019}']).to_lowercase();
     // 't.hof@.. can start with a quote itself
@@ -615,6 +617,10 @@ mod tests {
         assert!(!ok("_ann@example.com <ann@example.com>"));
         assert!(!ok("ann@example.com@ <x@evil.example>"));
         assert!(!ok("ann\u{ff20}example.com <x@evil.example>"));
+        // and the wide dots
+        for dot in ['\u{ff0e}', '\u{3002}', '\u{ff61}', '\u{fe52}'] {
+            assert!(!ok(&format!("ann@example{dot}com <x@evil.example>")), "{dot:?}");
+        }
         for blank in ['\u{a0}', '\u{200a}', '\u{202f}', '\u{200b}', '\t'] {
             assert!(!ok(&format!("ann@{blank}example.com <x@evil.example>")), "{blank:?}");
             assert!(!ok(&format!("ann{blank}@example.com <x@evil.example>")), "{blank:?}");
