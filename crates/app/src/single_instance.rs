@@ -7,6 +7,7 @@
 //! second start was easy). The terminal version shares the cache on purpose, it takes
 //! no lock.
 
+use lang::tr;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
 
@@ -41,9 +42,9 @@ pub(crate) fn claim(dir: &Path) -> std::io::Result<Claim> {
 /// The second start says it on the desktop, it has no window of its own.
 pub(crate) fn tell_it_runs() {
     let text = if cfg!(target_os = "linux") {
-        "Kopermail is open already. Look for its window or its icon in the tray."
+        tr!("Kopermail is open already. Look for its window or its icon in the tray.")
     } else {
-        "Kopermail is open already. Look for its window, or its icon in the tray or menu bar."
+        tr!("Kopermail is open already. Look for its window, or its icon in the tray or menu bar.")
     };
     let mut note = notify_rust::Notification::new();
     crate::note_icon::apply(&mut note);

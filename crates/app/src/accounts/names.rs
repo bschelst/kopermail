@@ -105,7 +105,7 @@ impl Shell {
         let day = if at.date_naive() == chrono::Local::now().date_naive() {
             String::new()
         } else {
-            format!("{} ", at.format_localized("%a %-d %b", lang::locale()))
+            format!("{} ", at.format_localized(lang::date("%a %-d %b"), lang::locale()))
         };
         Some(tr!("Quiet until {when}", when = format!("{day}{}", at.format("%H:%M"))))
     }

@@ -172,9 +172,8 @@ impl Shell {
             return;
         }
         let through = self.account_name(&owner);
-        self.notice = Some(format!(
-            "{through} does not know the mailbox {address}: check the address, or add it through an other account"
-        ));
+        self.notice = Some(tr!(
+            "{through} does not know the mailbox {address}: check the address, or add it through an other account", through = through, address = address));
     }
 
     /// "Add shared mailbox" through `owner`: the account whose session opens it.
@@ -185,7 +184,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(owner) = owner.or_else(|| self.shared_owner()) else {
-            self.notice = Some("Shared mailboxes need a Microsoft 365 account".into());
+            self.notice = Some(tr!("Shared mailboxes need a Microsoft 365 account").into());
             cx.notify();
             return;
         };
@@ -208,7 +207,7 @@ impl Shell {
             address: address.clone(),
         };
         if !kind.is_valid() {
-            self.notice = Some(format!("\"{address}\" is no mail address"));
+            self.notice = Some(tr!("\"{address}\" is no mail address", address = address));
             cx.notify();
             return;
         }
@@ -217,12 +216,12 @@ impl Shell {
                 if *x == address && *o == owner)
         });
         if known {
-            self.notice = Some(format!("{address} is open already"));
+            self.notice = Some(tr!("{address} is open already", address = address));
             cx.notify();
             return;
         }
         if self.settings.accounts.len() + 1 >= settings::MAX_ACCOUNTS {
-            self.notice = Some("That is the most accounts in one window".into());
+            self.notice = Some(tr!("That is the most accounts in one window").into());
             return;
         }
         let id = format!("s{}", chrono::Utc::now().timestamp_millis());
@@ -231,7 +230,7 @@ impl Shell {
         let store = match open_cache(self, &database) {
             Ok(s) => s,
             Err(e) => {
-                self.notice = Some(format!("The mailbox can not be opened: {e:#}"));
+                self.notice = Some(tr!("The mailbox can not be opened: {e}", e = format!("{:#}", e)));
                 return;
             }
         };
@@ -269,7 +268,7 @@ impl Shell {
         // its folders now, not at the next round of the background sync
         let i = self.others.len() - 1;
         self.sync_other(i, cx);
-        self.notice = Some("Shared mailbox added, its folders are loading".into());
+        self.notice = Some(tr!("Shared mailbox added, its folders are loading").into());
         cx.notify();
     }
 }

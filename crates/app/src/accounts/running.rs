@@ -4,6 +4,7 @@
 
 //! The sessions of the accounts that are not open: start, events and sync.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -238,7 +239,7 @@ impl Shell {
             let Ok((who, report)) = job.await else {
                 let _ = this.update(cx, |s, cx| {
                     if s.active_id == id {
-                        s.sync = SyncStatus::Failed("sync crashed".into());
+                        s.sync = SyncStatus::Failed(tr!("sync crashed").into());
                     }
                     s.end_background_sync(&id, since, false, false, cx);
                 });
@@ -279,7 +280,7 @@ impl Shell {
                 // opened while it was syncing: the status on screen is the one of this sync
                 if s.active_id == id {
                     s.sync = match &report {
-                        Ok(r) => SyncStatus::Done(format!("{} folders checked", r.folders)),
+                        Ok(r) => SyncStatus::Done(tr!("{folders} folders checked", folders = r.folders)),
                         Err(e) => SyncStatus::Failed(format!("{e:#}")),
                     };
                 }

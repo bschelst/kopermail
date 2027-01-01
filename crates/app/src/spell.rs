@@ -6,6 +6,7 @@
 //! firefox use too, of the system or downloaded in the app), checked in pure rust. A word is right when one of
 //! the loaded languages knows it. Loaded once in the background at start.
 
+use lang::tr;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -96,9 +97,9 @@ pub fn own_installed(lang: &str) -> bool {
 /// Remove a downloaded dictionary, the system ones are not ours to touch.
 pub fn remove_own(lang: &str) -> Result<(), String> {
     if !safe_code(lang) {
-        return Err("not a dictionary name".into());
+        return Err(tr!("not a dictionary name").into());
     }
-    let dir = own_dir().ok_or("no folder for dictionaries")?;
+    let dir = own_dir().ok_or(tr!("no folder for dictionaries"))?;
     for ext in ["aff", "dic"] {
         let f = dir.join(format!("{lang}.{ext}"));
         if f.is_file() {
@@ -293,6 +294,7 @@ fn in_identifier(text: &str, r: &Range<usize>) -> bool {
 const QUOTE_SEPARATORS: &[&str] = &[
     "-----Original Message-----",
     "-----Oorspronkelijk bericht-----",
+    "-----Ursprüngliche Nachricht-----",
     "________________________________",
 ];
 
@@ -305,8 +307,8 @@ pub fn quote_start(text_of: impl Fn(usize) -> Option<String>, upto: usize) -> Op
         if QUOTE_SEPARATORS.iter().any(|s| line.starts_with(s)) {
             return Some(i);
         }
-        let wrote = line.ends_with("wrote:") || line.ends_with("schreef:");
-        if wrote && (line.starts_with("On ") || line.starts_with("Op ")) {
+        let wrote = line.ends_with("wrote:") || line.ends_with("schreef:") || line.ends_with("schrieb:");
+        if wrote && (line.starts_with("On ") || line.starts_with("Op ") || line.starts_with("Am ")) {
             return Some(i);
         }
         if matches!(header_label(line), Some("From:" | "Van:" | "Von:"))

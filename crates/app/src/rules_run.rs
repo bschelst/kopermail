@@ -6,6 +6,7 @@
 //! are in the cache. Same actions as for new mail, the newest mails only. Rules of the
 //! server run here too then (like "Run rules now" of outlook), the simple ones only.
 
+use lang::{tr, trn};
 use gpui::Context;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
@@ -43,8 +44,8 @@ fn moves_mail(r: &Rule) -> bool {
 /// What one rule does with the mail it hits, said plain. Delete wins over a move.
 fn one_rule_away(r: &Rule, name_of: &dyn Fn(&str) -> String) -> String {
     match r.move_to.as_deref() {
-        _ if r.delete => " It deletes mails.".to_owned(),
-        Some(f) if !f.is_empty() => format!(" It moves mails to {}.", name_of(f)),
+        _ if r.delete => tr!(" It deletes mails.").to_owned(),
+        Some(f) if !f.is_empty() => tr!(" It moves mails to {folder}.", folder = name_of(f)),
         _ => String::new(),
     }
 }
@@ -58,9 +59,8 @@ fn run_question(
     name_of: &dyn Fn(&str) -> String,
 ) -> String {
     let who = match (one, rules.len()) {
-        (true, _) => "This rule runs".to_owned(),
-        (false, 1) => "1 rule will run".to_owned(),
-        (false, n) => format!("{n} rules will run"),
+        (true, _) => tr!("This rule runs").to_owned(),
+        (false, n) => trn!(n, "{n} rule will run", "{n} rules will run"),
     };
     let away = match (one, rules.iter().any(moves_mail)) {
         (_, false) => String::new(),
@@ -68,17 +68,16 @@ fn run_question(
             .first()
             .map(|r| one_rule_away(r, name_of))
             .unwrap_or_default(),
-        (false, true) => " Some of them delete or move mails.".to_owned(),
+        (false, true) => tr!(" Some of them delete or move mails.").to_owned(),
     };
     // a run by hand never forwards, that stays for the server and new mail
     let forward = if rules.iter().any(|r| !r.forward_to.is_empty()) {
-        " Mails are not forwarded."
+        tr!(" Mails are not forwarded.")
     } else {
         ""
     };
-    format!(
-        "{who} on the newest {RUN_CAP} mails of {folder} that are on this computer, also on mail they ran on before.{away}{forward}"
-    )
+    tr!(
+        "{who} on the newest {max} mails of {folder} that are on this computer, also on mail they ran on before.{away}{forward}", who = who, max = RUN_CAP, folder = folder, away = away, forward = forward)
 }
 
 impl Shell {
@@ -108,7 +107,7 @@ impl Shell {
             .collect();
         let this = cx.entity().downgrade();
         Button::new("rule-run-folder")
-            .label("Run on folder")
+            .label(tr!("Run on folder"))
             .small()
             .outline()
             .dropdown_caret(true)
@@ -140,15 +139,15 @@ impl Shell {
         let account = self.active_id.clone();
         let inbox = self.inbox_of(&account);
         let Some(folder) = folder.or_else(|| inbox.clone()) else {
-            self.notice = Some("This account has no Inbox in the cache".into());
+            self.notice = Some(tr!("This account has no Inbox in the cache").into());
             return;
         };
         let rules = pick_rules(self.rules_to_run(&account), only.as_deref());
         if rules.is_empty() {
             self.notice = Some(if only.is_some() {
-                "That rule is off, turn it on first".into()
+                tr!("That rule is off, turn it on first").into()
             } else {
-                "No rules that are on".into()
+                tr!("No rules that are on").into()
             });
             return;
         }
@@ -161,11 +160,11 @@ impl Shell {
             .folders
             .iter()
             .find(|f| f.id == folder)
-            .map_or_else(|| "the folder".to_owned(), |f| f.name.clone());
+            .map_or_else(|| tr!("the folder").to_owned(), |f| f.name.clone());
         let title = if only.is_some() {
-            "Run this rule now?"
+            tr!("Run this rule now?")
         } else {
-            "Run the rules now?"
+            tr!("Run the rules now?")
         };
         let danger = rules.iter().any(moves_mail);
         let folder_names: Vec<(String, String)> = self
@@ -179,9 +178,9 @@ impl Shell {
                 folder_names
                     .iter()
                     .find(|(f, _)| f == id)
-                    .map_or_else(|| "another folder".to_owned(), |(_, n)| n.clone())
+                    .map_or_else(|| tr!("another folder").to_owned(), |(_, n)| n.clone())
             }),
-            "Run",
+            tr!("Run"),
             danger,
             move |s, cx| s.run_rules_in(account, folder, only, mark, cx),
             cx,
@@ -200,19 +199,19 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if account != self.active_id {
-            self.notice = Some("An other account is open now, the rules did not run".into());
+            self.notice = Some(tr!("An other account is open now, the rules did not run").into());
             return;
         }
         if self.rules_busy.contains(&account) {
-            self.notice = Some("The rules run already, try again in a moment".into());
+            self.notice = Some(tr!("The rules run already, try again in a moment").into());
             return;
         }
         let rules = pick_rules(self.rules_to_run(&account), only.as_deref());
         if rules.is_empty() {
             self.notice = Some(if only.is_some() {
-                "That rule is off, turn it on first".into()
+                tr!("That rule is off, turn it on first").into()
             } else {
-                "No rules that are on".into()
+                tr!("No rules that are on").into()
             });
             return;
         }
@@ -234,7 +233,7 @@ impl Shell {
                 s.rules_busy.remove(&account);
                 match list {
                     Ok(Ok(list)) if list.is_empty() => {
-                        s.notice = Some("No mail of that folder is in the cache".into());
+                        s.notice = Some(tr!("No mail of that folder is in the cache").into());
                     }
                     Ok(Ok(list)) => {
                         let capped = list.len() >= RUN_CAP as usize;
@@ -242,11 +241,11 @@ impl Shell {
                     }
                     Ok(Err(e)) => {
                         tracing::warn!("run rules: no mails read: {e:#}");
-                        s.notice = Some("The mails of that folder could not be read".into());
+                        s.notice = Some(tr!("The mails of that folder could not be read").into());
                     }
                     Err(e) => {
                         tracing::warn!("run rules: {e}");
-                        s.notice = Some("The mails of that folder could not be read".into());
+                        s.notice = Some(tr!("The mails of that folder could not be read").into());
                     }
                 }
                 cx.notify();

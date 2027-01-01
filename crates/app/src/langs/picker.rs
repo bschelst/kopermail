@@ -27,8 +27,8 @@ fn lang_row(l: &Lang, p: &Palette) -> Div {
         .items_center()
         .min_w_0()
         .child(flag_el(l))
-        .child(div().text_sm().text_color(p.text).child(l.name))
-        .when(l.native != l.name, |d| {
+        .child(div().text_sm().text_color(p.text).child(l.shown()))
+        .when(l.native != l.shown(), |d| {
             d.child(div().text_sm().text_color(p.muted).truncate().child(l.native))
         })
 }
@@ -302,7 +302,7 @@ pub(crate) fn translate_menu(
                     .gap_2()
                     .items_center()
                     .child(flag_el(l))
-                    .child(tr!("Into {language}", language = l.name))
+                    .child(tr!("Into {language}", language = l.shown()))
             })
             .on_click(move |_, window, cx| f(idx, window, cx)),
         );

@@ -9,6 +9,7 @@
 //! once more and then dropped (the server wins, a sync shows its state again).
 //! Sending mail is not here, the outbox does that.
 
+use lang::tr;
 use std::cell::RefCell;
 use std::future::Future;
 use std::rc::Rc;
@@ -444,6 +445,7 @@ impl Shell {
         if what != crate::local_rules::RUNNING_RULES {
             self.learn_from_moves(&account, &changes);
         }
+        let what = lang::text(what);
         if self.demo || changes.is_empty() {
             return;
         }
@@ -453,9 +455,7 @@ impl Shell {
             let mut sent = Sent::default();
             let back = self.keep_changes(&account, changes, &mut sent, cx);
             if sent.queued > 0 {
-                self.notice = Some(format!(
-                    "{what}: offline, the change is kept and goes to the server when you are online"
-                ));
+                self.notice = Some(tr!("{what}: offline, the change is kept and goes to the server when you are online", what = what));
             }
             self.back_in_list(&account, &back, cx);
             self.say_refused(what, &sent);
@@ -478,7 +478,7 @@ impl Shell {
                         // not again at the next start, it would crash there too
                         shell.changes_answered(&account, &written);
                         tracing::error!("{what} crashed: {e}");
-                        shell.notice = Some(format!("{what} stopped on an error in the app"));
+                        shell.notice = Some(tr!("{what} stopped on an error in the app", what = what));
                         return;
                     }
                 };
@@ -592,9 +592,9 @@ impl Shell {
     fn say_refused(&mut self, what: &str, sent: &Sent) {
         if let Some((_, why)) = sent.refused.first() {
             self.notice = Some(if sent.refused.len() == 1 {
-                format!("{what} failed: {why}")
+                tr!("{what} failed: {why}", what = what, why = why)
             } else {
-                format!("{what}: {} mails failed: {why}", sent.refused.len())
+                tr!("{what}: {n} mails failed: {why}", what = what, n = sent.refused.len(), why = why)
             });
         }
     }
@@ -677,7 +677,7 @@ impl Shell {
                     Ok(r) => shell.replayed(&account, r, cx),
                     Err(e) => {
                         tracing::error!("sending the waiting changes crashed: {e}");
-                        shell.notice = Some("Sending the waiting changes stopped on an error in the app".into());
+                        shell.notice = Some(tr!("Sending the waiting changes stopped on an error in the app").into());
                     }
                 }
                 cx.notify();
@@ -697,13 +697,13 @@ impl Shell {
         if let Some((what, why)) = r.dropped.first() {
             let n = r.dropped.len();
             self.notice = Some(if n == 1 {
-                format!("The server refused a waiting change ({what}): {why}. It shows its own state again.")
+                tr!("The server refused a waiting change ({what}): {why}. It shows its own state again.", what = crate::pending_panel::what_text(what), why = why)
             } else {
-                format!("The server refused {n} waiting changes ({what}: {why}). It shows its own state again.")
+                tr!("The server refused {n} waiting changes ({what}: {why}). It shows its own state again.", n = n, what = crate::pending_panel::what_text(what), why = why)
             });
         }
         if r.dropped.is_empty() && r.done > 0 && let Some(why) = &r.stopped {
-            self.notice = Some(format!("Some changes could not be sent yet and wait: {why}"));
+            self.notice = Some(tr!("Some changes could not be sent yet and wait: {why}", why = why));
         }
         self.hits_follow(account, &r.marked);
         // also a found mail that was never in the cache
@@ -746,7 +746,7 @@ impl Shell {
             self.replay_pending(&account, cx);
         }
         if offline > 0 {
-            self.notice = Some("Not online: sign in first, the changes keep waiting".into());
+            self.notice = Some(tr!("Not online: sign in first, the changes keep waiting").into());
         }
     }
 
@@ -769,9 +769,8 @@ impl Shell {
             }
         }
         self.refresh_pending();
-        self.notice = Some(format!(
-            "{gone} waiting change(s) thrown away, the next sync shows the server again"
-        ));
+        self.notice = Some(tr!(
+            "{gone} waiting change(s) thrown away, the next sync shows the server again", gone = gone));
         for (account, mails) in touched {
             self.hits_back(&account, &mails, cx);
             if self.ready_handle(&account).is_some() {

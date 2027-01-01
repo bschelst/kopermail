@@ -4,6 +4,7 @@
 
 //! Linux: the desktop entry says it can open .eml, xdg-mime makes it the default.
 
+use lang::tr;
 const DESKTOP_FILE: &str = "kopermail.desktop";
 const EML_TYPE: &str = "message/rfc822";
 
@@ -100,7 +101,7 @@ pub(super) fn make_default() -> Result<super::Made, String> {
         .args(["default", DESKTOP_FILE, EML_TYPE])
         .stderr(std::process::Stdio::piped())
         .output()
-        .map_err(|e| format!("xdg-mime did not run: {e}"))?;
+        .map_err(|e| tr!("xdg-mime did not run: {e}", e = e))?;
     if out.status.success() {
         Ok(super::Made::Done)
     } else {

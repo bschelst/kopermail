@@ -5,6 +5,7 @@
 //! macOS: Launch Services keeps the program per type. The bundle says in its
 //! Info.plist that it opens mail (scripts/build-macos.sh), here we ask to be the one.
 
+use lang::tr;
 use core_foundation::base::TCFType as _;
 use core_foundation::string::{CFString, CFStringRef};
 
@@ -42,9 +43,9 @@ pub(super) fn make_default() -> Result<Made, String> {
     };
     if rc != 0 {
         // -10814: the bundle is not known, a binary that was not started from the .app
-        return Err(format!("macOS did not take it (error {rc}), start Kopermail from its app"));
+        return Err(tr!("macOS did not take it (error {rc}), start Kopermail from its app", rc = rc));
     }
-    if is_default() { Ok(Made::Done) } else { Err("macOS kept the other program".into()) }
+    if is_default() { Ok(Made::Done) } else { Err(tr!("macOS kept the other program").into()) }
 }
 
 #[cfg(test)]

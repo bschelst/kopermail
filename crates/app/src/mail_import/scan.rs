@@ -7,6 +7,7 @@
 //! Mail/ and ImapMail/) or any folder tree with those in it. Symlinks are never followed,
 //! so nothing outside the picked folder is read.
 
+use lang::tr;
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -55,7 +56,7 @@ pub(crate) fn clean_name(raw: &str) -> String {
         .collect();
     let s = s.trim().trim_matches('_').trim();
     if s.is_empty() {
-        "Folder".into()
+        tr!("Folder").into()
     } else {
         s.to_owned()
     }
@@ -206,7 +207,7 @@ impl Walk {
 /// All the mail sources in `root`, in a stable order.
 pub(crate) fn discover(root: &Path) -> Result<Vec<Source>> {
     let meta = fs::symlink_metadata(root)
-        .with_context(|| format!("{} can not be read", root.display()))?;
+        .with_context(|| tr!("{root} can not be read", root = root.display()))?;
     if meta.file_type().is_symlink() {
         bail!("{} is a link, pick the real file or folder", root.display());
     }

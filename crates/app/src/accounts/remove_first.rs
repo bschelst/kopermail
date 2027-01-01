@@ -9,6 +9,7 @@
 //! The files go when nothing uses them any more. A marker file in the data folder says
 //! that it is not finished: a quit half way is finished at the next start.
 
+use lang::tr;
 use super::*;
 
 /// the longest wait for syncs that still write in the old cache
@@ -18,7 +19,7 @@ const MARKER: &str = "remove-first-account";
 impl Shell {
     pub(super) fn remove_first_account(&mut self, cx: &mut Context<Self>) {
         if self.demo {
-            self.notice = Some("Demo mode, there is no account to remove".into());
+            self.notice = Some(tr!("Demo mode, there is no account to remove").into());
             cx.notify();
             return;
         }
@@ -29,7 +30,7 @@ impl Shell {
         let dir = data_dir(self);
         if let Err(e) = std::fs::write(dir.join(MARKER), b"") {
             tracing::warn!("no marker for the account that is removed: {e}");
-            self.notice = Some(format!("Account not removed, the data folder is not writable: {e}"));
+            self.notice = Some(tr!("Account not removed, the data folder is not writable: {e}", e = e));
             cx.notify();
             return;
         }
@@ -65,9 +66,9 @@ impl Shell {
         // the file did not take it: the marker stays, the next start does it again
         let unsaved = (self.settings_seen == seen
             && settings::on_disk::change_patch(&before, &self.settings).is_some())
-        .then(|| "the settings could not be saved".to_owned());
+        .then(|| tr!("the settings could not be saved").to_owned());
         self.refresh_mcp_accounts();
-        self.notice = Some("Removing the account...".into());
+        self.notice = Some(tr!("Removing the account...").into());
 
         let sign_in = self.rt.spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
@@ -75,12 +76,12 @@ impl Shell {
         });
         cx.spawn(async move |this, cx| {
             // the browser needs a moment to let go of its profile
-            let sign_in = super::changes::job_failure(sign_in).await.map(|e| format!("its sign-in: {e}"));
+            let sign_in = super::changes::job_failure(sign_in).await.map(|e| tr!("its sign-in: {e}", e = e));
             let (store, left) = cx
                 .background_executor()
                 .spawn(async move {
                     // a sync that still writes may not reach the cache of the next account
-                    let busy = (!last_write_done(&store)).then(|| "a sync is still busy".to_owned());
+                    let busy = (!last_write_done(&store)).then(|| tr!("a sync is still busy").to_owned());
                     let cache = wipe_cache(&store);
                     // a marker that stays would delete the next sign-in at a later start
                     let left = sign_in.or(busy).or(cache).or(unsaved).or_else(|| drop_marker(&dir));
@@ -89,15 +90,15 @@ impl Shell {
                 .await;
             let done = left.is_none().then_some(store);
             let text = match left {
-                None => "Account removed".to_owned(),
-                Some(e) => format!("Account removed. The rest goes at the next start: {e}"),
+                None => tr!("Account removed").to_owned(),
+                Some(e) => tr!("Account removed. The rest goes at the next start: {e}", e = e),
             };
             let _ = this.update(cx, |s, cx| s.first_removed(done, text.clone(), cx));
             if let Some(job) = gateway
                 && let Some(e) = super::changes::forget_failure(job).await
             {
                 let _ = this.update(cx, |s, cx| {
-                    s.notice = Some(format!("{text}. Its sign-in is still on the gateway: {e}"));
+                    s.notice = Some(tr!("{text}. Its sign-in is still on the gateway: {e}", text = text, e = e));
                     cx.notify();
                 });
             }
@@ -227,7 +228,7 @@ fn drop_marker(dir: &std::path::Path) -> Option<String> {
         return None;
     }
     tracing::warn!("the marker of the removed account stays: {e}");
-    Some(format!("its marker: {e}"))
+    Some(tr!("its marker: {e}", e = e))
 }
 
 /// Is a removal of the first account not finished yet?
@@ -318,7 +319,7 @@ fn shared_with_first(settings: &settings::Settings) -> Vec<String> {
 fn wipe_cache(store: &Mutex<Store>) -> Option<String> {
     let e = store.lock().unwrap_or_else(|e| e.into_inner()).wipe().err()?;
     tracing::warn!("the cache of the removed account is not empty: {e}");
-    Some(format!("its cache: {e}"))
+    Some(tr!("its cache: {e}", e = e))
 }
 
 #[cfg(test)]

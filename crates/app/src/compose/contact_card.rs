@@ -6,7 +6,7 @@
 //! a big avatar, the name, Send email and Copy address, then Overview and Contact
 //! with what the contacts and the directory know. X or Esc closes it.
 
-use lang::tr;
+use lang::{tr, trc};
 use gpui::{
     AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div,
@@ -387,7 +387,7 @@ impl ComposeView {
             (IconName::Building2, tr!("Department"), &i.department),
             (IconName::Building2, tr!("Company"), &i.company),
             (IconName::Building2, tr!("Office"), &i.office),
-            (IconName::MapPin, tr!("Location"), &i.location),
+            (IconName::MapPin, trc!("place|Location"), &i.location),
         ];
         for (icon, label, v) in rows {
             if !v.is_empty() {

@@ -190,7 +190,7 @@ pub(crate) fn suggest(list: &[WorkHours], now: DateTime<Utc>) -> Option<DateTime
 /// "Thu 3 Dec at 08:00" in the local time of this computer, the same way the rest of the app shows dates
 pub(crate) fn label(at: DateTime<Utc>) -> String {
     let l = at.with_timezone(&chrono::Local);
-    tr!("{day} at {time}", day = l.format_localized("%a %-d %b", lang::locale()), time = l.format("%H:%M"))
+    tr!("{day} at {time}", day = l.format_localized(lang::date("%a %-d %b"), lang::locale()), time = l.format("%H:%M"))
 }
 
 /// How long a known answer counts.

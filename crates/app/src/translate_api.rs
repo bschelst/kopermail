@@ -6,6 +6,7 @@
 //! api.deepl.com) or a LibreTranslate server. Only plain text goes out, capped. The key
 //! goes in a header (DeepL) or the body (LibreTranslate), never in a url or a log line.
 
+use lang::tr;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -94,7 +95,7 @@ pub(crate) fn cap_text(text: &str) -> (&str, bool) {
 /// The LibreTranslate address checked: https, or http only on this computer. No user
 /// or password in it, no query.
 pub(crate) fn libre_url(input: &str) -> Result<url::Url, &'static str> {
-    let u = url::Url::parse(input.trim()).map_err(|_| "that is not a web address")?;
+    let u = url::Url::parse(input.trim()).map_err(|_| tr!("that is not a web address"))?;
     let local = matches!(
         u.host(),
         Some(url::Host::Domain("localhost"))
@@ -104,17 +105,17 @@ pub(crate) fn libre_url(input: &str) -> Result<url::Url, &'static str> {
     match u.scheme() {
         "https" => {}
         "http" if local => {}
-        "http" => return Err("use https (http only for localhost or 127.0.0.1)"),
-        _ => return Err("the address must start with https://"),
+        "http" => return Err(tr!("use https (http only for localhost or 127.0.0.1)")),
+        _ => return Err(tr!("the address must start with https://")),
     }
     if u.host_str().is_none_or(str::is_empty) {
-        return Err("the address has no server name");
+        return Err(tr!("the address has no server name"));
     }
     if !u.username().is_empty() || u.password().is_some() {
-        return Err("no user name or password in the address, use the API key");
+        return Err(tr!("no user name or password in the address, use the API key"));
     }
     if u.query().is_some() || u.fragment().is_some() {
-        return Err("no ? or # in the address");
+        return Err(tr!("no ? or # in the address"));
     }
     Ok(u)
 }
@@ -150,16 +151,16 @@ fn libre_target(code: &str) -> String {
 /// The request for `text` (already capped) into the language `target` ("nl").
 pub(crate) fn build(s: &Service, text: &str, target: &str) -> Result<Req, String> {
     if !settings::valid_lang_code(target) {
-        return Err("the language to translate into is not valid".into());
+        return Err(tr!("the language to translate into is not valid").into());
     }
     if text.trim().is_empty() {
-        return Err("this mail has no text to translate".into());
+        return Err(tr!("this mail has no text to translate").into());
     }
     Ok(match s {
         Service::Deepl { key } => {
             let key = key.trim();
             if key.is_empty() || key.chars().any(|c| c.is_control() || c.is_whitespace()) {
-                return Err("the DeepL key looks wrong, set it again in Settings".into());
+                return Err(tr!("the DeepL key looks wrong, set it again in Settings").into());
             }
             Req {
                 url: deepl_endpoint(key).into(),
@@ -195,18 +196,18 @@ fn short(t: &str) -> String {
 
 /// `{"translations":[{"detected_source_language":"EN","text":"..."}]}`
 pub(crate) fn parse_deepl(bytes: &[u8]) -> Result<Translated, String> {
-    let v: Value = serde_json::from_slice(bytes).map_err(|_| "DeepL sent no valid answer")?;
+    let v: Value = serde_json::from_slice(bytes).map_err(|_| tr!("DeepL sent no valid answer"))?;
     let list = v
         .get("translations")
         .and_then(Value::as_array)
         .filter(|l| !l.is_empty())
-        .ok_or("DeepL sent no translation")?;
+        .ok_or(tr!("DeepL sent no translation"))?;
     let mut text = String::new();
     for t in list {
         text.push_str(
             t.get("text")
                 .and_then(Value::as_str)
-                .ok_or("DeepL sent no text")?,
+                .ok_or(tr!("DeepL sent no text"))?,
         );
     }
     let from = list[0]
@@ -220,17 +221,17 @@ pub(crate) fn parse_deepl(bytes: &[u8]) -> Result<Translated, String> {
 /// `{"translatedText":"...","detectedLanguage":{"language":"en"}}` or `{"error":"..."}`
 pub(crate) fn parse_libre(bytes: &[u8]) -> Result<Translated, String> {
     let v: Value =
-        serde_json::from_slice(bytes).map_err(|_| "LibreTranslate sent no valid answer")?;
+        serde_json::from_slice(bytes).map_err(|_| tr!("LibreTranslate sent no valid answer"))?;
     if let Some(e) = v.get("error").and_then(Value::as_str) {
-        return Err(format!("LibreTranslate: {}", short(e)));
+        return Err(tr!("LibreTranslate: {e}", e = short(e)));
     }
     let text = match v.get("translatedText") {
         Some(Value::String(t)) => t.clone(),
         Some(Value::Array(l)) => l
             .iter()
-            .map(|t| t.as_str().ok_or("LibreTranslate sent no text"))
+            .map(|t| t.as_str().ok_or(tr!("LibreTranslate sent no text")))
             .collect::<Result<String, _>>()?,
-        _ => return Err("LibreTranslate sent no translation".into()),
+        _ => return Err(tr!("LibreTranslate sent no translation").into()),
     };
     let from = v
         .pointer("/detectedLanguage/language")
@@ -243,10 +244,10 @@ pub(crate) fn parse_libre(bytes: &[u8]) -> Result<Translated, String> {
 /// A plain sentence for a http status, the key is never in it.
 fn status_text(name: &str, code: u16, body: &[u8]) -> String {
     match code {
-        401 | 403 => format!("{name} refused the API key, check it in Settings"),
-        413 => format!("the mail is too long for {name}"),
-        429 | 529 => format!("{name} is busy, try again in a moment"),
-        456 => format!("the {name} quota is used up"),
+        401 | 403 => tr!("{name} refused the API key, check it in Settings", name = name),
+        413 => tr!("the mail is too long for {name}", name = name),
+        429 | 529 => tr!("{name} is busy, try again in a moment", name = name),
+        456 => tr!("the {name} quota is used up", name = name),
         _ => {
             // LibreTranslate says why in {"error": ...}
             let why = serde_json::from_slice::<Value>(body)
@@ -254,8 +255,8 @@ fn status_text(name: &str, code: u16, body: &[u8]) -> String {
                 .and_then(|v| v.get("error").and_then(Value::as_str).map(short))
                 .or_else(|| v_message(body));
             match why {
-                Some(w) => format!("{name} said {code}: {w}"),
-                None => format!("{name} said {code}"),
+                Some(w) => tr!("{name} said {code}: {text}", name = name, code = code, text = w),
+                None => tr!("{name} said {code}", name = name, code = code),
             }
         }
     }
@@ -286,7 +287,7 @@ pub(crate) async fn translate(
         // the key must not follow a redirect to some other place
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|_| "the translation could not start".to_owned())?;
+        .map_err(|_| tr!("the translation could not start").to_owned())?;
     let mut call = client
         .post(&req.url)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -296,9 +297,9 @@ pub(crate) async fn translate(
     }
     let mut resp = call.send().await.map_err(|e| {
         if e.is_timeout() {
-            format!("{name} did not answer in time")
+            tr!("{name} did not answer in time", name = name)
         } else {
-            format!("could not reach {name}")
+            tr!("could not reach {name}", name = name)
         }
     })?;
     let code = resp.status().as_u16();
@@ -306,10 +307,10 @@ pub(crate) async fn translate(
     while let Some(chunk) = resp
         .chunk()
         .await
-        .map_err(|_| format!("the answer of {name} broke off"))?
+        .map_err(|_| tr!("the answer of {name} broke off", name = name))?
     {
         if out.len() + chunk.len() > MAX_REPLY {
-            return Err(format!("the answer of {name} is too big"));
+            return Err(tr!("the answer of {name} is too big", name = name));
         }
         out.extend_from_slice(&chunk);
     }

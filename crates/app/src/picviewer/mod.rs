@@ -11,6 +11,7 @@ mod decode;
 mod math;
 mod view;
 
+use lang::tr;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -118,7 +119,7 @@ impl PictureViewer {
         }
         self.error = None;
         let Some(pic) = self.pics.get(self.ix).cloned() else {
-            self.error = Some("No picture".into());
+            self.error = Some(tr!("No picture").into());
             return;
         };
         match pic.source {
@@ -126,7 +127,7 @@ impl PictureViewer {
             PicSource::Attachment { mid, info } => {
                 let me = cx.entity().downgrade();
                 let Some(shell) = self.shell.upgrade() else {
-                    self.error = Some("The main window is gone".into());
+                    self.error = Some(tr!("The main window is gone").into());
                     return;
                 };
                 let ix = self.ix;
@@ -181,7 +182,7 @@ impl PictureViewer {
                             tex: Some((turn, tex)),
                         });
                     }
-                    Err(e) => v.error = Some(format!("Cannot show this picture: {e}")),
+                    Err(e) => v.error = Some(tr!("Cannot show this picture: {e}", e = e)),
                 }
                 cx.notify();
             });

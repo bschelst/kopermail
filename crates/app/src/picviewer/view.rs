@@ -5,6 +5,7 @@
 //! What the viewer draws: the dark backdrop, a bar with the tools on top, the
 //! picture in the middle, arrows for the other pictures of the mail.
 
+use lang::tr;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Context, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
@@ -129,7 +130,7 @@ impl PictureViewer {
 
     fn bar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let n = self.pics.len();
-        let count = (n > 1).then(|| format!("{} of {n}", self.ix + 1));
+        let count = (n > 1).then(|| tr!("{at} of {n}", at = self.ix + 1, n = n));
         let size = self
             .shown
             .as_ref()
@@ -164,7 +165,7 @@ impl PictureViewer {
                             )),
                     ),
             )
-            .child(self.tool("pv-out", IconName::ZoomOut, "Zoom out (-)", cx, |v, _, cx| v.zoom_out(cx)))
+            .child(self.tool("pv-out", IconName::ZoomOut, tr!("Zoom out (-)"), cx, |v, _, cx| v.zoom_out(cx)))
             .child(
                 div()
                     .w(px(52.))
@@ -172,14 +173,14 @@ impl PictureViewer {
                     .text_center()
                     .child(SharedString::from(math::percent(self.zoom_now()))),
             )
-            .child(self.tool("pv-in", IconName::ZoomIn, "Zoom in (+)", cx, |v, _, cx| v.zoom_in(cx)))
+            .child(self.tool("pv-in", IconName::ZoomIn, tr!("Zoom in (+)"), cx, |v, _, cx| v.zoom_in(cx)))
             .child(
                 Button::new("pv-fit")
-                    .label("Fit")
+                    .label(tr!("Fit"))
                     .small()
                     .when(self.zoom.is_none(), |b| b.outline())
                     .when(self.zoom.is_some(), |b| b.ghost())
-                    .tooltip("Fit in the window (0)")
+                    .tooltip(tr!("Fit in the window (0)"))
                     .on_click(cx.listener(|v, _, _, cx| v.fit(cx))),
             )
             .child(
@@ -187,21 +188,21 @@ impl PictureViewer {
                     .label("100%")
                     .small()
                     .ghost()
-                    .tooltip("Real size")
+                    .tooltip(tr!("Real size"))
                     .on_click(cx.listener(|v, _, _, cx| v.actual(cx))),
             )
             .child(sep())
-            .child(self.tool("pv-left", IconName::RotateCcw, "Rotate left (Shift+R)", cx, |v, _, cx| {
+            .child(self.tool("pv-left", IconName::RotateCcw, tr!("Rotate left (Shift+R)"), cx, |v, _, cx| {
                 v.rotate(false, cx)
             }))
-            .child(self.tool("pv-right", IconName::RotateCw, "Rotate right (R)", cx, |v, _, cx| {
+            .child(self.tool("pv-right", IconName::RotateCw, tr!("Rotate right (R)"), cx, |v, _, cx| {
                 v.rotate(true, cx)
             }))
             .child(sep())
             .child(
                 Button::new("pv-save")
                     .icon(IconName::Download)
-                    .label("Save as...")
+                    .label(tr!("Save as..."))
                     .small()
                     .ghost()
                     .on_click(cx.listener(|v, _, _, cx| v.save_as(cx))),
@@ -209,20 +210,20 @@ impl PictureViewer {
             .child(
                 Button::new("pv-copy")
                     .icon(IconName::Copy)
-                    .label("Copy")
+                    .label(tr!("Copy"))
                     .small()
                     .ghost()
                     .on_click(cx.listener(|v, _, _, cx| v.copy(cx))),
             )
             .child(sep())
-            .child(self.tool("pv-close", IconName::X, "Close (Esc)", cx, |v, w, cx| v.close(w, cx)))
+            .child(self.tool("pv-close", IconName::X, tr!("Close (Esc)"), cx, |v, w, cx| v.close(w, cx)))
     }
 
     /// the picture at its zoom and pan, or what is going on
     fn stage(&self, p: &Palette) -> gpui::AnyElement {
         let tex = self.shown.as_ref().and_then(|s| s.tex.as_ref());
         let (Some((_, tex)), Some(size)) = (tex, self.size()) else {
-            let msg = self.error.clone().unwrap_or_else(|| "Loading the picture...".into());
+            let msg = self.error.clone().unwrap_or_else(|| tr!("Loading the picture...").into());
             let colour = if self.error.is_some() { p.danger } else { p.muted };
             return div()
                 .size_full()
@@ -252,7 +253,7 @@ impl PictureViewer {
             .icon(if left { IconName::ChevronLeft } else { IconName::ChevronRight })
             .large()
             .outline()
-            .tooltip(if left { "Previous picture (Left)" } else { "Next picture (Right)" })
+            .tooltip(if left { tr!("Previous picture (Left)") } else { tr!("Next picture (Right)") })
             .on_click(cx.listener(move |v, _, _, cx| v.step(if left { -1 } else { 1 }, cx)));
         div()
             .absolute()

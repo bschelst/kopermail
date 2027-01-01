@@ -4,6 +4,7 @@
 
 //! Attachments and mails to disk, and links out of a mail.
 
+use lang::tr;
 use super::*;
 
 /// The key of one attachment of one mail in the saved list. With the account in it: two
@@ -61,7 +62,7 @@ impl Shell {
         let name = info.name.clone();
         let key = saved_key(account, &mid, &info.id);
         self.saving_files.insert(key.clone());
-        self.notice = Some(format!("Saving {name}..."));
+        self.notice = Some(tr!("Saving {name}...", name = name));
         cx.notify();
         if let Some(bytes) = mail::offline::cached_file(&store, &mid, &info.id) {
             self.save_kept(dir, info.name.clone(), bytes, Some(key), cx);
@@ -69,13 +70,13 @@ impl Shell {
         }
         let Some(handle) = handle.filter(|_| !self.demo) else {
             self.saving_files.remove(&key);
-            self.notice = Some(format!("Could not save {name}: sign in to the account of this mail first"));
+            self.notice = Some(tr!("Could not save {name}: sign in to the account of this mail first", name = name));
             return;
         };
         let failed = key.clone();
         self.server_via_or(
             handle,
-            "Saving the attachment",
+            tr!("Saving the attachment"),
             move |h| async move {
                 let bytes = mail::attachments::download(&h, &mid, &info).await?;
                 tokio::task::spawn_blocking(move || {
@@ -84,7 +85,7 @@ impl Shell {
                 .await?
             },
             move |shell, path: PathBuf, cx| {
-                shell.notice = Some(format!("Saved to {}", path.display()));
+                shell.notice = Some(tr!("Saved to {path}", path = path.display()));
                 shell.saving_files.remove(&key);
                 shell.saved_files.insert(key, path);
                 cx.notify();
@@ -136,11 +137,11 @@ impl Shell {
         let dir = match crate::open_files::dir() {
             Ok(d) => d,
             Err(e) => {
-                self.notice = Some(format!("Cannot open: {e}"));
+                self.notice = Some(tr!("Cannot open: {e}", e = e));
                 return;
             }
         };
-        self.notice = Some(format!("Opening {}...", info.name));
+        self.notice = Some(tr!("Opening {name}...", name = info.name));
         cx.notify();
         if let Some(bytes) = mail::offline::cached_file(&store, &mid, &info.id) {
             self.save_kept(dir, info.name.clone(), bytes, None, cx);
@@ -148,7 +149,7 @@ impl Shell {
         }
         self.server_of(
             handle,
-            "Opening the attachment",
+            tr!("Opening the attachment"),
             move |h| async move {
                 let bytes = mail::attachments::download(&h, &mid, &info).await?;
                 tokio::task::spawn_blocking(move || {
@@ -165,7 +166,7 @@ impl Shell {
     }
 
     fn file_not_ours(&mut self, cx: &mut Context<Self>) {
-        self.notice = Some(crate::row_owner::ACCOUNT_GONE.into());
+        self.notice = Some(lang::text(crate::row_owner::ACCOUNT_GONE).into());
         cx.notify();
     }
 
@@ -175,12 +176,12 @@ impl Shell {
         let Some((_, handle)) = self.file_parts(account, &mid) else {
             return self.file_not_ours(cx);
         };
-        self.notice = Some(format!("Opening {}...", info.name));
+        self.notice = Some(tr!("Opening {name}...", name = info.name));
         cx.notify();
         let name = crate::compose::eml_file_name(&info.name);
         self.server_of(
             handle,
-            "Opening the attached mail",
+            tr!("Opening the attached mail"),
             move |h| async move { mail::attachments::item_mime(&h, &mid, &info).await },
             move |shell, mime: String, cx| {
                 shell.notice = None;
@@ -212,7 +213,7 @@ impl Shell {
                 match out {
                     Ok(Ok(path)) => match key {
                         Some(key) => {
-                            shell.notice = Some(format!("Saved to {}", path.display()));
+                            shell.notice = Some(tr!("Saved to {path}", path = path.display()));
                             shell.saved_files.insert(key, path);
                         }
                         None => {
@@ -220,10 +221,10 @@ impl Shell {
                             cx.open_with_system(&path);
                         }
                     },
-                    Ok(Err(e)) => shell.notice = Some(format!("Saving failed: {e:#}")),
+                    Ok(Err(e)) => shell.notice = Some(tr!("Saving failed: {e}", e = format!("{:#}", e))),
                     Err(e) => {
                         tracing::error!("saving crashed: {e}");
-                        shell.notice = Some("Saving stopped on an error in the app".into());
+                        shell.notice = Some(tr!("Saving stopped on an error in the app").into());
                     }
                 }
                 cx.notify();
@@ -246,7 +247,7 @@ impl Shell {
             }
         );
         self.server(
-            "Saving as .eml",
+            tr!("Saving as .eml"),
             move |h| async move {
                 let text = mail::folders::mime(&h, &m.id).await?;
                 tokio::task::spawn_blocking(move || {
@@ -254,7 +255,7 @@ impl Shell {
                 })
                 .await?
             },
-            |shell, path: PathBuf, _| shell.notice = Some(format!("Saved to {}", path.display())),
+            |shell, path: PathBuf, _| shell.notice = Some(tr!("Saved to {path}", path = path.display())),
             cx,
         );
     }
@@ -276,7 +277,7 @@ impl Shell {
             url.to_owned()
         };
         let Some(u) = mail::format::safe_link(&url) else {
-            self.notice = Some("That link was blocked".into());
+            self.notice = Some(tr!("That link was blocked").into());
             cx.notify();
             return;
         };

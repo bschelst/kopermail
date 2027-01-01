@@ -68,7 +68,7 @@ fn run(store: &Mutex<Store>, job: Job) -> Result<(Option<PruneReport>, StorageSt
     wait_for_fills(&job);
     let mut s = store
         .lock()
-        .map_err(|_| "the mail cache is unavailable".to_string())?;
+        .map_err(|_| tr!("the mail cache is unavailable").to_string())?;
     let report = match job {
         Job::Cleanup {
             keep_since,
@@ -188,7 +188,7 @@ impl Shell {
             self.custom_label(&self.active_id)
                 .or(Some(name).filter(|n| !n.is_empty()))
                 .or(Some(addr.clone()).filter(|a| !a.is_empty()))
-                .unwrap_or_else(|| "This account".into()),
+                .unwrap_or_else(|| tr!("This account").into()),
             addr,
             self.store.clone(),
         )];
@@ -233,7 +233,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(store) = self.store_for(account) else {
-            self.notice = Some("No cache for this account".into());
+            self.notice = Some(tr!("No cache for this account").into());
             cx.notify();
             return;
         };
@@ -259,16 +259,14 @@ impl Shell {
                             shell.refresh_account_sizes(cx);
                         }
                         if let Some(r) = report.filter(|r| r.messages > 0 || r.bodies > 0) {
-                            shell.notice = Some(format!(
-                                "Cleanup: {} old messages, {} cached texts removed",
-                                r.messages, r.bodies
-                            ));
+                            shell.notice = Some(tr!(
+                                "Cleanup: {messages} old messages, {bodies} cached texts removed", messages = r.messages, bodies = r.bodies));
                         } else if !done.is_empty() {
                             shell.notice = Some(done.into());
                         }
                         shell.refresh_lists(cx);
                     }
-                    Err(e) => shell.notice = Some(format!("Cache: {e}")),
+                    Err(e) => shell.notice = Some(tr!("Cache: {e}", e = e)),
                 }
                 cx.notify();
             });
@@ -314,11 +312,11 @@ impl Shell {
             compact: self.settings.storage.compact_after_cleanup,
             keep: self.offline_folder_ids(&self.active_id),
         };
-        self.storage_job(job, "Cleanup: nothing to remove", cx);
+        self.storage_job(job, tr!("Cleanup: nothing to remove"), cx);
     }
 
     pub fn compact_now(&mut self, cx: &mut Context<Self>) {
-        self.storage_job(Job::Compact, "Cache compacted", cx);
+        self.storage_job(Job::Compact, tr!("Cache compacted"), cx);
     }
 
     /// Asks first with what goes, a clear can not be undone.
@@ -349,7 +347,7 @@ impl Shell {
             ),
             tr!("Clear cache"),
             true,
-            move |s, cx| s.storage_job_of(&id, Job::Clear, "Cache of the account cleared", cx),
+            move |s, cx| s.storage_job_of(&id, Job::Clear, tr!("Cache of the account cleared"), cx),
             cx,
         );
     }
@@ -371,14 +369,14 @@ impl Shell {
             max_bodies: self.settings.storage.max_cached_bodies,
             keep: self.offline_folder_ids(account),
         };
-        self.storage_job_of(account, job, "No longer available offline, disk space freed", cx);
+        self.storage_job_of(account, job, tr!("No longer available offline, disk space freed"), cx);
     }
 
     fn clear_cache(&mut self, cx: &mut Context<Self>) {
         self.body = None;
         self.selected_message = None;
         crate::open_files::clear();
-        self.storage_job(Job::Clear, "Cache cleared, sync to fill it again", cx);
+        self.storage_job(Job::Clear, tr!("Cache cleared, sync to fill it again"), cx);
     }
 
     /// After a sync, when the setting is on.

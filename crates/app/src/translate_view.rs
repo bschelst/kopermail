@@ -6,6 +6,7 @@
 //! after the click, the answer shows in the reader with "Show original". The keys
 //! come out of the keyring at that click and are not kept here.
 
+use lang::tr;
 use gpui::{Context, SharedString};
 use settings::TranslateProvider;
 
@@ -82,8 +83,8 @@ impl Shell {
     pub(crate) fn mt_label(&self) -> &'static str {
         let same = self.body.as_ref().is_some_and(|b| self.mt_is_for(&b.id));
         match (&self.mt.state, self.mt.showing) {
-            (Mt::Done { .. }, false) if same => "Show translation",
-            _ => "Translate",
+            (Mt::Done { .. }, false) if same => tr!("Show translation"),
+            _ => tr!("Translate"),
         }
     }
 
@@ -96,15 +97,15 @@ impl Shell {
         let t = &self.settings.translate;
         match t.provider {
             TranslateProvider::Off => {
-                Err("Choose a translation service in Settings > Translate first".into())
+                Err(tr!("Choose a translation service in Settings > Translate first").into())
             }
             TranslateProvider::Deepl => vault::secret_get(DEEPL_KEY)
                 .filter(|k| !k.trim().is_empty())
                 .map(|key| Service::Deepl { key })
-                .ok_or_else(|| "No DeepL API key stored, set it in Settings > Translate".into()),
+                .ok_or_else(|| tr!("No DeepL API key stored, set it in Settings > Translate").into()),
             TranslateProvider::Libre => {
                 let url = translate_api::libre_url(&t.libre_url)
-                    .map_err(|e| format!("The LibreTranslate address is not usable: {e}"))?;
+                    .map_err(|e| tr!("The LibreTranslate address is not usable: {e}", e = e))?;
                 let key = t
                     .libre_key_set
                     .then(|| vault::secret_get(LIBRE_KEY))
@@ -117,7 +118,7 @@ impl Shell {
     /// The click on Translate: send the text of the open mail, or show the one we have.
     pub(crate) fn mt_translate(&mut self, cx: &mut Context<Self>) {
         let Some(b) = self.body.as_ref() else {
-            self.notice = Some("Open a mail first".into());
+            self.notice = Some(tr!("Open a mail first").into());
             return cx.notify();
         };
         let id = b.id.clone();
@@ -133,7 +134,7 @@ impl Shell {
             }
         }
         if self.demo {
-            self.notice = Some("Demo mode: nothing is sent to a translation service".into());
+            self.notice = Some(tr!("Demo mode: nothing is sent to a translation service").into());
             return cx.notify();
         }
         let service = match self.mt_service() {
@@ -145,7 +146,7 @@ impl Shell {
         };
         let (text, cut) = translate_api::cap_text(&b.text);
         if text.trim().is_empty() {
-            self.notice = Some("This mail has no text to translate".into());
+            self.notice = Some(tr!("This mail has no text to translate").into());
             return cx.notify();
         }
         let text = text.to_owned();
@@ -164,7 +165,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let out = job
                 .await
-                .map_err(|_| "the translation stopped".to_owned())
+                .map_err(|_| tr!("the translation stopped").to_owned())
                 .and_then(|r| r);
             let _ = this.update(cx, |s, cx| {
                 if s.mt.round != round || s.mt.for_id != id || s.mt.account != account {
@@ -184,7 +185,7 @@ impl Shell {
                         tracing::info!("translate: {e}");
                         s.mt.state = Mt::Idle;
                         s.mt.showing = false;
-                        s.notice = Some(format!("Not translated: {e}"));
+                        s.notice = Some(tr!("Not translated: {e}", e = e));
                     }
                 }
                 cx.notify();

@@ -5,6 +5,7 @@
 //! What the preview draws: the dark backdrop, the bar with the tools, the pages (or
 //! the text) in a column that scrolls.
 
+use lang::tr;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, ObjectFit,
@@ -100,12 +101,12 @@ impl DocViewer {
             Content::Pdf(p) => {
                 let n = p.sizes.len();
                 let at = pages::current(&self.page_heights(), self.scrolled(), self.view.get().1) + 1;
-                let more = if p.total > n { format!(" (the first {n} of {} shown)", p.total) } else { String::new() };
-                format!("Page {at} of {n}{more}")
+                let more = if p.total > n { tr!(" (the first {n} of {total} shown)", n = n, total = p.total) } else { String::new() };
+                tr!("Page {at} of {n}{more}", at = at, n = n, more = more)
             }
-            Content::Text(t) if t.cut => "Text, only the start is shown".into(),
-            Content::Text(_) => "Text".into(),
-            Content::Loading => "Loading...".into(),
+            Content::Text(t) if t.cut => tr!("Text, only the start is shown").into(),
+            Content::Text(_) => tr!("Text").into(),
+            Content::Loading => tr!("Loading...").into(),
             Content::Failed(_) => String::new(),
         }
     }
@@ -130,7 +131,7 @@ impl DocViewer {
                     .child(div().text_xs().text_color(p.muted).truncate().child(SharedString::from(self.sub_line()))),
             )
             .when(pdf, |b| {
-                b.child(self.tool("dv-out", IconName::ZoomOut, "Zoom out (-)", cx, |v, _, cx| v.zoom_out(cx)))
+                b.child(self.tool("dv-out", IconName::ZoomOut, tr!("Zoom out (-)"), cx, |v, _, cx| v.zoom_out(cx)))
                     .child(
                         div()
                             .w(px(52.))
@@ -138,14 +139,14 @@ impl DocViewer {
                             .text_center()
                             .child(SharedString::from(format!("{:.0}%", self.zoom_now() * 100.))),
                     )
-                    .child(self.tool("dv-in", IconName::ZoomIn, "Zoom in (+)", cx, |v, _, cx| v.zoom_in(cx)))
+                    .child(self.tool("dv-in", IconName::ZoomIn, tr!("Zoom in (+)"), cx, |v, _, cx| v.zoom_in(cx)))
                     .child(
                         Button::new("dv-fit")
-                            .label("Fit width")
+                            .label(tr!("Fit width"))
                             .small()
                             .when(self.zoom.is_none(), |b| b.outline())
                             .when(self.zoom.is_some(), |b| b.ghost())
-                            .tooltip("Fit the width of the window (0)")
+                            .tooltip(tr!("Fit the width of the window (0)"))
                             .on_click(cx.listener(|v, _, _, cx| v.fit(cx))),
                     )
                     .child(sep())
@@ -153,7 +154,7 @@ impl DocViewer {
             .child(
                 Button::new("dv-open")
                     .icon(IconName::ExternalLink)
-                    .label("Open with program")
+                    .label(tr!("Open with program"))
                     .small()
                     .ghost()
                     .on_click(cx.listener(|v, _, _, cx| v.open_with_program(cx))),
@@ -161,13 +162,13 @@ impl DocViewer {
             .child(
                 Button::new("dv-save")
                     .icon(IconName::Download)
-                    .label("Save as...")
+                    .label(tr!("Save as..."))
                     .small()
                     .ghost()
                     .on_click(cx.listener(|v, _, _, cx| v.save_as(cx))),
             )
             .child(sep())
-            .child(self.tool("dv-close", IconName::X, "Close (Esc)", cx, |v, w, cx| v.close(w, cx)))
+            .child(self.tool("dv-close", IconName::X, tr!("Close (Esc)"), cx, |v, w, cx| v.close(w, cx)))
     }
 
     fn message(&self, text: String, p: &Palette, cx: &mut Context<Self>, failed: bool) -> AnyElement {
@@ -181,7 +182,7 @@ impl DocViewer {
                 d.child(
                     Button::new("dv-open-big")
                         .icon(IconName::ExternalLink)
-                        .label("Open with program")
+                        .label(tr!("Open with program"))
                         .outline()
                         .on_click(cx.listener(|v, _, _, cx| v.open_with_program(cx))),
                 )
@@ -203,7 +204,7 @@ impl DocViewer {
                     .justify_center()
                     .text_color(gpui::black())
                     .text_sm()
-                    .child("This page can't be shown"),
+                    .child(tr!("This page can't be shown")),
                 None => page,
             };
             col = col.child(page);
@@ -213,7 +214,7 @@ impl DocViewer {
 
     fn stage(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         match &self.content {
-            Content::Loading => self.message("Loading...".into(), p, cx, false),
+            Content::Loading => self.message(tr!("Loading...").into(), p, cx, false),
             Content::Failed(e) => self.message(e.clone(), p, cx, true),
             Content::Text(t) => div()
                 .id("dv-text")
@@ -260,7 +261,7 @@ impl DocViewer {
                                 .border_color(p.border)
                                 .text_sm()
                                 .text_color(p.danger)
-                                .child(SharedString::from(format!("{s}, the rest of the pages is left out"))),
+                                .child(SharedString::from(tr!("{error}, the rest of the pages is left out", error = s))),
                         )
                     })
                     .into_any_element()

@@ -5,6 +5,7 @@
 //! When a meeting reminder shows, and how many times it comes back when nobody
 //! answers it. Only plain logic here, the bell does the showing.
 
+use lang::{tr, trn};
 use std::collections::HashMap;
 
 use mail::calendar::{Event, Response};
@@ -148,15 +149,14 @@ pub fn pruned(states: HashMap<String, State>, now: i64) -> HashMap<String, State
 /// "Starts in 5 minutes", "Starts now", "Started 3 minutes ago".
 pub fn when_text(start: i64, now: i64) -> String {
     let diff = start - now;
-    let plural = |m: i64| if m == 1 { "minute" } else { "minutes" };
     if diff >= 60 {
         let m = diff / 60;
-        format!("Starts in {m} {}", plural(m))
+        trn!(m as usize, "Starts in {n} minute", "Starts in {n} minutes")
     } else if diff > -60 {
-        "Starts now".into()
+        tr!("Starts now").into()
     } else {
         let m = -diff / 60;
-        format!("Started {m} {} ago", plural(m))
+        trn!(m as usize, "Started {n} minute ago", "Started {n} minutes ago")
     }
 }
 

@@ -6,6 +6,7 @@
 //! copy folders of an opened .pst into an imap or pop account. Both run off the ui
 //! thread mail by mail, show how far they are and can be stopped.
 
+use lang::tr;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -114,7 +115,7 @@ async fn export_folder(
             match mail::folders::mime(h, &m.id).await {
                 Ok(text) => {
                     let mail = ExportMail { mime: text.into_bytes(), read: m.is_read, flagged: m.flagged, draft: m.is_draft, received: m.received };
-                    tx.send(Cmd::Mail(Box::new(mail))).await.map_err(|_| anyhow::anyhow!("the file writer stopped"))?;
+                    tx.send(Cmd::Mail(Box::new(mail))).await.map_err(|_| anyhow::anyhow!(tr!("the file writer stopped")))?;
                 }
                 Err(e) => {
                     tracing::warn!("pst export: a mail could not be fetched: {e:#}");
@@ -169,9 +170,9 @@ impl Shell {
     /// File > Export > Outlook data file: pick folders of the open account.
     pub fn open_pst_export(&mut self, cx: &mut Context<Self>) {
         if self.pst.job.as_ref().is_some_and(Job::running) {
-            self.notice = Some("A .pst job is running already".into());
+            self.notice = Some(tr!("A .pst job is running already").into());
         } else if self.folders.is_empty() {
-            self.notice = Some("This account has no folders to export".into());
+            self.notice = Some(tr!("This account has no folders to export").into());
         } else {
             self.pst.job = None;
             self.pst.dialog = Some(PstDialog { kind: DialogKind::Export, picked: HashSet::new(), target: None, error: None });
@@ -183,9 +184,9 @@ impl Shell {
     /// outlook web api can not take a whole mail.
     pub fn open_pst_import(&mut self, slot: usize, cx: &mut Context<Self>) {
         if self.pst.job.as_ref().is_some_and(Job::running) {
-            self.notice = Some("A .pst job is running already".into());
+            self.notice = Some(tr!("A .pst job is running already").into());
         } else if !self.pst_account_kind_ok() {
-            self.notice = Some("Mails from a .pst go into an IMAP or POP account: open that account first".into());
+            self.notice = Some(tr!("Mails from a .pst go into an IMAP or POP account: open that account first").into());
         } else {
             self.pst.job = None;
             self.pst.dialog = Some(PstDialog { kind: DialogKind::Import { slot }, picked: HashSet::new(), target: None, error: None });
@@ -237,7 +238,7 @@ impl Shell {
     pub(crate) fn pst_dialog_go(&mut self, cx: &mut Context<Self>) {
         let Some(d) = self.pst.dialog.as_mut() else { return };
         if d.picked.is_empty() {
-            d.error = Some("Pick at least one folder".into());
+            d.error = Some(tr!("Pick at least one folder").into());
             cx.notify();
             return;
         }
@@ -284,7 +285,7 @@ impl Shell {
     pub(crate) fn start_pst_export(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(d) = self.pst.dialog.as_ref() else { return };
         let Some(h) = self.handle.clone() else {
-            self.notice = Some("Sign in first, the mails come from the account".into());
+            self.notice = Some(tr!("Sign in first, the mails come from the account").into());
             cx.notify();
             return;
         };
@@ -295,7 +296,7 @@ impl Shell {
             .map(|(_, f)| (f.id.clone(), names_to(&self.folders, &f.id)))
             .collect();
         let total: usize = self.folders.iter().filter(|f| d.picked.contains(&f.id)).map(|f| f.total as usize).sum();
-        let job = Job::new(format!("Exporting to {}", path.display()), total);
+        let job = Job::new(tr!("Exporting to {path}", path = path.display()), total);
         let (counts, cancel) = (job.counts.clone(), job.cancel.clone());
         self.pst.job = Some(job);
         let name = self.account_name(&self.active_id);
@@ -304,10 +305,10 @@ impl Shell {
         let writer = self.rt.spawn_blocking(move || writer_thread(path, name, rx, skipped));
         let work = self.rt.spawn(async move {
             for (id, names) in picked {
-                tx.send(Cmd::Folder(names)).await.map_err(|_| anyhow::anyhow!("the file writer stopped"))?;
+                tx.send(Cmd::Folder(names)).await.map_err(|_| anyhow::anyhow!(tr!("the file writer stopped")))?;
                 export_folder(&h, &id, &tx, &counts, &cancel).await?;
             }
-            tx.send(Cmd::Finish).await.map_err(|_| anyhow::anyhow!("the file writer stopped"))?;
+            tx.send(Cmd::Finish).await.map_err(|_| anyhow::anyhow!(tr!("the file writer stopped")))?;
             anyhow::Ok(())
         });
         cx.spawn(async move |this, cx| {
@@ -315,12 +316,12 @@ impl Shell {
             let written = writer.await;
             let _ = this.update(cx, |s, cx| {
                 let (text, failed) = match (fed, written) {
-                    (_, Ok(Ok(n))) => (format!("{n} mails written to the .pst"), false),
+                    (_, Ok(Ok(n))) => (tr!("{n} mails written to the .pst", n = n), false),
                     // the writer's own error first, the feeder then only says it stopped
-                    (_, Ok(Err(e))) if !pstmail::is_cancelled(&e) => (format!("The file could not be written: {e:#}"), true),
-                    (Ok(Err(e)), _) if !pstmail::is_cancelled(&e) => (format!("The export failed: {e:#}"), true),
-                    (Ok(_), Ok(Err(_))) => ("Stopped, no file was made".into(), true),
-                    (Err(e), _) | (_, Err(e)) => (format!("The export crashed: {e}"), true),
+                    (_, Ok(Err(e))) if !pstmail::is_cancelled(&e) => (tr!("The file could not be written: {e}", e = format!("{:#}", e)), true),
+                    (Ok(Err(e)), _) if !pstmail::is_cancelled(&e) => (tr!("The export failed: {e}", e = format!("{:#}", e)), true),
+                    (Ok(_), Ok(Err(_))) => (tr!("Stopped, no file was made").into(), true),
+                    (Err(e), _) | (_, Err(e)) => (tr!("The export crashed: {e}", e = e), true),
                 };
                 s.finish_job(text, failed);
                 cx.notify();
@@ -334,7 +335,7 @@ impl Shell {
     fn start_pst_import(&mut self, slot: usize, cx: &mut Context<Self>) {
         let Some(d) = self.pst.dialog.as_mut() else { return };
         let Some(target) = d.target.clone() else {
-            d.error = Some("Pick the folder of the account the mails go into".into());
+            d.error = Some(tr!("Pick the folder of the account the mails go into").into());
             cx.notify();
             return;
         };
@@ -343,7 +344,7 @@ impl Shell {
         let picked: Vec<u32> = file.folders.iter().filter(|f| chosen.contains(&pstmail::folder_id(slot, f.nid))).map(|f| f.nid).collect();
         let total: usize = file.folders.iter().filter(|f| picked.contains(&f.nid)).map(|f| f.total as usize).sum();
         let path = file.path.clone();
-        let job = Job::new(format!("Copying from {}", file.name), total);
+        let job = Job::new(tr!("Copying from {name}", name = file.name), total);
         let (counts, cancel) = (job.counts.clone(), job.cancel.clone());
         self.pst.job = Some(job);
         let rt = self.rt.clone();
@@ -374,10 +375,10 @@ impl Shell {
             let _ = this.update(cx, |s, cx| {
                 let (done, skipped) = (counts.done.load(Relaxed), counts.skipped.load(Relaxed));
                 let (text, failed) = match out {
-                    Ok(Ok(())) => (format!("{} mails copied, {skipped} left out", done - skipped), skipped > 0),
-                    Ok(Err(e)) if pstmail::is_cancelled(&e) => (format!("Stopped after {} mails", done - skipped), true),
-                    Ok(Err(e)) => (format!("The copy failed: {e:#}"), true),
-                    Err(e) => (format!("The copy crashed: {e}"), true),
+                    Ok(Ok(())) => (tr!("{n} mails copied, {skipped} left out", n = done - skipped, skipped = skipped), skipped > 0),
+                    Ok(Err(e)) if pstmail::is_cancelled(&e) => (tr!("Stopped after {n} mails", n = done - skipped), true),
+                    Ok(Err(e)) => (tr!("The copy failed: {e}", e = format!("{:#}", e)), true),
+                    Err(e) => (tr!("The copy crashed: {e}", e = e), true),
                 };
                 s.finish_job(text, failed);
                 // the new mails show at the next sync, now

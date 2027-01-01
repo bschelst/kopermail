@@ -4,6 +4,7 @@
 
 //! Work on a whole folder or many mails at once.
 
+use lang::tr;
 use super::*;
 
 /// The same change on mails of one cache. Goes on after a mail that fails, the last
@@ -20,13 +21,13 @@ fn in_cache(
 /// What the user reads after a bulk action. The error itself is for the log only.
 fn outcome(what: &str, done: usize, failed: usize, cut_off: bool) -> String {
     if cut_off && failed > 0 {
-        format!("{what}: {done} done and {failed} did not work, then it stopped. Try again for the rest")
+        tr!("{what}: {done} done and {failed} did not work, then it stopped. Try again for the rest", what = what, done = done, failed = failed)
     } else if cut_off {
-        format!("{what}: {done} done, then it stopped. Try again for the rest")
+        tr!("{what}: {done} done, then it stopped. Try again for the rest", what = what, done = done)
     } else if failed == 0 {
-        format!("{what}: {done} done")
+        tr!("{what}: {done} done", what = what, done = done)
     } else {
-        format!("{what}: {done} done, {failed} did not work. Try again")
+        tr!("{what}: {done} done, {failed} did not work. Try again", what = what, done = done, failed = failed)
     }
 }
 
@@ -47,7 +48,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if self.demo {
-            self.notice = Some("Demo mode: nothing changed on a server".into());
+            self.notice = Some(tr!("Demo mode: nothing changed on a server").into());
             return;
         }
         let removes = !matches!(action, BulkAction::MarkRead);
@@ -214,7 +215,7 @@ impl Shell {
 
     pub fn mark_folder_read(&mut self, folder: String, cx: &mut Context<Self>) {
         self.run_bulk(
-            "Mark all read",
+            tr!("Mark all read"),
             folder,
             Pick::Unread,
             BulkAction::MarkRead,
@@ -228,15 +229,15 @@ impl Shell {
             .folders
             .iter()
             .find(|f| f.id == folder)
-            .map_or_else(|| "this folder".to_owned(), |f| format!("\"{}\"", f.name));
+            .map_or_else(|| tr!("this folder").to_owned(), |f| format!("\"{}\"", f.name));
         self.ask(
-            format!("Empty {name}?"),
-            "Every mail in it is deleted for good. This can not be undone.",
-            "Empty folder",
+            tr!("Empty {name}?", name = name),
+            tr!("Every mail in it is deleted for good. This can not be undone."),
+            tr!("Empty folder"),
             true,
             move |s, cx| {
                 s.run_bulk(
-                    "Empty folder",
+                    tr!("Empty folder"),
                     folder,
                     Pick::All,
                     BulkAction::Delete { permanent: true },
@@ -255,15 +256,15 @@ impl Shell {
                 .map(|m| m.from_address.clone())
                 .filter(|a| !a.is_empty()),
         ) else {
-            self.notice = Some("Open a mail of the sender first".into());
+            self.notice = Some(tr!("Open a mail of the sender first").into());
             return;
         };
         self.ask(
-            "Sweep this folder?",
-            format!("Every mail from {sender} in this folder is handled at once."),
-            "Sweep",
+            tr!("Sweep this folder?"),
+            tr!("Every mail from {sender} in this folder is handled at once.", sender = sender),
+            tr!("Sweep"),
             true,
-            move |s, cx| s.run_bulk("Sweep", folder, Pick::From(sender), action, cx),
+            move |s, cx| s.run_bulk(tr!("Sweep"), folder, Pick::From(sender), action, cx),
             cx,
         );
     }

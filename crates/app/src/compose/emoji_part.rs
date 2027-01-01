@@ -97,7 +97,7 @@ pub(super) enum PickLine {
 }
 
 /// What the lines were made for: the search, the open group and the recent ones.
-pub(super) type PickKey = (String, emojis::Group, Vec<String>);
+pub(super) type PickKey = (String, emojis::Group, Vec<String>, &'static str);
 
 fn push_lines(out: &mut Vec<PickLine>, list: &[&'static str], base: usize) {
     for (r, row) in list.chunks(PER_ROW).enumerate() {
@@ -235,6 +235,8 @@ impl ComposeView {
             self.emoji_search.read(cx).value().to_string(),
             self.emoji_group,
             self.emoji_recent.clone(),
+            // the titles in there are in the language of the app
+            lang::current(),
         );
         if let Some((k, lines)) = &self.emoji_lines
             && *k == key

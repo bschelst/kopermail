@@ -6,6 +6,7 @@
 //! query on the tokio side, so a big cache does not stall the window per key. An answer
 //! of an older query (the user typed on) is thrown away.
 
+use lang::tr;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -234,7 +235,7 @@ impl Shell {
                 .unwrap_or(u64::MAX);
             self.server_via_or(
                 handle,
-                "Search in an other mailbox",
+                tr!("Search in an other mailbox"),
                 move |h| async move { server_search(&h, &text, None).await },
                 move |shell, hits: Vec<MessageSummary>, cx| {
                     // a earlier Enter, the box changed or an other account was opened
@@ -269,7 +270,7 @@ impl Shell {
                         return;
                     }
                     // server_via_or put a notice already, this one says which mailbox
-                    shell.notice = Some(format!("The server search in {name} failed"));
+                    shell.notice = Some(tr!("The server search in {name} failed", name = name));
                     shell.other_server_answer(ticket, &failed, None);
                 },
                 cx,
@@ -343,8 +344,8 @@ impl Shell {
     /// The text while the server looks, it says where.
     pub(crate) fn server_search_notice(&self) -> String {
         match self.search_scope() {
-            SearchScope::Folder => "Searching this folder on the server...".into(),
-            _ => "Searching the whole mailbox...".into(),
+            SearchScope::Folder => tr!("Searching this folder on the server...").into(),
+            _ => tr!("Searching the whole mailbox...").into(),
         }
     }
 

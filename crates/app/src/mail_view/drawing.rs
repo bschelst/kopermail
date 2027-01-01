@@ -4,6 +4,7 @@
 
 //! Draw a mail as a picture or a pdf.
 
+use lang::tr;
 use super::*;
 
 /// There is no Edge, Chrome or Chromium to make a pdf with.
@@ -12,7 +13,7 @@ pub struct NoBrowser;
 
 impl std::fmt::Display for NoBrowser {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("no Edge, Chrome or Chromium found")
+        f.write_str(tr!("no Edge, Chrome or Chromium found"))
     }
 }
 

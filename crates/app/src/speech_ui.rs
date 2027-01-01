@@ -4,6 +4,7 @@
 
 //! Settings > Compose & reply, Dictate: the speech models and the language.
 
+use lang::tk;
 use lang::tr;
 use dictate::models::{MODELS, Model};
 use gpui::prelude::*;
@@ -25,7 +26,7 @@ pub(crate) fn speech_language(asked: &str) -> &'static (&'static str, &'static s
         .unwrap_or(&ENGLISH)
 }
 
-const ENGLISH: (&str, &str) = ("en", "English");
+const ENGLISH: (&str, &str) = ("en", tk!("English"));
 
 impl Shell {
     pub(crate) fn speech_rows(&self, p: &Palette, cx: &mut Context<Self>) -> Div {

@@ -21,6 +21,7 @@ fn first_start() -> bool {
 
 #[cfg(windows)]
 mod imp {
+    use lang::tr;
     use velopack::{UpdateCheck, UpdateManager, sources::GithubSource};
 
     fn manager() -> Option<UpdateManager> {
@@ -36,7 +37,7 @@ mod imp {
     /// Download the newest release when there is one. The version that is ready, or
     /// None when this is the newest.
     pub fn download_newest() -> Result<Option<String>, String> {
-        let um = manager().ok_or("this copy is not installed with the installer")?;
+        let um = manager().ok_or(tr!("this copy is not installed with the installer"))?;
         match um.check_for_updates().map_err(|e| e.to_string())? {
             UpdateCheck::UpdateAvailable(found) => {
                 // only a update signed by us, the feed alone can be changed
@@ -55,10 +56,10 @@ mod imp {
     /// version in and starts it again. The app must quit after this, the normal way,
     /// so the quit hooks run (apply_updates_and_restart does exit(0) and skips them).
     pub fn update_after_quit() -> Result<(), String> {
-        let um = manager().ok_or("this copy is not installed with the installer")?;
+        let um = manager().ok_or(tr!("this copy is not installed with the installer"))?;
         let ready = um
             .get_update_pending_restart()
-            .ok_or("no update is downloaded yet")?;
+            .ok_or(tr!("no update is downloaded yet"))?;
         if !super::first_start() {
             return Ok(());
         }
@@ -82,17 +83,19 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+    use lang::tr;
+
     pub fn installed() -> bool {
         false
     }
 
     pub fn download_newest() -> Result<Option<String>, String> {
-        Err("updates install them self only on windows".into())
+        Err(tr!("updates install them self only on windows").into())
     }
 
     pub fn update_after_quit() -> Result<(), String> {
         let _ = super::first_start;
-        Err("updates install them self only on windows".into())
+        Err(tr!("updates install them self only on windows").into())
     }
 
     pub fn update_at_close() {}

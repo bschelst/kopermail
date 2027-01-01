@@ -7,6 +7,7 @@
 //! selected text goes out, and only after that click. The reading pane and the mail
 //! window both use it.
 
+use lang::tr;
 use gpui::{AnyElement, Context, ParentElement, Pixels, Point, SharedString, Styled, div, prelude::*, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -48,8 +49,8 @@ pub(crate) fn run<V: 'static>(
     let fail = |e: String| SelMt { at, state: Mt::Idle, round, error: Some(e) };
     let (part, cut) = translate_api::cap_text(text);
     let service = match service {
-        _ if demo => Err("Demo mode: nothing is sent to a translation service".to_owned()),
-        _ if part.trim().is_empty() => Err("Select some text first".to_owned()),
+        _ if demo => Err(tr!("Demo mode: nothing is sent to a translation service").to_owned()),
+        _ if part.trim().is_empty() => Err(tr!("Select some text first").to_owned()),
         s => s,
     };
     let service = match service {
@@ -66,7 +67,7 @@ pub(crate) fn run<V: 'static>(
     cx.spawn(async move |this, cx| {
         let out = job
             .await
-            .map_err(|_| "the translation stopped".to_owned())
+            .map_err(|_| tr!("the translation stopped").to_owned())
             .and_then(|r| r);
         let _ = this.update(cx, |v, cx| {
             let Some(card) = slot(v).as_mut().filter(|c| c.round == round) else {
@@ -79,7 +80,7 @@ pub(crate) fn run<V: 'static>(
                 Err(e) => {
                     tracing::info!("translate selection: {e}");
                     card.state = Mt::Idle;
-                    card.error = Some(format!("Not translated: {e}"));
+                    card.error = Some(tr!("Not translated: {e}", e = e));
                 }
             }
             cx.notify();
@@ -92,14 +93,14 @@ pub(crate) fn run<V: 'static>(
 pub(crate) fn card<V: 'static>(view: &V, slot: fn(&V) -> &Option<SelMt>, close: Slot<V>, p: &Palette, cx: &mut Context<V>) -> Option<AnyElement> {
     let c = slot(view).as_ref()?;
     let (title, body, copy): (String, AnyElement, Option<SharedString>) = match (&c.state, &c.error) {
-        (_, Some(e)) => ("Translate selection".into(), div().text_color(p.muted).child(SharedString::from(e.clone())).into_any_element(), None),
-        (Mt::Busy { by }, _) => (format!("Translating with {by}..."), div().into_any_element(), None),
+        (_, Some(e)) => (tr!("Translate selection").into(), div().text_color(p.muted).child(SharedString::from(e.clone())).into_any_element(), None),
+        (Mt::Busy { by }, _) => (tr!("Translating with {by}...", by = by), div().into_any_element(), None),
         (Mt::Done { text, cut, from, into, by }, _) => (
             crate::views::translated::mt_title(from.as_deref(), into, by),
             v_flex()
                 .gap_1()
                 .child(crate::views::plain_select::plain_view("sel-mt-text", text))
-                .when(*cut, |d| d.child(div().text_xs().text_color(p.muted).child("Only the first part of the selection is translated.")))
+                .when(*cut, |d| d.child(div().text_xs().text_color(p.muted).child(tr!("Only the first part of the selection is translated."))))
                 .into_any_element(),
             Some(text.clone()),
         ),
@@ -120,7 +121,7 @@ pub(crate) fn card<V: 'static>(view: &V, slot: fn(&V) -> &Option<SelMt>, close: 
                     .icon(IconName::Copy)
                     .xsmall()
                     .ghost()
-                    .tooltip("Copy the translation")
+                    .tooltip(tr!("Copy the translation"))
                     .on_click(move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()))),
             )
         })
@@ -129,7 +130,7 @@ pub(crate) fn card<V: 'static>(view: &V, slot: fn(&V) -> &Option<SelMt>, close: 
                 .icon(IconName::Close)
                 .xsmall()
                 .ghost()
-                .tooltip("Close")
+                .tooltip(tr!("Close"))
                 .on_click(cx.listener(move |v, _, _, cx| shut(v, cx))),
         );
     let panel = v_flex()

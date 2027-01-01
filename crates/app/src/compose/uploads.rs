@@ -91,7 +91,7 @@ pub(crate) struct Uploads {
 /// "12.3 MB", "640 KB"
 pub(crate) fn size_label(n: u64) -> String {
     if n >= MB {
-        format!("{:.1} MB", n as f64 / MB as f64)
+        lang::number(format!("{:.1} MB", n as f64 / MB as f64))
     } else {
         format!("{} KB", n.div_ceil(1024))
     }

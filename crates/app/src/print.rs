@@ -143,7 +143,7 @@ pub(crate) fn page(h: &Header, body: &Body, dialog: bool) -> String {
     let when = chrono::DateTime::from_timestamp(h.sent, 0)
         .map(|t| {
             t.with_timezone(&chrono::Local)
-                .format_localized("%A %-d %B %Y %H:%M", lang::locale())
+                .format_localized(lang::date("%A %-d %B %Y %H:%M"), lang::locale())
                 .to_string()
         })
         .unwrap_or_default();

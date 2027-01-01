@@ -696,7 +696,7 @@ impl ComposeView {
             )
             .when(self.ai_on(cx), |r| {
                 r.child(
-                    ribbon::button("compose-ai", IconName::Sparkles, "AI")
+                    ribbon::button("compose-ai", IconName::Sparkles, tr!("AI"))
                         .tooltip(tr!("Improve, shorten, translate or write out your text"))
                         .on_click(cx.listener(|v, _, _, cx| {
                             v.ai.open = !v.ai.open;

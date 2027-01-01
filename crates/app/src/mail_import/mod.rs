@@ -14,6 +14,7 @@ mod scan;
 mod tmp_wipe;
 mod zip;
 
+use lang::tr;
 pub(crate) use tmp_wipe::wipe_at_start as wipe_tmp_at_start;
 
 use std::path::PathBuf;
@@ -55,17 +56,17 @@ impl Shell {
     /// File > Import mail...: a file or a folder, then the picker.
     pub fn open_mail_import(&mut self, cx: &mut Context<Self>) {
         if self.demo {
-            self.notice = Some("Demo mode: no mail is imported".into());
+            self.notice = Some(tr!("Demo mode: no mail is imported").into());
         } else if self.mail_import.as_ref().is_some_and(ImportJob::running) {
-            self.notice = Some("A mail import is running already".into());
+            self.notice = Some(tr!("A mail import is running already").into());
         } else if !matches!(self.kind_of(&self.active_id), settings::AccountKind::Imap { .. }) {
-            self.notice = Some("Imported mail goes into folders of an IMAP account: open that account first".into());
+            self.notice = Some(tr!("Imported mail goes into folders of an IMAP account: open that account first").into());
         } else {
             self.ask_choice(
-                "Import mail",
-                "Pick one file (.mbox, .eml or a .zip with mail in it) or a folder (a Maildir, a folder with .eml files or a Thunderbird profile). The mail goes into folders under Imported.",
-                "A folder...",
-                "A file...",
+                tr!("Import mail"),
+                tr!("Pick one file (.mbox, .eml or a .zip with mail in it) or a folder (a Maildir, a folder with .eml files or a Thunderbird profile). The mail goes into folders under Imported."),
+                tr!("A folder..."),
+                tr!("A file..."),
                 false,
                 |s, file, cx| s.pick_import_source(file, cx),
                 cx,
@@ -80,7 +81,7 @@ impl Shell {
             files: file,
             directories: !file,
             multiple: false,
-            prompt: Some("Import".into()),
+            prompt: Some(tr!("Import").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
@@ -92,24 +93,24 @@ impl Shell {
 
     fn start_mail_import(&mut self, picked: PathBuf, cx: &mut Context<Self>) {
         let Some(handle) = self.handle.clone() else {
-            self.notice = Some("Sign in first, the mail goes into the account".into());
+            self.notice = Some(tr!("Sign in first, the mail goes into the account").into());
             cx.notify();
             return;
         };
         let tmp_base = match settings::data_dir() {
             Ok(d) => d.join(tmp_wipe::TMP_DIR),
             Err(e) => {
-                self.notice = Some(format!("No data folder for the import: {e}"));
+                self.notice = Some(tr!("No data folder for the import: {e}", e = e));
                 cx.notify();
                 return;
             }
         };
         let name = picked.file_name().map(|n| n.to_string_lossy().chars().take(80).collect::<String>()).unwrap_or_default();
         let job = ImportJob {
-            title: format!("Importing {name}"),
+            title: tr!("Importing {name}", name = name),
             counts: Arc::default(),
             cancel: Arc::default(),
-            current: Arc::new(Mutex::new("Looking for mail...".into())),
+            current: Arc::new(Mutex::new(tr!("Looking for mail...").into())),
             result: None,
         };
         let r = run::Run {
@@ -130,9 +131,9 @@ impl Shell {
                 let (skipped, too_big, dupes) = (counts.skipped.load(Relaxed), counts.too_big.load(Relaxed), counts.dupes.load(Relaxed));
                 let (text, failed) = match out {
                     Ok(Ok(o)) => (run::summary(&o, skipped, too_big, dupes), false),
-                    Ok(Err(e)) if is_cancelled(&e) => (format!("Stopped after {} mails", counts.done.load(Relaxed)), true),
-                    Ok(Err(e)) => (format!("The import failed: {e:#}"), true),
-                    Err(e) => (format!("The import crashed: {e}"), true),
+                    Ok(Err(e)) if is_cancelled(&e) => (tr!("Stopped after {n} mails", n = counts.done.load(Relaxed)), true),
+                    Ok(Err(e)) => (tr!("The import failed: {e}", e = format!("{:#}", e)), true),
+                    Err(e) => (tr!("The import crashed: {e}", e = e), true),
                 };
                 s.notice = Some(text.clone());
                 if let Some(j) = s.mail_import.as_mut() {

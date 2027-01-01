@@ -54,7 +54,7 @@ impl Shell {
         let mid = id.to_owned();
         let id = id.to_owned();
         self.server(
-            "Opening the S/MIME mail",
+            tr!("Opening the S/MIME mail"),
             move |h| async move { mail::folders::mime(&h, &mid).await },
             move |shell, raw: String, cx| {
                 if shell.selected_message.as_deref() == Some(id.as_str()) {
@@ -188,7 +188,7 @@ fn smime_bar_text(v: &SmimeView, p: &Palette) -> (IconName, gpui::Hsla, String) 
         .unwrap_or_else(|| tr!("an unknown signer").into());
     if !s.valid {
         let why = s.problem.clone().unwrap_or_default();
-        parts.push(tr!("signed by {who}, but the signature does not fit: {why}", who = who, why = why));
+        parts.push(tr!("signed by {who}, but the signature does not fit: {why}", who = who, why = shown_reason(&why)));
         return (IconName::TriangleAlert, p.danger, parts.join(", "));
     }
     let mut color = p.success;
@@ -196,7 +196,7 @@ fn smime_bar_text(v: &SmimeView, p: &Palette) -> (IconName, gpui::Hsla, String) 
     match &s.untrusted {
         None => parts.push(tr!("signed by {who} (checked, but not if the certificate was revoked)", who = who)),
         Some(why) => {
-            parts.push(tr!("signed by {who}, certificate not verified against a trusted root ({why})", who = who, why = why));
+            parts.push(tr!("signed by {who}, certificate not verified against a trusted root ({why})", who = who, why = shown_reason(why)));
             color = p.warning;
             icon = IconName::ShieldAlert;
         }
@@ -207,6 +207,25 @@ fn smime_bar_text(v: &SmimeView, p: &Palette) -> (IconName, gpui::Hsla, String) 
         icon = IconName::ShieldAlert;
     }
     (icon, color, parts.join(", "))
+}
+
+/// Why a certificate is not trusted, in the language of the app. The texts come from the
+/// smimemail crate, one that is not in here is shown like it is.
+fn shown_reason(why: &str) -> &str {
+    match why {
+        "not from a trusted authority" => tr!("not from a trusted authority"),
+        "the certificate is expired" => tr!("the certificate is expired"),
+        "the certificate is not valid yet" => tr!("the certificate is not valid yet"),
+        "signed with SHA-1, an old hash that can be forged" => tr!("signed with SHA-1, an old hash that can be forged"),
+        "not checked" => tr!("not checked"),
+        "the mail was changed after it was signed" => tr!("the mail was changed after it was signed"),
+        "the mail was changed after it was signed (or a wrong certificate)" => {
+            tr!("the mail was changed after it was signed (or a wrong certificate)")
+        }
+        "the certificate of the signer is not in the mail" => tr!("the certificate of the signer is not in the mail"),
+        "no signer in the signature" => tr!("no signer in the signature"),
+        other => other,
+    }
 }
 
 impl Shell {

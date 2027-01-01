@@ -113,7 +113,7 @@ pub(super) fn message_row(
         );
     }
     if m.is_draft {
-        subject_line = subject_line.child(div().text_xs().text_color(p.danger).child("[Draft]"));
+        subject_line = subject_line.child(div().flex_none().text_xs().text_color(p.danger).child(tr!("[Draft]")));
     }
     if m.has_attachments {
         subject_line = subject_line.child(div().text_color(p.muted).child(IconName::Paperclip));
@@ -385,7 +385,7 @@ pub(super) fn conv_child_row(
         .gap_2()
         // same red mark as the top row, so a draft in the conversation is seen as one
         .when(m.is_draft, |d| {
-            d.child(div().flex_none().text_xs().text_color(p.danger).child("[Draft]"))
+            d.child(div().flex_none().text_xs().text_color(p.danger).child(tr!("[Draft]")))
         })
         .child(
             div()

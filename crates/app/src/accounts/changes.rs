@@ -20,11 +20,11 @@ impl Shell {
 
     fn add_account_of(&mut self, kind: settings::AccountKind, cx: &mut Context<Self>) {
         if self.demo {
-            self.notice = Some("Demo mode: no accounts to add".into());
+            self.notice = Some(tr!("Demo mode: no accounts to add").into());
             return;
         }
         if self.settings.accounts.len() + 1 >= settings::MAX_ACCOUNTS {
-            self.notice = Some("That is the most accounts in one window".into());
+            self.notice = Some(tr!("That is the most accounts in one window").into());
             return;
         }
         let id = format!("a{}", chrono::Utc::now().timestamp_millis());
@@ -37,7 +37,7 @@ impl Shell {
         let store = match open_cache(self, &database) {
             Ok(s) => s,
             Err(e) => {
-                self.notice = Some(format!("The account can not be made: {e:#}"));
+                self.notice = Some(tr!("The account can not be made: {e}", e = format!("{:#}", e)));
                 return;
             }
         };
@@ -74,7 +74,7 @@ impl Shell {
         self.others.push(rt);
         self.refresh_mcp_accounts();
         self.open_if_first(&new_id, cx);
-        self.notice = Some("Sign in with the account in the window that opens".into());
+        self.notice = Some(tr!("Sign in with the account in the window that opens").into());
         cx.notify();
     }
 
@@ -172,13 +172,11 @@ impl Shell {
         self.upload_local_drafts_for(&now_open, cx);
         // mails the server refused while this account was in the background open now
         self.open_refused_for(&now_open, cx);
-        self.notice = Some(format!(
-            "Now showing {}",
-            self.account
+        self.notice = Some(tr!(
+            "Now showing {a}", a = self.account
                 .as_ref()
                 .map(|a| a.1.as_str())
-                .unwrap_or("the other account")
-        ));
+                .unwrap_or("the other account")));
         cx.notify();
     }
 
@@ -292,8 +290,8 @@ impl Shell {
         });
         cx.spawn(async move |this, cx| {
             let text = match job_failure(files).await {
-                None => "Account removed".to_owned(),
-                Some(e) => format!("Account removed, its folder stayed: {e}"),
+                None => tr!("Account removed").to_owned(),
+                Some(e) => tr!("Account removed, its folder stayed: {e}", e = e),
             };
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(text.clone());
@@ -304,7 +302,7 @@ impl Shell {
                 && let Some(e) = forget_failure(job).await
             {
                 let _ = this.update(cx, |s, cx| {
-                    s.notice = Some(format!("{text}. Its sign-in is still on the gateway: {e}"));
+                    s.notice = Some(tr!("{text}. Its sign-in is still on the gateway: {e}", text = text, e = e));
                     cx.notify();
                 });
             }
@@ -395,7 +393,7 @@ impl Shell {
         if !self.signing_out.insert(id.to_owned()) {
             return;
         }
-        self.notice = Some("Signing out...".into());
+        self.notice = Some(tr!("Signing out...").into());
         let job = self.rt.spawn(async move { session::remove_profile(&profile).await });
         let id = id.to_owned();
         cx.spawn(async move |this, cx| {
@@ -404,8 +402,8 @@ impl Shell {
                 tracing::warn!("account {id}: the sign-in stayed on this computer: {why}");
             }
             let _ = this.update(cx, |s, cx| {
-                let left = left.map(|e| format!("The sign-in is not removed: {e}"));
-                s.notice = Some(left.clone().unwrap_or_else(|| "Signed out".into()));
+                let left = left.map(|e| tr!("The sign-in is not removed: {e}", e = e));
+                s.notice = Some(left.clone().unwrap_or_else(|| tr!("Signed out").into()));
                 // on a gateway it is not done yet, that one lets it go
                 if !s.sign_out_on_gateway(&id, left, cx) {
                     s.signing_out.remove(&id);
@@ -421,7 +419,7 @@ impl Shell {
     pub(crate) fn still_signing_out(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let busy = self.signing_out.contains(id);
         if busy {
-            self.notice = Some("Still signing out, try again in a moment".into());
+            self.notice = Some(tr!("Still signing out, try again in a moment").into());
             cx.notify();
         }
         busy
@@ -455,18 +453,18 @@ impl Shell {
             return false;
         };
         let id = id.to_owned();
-        self.notice = Some("Signing out on the gateway...".into());
+        self.notice = Some(tr!("Signing out on the gateway...").into());
         cx.spawn(async move |this, cx| {
             let failed = forget_failure(job).await;
             let _ = this.update(cx, |s, cx| {
                 s.signing_out.remove(&id);
                 s.notice = Some(match (failed, left) {
-                    (None, None) => "Signed out, also on the gateway".into(),
-                    (None, Some(l)) => format!("Signed out on the gateway. {l}"),
+                    (None, None) => tr!("Signed out, also on the gateway").into(),
+                    (None, Some(l)) => tr!("Signed out on the gateway. {text}", text = l),
                     (Some(e), None) => {
-                        format!("Signed out here, but the sign-in is still on the gateway: {e}")
+                        tr!("Signed out here, but the sign-in is still on the gateway: {e}", e = e)
                     }
-                    (Some(e), Some(l)) => format!("{l}. It is also still on the gateway: {e}"),
+                    (Some(e), Some(l)) => tr!("{text}. It is also still on the gateway: {e}", text = l, e = e),
                 });
                 cx.notify();
             });

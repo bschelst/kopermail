@@ -94,13 +94,13 @@ impl Shell {
         match auth {
             MailAuth::Password => vault::secret_get(&imap_secret_name(id))
                 .map(imapmail::Auth::Password)
-                .ok_or_else(|| "no password stored, remove and add the account again".to_owned()),
+                .ok_or_else(|| tr!("no password stored, remove and add the account again").to_owned()),
             MailAuth::Google => {
                 let client = self.google_client().ok_or_else(|| {
-                    "no Google client id set: Settings > Accounts > Google sign-in".to_owned()
+                    tr!("no Google client id set: Settings > Accounts > Google sign-in").to_owned()
                 })?;
                 let refresh = vault::secret_get(&google_secret_name(id))
-                    .ok_or_else(|| "not signed in with Google, Edit the account and sign in".to_owned())?;
+                    .ok_or_else(|| tr!("not signed in with Google, Edit the account and sign in").to_owned())?;
                 let name = google_secret_name(id);
                 // google can hand out a new refresh token, that one is kept then
                 let on_rotate: imapmail::token::OnRotate = Box::new(move |t: &str| {
@@ -167,19 +167,19 @@ impl Shell {
             } => {
                 let Some(password) = vault::secret_get(&imap_secret_name(&rt.id)) else {
                     rt.session = SessionState::Failed(
-                        "no password stored, Edit the account and type it again".into(),
+                        tr!("no password stored, Edit the account and type it again").into(),
                     );
                     return;
                 };
                 let key = match vault::cache_key(&self.paths.cache_key) {
                     Ok((k, _)) => k,
                     Err(e) => {
-                        rt.session = SessionState::Failed(format!("no key for the local mailbox: {e}"));
+                        rt.session = SessionState::Failed(tr!("no key for the local mailbox: {e}", e = e));
                         return;
                     }
                 };
                 let Some(dir) = rt.database.parent() else {
-                    rt.session = SessionState::Failed("no folder for the local mailbox".into());
+                    rt.session = SessionState::Failed(tr!("no folder for the local mailbox").into());
                     return;
                 };
                 let cfg = imapmail::pop::PopConfig {

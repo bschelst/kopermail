@@ -100,7 +100,7 @@ pub(crate) fn bar_label(n: usize, failed: usize, online: bool) -> (String, bool)
 fn when_text(unix: i64) -> String {
     chrono::DateTime::from_timestamp(unix, 0)
         .filter(|_| unix > 0)
-        .map(|t| t.with_timezone(&chrono::Local).format_localized("%-d %b %H:%M", lang::locale()).to_string())
+        .map(|t| t.with_timezone(&chrono::Local).format_localized(lang::date("%-d %b %H:%M"), lang::locale()).to_string())
         .unwrap_or_default()
 }
 

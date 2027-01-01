@@ -191,7 +191,7 @@ impl Shell {
         });
         let mid = id.clone();
         self.server(
-            "Opening the PGP mail",
+            tr!("Opening the PGP mail"),
             move |h| async move { mail::folders::mime(&h, &mid).await },
             move |shell, raw: String, cx| {
                 if shell.selected_message.as_deref() != Some(id.as_str()) {
@@ -317,7 +317,7 @@ impl Shell {
 
     pub(crate) fn pgp_save_public(&self, fingerprint: &str, armored: &str) -> Result<(), String> {
         if !valid_fingerprint(fingerprint) {
-            return Err("a strange fingerprint".into());
+            return Err(tr!("a strange fingerprint").into());
         }
         let dir = self.pgp_dir();
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -345,7 +345,7 @@ impl Shell {
             };
             let _ = this.update(cx, |s, cx| {
                 match text {
-                    None => s.notice = Some("That file is no key (too big or not text)".into()),
+                    None => s.notice = Some(tr!("That file is no key (too big or not text)").into()),
                     Some(t) => match &mine_for {
                         Some(a) => s.pgp_keep_mine(a, &t, cx),
                         None => s.pgp_add_contact_key(&t, None, cx),
@@ -362,7 +362,7 @@ impl Shell {
         let info = match pgpmail::info(armored) {
             Ok(i) => i,
             Err(e) => {
-                self.notice = Some(format!("That is no usable public key: {e:#}"));
+                self.notice = Some(tr!("That is no usable public key: {e}", e = format!("{:#}", e)));
                 return;
             }
         };
@@ -374,8 +374,8 @@ impl Shell {
             .collect();
         if addrs.is_empty() {
             self.notice = Some(match only {
-                Some(o) => format!("The key that was found is not for {o}"),
-                None => "The key has no mail address in it".into(),
+                Some(o) => tr!("The key that was found is not for {o}", o = o),
+                None => tr!("The key has no mail address in it").into(),
             });
             return;
         }
@@ -407,7 +407,7 @@ impl Shell {
 
     fn pgp_keep_contact(&mut self, fingerprint: String, addrs: Vec<String>, armored: &str, cx: &mut Context<Self>) {
         if let Err(e) = self.pgp_save_public(&fingerprint, armored) {
-            self.notice = Some(format!("The key could not be saved: {e}"));
+            self.notice = Some(tr!("The key could not be saved: {e}", e = e));
             return;
         }
         let f = fingerprint;
@@ -424,7 +424,7 @@ impl Shell {
             },
             cx,
         );
-        self.notice = Some(format!("Key kept for {}", addrs.join(", ")));
+        self.notice = Some(tr!("Key kept for {addrs}", addrs = addrs.join(", ")));
     }
 
     /// Ask keys.openpgp.org for the key of an address (only when the user clicks).
@@ -437,12 +437,12 @@ impl Shell {
             || address.len() > 254
             || address.chars().any(|c| c.is_whitespace() || c.is_control())
         {
-            self.notice = Some("Type a mail address to look up".into());
+            self.notice = Some(tr!("Type a mail address to look up").into());
             cx.notify();
             return;
         }
         let url = format!("{KEYSERVER}{}", encode(&address));
-        self.notice = Some(format!("Looking up {address} on keys.openpgp.org..."));
+        self.notice = Some(tr!("Looking up {address} on keys.openpgp.org...", address = address));
         let job = self.rt.spawn(async move {
             let client = netproxy::apply(reqwest::Client::builder())
                 .timeout(std::time::Duration::from_secs(20))
@@ -450,14 +450,14 @@ impl Shell {
                 .map_err(|e| e.to_string())?;
             let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
             if resp.status().as_u16() == 404 {
-                return Err("no key published for that address".to_string());
+                return Err(tr!("no key published for that address").to_string());
             }
             if !resp.status().is_success() {
-                return Err(format!("the key server said {}", resp.status()));
+                return Err(tr!("the key server said {status}", status = resp.status()));
             }
             let text = resp.text().await.map_err(|e| e.to_string())?;
             if text.len() as u64 > MAX_KEY_FILE {
-                return Err("the answer is too big for a key".into());
+                return Err(tr!("the answer is too big for a key").into());
             }
             Ok(text)
         });
@@ -466,7 +466,7 @@ impl Shell {
             let _ = this.update(cx, |s, cx| {
                 match out {
                     Ok(armored) => s.pgp_add_contact_key(&armored, Some(&address), cx),
-                    Err(e) => s.notice = Some(format!("No key found: {e}")),
+                    Err(e) => s.notice = Some(tr!("No key found: {e}", e = e)),
                 }
                 cx.notify();
             });
@@ -607,7 +607,7 @@ fn address_in(uid: &str) -> Option<String> {
 /// " on 4 Dec 2026" for a time in seconds since 1970, in local time
 fn signed_on(at: i64) -> String {
     chrono::DateTime::from_timestamp(at, 0)
-        .map(|d| tr!(" on {date}", date = d.with_timezone(&chrono::Local).format_localized("%-d %b %Y", lang::locale())))
+        .map(|d| tr!(" on {date}", date = d.with_timezone(&chrono::Local).format_localized(lang::date("%-d %b %Y"), lang::locale())))
         .unwrap_or_default()
 }
 

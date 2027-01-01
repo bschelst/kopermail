@@ -273,9 +273,9 @@ impl Shell {
             );
         }
         self.notice = Some(if added == 0 {
-            "No new command line agents found".into()
+            tr!("No new command line agents found").into()
         } else {
-            format!("{added} agents added")
+            tr!("{added} agents added", added = added)
         });
         cx.notify();
     }
@@ -531,7 +531,7 @@ impl Shell {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = del_id.clone();
                                 if !vault::secret_remove(&super::key_name(&id)) {
-                                    this.notice = Some("Its key is still in the system keyring, that could not be opened. Remove it there".into());
+                                    this.notice = Some(tr!("Its key is still in the system keyring, that could not be opened. Remove it there").into());
                                 }
                                 this.update_settings(
                                     move |s| {

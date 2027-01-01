@@ -7,6 +7,7 @@
 //! The headers go trough the clipboard (the analyzer has no way to take them in the
 //! link), for the domain check only the domain name is in the link.
 
+use lang::tr;
 use gpui::{ClipboardItem, Context};
 
 use crate::state::Shell;
@@ -62,12 +63,12 @@ impl Shell {
         let mail = mail.to_owned();
         let generation = self.account_gen;
         self.ask(
-            "Send the headers to Microsoft?",
-            "Kopermail copies the headers of this mail to the clipboard and opens the \
+            tr!("Send the headers to Microsoft?"),
+            tr!("Kopermail copies the headers of this mail to the clipboard and opens the \
              Microsoft Message Header Analyzer in your browser. Paste them there and press \
              Analyze headers. The headers hold your own address, the servers the mail \
-             passed and their IP addresses, not the text of the mail.",
-            "Copy and open",
+             passed and their IP addresses, not the text of the mail."),
+            tr!("Copy and open"),
             false,
             move |this, cx| {
                 // an other account opened while the question was up: its session does
@@ -82,7 +83,7 @@ impl Shell {
 
     fn copy_headers_and_open(&mut self, mail: String, cx: &mut Context<Self>) {
         self.server(
-            "Copying the headers",
+            tr!("Copying the headers"),
             move |h| async move {
                 // just the headers first, the whole mail only when the server gave none
                 // a server that does not know the $select gives an error, also then the whole mail
@@ -97,12 +98,12 @@ impl Shell {
             |this, head: String, cx| {
                 let head = header_part(&head);
                 if head.trim().is_empty() {
-                    this.notice = Some("This mail has no headers to check".into());
+                    this.notice = Some(tr!("This mail has no headers to check").into());
                     cx.notify();
                     return;
                 }
                 cx.write_to_clipboard(ClipboardItem::new_string(head.to_owned()));
-                this.notice = Some("Headers copied, paste them in the analyzer".into());
+                this.notice = Some(tr!("Headers copied, paste them in the analyzer").into());
                 this.open_link(HEADER_ANALYZER, cx);
             },
             cx,
@@ -113,13 +114,12 @@ impl Shell {
     pub(crate) fn check_domain_online(&mut self, domain: &str, cx: &mut Context<Self>) {
         let url = domain_check_url(domain);
         self.ask(
-            "Look up the domain at MXToolbox?",
-            format!(
+            tr!("Look up the domain at MXToolbox?"),
+            tr!(
                 "Your browser opens MXToolbox with {domain} in the link. It shows the SPF and \
                  DMARC rules of that domain. Only the domain name goes there, nothing of the \
-                 mail. It says how the domain is set up, not if this mail is real."
-            ),
-            "Open MXToolbox",
+                 mail. It says how the domain is set up, not if this mail is real.", domain = domain),
+            tr!("Open MXToolbox"),
             false,
             move |this, cx| this.open_link(&url, cx),
             cx,

@@ -197,7 +197,7 @@ pub fn validated(overrides: &Shortcuts) -> (Shortcuts, Vec<String>) {
     let mut out = Shortcuts::new();
     for (id, keys) in overrides {
         let Some(cmd) = find(id).filter(|c| !c.fixed) else {
-            problems.push(format!("unknown or fixed command {id}"));
+            problems.push(tr!("unknown or fixed command {id}", id = id));
             continue;
         };
         let mut good = Vec::new();

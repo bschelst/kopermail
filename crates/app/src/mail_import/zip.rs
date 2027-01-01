@@ -8,6 +8,7 @@
 //! entries are left out, and the count of entries and folders and the packed and unpacked
 //! bytes have a cap against zip bombs. Two entries on the same bytes: the first is left out. Only stored and deflate, with zip64 for the big Takeout files.
 
+use lang::tr;
 use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write as _};
@@ -297,7 +298,7 @@ impl Read for Packed<'_> {
         let n = self.from.read(buf)?;
         match self.left.checked_sub(n as u64) {
             Some(left) => *self.left = left,
-            None => return Err(io::Error::other("the zip has too much packed data, it is refused")),
+            None => return Err(io::Error::other(tr!("the zip has too much packed data, it is refused"))),
         }
         Ok(n)
     }
@@ -364,7 +365,7 @@ pub(crate) fn extract(
     cancel: &AtomicBool,
 ) -> Result<Report> {
     let mut f =
-        fs::File::open(zip).with_context(|| format!("{} can not be read", zip.display()))?;
+        fs::File::open(zip).with_context(|| tr!("{zip} can not be read", zip = zip.display()))?;
     let len = f.metadata()?.len();
     let (count, offset, size) = find_end(&mut f, len)?;
     if count as usize > limits.entries || count > len {
@@ -412,7 +413,7 @@ pub(crate) fn extract(
     }
     let packed = good.iter().map(|(_, e)| e.packed).fold(0u64, u64::saturating_add);
     if packed > limits.packed {
-        bail!("the zip has too much packed data, it is refused");
+        bail!(tr!("the zip has too much packed data, it is refused"));
     }
     let offsets: Vec<u64> = good.iter().map(|(_, e)| e.offset).collect();
     let ends = data_ends(&offsets, offset);

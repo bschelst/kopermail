@@ -7,6 +7,7 @@
 //! last seen count is kept in the store; when it went up the summary of that mail
 //! says who and what. The first run only remembers (no pile of old reactions).
 
+use lang::tr;
 use std::collections::HashMap;
 
 use gpui::Context;
@@ -104,14 +105,14 @@ pub(crate) fn new_people<'a>(
 /// The text of the note, like outlook.
 pub(crate) fn note_text(name: &str, kind: Option<ReactionKind>, subject: &str) -> String {
     let who = if name.trim().is_empty() {
-        "Someone"
+        tr!("Someone")
     } else {
         name.trim()
     };
     let subject: String = subject.chars().take(120).collect();
     match kind {
-        Some(k) => format!("{who} reacted {} to your message {subject}", k.emoji()),
-        None => format!("{who} reacted to your message {subject}"),
+        Some(k) => tr!("{who} reacted {emoji} to your message {subject}", who = who, emoji = k.emoji(), subject = subject),
+        None => tr!("{who} reacted to your message {subject}", who = who, subject = subject),
     }
 }
 
@@ -125,16 +126,16 @@ pub(crate) fn card_texts(
     let name = name.trim();
     if !name.is_empty() {
         // the name is the title of the card already
-        let short = note_text("", kind, subject).replacen("Someone reacted", "Reacted", 1);
+        let short = note_text("", kind, subject).replacen(tr!("Someone reacted"), tr!("Reacted"), 1);
         return (name.to_owned(), short);
     }
     let subject: String = subject.trim().chars().take(120).collect();
     let line = match kind {
-        Some(k) => format!("Someone reacted {} to your mail", k.emoji()),
-        None => "Someone reacted to your mail (who is not known yet)".to_owned(),
+        Some(k) => tr!("Someone reacted {emoji} to your mail", emoji = k.emoji()),
+        None => tr!("Someone reacted to your mail (who is not known yet)").to_owned(),
     };
     if subject.is_empty() {
-        ("Reaction".to_owned(), line)
+        (tr!("Reaction").to_owned(), line)
     } else {
         (subject, line)
     }
@@ -271,7 +272,7 @@ impl Shell {
         }
         // locked: who and about what stays off the desktop
         let body = if self.lock.locked {
-            "New reaction".to_owned()
+            tr!("New reaction").to_owned()
         } else {
             text
         };

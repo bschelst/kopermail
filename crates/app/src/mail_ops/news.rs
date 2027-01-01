@@ -4,6 +4,7 @@
 
 //! New mail: the timer that looks for it and the notice of it.
 
+use lang::tr;
 use super::*;
 
 /// The last desktop notification of new mail, to replace it in stead of adding one.
@@ -165,11 +166,11 @@ impl Shell {
             None => (None, new.len(), lines.into_iter().take(3).collect()),
         };
         let (summary, body) = if !n.show_preview {
-            (format!("{count} new mail"), String::new())
+            (tr!("{count} new mail", count = count), String::new())
         } else if count == 1 {
             (note_text(&new[0].from), note_text(&new[0].subject))
         } else {
-            (format!("{count} new mails"), lines.join("\n"))
+            (tr!("{count} new mails", count = count), lines.join("\n"))
         };
         // the account only when it is about this one batch
         let summary = match account.filter(|_| replace.is_none()) {
@@ -178,7 +179,7 @@ impl Shell {
         };
         // locked: who wrote and about what stays off the desktop
         let (summary, body) = if self.lock.locked {
-            ("New mail".to_owned(), String::new())
+            (tr!("New mail").to_owned(), String::new())
         } else {
             (summary, body)
         };
@@ -208,7 +209,7 @@ impl Shell {
                     sound: n.sound.then_some(n.sound_name.as_str()),
                 };
                 // over our own bus code, there the click is checked on who sends it
-                match crate::note_bus::show(&text, list) {
+                match crate::note_bus::show(&text, &list) {
                     Ok(shown) => {
                         self.mail_note = Some(MailNote {
                             id: shown.id,

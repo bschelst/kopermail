@@ -6,6 +6,7 @@
 //! gives now. The same list pops up while typing {{ in the editor (then the editor
 //! keeps the focus and the owner passes the keys on).
 
+use lang::{tk, tr};
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -27,7 +28,7 @@ pub struct VarPicked(pub Option<SharedString>);
 const COOKIE: &str = "{{KM_Cookie}}";
 /// meaning of {{KM_Cookie}} while the quote list is empty
 pub(crate) const NO_QUOTES: &str =
-    "No quotes yet: add them in Settings > Signatures & templates, Your quotes";
+    tk!("No quotes yet: add them in Settings > Signatures & templates, Your quotes");
 
 /// One line of the list: a variable of the catalog, or a signature by its name.
 #[derive(Clone)]
@@ -54,9 +55,9 @@ fn items(query: &str, ctx: &Ctx) -> Vec<Item> {
         .filter(|(n, _)| !n.trim().is_empty())
         .filter(|(n, _)| all_sigs || (!q.is_empty() && n.to_ascii_lowercase().contains(&q)))
         .map(|(n, _)| Item {
-            group: "Insert",
+            group: tr!("Insert"),
             insert: sig_var(n.trim()).into(),
-            meaning: format!("The signature \"{}\"", n.trim()).into(),
+            meaning: tr!("The signature \"{n}\"", n = n.trim()).into(),
         })
         .collect();
     let mut out = Vec::with_capacity(hits.len() + sigs.len());
@@ -69,9 +70,9 @@ fn items(query: &str, ctx: &Ctx) -> Vec<Item> {
         }
         // no quotes yet: say where they go, else it only gives an empty line
         let meaning = if v.insert == COOKIE && ctx.cookies.trim().is_empty() {
-            NO_QUOTES.into()
+            lang::text(NO_QUOTES).into()
         } else {
-            v.meaning.into()
+            lang::text(v.meaning).into()
         };
         out.push(Item {
             group: v.group,
@@ -118,7 +119,7 @@ fn example(insert: &str, ctx: &Ctx) -> String {
 impl VarPicker {
     /// The list with its own search field (the button).
     pub fn new(ctx: Rc<Ctx>, palette: Palette, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search a variable"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Search a variable")));
         input.update(cx, |s, cx| s.focus(window, cx));
         let sub = cx.subscribe_in(&input, window, |this: &mut Self, i, ev: &InputEvent, _, cx| {
             match ev {
@@ -204,7 +205,7 @@ impl Render for VarPicker {
                         .text_xs()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(p.muted)
-                        .child(v.group),
+                        .child(lang::text(v.group)),
                 );
             }
             let on = i == self.selected;
@@ -238,7 +239,7 @@ impl Render for VarPicker {
             );
         }
         if hits.is_empty() {
-            list = list.child(div().p_2().text_sm().text_color(p.muted).child("No variable like that"));
+            list = list.child(div().p_2().text_sm().text_color(p.muted).child(tr!("No variable like that")));
         }
         v_flex()
             .id("var-picker")
@@ -268,9 +269,9 @@ impl Render for VarPicker {
                             .text_sm()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(if self.input.is_some() {
-                                "Insert variable"
+                                tr!("Insert variable")
                             } else {
-                                "Variables, Enter to insert"
+                                tr!("Variables, Enter to insert")
                             }),
                     )
                     .child(

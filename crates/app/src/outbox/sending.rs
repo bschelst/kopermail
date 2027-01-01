@@ -4,6 +4,7 @@
 
 //! Send one waiting mail and look what came of it.
 
+use lang::tr;
 use super::*;
 
 /// Look in Sent Items for the mark of a mail before it goes again. Ok(Some(n)): it went
@@ -145,7 +146,7 @@ impl Shell {
             tracing::warn!("outbox: mail not saved before the send, a restart now loses it: {e:#}");
             // its row says it did not go yet, after a restart it would go a second time
             if q.merge {
-                self.park(q, Some("The Local outbox can not be saved, the mail merge waits".into()), cx);
+                self.park(q, Some(tr!("The Local outbox can not be saved, the mail merge waits").into()), cx);
                 return;
             }
         }
@@ -237,7 +238,7 @@ impl Shell {
                         if merge {
                             shell.merge_sent(&account, row, &late, cx);
                         } else {
-                            shell.notice = Some(format!("Sent (it went out before the retry){late}"));
+                            shell.notice = Some(tr!("Sent (it went out before the retry){late}", late = late));
                         }
                     }
                     Ok((Step::CheckFailed(e), kind, draft, dref)) => {
@@ -275,13 +276,10 @@ impl Shell {
                         }
                         let left = left_here.lock().map(|l| l.clone()).unwrap_or_default();
                         let said: String = match (scheduled, left.is_empty()) {
-                            (true, true) => "Scheduled, the server sends it at the chosen time".into(),
-                            (false, true) => "Sent".into(),
-                            (_, false) => format!(
-                                "{} without these files of the original (too big or not a file): {}",
-                                if scheduled { "Scheduled" } else { "Sent" },
-                                left.join(", ")
-                            ),
+                            (true, true) => tr!("Scheduled, the server sends it at the chosen time").into(),
+                            (false, true) => tr!("Sent").into(),
+                            (_, false) => tr!(
+                                "{scheduled} without these files of the original (too big or not a file): {left}", scheduled = if scheduled { tr!("Scheduled") } else { tr!("Sent") }, left = left.join(", ")),
                         };
                         shell.notice = Some(format!("{said}{late}"));
                         // people look in Sent Items next, it must be there already
@@ -307,7 +305,7 @@ impl Shell {
                     Err(e) => {
                         tracing::error!("sending crashed: {e}");
                         shell.notice = Some(
-                            "Sending stopped on an error in the app, the mail comes back in the Outbox at the next start".into(),
+                            tr!("Sending stopped on an error in the app, the mail comes back in the Outbox at the next start").into(),
                         );
                     }
                 }
@@ -353,7 +351,7 @@ impl Shell {
             );
             q.check = false;
         }
-        self.park(q, Some("Not sent yet".into()), cx);
+        self.park(q, Some(tr!("Not sent yet").into()), cx);
     }
 
     fn send_failed(&mut self, mut q: Queued, e: anyhow::Error, cx: &mut Context<Self>) {
@@ -375,7 +373,7 @@ impl Shell {
         match failure {
             Failure::NotSent => {
                 tracing::info!("outbox: not sent, the session was not there: {e:#}");
-                self.park(q, Some("Not sent yet".into()), cx);
+                self.park(q, Some(tr!("Not sent yet").into()), cx);
             }
             Failure::Transient => {
                 q.tries += 1;
@@ -387,7 +385,7 @@ impl Shell {
                         "outbox: the server may have taken it anyway, Sent Items is checked before the retry"
                     );
                 }
-                self.park(q, Some(format!("Sending failed ({})", said(&format!("{e:#}")))), cx);
+                self.park(q, Some(tr!("Sending failed ({why})", why = said(&format!("{e:#}")))), cx);
             }
             Failure::Rejected if unconfirmed(&e) => {
                 q.check = true;
@@ -421,7 +419,7 @@ impl Shell {
             self.bell_refused(&account, &why, cx);
         }
         let from = self.notice_address(&account);
-        self.notice = Some(format!("{} (from {from})", refused_title(&why)));
+        self.notice = Some(tr!("{what} (from {from})", what = refused_title(&why), from = from));
         cx.notify();
     }
 
@@ -457,7 +455,7 @@ impl Shell {
             self.reopen_from_outbox(q.account, q.row, (q.kind, q.draft, q.dref), cx);
         }
         if let Some(why) = last {
-            self.notice = Some(format!("Not sent: {why}. The mail is open again to fix it"));
+            self.notice = Some(tr!("Not sent: {why}. The mail is open again to fix it", why = said(&why)));
             cx.notify();
         }
     }

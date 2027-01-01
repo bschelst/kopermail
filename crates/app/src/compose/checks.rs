@@ -24,6 +24,7 @@ pub(super) fn quote_line(line: &str) -> bool {
     t.starts_with("________________")
         || t.starts_with("-----Original Message")
         || t.starts_with("-----Oorspronkelijk bericht")
+        || t.starts_with("-----Ursprüngliche Nachricht")
         || t.starts_with('>')
 }
 

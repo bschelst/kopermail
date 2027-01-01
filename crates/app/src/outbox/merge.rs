@@ -6,6 +6,7 @@
 //! by one on a clock of their own. A server sees a hundred mails in a second as spam, and
 //! there has to be time to press Stop.
 
+use lang::tr;
 use super::*;
 
 /// between two mails of a merge
@@ -61,7 +62,7 @@ impl MergeRun {
 }
 
 /// On a mail that was on its way at Stop, and did not come through.
-pub(crate) const STOPPED: &str = "you stopped the mail merge while this mail was on its way. Look in Sent before you send it again";
+pub(crate) const STOPPED: &str = lang::tk!("you stopped the mail merge while this mail was on its way. Look in Sent before you send it again");
 
 fn waits(q: &Queued) -> bool {
     q.merge && q.refused.is_none()
@@ -102,9 +103,9 @@ fn next_step(list: &[Queued], busy: bool, pause: Option<Duration>, online: impl 
 /// `maybe` of the `n` broke halfway before, the server can have those.
 fn stop_text(n: usize, maybe: usize) -> String {
     match maybe {
-        _ if n == 0 => "Mail merge stopped, the last mail was on its way already".to_owned(),
-        0 => format!("Mail merge stopped, {n} mail(s) did not go out"),
-        _ => format!("Mail merge stopped, {} mail(s) did not go out, {maybe} may have gone out", n - maybe),
+        _ if n == 0 => tr!("Mail merge stopped, the last mail was on its way already").to_owned(),
+        0 => tr!("Mail merge stopped, {n} mail(s) did not go out", n = n),
+        _ => tr!("Mail merge stopped, {n} mail(s) did not go out, {maybe} may have gone out", n = n - maybe, maybe = maybe),
     }
 }
 
@@ -132,7 +133,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         if self.demo {
-            return Err("Demo mode: nothing was sent".into());
+            return Err(tr!("Demo mode: nothing was sent").into());
         }
         let mut list: Vec<Queued> = drafts
             .into_iter()
@@ -140,7 +141,7 @@ impl Shell {
             .collect();
         let ids = self.save_all(account, &list).map_err(|e| {
             tracing::warn!("mail merge: not saved in the outbox: {e:#}");
-            "The mails could not be saved in the Local outbox, nothing was sent".to_owned()
+            tr!("The mails could not be saved in the Local outbox, nothing was sent").to_owned()
         })?;
         for (q, id) in list.iter_mut().zip(ids) {
             q.row = Some(id);
@@ -231,7 +232,7 @@ impl Shell {
         let q = self.outbox.remove(i);
         if self.ready_handle(&q.account).is_none() || !self.sending_rows.is_empty() {
             self.outbox.insert(0, q);
-            self.notice = Some("This mail goes as soon as the mail merge can".into());
+            self.notice = Some(tr!("This mail goes as soon as the mail merge can").into());
         } else {
             self.merge_run.on_way = q.row.map(|r| (q.account.clone(), r));
             self.send_now(q, cx);
@@ -259,8 +260,8 @@ impl Shell {
         }
         let not_sent = self.outbox.iter().filter(|q| q.merge && q.refused.is_some()).count();
         self.notice = Some(match not_sent {
-            0 => format!("Mail merge done, every mail is sent{late}"),
-            n => format!("Mail merge done, {n} mail(s) not sent: see the Local outbox{late}"),
+            0 => tr!("Mail merge done, every mail is sent{late}", late = late),
+            n => tr!("Mail merge done, {n} mail(s) not sent: see the Local outbox{late}", n = n, late = late),
         });
         self.refresh_sent_items(account, cx);
     }
@@ -333,7 +334,7 @@ impl Shell {
             }
         }
         self.notice = Some(if kept {
-            "Mail merge stopped, but the outbox on disk could not be changed: mails can go on at the next start of Kopermail".into()
+            tr!("Mail merge stopped, but the outbox on disk could not be changed: mails can go on at the next start of Kopermail").into()
         } else {
             stop_text(gone.len(), gone.iter().filter(|q| q.check).count())
         });

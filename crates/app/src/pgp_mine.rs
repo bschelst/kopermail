@@ -141,26 +141,26 @@ impl Shell {
     /// Keep a secret key as the key of an account.
     pub(crate) fn pgp_keep_mine(&mut self, account: &str, secret: &str, cx: &mut Context<Self>) {
         let Some(name) = secret_name(account) else {
-            self.notice = Some("That account can not have a key".into());
+            self.notice = Some(tr!("That account can not have a key").into());
             return;
         };
         let (public, info) = match pgpmail::public_of(secret) {
             Ok(x) => x,
             Err(e) => {
-                self.notice = Some(format!("That key can not be used: {e:#}"));
+                self.notice = Some(tr!("That key can not be used: {e}", e = format!("{:#}", e)));
                 return;
             }
         };
         if !settings::valid_fingerprint(&info.fingerprint) {
-            self.notice = Some("That key has a strange fingerprint".into());
+            self.notice = Some(tr!("That key has a strange fingerprint").into());
             return;
         }
         if let Err(e) = vault::secret_set(&name, secret) {
-            self.notice = Some(format!("The key could not go into the keyring: {e}"));
+            self.notice = Some(tr!("The key could not go into the keyring: {e}", e = e));
             return;
         }
         if let Err(e) = self.pgp_save_public(&info.fingerprint, &public) {
-            self.notice = Some(format!("The public key could not be saved: {e}"));
+            self.notice = Some(tr!("The public key could not be saved: {e}", e = e));
             return;
         }
         let (a, f) = (account.to_owned(), info.fingerprint.clone());
@@ -178,12 +178,10 @@ impl Shell {
                 .iter()
                 .any(|x| x.eq_ignore_ascii_case(&addr));
         self.notice = Some(if fits {
-            format!("Your PGP key {} is ready", short_fp(&info.fingerprint))
+            tr!("Your PGP key {fingerprint} is ready", fingerprint = short_fp(&info.fingerprint))
         } else {
-            format!(
-                "Key {} kept, but it is not made for {addr}: receivers may warn about that",
-                short_fp(&info.fingerprint)
-            )
+            tr!(
+                "Key {fingerprint} kept, but it is not made for {addr}: receivers may warn about that", fingerprint = short_fp(&info.fingerprint), addr = addr)
         });
     }
 
@@ -191,13 +189,13 @@ impl Shell {
     pub(crate) fn pgp_generate(&mut self, account: &str, cx: &mut Context<Self>) {
         let (name, address) = self.pgp_identity(account);
         if address.is_empty() {
-            self.notice = Some("Sign in to this account first, the key is made for its address".into());
+            self.notice = Some(tr!("Sign in to this account first, the key is made for its address").into());
             cx.notify();
             return;
         }
         match pgpmail::generate(&name, &address) {
             Ok((secret, _, _)) => self.pgp_keep_mine(account, &secret, cx),
-            Err(e) => self.notice = Some(format!("The key could not be made: {e:#}")),
+            Err(e) => self.notice = Some(tr!("The key could not be made: {e}", e = format!("{:#}", e))),
         }
         cx.notify();
     }
@@ -221,8 +219,8 @@ impl Shell {
         let path = dir.join(file);
         self.notice = Some(
             match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, public)) {
-                Ok(()) => format!("Saved {} (give this file to others)", path.display()),
-                Err(e) => format!("Saving failed: {e}"),
+                Ok(()) => tr!("Saved {path} (give this file to others)", path = path.display()),
+                Err(e) => tr!("Saving failed: {e}", e = e),
             },
         );
         cx.notify();
@@ -245,7 +243,7 @@ impl Shell {
                     vault::secret_delete(LEGACY_SECRET);
                 }
                 s.update_settings(move |st| st.pgp = pgp, cx);
-                s.notice = Some("The PGP key is removed".into());
+                s.notice = Some(tr!("The PGP key is removed").into());
             },
             cx,
         );

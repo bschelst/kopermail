@@ -246,7 +246,7 @@ impl Shell {
         let a = account.clone();
         self.update_settings(move |st| st.storage.set_account_offline(&a, true), cx);
         tracing::info!("whole account available offline");
-        self.notice = Some("Available offline: the account fills in the background".into());
+        self.notice = Some(tr!("Available offline: the account fills in the background").into());
         self.fill_offline_folders(&account, cx);
         cx.notify();
     }
@@ -264,7 +264,7 @@ impl Shell {
             .filter(|f| !self.settings.storage.folder_offline(&account, f))
             .collect();
         let fills = gone.iter().filter_map(|f| self.stop_offline(&account, f)).collect();
-        self.notice = Some("The account is no longer available offline".into());
+        self.notice = Some(tr!("The account is no longer available offline").into());
         self.clean_after_offline(&account, gone, fills, cx);
         cx.notify();
     }

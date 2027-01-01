@@ -6,6 +6,7 @@
 //! and time for the organizer. And on the organizer side "Accept proposal" on the answer
 //! mail, that moves the meeting to the proposed time.
 
+use lang::{tr, trc};
 use chrono::{Duration as Days, Local, NaiveDate, NaiveTime, Timelike as _, Weekday};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AppContext as _, Context, Div, Entity, ParentElement as _, Styled as _, Subscription, Window, div};
@@ -57,14 +58,14 @@ fn slot_of(day: NaiveDate, from: NaiveTime, to: NaiveTime) -> Result<(i64, i64),
 
 fn slot_in<Z: chrono::TimeZone>(zone: &Z, day: NaiveDate, from: NaiveTime, to: NaiveTime) -> Result<(i64, i64), String> {
     if from == to {
-        return Err("The end must be after the start".into());
+        return Err(tr!("The end must be after the start").into());
     }
-    let start = zone_unix(zone, day, from).ok_or("That start time does not exist that day")?;
+    let start = zone_unix(zone, day, from).ok_or(tr!("That start time does not exist that day"))?;
     let end_day = if to <= from { day + Days::days(1) } else { day };
-    let end = zone_unix(zone, end_day, to).ok_or("That end time does not exist that day")?;
+    let end = zone_unix(zone, end_day, to).ok_or(tr!("That end time does not exist that day"))?;
     // a end in the hour that is skipped or comes twice can land before the start
     if end <= start {
-        return Err("The end must be after the start".into());
+        return Err(tr!("The end must be after the start").into());
     }
     Ok((start, end))
 }
@@ -72,7 +73,7 @@ fn slot_in<Z: chrono::TimeZone>(zone: &Z, day: NaiveDate, from: NaiveTime, to: N
 /// A proposal for a time that is over has no sense, the organizer can not move there.
 fn still_coming(slot: (i64, i64), now: i64) -> Result<(i64, i64), String> {
     if slot.1 <= now {
-        return Err("That time is over already, pick a time in the future".into());
+        return Err(tr!("That time is over already, pick a time in the future").into());
     }
     Ok(slot)
 }
@@ -99,18 +100,18 @@ fn clash_text(e: &Event) -> String {
     // a long subject would push the form wide
     let what: String = e.subject.trim().chars().take(80).collect();
     if what.is_empty() {
-        "You have another meeting then".into()
+        tr!("You have another meeting then").into()
     } else {
-        format!("You have {what} then")
+        tr!("You have {what} then", what = what)
     }
 }
 
 /// One plain sentence for the form, the server text is in the status log already.
 fn short_why(full: &str) -> &'static str {
     if full.contains("does not take new times") {
-        "The organizer does not take new times for this meeting"
+        tr!("The organizer does not take new times for this meeting")
     } else {
-        "The proposal did not go out. Try again, the status log has the details"
+        tr!("The proposal did not go out. Try again, the status log has the details")
     }
 }
 
@@ -127,7 +128,7 @@ impl Shell {
     pub(crate) fn propose_open(&mut self, mail: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.propose.as_ref().is_some_and(|f| f.busy) {
             // else the organizer can get two proposals
-            self.notice = Some("A proposal is still being sent, wait a moment".into());
+            self.notice = Some(tr!("A proposal is still being sent, wait a moment").into());
             cx.notify();
             return;
         }
@@ -137,7 +138,7 @@ impl Shell {
         let now = chrono::Utc::now().timestamp();
         let parts = (local_parts(e.start), local_parts(e.end));
         let (true, Some((day, from)), Some((_, to))) = (e.can_propose(now), parts.0, parts.1) else {
-            self.notice = Some("A new time can not be proposed for this meeting".into());
+            self.notice = Some(tr!("A new time can not be proposed for this meeting").into());
             cx.notify();
             return;
         };
@@ -149,7 +150,7 @@ impl Shell {
         };
         let day_pick = cx.new(|cx| {
             let mut s = DatePickerState::new(window, cx)
-                .date_format(style.pattern())
+                .date_format(crate::calendar::form::picker_pattern(style))
                 .first_day_of_week(first);
             s.set_date(day, window, cx);
             s
@@ -186,7 +187,7 @@ impl Shell {
             cx.subscribe_in(&day_pick, window, |_, _, _: &DatePickerEvent, _, cx| cx.notify()),
         ];
         let length = ((e.end - e.start) / 60).clamp(1, 24 * 60 - 1);
-        let comment = cx.new(|cx| InputState::new(window, cx).placeholder("Add a message (optional)"));
+        let comment = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Add a message (optional)")));
         self.propose = Some(ProposeForm {
             mail: mail.to_owned(),
             event_id: e.id.clone(),
@@ -211,8 +212,8 @@ impl Shell {
         };
         let picked = match (f.day.read(cx).date(), picked_time(&f.from, cx), picked_time(&f.to, cx)) {
             (Date::Single(Some(day)), Some(from), Some(to)) => slot_of(day, from, to),
-            (Date::Single(Some(_)), _, _) => Err("Pick a start and an end time".into()),
-            _ => Err("Pick a day".into()),
+            (Date::Single(Some(_)), _, _) => Err(tr!("Pick a start and an end time").into()),
+            _ => Err(tr!("Pick a day").into()),
         };
         let now = chrono::Utc::now().timestamp();
         let (start, end) = match picked.and_then(|s| still_coming(s, now)) {
@@ -227,18 +228,18 @@ impl Shell {
         let (id, cal, answer, mail) = (f.event_id.clone(), f.calendar_id.clone(), f.answer, f.mail.clone());
         let when = crate::invite::span_text(start, end, false);
         let done = match answer {
-            Response::Declined => format!("Declined, new time proposed to the organizer: {when}"),
-            _ => format!("Tentative, new time proposed to the organizer: {when}"),
+            Response::Declined => tr!("Declined, new time proposed to the organizer: {when}", when = when),
+            _ => tr!("Tentative, new time proposed to the organizer: {when}", when = when),
         };
         if self.demo {
             self.propose = None;
             self.propose_answered(&mail, answer);
-            self.notice = Some(format!("{done} (demo, nothing sent)"));
+            self.notice = Some(tr!("{what} (demo, nothing sent)", what = done));
             cx.notify();
             return;
         }
         let Some(handle) = self.event_handle(&cal) else {
-            self.no_event_session(&cal, "Propose new time");
+            self.no_event_session(&cal, tr!("Propose new time"));
             cx.notify();
             return;
         };
@@ -249,7 +250,7 @@ impl Shell {
         let (m2, id2) = (mail.clone(), id.clone());
         self.server_via_or(
             handle,
-            "Propose new time",
+            tr!("Propose new time"),
             move |h| async move {
                 mail::calendar::propose_new_time(&h, &id, answer, start, end, &comment).await
             },
@@ -327,20 +328,20 @@ impl Shell {
                 .border_1()
                 .border_color(p.border)
                 .rounded_md()
-                .child(div().text_sm().child("Propose a new time to the organizer"))
+                .child(div().text_sm().child(tr!("Propose a new time to the organizer")))
                 .child(
                     h_flex()
                         .gap_2()
-                        .child(choice("prop-maybe", "Tentative", Response::TentativelyAccepted))
-                        .child(choice("prop-no", "Decline", Response::Declined)),
+                        .child(choice("prop-maybe", tr!("Tentative"), Response::TentativelyAccepted))
+                        .child(choice("prop-no", tr!("Decline"), Response::Declined)),
                 )
                 .child(
                     h_flex()
                         .gap_2()
                         .flex_wrap()
-                        .child(v_flex().flex_1().child(label("Day")).child(DatePicker::new(&f.day).small()))
-                        .child(v_flex().flex_1().child(label("From")).child(Select::new(&f.from).small()))
-                        .child(v_flex().flex_1().child(label("To")).child(Select::new(&f.to).small())),
+                        .child(v_flex().flex_1().child(label(tr!("Day"))).child(DatePicker::new(&f.day).small()))
+                        .child(v_flex().flex_1().child(label(trc!("time|From"))).child(Select::new(&f.from).small()))
+                        .child(v_flex().flex_1().child(label(trc!("time|To"))).child(Select::new(&f.to).small())),
                 )
                 .child(Input::new(&f.comment).small())
                 .when_some(busy_then, |d, w| d.child(div().text_sm().text_color(p.warning).child(w)))
@@ -354,7 +355,7 @@ impl Shell {
                             Button::new("prop-send")
                                 .primary()
                                 .icon(IconName::Send)
-                                .label(if f.busy { "Sending..." } else { "Send proposal" })
+                                .label(if f.busy { tr!("Sending...") } else { tr!("Send proposal") })
                                 .small()
                                 .disabled(f.busy)
                                 .on_click(cx.listener(|this, _, _, cx| this.propose_send(cx))),
@@ -362,7 +363,7 @@ impl Shell {
                         .child(
                             Button::new("prop-cancel")
                                 .outline()
-                                .label("Cancel")
+                                .label(tr!("Cancel"))
                                 .small()
                                 // it is on its way, closing now would allow a second send
                                 .disabled(f.busy)
@@ -389,24 +390,24 @@ impl Shell {
             .gap_2()
             .flex_wrap()
             .pt_2()
-            .child(div().text_sm().text_color(p.muted).child(format!("Proposed new time: {when}")))
+            .child(div().text_sm().text_color(p.muted).child(tr!("Proposed new time: {when}", when = when)))
             .child(
                 Button::new("prop-accept")
                     .outline()
                     .icon(IconName::Check)
                     .label(if moving {
-                        "Moving..."
+                        tr!("Moving...")
                     } else if already {
-                        "Meeting moved"
+                        tr!("Meeting moved")
                     } else {
-                        "Accept proposal"
+                        tr!("Accept proposal")
                     })
                     .small()
                     .disabled(already || moving || series || id.is_empty())
                     .tooltip(if series {
-                        "This is a whole series, move the one meeting in the calendar"
+                        tr!("This is a whole series, move the one meeting in the calendar")
                     } else {
-                        "Move the meeting to this time, everybody gets the update"
+                        tr!("Move the meeting to this time, everybody gets the update")
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.proposal_accept(&m, id.clone(), &cal, pr, cx)
@@ -428,24 +429,24 @@ impl Shell {
         }
         if self.demo {
             moved(self);
-            self.notice = Some(format!("Meeting moved to {when} (demo, nothing sent)"));
+            self.notice = Some(tr!("Meeting moved to {when} (demo, nothing sent)", when = when));
             cx.notify();
             return;
         }
         let Some(handle) = self.event_handle(cal) else {
-            self.no_event_session(cal, "Accept proposal");
+            self.no_event_session(cal, tr!("Accept proposal"));
             cx.notify();
             return;
         };
         self.proposal_moving = Some(mail.to_owned());
         self.server_via_or(
             handle,
-            "Accept proposal",
+            tr!("Accept proposal"),
             move |h| async move { mail::calendar::move_event(&h, &id, pr.start, pr.end).await },
             move |shell, _, cx| {
                 shell.proposal_moving = None;
                 moved(shell);
-                shell.notice = Some(format!("Meeting moved to {when}, the update goes to everybody"));
+                shell.notice = Some(tr!("Meeting moved to {when}, the update goes to everybody", when = when));
                 shell.load_calendar(true, cx);
             },
             |shell, _| shell.proposal_moving = None,

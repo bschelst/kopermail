@@ -8,6 +8,7 @@
 //! it in when Kopermail closes (self_update.rs); every other copy only tells and links the
 //! page.
 
+use lang::tr;
 use std::time::{Duration, Instant};
 
 use gpui::Context;
@@ -106,12 +107,12 @@ async fn fetch(url: String) -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("GitHub said {}", resp.status()));
+        return Err(tr!("GitHub said {status}", status = resp.status()));
     }
     let mut body = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
         if body.len() + chunk.len() > MAX_BYTES {
-            return Err("the answer is too big".into());
+            return Err(tr!("the answer is too big").into());
         }
         body.extend_from_slice(&chunk);
     }
@@ -141,13 +142,13 @@ impl Shell {
             return;
         }
         if self.demo {
-            self.update.status = Status::Failed("Demo mode: no update check".into());
+            self.update.status = Status::Failed(tr!("Demo mode: no update check").into());
             cx.notify();
             return;
         }
         let repo = env!("CARGO_PKG_REPOSITORY");
         let Some(url) = latest_url(repo) else {
-            self.update.status = Status::Failed("no GitHub repository to ask".into());
+            self.update.status = Status::Failed(tr!("no GitHub repository to ask").into());
             cx.notify();
             return;
         };
@@ -200,7 +201,7 @@ impl Shell {
         let job = self.rt.spawn(async move {
             match tokio::time::timeout(DOWNLOAD_LIMIT, job).await {
                 Ok(done) => done.map_err(|e| e.to_string()).and_then(|r| r),
-                Err(_) => Err("the download took too long".into()),
+                Err(_) => Err(tr!("the download took too long").into()),
             }
         });
         cx.spawn(async move |this, cx| {
@@ -228,14 +229,13 @@ impl Shell {
         match crate::self_update::update_after_quit() {
             Ok(()) => {
                 // the updater waits up to a minute for the close; say what happens
-                self.notice = Some("Kopermail closes now, updates and opens again".into());
+                self.notice = Some(tr!("Kopermail closes now, updates and opens again").into());
                 cx.notify();
                 cx.quit();
             }
             Err(e) => {
-                self.notice = Some(format!(
-                    "Could not update now: {e}. It goes in when you close Kopermail"
-                ));
+                self.notice = Some(tr!(
+                    "Could not update now: {e}. It goes in when you close Kopermail", e = e));
                 cx.notify();
             }
         }
@@ -251,7 +251,7 @@ impl Shell {
                     let version = version.clone();
                     self.update.told = Some(version.clone());
                     self.notice =
-                        Some(format!("Kopermail {version} is out, see Help > About to get it"));
+                        Some(tr!("Kopermail {version} is out, see Help > About to get it", version = version));
                     if first && !by_hand {
                         self.update_note(&version, update_note_text(&version, false));
                     }
@@ -262,22 +262,21 @@ impl Shell {
                 if by_hand || first {
                     let version = version.clone();
                     self.update.told = Some(version.clone());
-                    self.notice = Some(format!(
-                        "Kopermail {version} is downloaded, it goes in when you close Kopermail"
-                    ));
+                    self.notice = Some(tr!(
+                        "Kopermail {version} is downloaded, it goes in when you close Kopermail", version = version));
                     if first && !by_hand {
                         self.update_note(&version, update_note_text(&version, true));
                     }
                 }
             }
             Status::Downloading { version } if by_hand => {
-                self.notice = Some(format!("Kopermail {version} is downloading"));
+                self.notice = Some(tr!("Kopermail {version} is downloading", version = version));
             }
             Status::UpToDate if by_hand => {
-                self.notice = Some("Kopermail is up to date".into());
+                self.notice = Some(tr!("Kopermail is up to date").into());
             }
             Status::Failed(e) if by_hand => {
-                self.notice = Some(format!("Could not check for updates: {e}"));
+                self.notice = Some(tr!("Could not check for updates: {e}", e = e));
             }
             _ => {}
         }
@@ -304,13 +303,13 @@ impl Shell {
 fn update_note_text(version: &str, ready: bool) -> (String, &'static str) {
     if ready {
         (
-            format!("Kopermail {version} is ready"),
-            "It goes in when you close Kopermail.",
+            tr!("Kopermail {version} is ready", version = version),
+            tr!("It goes in when you close Kopermail."),
         )
     } else {
         (
-            format!("Kopermail {version} is available"),
-            "See Help > About to download it.",
+            tr!("Kopermail {version} is available", version = version),
+            tr!("See Help > About to download it."),
         )
     }
 }

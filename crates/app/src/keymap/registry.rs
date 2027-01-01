@@ -173,7 +173,7 @@ pub static COMMANDS: &[Command] = &[
         mac: Some(&["shift-backspace", "shift-delete"]),
         ..ml(
             "mail.delete_permanently",
-            "Delete permanently",
+            tk!("Delete permanently"),
             G::Mail,
             &["shift-delete"],
             mk::<sh::DeletePermanently>,
