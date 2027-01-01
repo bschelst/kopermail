@@ -6,9 +6,9 @@
 //! up in locales/<language>.json. What is not translated yet comes in english, so a language
 //! that is half done works too. How to add one: docs/TRANSLATING.md.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 
 mod plural;
 
@@ -75,6 +75,39 @@ fn now() -> &'static Language {
 /// For the names of days and months: `day.format_localized("%A", lang::locale())`.
 pub fn locale() -> chrono::Locale {
     now().dates
+}
+
+/// A number that is written the english way ("1,234.5") how this language writes it:
+/// "1.234,5" in dutch and german.
+pub fn number(english: String) -> String {
+    if matches!(current(), "nl" | "de") { swap_marks(&english) } else { english }
+}
+
+fn swap_marks(number: &str) -> String {
+    number
+        .chars()
+        .map(|c| match c {
+            ',' => '.',
+            '.' => ',',
+            c => c,
+        })
+        .collect()
+}
+
+/// The pattern of a date, how this language writes it: "23 December" is "23. Dezember" in
+/// german. `day.format_localized(lang::date("%a %-d %b"), lang::locale())`.
+pub fn date(pattern: &'static str) -> &'static str {
+    if current() == "de" { with_dots(pattern) } else { pattern }
+}
+
+fn with_dots(pattern: &'static str) -> &'static str {
+    // only the handful of patterns from the code get in here, so it stays small
+    static SEEN: Mutex<BTreeMap<&'static str, &'static str>> = Mutex::new(BTreeMap::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    seen.entry(pattern).or_insert_with(|| {
+        let dots = pattern.replace("%-d %", "%-d. %").replace("%A %-d", "%A, %-d").replace("%a %-d", "%a, %-d");
+        Box::leak(dots.into_boxed_str())
+    })
 }
 
 /// The names of days and months come from the glibc locales, those have a country too. For
@@ -307,9 +340,29 @@ mod tests {
         // more keys can have this text, any of them is fine
         assert!(source("Nieuwe mail").is_some_and(|k| text(k) == "Nieuwe mail"));
         assert_eq!(source("zomaar iets dat nergens staat"), None);
+        // the status bar takes a old sync error away with this
+        assert_eq!(source(&tr!("Sync failed: {e}", e = "http 500")), Some("Sync failed: {e}"));
+        assert_eq!(source(&tr!("Synced: {t}", t = "3 mappen")), Some("Synced: {t}"));
+        assert_eq!(number("98,645".into()), "98.645");
         assert_eq!(set(Some("en")), "en");
+        assert_eq!(number("98,645".into()), "98,645");
         assert_eq!(source("New mail"), None);
         assert_eq!(tr!("New mail"), "New mail");
+    }
+
+    #[test]
+    fn numbers_change_the_dot_and_the_comma() {
+        assert_eq!(swap_marks("98,645"), "98.645");
+        assert_eq!(swap_marks("1,412.5 MB"), "1.412,5 MB");
+    }
+
+    #[test]
+    fn german_dates_have_dots() {
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 23).unwrap();
+        let show = |p| day.format_localized(with_dots(p), chrono::Locale::de_DE).to_string();
+        assert_eq!(show("%A %-d %B %Y"), "Mittwoch, 23. Dezember 2026");
+        assert_eq!(show("%a %-d %b"), "Mi, 23. Dez");
+        assert_eq!(show("%B %Y"), "Dezember 2026");
     }
 
     #[test]

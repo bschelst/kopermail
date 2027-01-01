@@ -20,9 +20,9 @@ const SHORT_NAMES_BELOW: f32 = 130.;
 /// The day name for a column of `col_width` px (0 = not measured yet: the long name).
 pub(super) fn day_name(day: NaiveDate, col_width: f32) -> String {
     if col_width > 0. && col_width < SHORT_NAMES_BELOW {
-        day.format("%a").to_string()
+        day.format_localized(lang::date("%a"), lang::locale()).to_string()
     } else {
-        day.format("%A").to_string()
+        day.format_localized(lang::date("%A"), lang::locale()).to_string()
     }
 }
 

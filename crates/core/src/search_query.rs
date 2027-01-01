@@ -156,26 +156,26 @@ impl Term {
         let core = match &self.filter {
             Filter::Text(t) if t.contains(' ') => format!("\"{t}\""),
             Filter::Text(t) => t.clone(),
-            Filter::From(v) => format!("from: {v}"),
-            Filter::To(v) => format!("to: {v}"),
-            Filter::Cc(v) => format!("cc: {v}"),
-            Filter::Subject(v) => format!("subject: {v}"),
-            Filter::Body(v) => format!("body: {v}"),
-            Filter::HasAttachment => "has attachment".into(),
-            Filter::Unread => "unread".into(),
-            Filter::Read => "read".into(),
-            Filter::Flagged => "flagged".into(),
-            Filter::Pinned => "pinned".into(),
-            Filter::In(v) => format!("in: {v}"),
-            Filter::Category(v) => format!("category: {v}"),
-            Filter::Before(d) => format!("before {}", d.iso()),
-            Filter::After(d) => format!("after {}", d.iso()),
-            Filter::On(d) => format!("on {}", d.iso()),
-            Filter::Larger(n) => format!("larger than {}", size_text(*n)),
-            Filter::Smaller(n) => format!("smaller than {}", size_text(*n)),
+            Filter::From(v) => lang::tr!("from: {v}", v = v),
+            Filter::To(v) => lang::tr!("to: {v}", v = v),
+            Filter::Cc(v) => lang::tr!("cc: {v}", v = v),
+            Filter::Subject(v) => lang::tr!("subject: {v}", v = v),
+            Filter::Body(v) => lang::tr!("body: {v}", v = v),
+            Filter::HasAttachment => lang::tr!("has attachment").into(),
+            Filter::Unread => lang::tr!("unread").into(),
+            Filter::Read => lang::tr!("read").into(),
+            Filter::Flagged => lang::tr!("flagged").into(),
+            Filter::Pinned => lang::tr!("pinned").into(),
+            Filter::In(v) => lang::tr!("in: {v}", v = v),
+            Filter::Category(v) => lang::tr!("category: {v}", v = v),
+            Filter::Before(d) => lang::tr!("before {day}", day = d.iso()),
+            Filter::After(d) => lang::tr!("after {day}", day = d.iso()),
+            Filter::On(d) => lang::tr!("on {day}", day = d.iso()),
+            Filter::Larger(n) => lang::tr!("larger than {size}", size = size_text(*n)),
+            Filter::Smaller(n) => lang::tr!("smaller than {size}", size = size_text(*n)),
         };
         if self.negated {
-            format!("not {core}")
+            lang::tr!("not {what}", what = core)
         } else {
             core
         }

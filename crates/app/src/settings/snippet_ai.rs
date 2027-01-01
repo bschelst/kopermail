@@ -257,7 +257,7 @@ impl Shell {
         };
         Button::new("snip-ai")
             .icon(IconName::Sparkles)
-            .when(labeled, |b| b.label("AI"))
+            .when(labeled, |b| b.label(tr!("AI")))
             .small()
             .ghost()
             .selected(open)
@@ -284,7 +284,7 @@ impl Shell {
                     .gap_2()
                     .items_center()
                     .child(div().text_color(p.accent).child(IconName::Sparkles))
-                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("AI"))
+                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(tr!("AI")))
                     .child(div().flex_1())
                     .children(prof.as_ref().map(|pr| {
                         div()

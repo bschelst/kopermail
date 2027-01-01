@@ -18,6 +18,7 @@ impl Shell {
             .filter(|g| !g.address.is_empty());
         let Some(gw) = default else {
             return h_flex()
+                .flex_wrap()
                 .gap_2()
                 .items_center()
                 .child(

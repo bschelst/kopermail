@@ -99,7 +99,7 @@ impl Shell {
                 self.update_settings(move |s| s.general.teams_program = Some(ok), cx);
                 teams_app::forget_found();
             }
-            Err(e) => self.notice = Some(format!("Rusty Teams not changed: {e}")),
+            Err(e) => self.notice = Some(tr!("Rusty Teams not changed: {e}", e = e)),
         }
         cx.notify();
     }

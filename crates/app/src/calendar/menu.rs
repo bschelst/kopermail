@@ -4,6 +4,7 @@
 
 //! Right click on an event, the menu of outlook web as far as there is an api.
 
+use lang::tr;
 use gpui::{ClipboardItem, Context, WeakEntity, Window, prelude::FluentBuilder as _};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -42,7 +43,7 @@ pub(super) fn event_menu(
         menu = menu
             .item(item(
                 this,
-                "Join Teams meeting",
+                tr!("Join Teams meeting"),
                 IconName::ExternalLink,
                 move |s, _, cx| {
                     let account = s.account_of_calendar(&calendar_id);
@@ -50,7 +51,7 @@ pub(super) fn event_menu(
                 },
             ))
             .item(
-                PopupMenuItem::new("Copy meeting link")
+                PopupMenuItem::new(tr!("Copy meeting link"))
                     .icon(IconName::Link)
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
@@ -59,7 +60,7 @@ pub(super) fn event_menu(
             .separator();
     }
     let id = e.id.clone();
-    menu = menu.item(item(this, "Open", IconName::Eye, move |s, _, _| {
+    menu = menu.item(item(this, tr!("Open"), IconName::Eye, move |s, _, _| {
         s.cal.form = None;
         s.cal.open = Some(id.clone());
     }));
@@ -72,13 +73,13 @@ pub(super) fn event_menu(
         };
         menu = menu
             .separator()
-            .item(answer("Accept", IconName::Check, Response::Accepted))
+            .item(answer(tr!("Accept"), IconName::Check, Response::Accepted))
             .item(answer(
-                "Tentative",
+                tr!("Tentative"),
                 IconName::CircleQuestionMark,
                 Response::TentativelyAccepted,
             ))
-            .item(answer("Decline", IconName::Close, Response::Declined));
+            .item(answer(tr!("Decline"), IconName::Close, Response::Declined));
     }
     let dup = e.clone();
     let ics = e.clone();
@@ -92,20 +93,20 @@ pub(super) fn event_menu(
         .when(organizer && !e.is_cancelled, |m| {
             m.item(item(
                 this,
-                "Edit event",
+                tr!("Edit event"),
                 IconName::Pencil,
                 move |s, window, cx| s.edit_event(&edit, window, cx),
             ))
         })
         .item(item(
             this,
-            "Duplicate event",
+            tr!("Duplicate event"),
             IconName::Copy,
             move |s, window, cx| s.duplicate_event(&dup, window, cx),
         ))
         .item(item(
             this,
-            "Save as .ics",
+            tr!("Save as .ics"),
             IconName::Download,
             move |s, _, cx| s.save_ics(&ics, cx),
         ))

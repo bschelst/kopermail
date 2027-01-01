@@ -51,7 +51,7 @@ impl Shell {
             |s, text, cx| {
                 let name = clean_client_name(&text);
                 s.update_settings(move |st| st.general.client_name = name, cx);
-                s.notice = Some("Saved, the gateway shows it from the next connection".into());
+                s.notice = Some(tr!("Saved, the gateway shows it from the next connection").into());
             },
             window,
             cx,

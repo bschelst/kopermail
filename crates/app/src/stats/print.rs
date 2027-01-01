@@ -7,6 +7,7 @@
 //! app, the next print replaces it). The browser opens it with its print dialog. Every
 //! name goes through `esc`. The page has mail addresses in it: never logged.
 
+use lang::tr;
 use std::fmt::Write as _;
 
 use chrono::{Local, TimeZone as _};
@@ -187,12 +188,12 @@ fn account_html(a: &AccountStats) -> String {
         return out;
     }
     if a.is_empty() {
-        out.push_str("<p class=\"note\">Nothing in the cache yet.</p></section>");
+        let _ = write!(out, "<p class=\"note\">{}</p></section>", esc(tr!("Nothing in the cache yet.")));
         return out;
     }
     let server = a.server_total();
     let (bytes, _) = a.sized();
-    let not_known = || "<span class=\"m\">not known</span>".to_owned();
+    let not_known = || format!("<span class=\"m\">{}</span>", esc(super::view::not_known()));
     // the values are html here: escaped numbers, a muted share or "not known"
     let offline = match server {
         Some(t) if t > 0 => format!(
@@ -203,22 +204,22 @@ fn account_html(a: &AccountStats) -> String {
         _ => esc(&count_text(a.cached())),
     };
     let facts = [
-        ("Mails on the server", server.map_or_else(not_known, |t| esc(&count_text(t)))),
+        (tr!("Mails on the server"), server.map_or_else(not_known, |t| esc(&count_text(t)))),
         // no server count: the unread count is not known either
-        ("Unread", server.map_or_else(not_known, |_| esc(&count_text(a.server_unread())))),
-        ("Folders", esc(&count_text(a.folders.len() as u64))),
-        ("Kept offline", offline),
-        ("Full texts offline", esc(&count_text(a.bodies))),
-        ("Size of cached mails", esc(&human_size(bytes))),
+        (tr!("Unread"), server.map_or_else(not_known, |_| esc(&count_text(a.server_unread())))),
+        (tr!("Folders"), esc(&count_text(a.folders.len() as u64))),
+        (tr!("Kept offline"), offline),
+        (tr!("Full texts offline"), esc(&count_text(a.bodies))),
+        (tr!("Size of cached mails"), esc(&human_size(bytes))),
         (
-            "Mailbox size on the server",
+            tr!("Mailbox size on the server"),
             a.server_size.map_or_else(not_known, |s| esc(&super::size_text(s.used, s.limit))),
         ),
-        ("Cache on disk", esc(&human_size(a.cache_bytes))),
+        (tr!("Cache on disk"), esc(&human_size(a.cache_bytes))),
     ];
     out.push_str("<div class=\"row\"><table class=\"facts\">");
     for (k, v) in facts {
-        let _ = write!(out, "<tr><td>{k}</td><td class=\"n\">{v}</td></tr>");
+        let _ = write!(out, "<tr><td>{}</td><td class=\"n\">{v}</td></tr>", esc(k));
     }
     out.push_str("</table>");
     let known = server.is_some();
@@ -233,9 +234,9 @@ fn account_html(a: &AccountStats) -> String {
         .map(|(i, f)| (f.name.clone(), value(f), INK[i % INK.len()]))
         .collect();
     if rest > 0 {
-        parts.push(("Other folders".into(), rest, REST));
+        parts.push((tr!("Other folders").into(), rest, REST));
     }
-    out.push_str(&donut_svg(&parts, if known { "mails" } else { "cached mails" }, count_text, None));
+    out.push_str(&donut_svg(&parts, if known { tr!("mails") } else { tr!("cached mails") }, count_text, None));
     out.push_str("</div>");
     let more = folders.len() > TOP_FOLDERS;
     let rows: Vec<(String, u64, String)> = folders
@@ -249,9 +250,9 @@ fn account_html(a: &AccountStats) -> String {
         esc(&folders_title(rows.len(), more)),
         bars_html(&rows),
         if known {
-            "Mails on the server at the last sync."
+            tr!("Mails on the server at the last sync.")
         } else {
-            "Cached mails: the server gave no count."
+            tr!("Cached mails: the server gave no count.")
         }
     );
     out
@@ -291,7 +292,7 @@ pub(crate) fn report_html(d: &StatsData, demo: bool, dialog: bool) -> String {
     let made = Local
         .timestamp_opt(d.made, 0)
         .single()
-        .map(|t| t.format("%A %-d %B %Y %H:%M").to_string())
+        .map(|t| t.format_localized(lang::date("%A %-d %B %Y %H:%M"), lang::locale()).to_string())
         .unwrap_or_default();
     let accts = &d.accounts;
     let known: Vec<(&AccountStats, u64)> = accts
@@ -300,38 +301,39 @@ pub(crate) fn report_html(d: &StatsData, demo: bool, dialog: bool) -> String {
         .collect();
     let server: u64 = known.iter().map(|(_, t)| t).sum();
     let mut out = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Kopermail statistics</title>\
-         <style>{STYLE}</style></head><body><h1>Statistics</h1><p class=\"sub\">{}{}. Server numbers \
-         are from the last sync, the rest from the local cache.</p>",
-        if demo { "Demo, made-up numbers. " } else { "" },
-        esc(&made)
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{}</title>\
+         <style>{STYLE}</style></head><body><h1>{}</h1><p class=\"sub\">{}{}</p>",
+        esc(tr!("Kopermail statistics")),
+        esc(tr!("Statistics")),
+        if demo { tr!("Demo, made-up numbers. ") } else { "" },
+        esc(&tr!("{when}. Server numbers are from the last sync, the rest from the local cache.", when = made))
     );
     let _ = write!(
         out,
         "<p class=\"hero\">{}</p><p class=\"sub\">{}</p>",
-        if known.is_empty() { "not known".to_owned() } else { count_text(server) },
+        if known.is_empty() { super::view::not_known().to_owned() } else { count_text(server) },
         esc(&hero_line(accts))
     );
     let size = super::size_total(accts);
     let figs = [
-        (count_text(accts.iter().filter_map(AccountStats::known_unread).sum()), "unread"),
-        (count_text(accts.iter().map(|a| a.folders.len() as u64).sum()), "folders"),
-        (count_text(accts.iter().map(AccountStats::cached).sum()), "kept offline"),
-        (human_size(accts.iter().map(|a| a.cache_bytes).sum()), "cache on disk"),
+        (count_text(accts.iter().filter_map(AccountStats::known_unread).sum()), tr!("unread")),
+        (count_text(accts.iter().map(|a| a.folders.len() as u64).sum()), tr!("folders")),
+        (count_text(accts.iter().map(AccountStats::cached).sum()), tr!("kept offline")),
+        (human_size(accts.iter().map(|a| a.cache_bytes).sum()), tr!("cache on disk")),
         (
             if size.known == 0 {
-                super::view::NOT_KNOWN.to_owned()
+                super::view::not_known().to_owned()
             } else {
                 super::size_text(size.used, size.limit)
             },
-            "mailbox size on the server",
+            tr!("mailbox size on the server"),
         ),
     ];
     out.push_str("<div class=\"figs\">");
     for (v, k) in figs {
         // "not known" is no value: plain and grey, like on the page
-        let class = if v == super::view::NOT_KNOWN { " class=\"m\"" } else { "" };
-        let _ = write!(out, "<div><b{class}>{}</b><span>{k}</span></div>", esc(&v));
+        let class = if v == super::view::not_known() { " class=\"m\"" } else { "" };
+        let _ = write!(out, "<div><b{class}>{}</b><span>{}</span></div>", esc(&v), esc(k));
     }
     out.push_str("</div>");
     if let Some(r) = super::size_remark(&size) {
@@ -349,27 +351,30 @@ pub(crate) fn report_html(d: &StatsData, demo: bool, dialog: bool) -> String {
         let cached: u64 = known.iter().map(|(a, t)| a.cached().min(*t)).sum();
         let _ = write!(
             out,
-            "<div class=\"trio\"><div><h4>Mail per account</h4>{}</div><div><h4>Read and unread</h4>{}</div>\
-             <div><h4>Kept offline</h4>{}</div></div>",
-            donut_svg(&parts, "on the server", count_text, None),
+            "<div class=\"trio\"><div><h4>{}</h4>{}</div><div><h4>{}</h4>{}</div>\
+             <div><h4>{}</h4>{}</div></div>",
+            esc(tr!("Mail per account")),
+            donut_svg(&parts, tr!("on the server"), count_text, None),
+            esc(tr!("Read and unread")),
             donut_svg(
-                &[("Unread".into(), unread, INK[0]), ("Read".into(), server - unread, REST)],
-                "unread",
+                &[(tr!("Unread").into(), unread, INK[0]), (tr!("Read").into(), server - unread, REST)],
+                tr!("unread"),
                 count_text,
                 Some(0)
             ),
+            esc(tr!("Kept offline")),
             donut_svg(
                 &[
-                    ("In the cache".into(), cached, INK[1]),
-                    ("Server only".into(), server - cached, REST)
+                    (tr!("In the cache").into(), cached, INK[1]),
+                    (tr!("Server only").into(), server - cached, REST)
                 ],
-                "in the cache",
+                tr!("in the cache"),
                 count_text,
                 Some(0)
             ),
         );
     }
-    out.push_str("<h2>Accounts</h2>");
+    let _ = write!(out, "<h2>{}</h2>", esc(tr!("Accounts")));
     for a in accts {
         out.push_str(&account_html(a));
     }
@@ -389,7 +394,7 @@ fn graphs_html(d: &StatsData) -> String {
     let today = Local::now().date_naive();
     let day_ticks: Vec<(usize, String)> = (0..DAYS - 1)
         .filter(|i| (DAYS - 1 - i).is_multiple_of(7))
-        .map(|i| (i, (today - chrono::Days::new((DAYS - 1 - i) as u64)).format("%-d %b").to_string()))
+        .map(|i| (i, (today - chrono::Days::new((DAYS - 1 - i) as u64)).format_localized(lang::date("%-d %b"), lang::locale()).to_string()))
         .collect();
     let hour_ticks: Vec<(usize, String)> =
         [0usize, 6, 12, 18].iter().map(|h| (*h, format!("{h:02}:00"))).collect();
@@ -408,28 +413,35 @@ fn graphs_html(d: &StatsData) -> String {
         .collect();
     let without = m.sized_bytes.saturating_sub(m.with_files_bytes);
     format!(
-        "<div class=\"graph\"><h2>Mail in the cache</h2><p class=\"sub\">From the {} cached mails of \
-         all accounts, not the whole mailbox. Sent items and drafts not counted.</p>\
-         <h4 style=\"margin-top:12px\">Mail received per day, last {DAYS} days</h4>{}</div>\
-         <div class=\"graph\"><h4>Mail by hour of the day (local time)</h4>{}</div>\
-         <div class=\"graph\"><h4>{}</h4>{}<p class=\"note\">By address, received mail only.</p></div>\
-         <div class=\"graph\"><h4>Attachments: {} mails with files</h4>{}\
-         <p class=\"note\">Size of the whole mails, as the server gives it.</p></div>",
-        count_text(m.cached),
+        "<div class=\"graph\"><h2>{}</h2><p class=\"sub\">{}</p>\
+         <h4 style=\"margin-top:12px\">{}</h4>{}</div>\
+         <div class=\"graph\"><h4>{}</h4>{}</div>\
+         <div class=\"graph\"><h4>{}</h4>{}<p class=\"note\">{}</p></div>\
+         <div class=\"graph\"><h4>{}</h4>{}\
+         <p class=\"note\">{}</p></div>",
+        esc(tr!("Mail in the cache")),
+        esc(&tr!(
+            "From the {count} cached mails of all accounts, not the whole mailbox. Sent items and drafts not counted.",
+            count = count_text(m.cached)
+        )),
+        esc(&tr!("Mail received per day, last {days} days", days = DAYS)),
         columns_svg(&m.days, &day_ticks),
+        esc(tr!("Mail by hour of the day (local time)")),
         columns_svg(&m.hours, &hour_ticks),
         esc(&senders_title(senders.len())),
         bars_html(&senders),
-        count_text(m.with_files),
+        esc(tr!("By address, received mail only.")),
+        esc(&tr!("Attachments: {count} mails with files", count = count_text(m.with_files))),
         donut_svg(
             &[
-                ("With files".into(), m.with_files_bytes, INK[0]),
-                ("Without files".into(), without, REST)
+                (tr!("With files").into(), m.with_files_bytes, INK[0]),
+                (tr!("Without files").into(), without, REST)
             ],
-            "size with files",
+            tr!("size with files"),
             human_size,
             Some(0)
         ),
+        esc(tr!("Size of the whole mails, as the server gives it.")),
     )
 }
 
@@ -437,7 +449,7 @@ impl Shell {
     /// Write the report and open it; the browser shows its print dialog.
     pub fn print_stats(&mut self, cx: &mut Context<Self>) {
         let Some(d) = self.stats.data.clone() else {
-            self.notice = Some("The statistics are still counting, try again".into());
+            self.notice = Some(tr!("The statistics are still counting, try again").into());
             return;
         };
         let page = report_html(&d, self.demo, true);
@@ -446,18 +458,18 @@ impl Shell {
                 self.rt.spawn(crate::open_files::forget_print_later());
                 cx.open_with_system(&path)
             }
-            Err(e) => self.notice = Some(format!("Cannot print: {e}")),
+            Err(e) => self.notice = Some(tr!("Cannot print: {e}", e = e)),
         }
     }
 
     /// The report as a pdf, where the user wants it.
     pub fn save_stats_pdf(&mut self, cx: &mut Context<Self>) {
         let Some(d) = self.stats.data.clone() else {
-            self.notice = Some("The statistics are still counting, try again".into());
+            self.notice = Some(tr!("The statistics are still counting, try again").into());
             return;
         };
         let page = report_html(&d, self.demo, false);
-        self.save_pdf("Statistics.pdf".into(), async move { page }, cx);
+        self.save_pdf(tr!("Statistics.pdf").into(), async move { page }, cx);
     }
 }
 

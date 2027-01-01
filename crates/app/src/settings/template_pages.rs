@@ -6,7 +6,7 @@
 //! mail, reply, forward), the default ones per account, and the kind and signature
 //! pickers of the template editor.
 
-use lang::{tk, tr};
+use lang::{tk, tr, trn};
 use gpui::{Context, Div, ParentElement, SharedString, Styled, div, prelude::*};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -102,11 +102,12 @@ impl Shell {
         let text = tidy_quotes(&area.read(cx).value());
         let n = text.lines().count();
         self.update_settings(move |st| st.mail.cookies = text, cx);
-        self.notice = Some(match n {
-            0 => "Quotes cleared".into(),
-            1 => "1 quote saved".into(),
-            n => format!("{n} quotes saved"),
-        });
+        let note = match n {
+            0 => tr!("Quotes cleared").to_owned(),
+            n => trn!(n, "{n} quote saved", "{n} quotes saved"),
+        };
+        self.quotes_note = Some(note.clone());
+        self.notice = Some(note);
         cx.notify();
     }
 
@@ -134,7 +135,7 @@ impl Shell {
                     .children(
                         self.notice
                             .clone()
-                            .filter(|n| n.to_ascii_lowercase().contains("quote"))
+                            .filter(|n| self.quotes_note.as_ref() == Some(n))
                             .map(|n| {
                                 div()
                                     .text_sm()
@@ -195,7 +196,7 @@ impl Shell {
     ) -> Div {
         let name = t.name.clone();
         let sig = match &t.signature {
-            Some(s) => tr!("Signature: {s}", s = s),
+            Some(s) => tr!("Signature: {name}", name = s),
             None => tr!("Signature of the account").to_owned(),
         };
         h_flex()

@@ -4,6 +4,7 @@
 
 //! An event as an .ics file (RFC 5545), for "Save as .ics".
 
+use lang::tr;
 use chrono::DateTime;
 use dav::text::escape as esc;
 use gpui::Context;
@@ -95,8 +96,8 @@ impl Shell {
             let written = job.await;
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match written {
-                    Ok(path) => format!("Saved {}", path.display()),
-                    Err(err) => format!("Saving the .ics failed: {err:#}"),
+                    Ok(path) => tr!("Saved {path}", path = path.display()),
+                    Err(err) => tr!("Saving the .ics failed: {err}", err = format!("{:#}", err)),
                 });
                 cx.notify();
             });

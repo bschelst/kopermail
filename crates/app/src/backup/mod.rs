@@ -11,6 +11,7 @@ mod crypt;
 mod guard;
 mod ui;
 
+use lang::tr;
 use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -140,25 +141,25 @@ pub(crate) fn local_targets(merged: &Settings, from: &Settings) -> Vec<(String, 
 }
 
 pub(crate) fn to_bytes(b: &Backup) -> Result<Vec<u8>, String> {
-    serde_json::to_vec_pretty(b).map_err(|e| format!("the backup could not be made: {e}"))
+    serde_json::to_vec_pretty(b).map_err(|e| tr!("the backup could not be made: {e}", e = e))
 }
 
 /// Read a backup file: size, kind and version first, then the settings through the
 /// same sanitized() as the settings file.
 pub(crate) fn parse(bytes: &[u8]) -> Result<Backup, String> {
     if bytes.len() as u64 > MAX_FILE {
-        return Err(format!("the file is bigger than {} MB, no backup of Kopermail", MAX_FILE >> 20));
+        return Err(tr!("the file is bigger than {size} MB, no backup of Kopermail", size = MAX_FILE >> 20));
     }
-    let v: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| "this is no Kopermail backup (no json)".to_string())?;
+    let v: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| tr!("this is no Kopermail backup (no json)").to_string())?;
     if v.get("kind").and_then(|k| k.as_str()) != Some(KIND) {
-        return Err("this is no Kopermail backup".into());
+        return Err(tr!("this is no Kopermail backup").into());
     }
     match v.get("version").and_then(|n| n.as_u64()) {
         Some(n) if n >= 1 && n <= VERSION as u64 => {}
-        Some(n) => return Err(format!("this backup is of version {n}, this Kopermail reads up to version {VERSION}")),
-        None => return Err("this backup has no version".into()),
+        Some(n) => return Err(tr!("this backup is of version {n}, this Kopermail reads up to version {version}", n = n, version = VERSION)),
+        None => return Err(tr!("this backup has no version").into()),
     }
-    let mut b: Backup = serde_json::from_value(v).map_err(|e| format!("the backup is broken: {e}"))?;
+    let mut b: Backup = serde_json::from_value(v).map_err(|e| tr!("the backup is broken: {e}", e = e))?;
     b.settings = b.settings.sanitized();
     b.settings.lock = Default::default();
     Ok(b)
@@ -187,11 +188,11 @@ pub(crate) struct Plan {
 fn shown(a: &ExtraAccount) -> String {
     let who = if a.address.is_empty() { &a.name } else { &a.address };
     let kind = match &a.kind {
-        AccountKind::Microsoft => "Microsoft 365",
+        AccountKind::Microsoft => tr!("Microsoft 365"),
         AccountKind::Personal => "Outlook.com",
         AccountKind::Imap { .. } => "IMAP",
         AccountKind::Pop { .. } => "POP",
-        AccountKind::Shared { .. } => "shared mailbox",
+        AccountKind::Shared { .. } => tr!("shared mailbox"),
     };
     format!("{who} ({kind})")
 }
@@ -261,16 +262,16 @@ pub(crate) fn merge(here: &Settings, from: &Settings, taken: &HashSet<String>) -
 /// The new accounts that still need a password or a sign-in, as "name: what".
 pub(crate) fn still_needed(merged: &Settings, plan: &Plan, restored: &HashSet<String>) -> Vec<String> {
     let mut out: Vec<String> =
-        plan.dav_password.iter().map(|n| format!("{n}: type the password")).collect();
+        plan.dav_password.iter().map(|n| format!("{n}: {}", tr!("type the password"))).collect();
     for (id, name) in &plan.new {
         let Some(a) = merged.accounts.iter().find(|a| &a.id == id) else { continue };
         let need = match &a.kind {
-            AccountKind::Microsoft | AccountKind::Personal => Some("sign in"),
+            AccountKind::Microsoft | AccountKind::Personal => Some(tr!("sign in")),
             AccountKind::Imap { auth: MailAuth::Google, .. } => {
-                (!restored.contains(&format!("google-refresh:{id}"))).then_some("sign in with Google")
+                (!restored.contains(&format!("google-refresh:{id}"))).then_some(tr!("sign in with Google"))
             }
             AccountKind::Imap { .. } | AccountKind::Pop { .. } => {
-                (!restored.contains(&format!("imap-password:{id}"))).then_some("type the password")
+                (!restored.contains(&format!("imap-password:{id}"))).then_some(tr!("type the password"))
             }
             AccountKind::Shared { .. } => None,
         };
@@ -284,26 +285,26 @@ pub(crate) fn still_needed(merged: &Settings, plan: &Plan, restored: &HashSet<St
 /// The text of the confirm dialog.
 pub(crate) fn plan_text(plan: &Plan, with_passwords: bool) -> String {
     let mut t = if plan.new.is_empty() {
-        "No new accounts in this backup.".to_string()
+        tr!("No new accounts in this backup.").to_string()
     } else {
-        format!("{} new account(s): {}.", plan.new.len(), plan.new.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", "))
+        tr!("{n} new account(s): {names}.", n = plan.new.len(), names = plan.new.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", "))
     };
     if plan.known > 0 {
-        t.push_str(&format!(" {} account(s) are here already and stay as they are.", plan.known));
+        t.push_str(&tr!(" {n} account(s) are here already and stay as they are.", n = plan.known));
     }
     if plan.over_cap > 0 {
-        t.push_str(&format!(" {} left out, the app takes {MAX_ACCOUNTS} accounts at most.", plan.over_cap));
+        t.push_str(&tr!(" {n} left out, the app takes {max} accounts at most.", n = plan.over_cap, max = MAX_ACCOUNTS));
     }
     if !plan.new_dav.is_empty() {
-        t.push_str(&format!(" {} new calendar/contacts server(s).", plan.new_dav.len()));
+        t.push_str(&tr!(" {n} new calendar/contacts server(s).", n = plan.new_dav.len()));
     }
     if plan.old_secret > 0 {
-        t.push_str(&format!(" {} account(s) or server(s) left out: this keyring still has a password of a removed account with the same id. Add them by hand.", plan.old_secret));
+        t.push_str(&tr!(" {n} account(s) or server(s) left out: this keyring still has a password of a removed account with the same id. Add them by hand.", n = plan.old_secret));
     }
     t.push_str(&guard::text(&plan.guard));
-    t.push_str(" The other settings (mail, rules, signatures, templates, appearance ...) become the ones of the backup. Kept as they are here: the screen lock, the PGP and S/MIME keys, the gateways and assistants of here, the browser, the proxy, the download folder, the Google client id, the meeting program, what other programs may read and the translation service. No account is removed.");
+    t.push_str(tr!(" The other settings (mail, rules, signatures, templates, appearance ...) become the ones of the backup. Kept as they are here: the screen lock, the PGP and S/MIME keys, the gateways and assistants of here, the browser, the proxy, the download folder, the Google client id, the meeting program, what other programs may read and the translation service. No account is removed."));
     if with_passwords {
-        t.push_str(" Passwords of the new accounts go into the system keyring.");
+        t.push_str(tr!(" Passwords of the new accounts go into the system keyring."));
     }
     t
 }

@@ -93,12 +93,10 @@ pub fn has_condition(r: &Rule) -> bool {
 pub fn build_pattern(p: &str) -> Result<Regex, String> {
     let p = p.trim();
     if p.is_empty() {
-        return Err("A regex pattern is empty".into());
+        return Err(lang::tr!("A regex pattern is empty").into());
     }
     if p.chars().count() > MAX_PATTERN {
-        return Err(format!(
-            "A regex pattern can be {MAX_PATTERN} characters at most"
-        ));
+        return Err(lang::tr!("A regex pattern can be {n} characters at most", n = MAX_PATTERN));
     }
     let re = RegexBuilder::new(p)
         .case_insensitive(true)
@@ -107,21 +105,21 @@ pub fn build_pattern(p: &str) -> Result<Regex, String> {
         .nest_limit(PATTERN_NEST)
         .build()
         .map_err(|e| match e {
-            regex::Error::CompiledTooBig(_) => "A regex pattern is too big".to_owned(),
+            regex::Error::CompiledTooBig(_) => lang::tr!("A regex pattern is too big").to_owned(),
             // the first line says what is wrong, the rest is a drawing of it
-            e => format!(
-                "Bad regex pattern: {}",
-                e.to_string()
+            e => lang::tr!(
+                "Bad regex pattern: {why}",
+                why = e.to_string()
                     .lines()
                     .last()
                     .map(|l| l.trim().trim_start_matches("error:").trim())
-                    .unwrap_or("not valid")
+                    .unwrap_or(lang::tr!("not valid"))
             ),
         })?;
     // a pattern that hits the empty text hits every mail (.* or a* or foo|), a delete
     // rule with it would clean out the whole inbox
     if re.is_match("") {
-        return Err("A regex pattern that matches every mail is not allowed".into());
+        return Err(lang::tr!("A regex pattern that matches every mail is not allowed").into());
     }
     Ok(re)
 }

@@ -33,13 +33,13 @@ pub async fn contact_folders(api: &impl MailApi) -> Result<Vec<ContactFolder>> {
 pub(super) fn folder_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
-        bail!("the folder needs a name");
+        bail!("{}", lang::tr!("the folder needs a name"));
     }
     if name.chars().count() > MAX_FOLDER_NAME {
-        bail!("the name is too long, at most {MAX_FOLDER_NAME} characters");
+        bail!("{}", lang::tr!("the name is too long, at most {n} characters", n = MAX_FOLDER_NAME));
     }
     if name.chars().any(char::is_control) {
-        bail!("the name has characters that can not be in it");
+        bail!("{}", lang::tr!("the name has characters that can not be in it"));
     }
     Ok(name.to_owned())
 }

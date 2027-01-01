@@ -301,7 +301,7 @@ pub fn usable_url(url: &str) -> Result<(), String> {
     if https && !is_plain_http_remote(url) {
         Ok(())
     } else {
-        Err("The address must be https, or http on this computer".to_owned())
+        Err(lang::tr!("The address must be https, or http on this computer").to_owned())
     }
 }
 

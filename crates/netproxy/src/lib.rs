@@ -84,22 +84,22 @@ pub enum Proxy {
 pub fn parse(input: &str) -> Result<ProxyUrl, &'static str> {
     let s = input.trim();
     if s.is_empty() {
-        return Err("Fill in the address of the proxy");
+        return Err(lang::tr!("Fill in the address of the proxy"));
     }
     if s.len() > MAX_URL || s.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err("The address is too long or has spaces in it");
+        return Err(lang::tr!("The address is too long or has spaces in it"));
     }
     let lower = s.to_ascii_lowercase();
     let (scheme, rest) = [Scheme::Http, Scheme::Https, Scheme::Socks5]
         .into_iter()
         .find_map(|sc| lower.strip_prefix(sc.prefix()).map(|r| (sc, r)))
-        .ok_or("Start with http://, https:// or socks5://")?;
+        .ok_or(lang::tr!("Start with http://, https:// or socks5://"))?;
     let rest = rest.strip_suffix('/').unwrap_or(rest);
     if rest.contains('@') {
-        return Err("A user name and password are not supported");
+        return Err(lang::tr!("A user name and password are not supported"));
     }
     if rest.contains(['/', '?', '#']) {
-        return Err("Only host:port, no path");
+        return Err(lang::tr!("Only host:port, no path"));
     }
     let (host, port) = split_host_port(rest)?;
     Ok(ProxyUrl { scheme, host, port })
@@ -110,23 +110,23 @@ fn split_host_port(s: &str) -> Result<(String, u16), &'static str> {
         // [ipv6]:port
         let (ip, port) = after
             .split_once("]:")
-            .ok_or("Add the port, like [::1]:1080")?;
+            .ok_or(lang::tr!("Add the port, like [::1]:1080"))?;
         ip.parse::<std::net::Ipv6Addr>()
-            .map_err(|_| "Not a valid IPv6 address")?;
+            .map_err(|_| lang::tr!("Not a valid IPv6 address"))?;
         (format!("[{ip}]"), port)
     } else {
-        let (host, port) = s.rsplit_once(':').ok_or("Add the port, like host:8080")?;
+        let (host, port) = s.rsplit_once(':').ok_or(lang::tr!("Add the port, like host:8080"))?;
         if !host_ok(host) {
-            return Err("Not a valid host name");
+            return Err(lang::tr!("Not a valid host name"));
         }
         (host.to_owned(), port)
     };
     if port.is_empty() || port.len() > 5 || !port.chars().all(|c| c.is_ascii_digit()) {
-        return Err("The port is a number from 1 to 65535");
+        return Err(lang::tr!("The port is a number from 1 to 65535"));
     }
     match port.parse::<u16>() {
         Ok(p) if p > 0 => Ok((host, p)),
-        _ => Err("The port is a number from 1 to 65535"),
+        _ => Err(lang::tr!("The port is a number from 1 to 65535")),
     }
 }
 

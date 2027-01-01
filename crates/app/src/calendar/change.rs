@@ -4,6 +4,7 @@
 
 //! Answer, remove and delete: what goes to the server.
 
+use lang::tr;
 use super::*;
 
 /// What a delete does with an event, by who you are in it.
@@ -37,51 +38,51 @@ impl RemoveKind {
     /// the text on the button in the panel and the menu
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Cancel => "Cancel meeting",
-            Self::Own => "Delete",
-            Self::Cancelled => "Remove from calendar",
-            Self::Invite => "Remove",
+            Self::Cancel => tr!("Cancel meeting"),
+            Self::Own => tr!("Delete"),
+            Self::Cancelled => tr!("Remove from calendar"),
+            Self::Invite => tr!("Remove"),
         }
     }
 
     pub(super) fn title(self) -> &'static str {
         match self {
-            Self::Cancel => "Cancel this meeting?",
-            Self::Own => "Delete this event?",
-            Self::Cancelled => "Remove this cancelled meeting?",
-            Self::Invite => "Remove this event?",
+            Self::Cancel => tr!("Cancel this meeting?"),
+            Self::Own => tr!("Delete this event?"),
+            Self::Cancelled => tr!("Remove this cancelled meeting?"),
+            Self::Invite => tr!("Remove this event?"),
         }
     }
 
     pub(super) fn text(self) -> &'static str {
         match self {
-            Self::Cancel => "The attendees get a cancellation.",
-            Self::Own => "It goes from your calendar.",
-            Self::Cancelled => "It was cancelled by the organizer, it goes from your calendar.",
-            Self::Invite => "It goes from your calendar, the organizer gets no answer.",
+            Self::Cancel => tr!("The attendees get a cancellation."),
+            Self::Own => tr!("It goes from your calendar."),
+            Self::Cancelled => tr!("It was cancelled by the organizer, it goes from your calendar."),
+            Self::Invite => tr!("It goes from your calendar, the organizer gets no answer."),
         }
     }
 
     pub(super) fn notice(self, scope: Scope) -> &'static str {
         match (self, scope) {
-            (Self::Cancel, Scope::This) => "Meeting cancelled",
-            (Self::Cancel, Scope::Series) => "Cancelled the series",
-            (Self::Own, Scope::This) => "Deleted",
-            (Self::Own, Scope::Series) => "Deleted the series",
-            (_, Scope::This) => "Removed from your calendar",
-            (_, Scope::Series) => "Removed the series from your calendar",
+            (Self::Cancel, Scope::This) => tr!("Meeting cancelled"),
+            (Self::Cancel, Scope::Series) => tr!("Cancelled the series"),
+            (Self::Own, Scope::This) => tr!("Deleted"),
+            (Self::Own, Scope::Series) => tr!("Deleted the series"),
+            (_, Scope::This) => tr!("Removed from your calendar"),
+            (_, Scope::Series) => tr!("Removed the series from your calendar"),
         }
     }
 }
 
 pub(super) fn answer_notice(answer: Response, scope: Scope) -> &'static str {
     match (answer, scope) {
-        (Response::Accepted, Scope::This) => "Accepted",
-        (Response::Accepted, Scope::Series) => "Accepted the series",
-        (Response::TentativelyAccepted, Scope::This) => "Answered tentative",
-        (Response::TentativelyAccepted, Scope::Series) => "Answered tentative for the series",
-        (_, Scope::This) => "Declined",
-        (_, Scope::Series) => "Declined the series",
+        (Response::Accepted, Scope::This) => tr!("Accepted"),
+        (Response::Accepted, Scope::Series) => tr!("Accepted the series"),
+        (Response::TentativelyAccepted, Scope::This) => tr!("Answered tentative"),
+        (Response::TentativelyAccepted, Scope::Series) => tr!("Answered tentative for the series"),
+        (_, Scope::This) => tr!("Declined"),
+        (_, Scope::Series) => tr!("Declined the series"),
     }
 }
 
@@ -89,20 +90,20 @@ impl Shell {
     /// Switch one calendar on or off in "My calendars".
     /// A new calendar of your own: its name, then made on the server.
     pub fn ask_new_calendar(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
-        if self.needs_account("New calendar", cx) {
+        if self.needs_account(tr!("New calendar"), cx) {
             return;
         }
         self.ask_text(
-            "New calendar",
-            "It shows under My calendars, also in Outlook on the web.",
-            "Name of the calendar",
-            "Make calendar",
+            tr!("New calendar"),
+            tr!("It shows under My calendars, also in Outlook on the web."),
+            tr!("Name of the calendar"),
+            tr!("Make calendar"),
             |s, name, cx| {
                 s.server(
-                    "Making the calendar",
+                    tr!("Making the calendar"),
                     move |h| async move { mail::calendar::create_calendar(&h, &name).await },
                     |shell, c: mail::calendar::Calendar, cx| {
-                        shell.notice = Some(format!("Calendar \"{}\" made", c.name));
+                        shell.notice = Some(tr!("Calendar \"{name}\" made", name = c.name));
                         shell.load_calendar(true, cx);
                     },
                     cx,
@@ -117,16 +118,16 @@ impl Shell {
     pub fn ask_remove_calendar(&mut self, c: mail::calendar::Calendar, cx: &mut Context<Self>) {
         let name = c.name.clone();
         self.ask(
-            format!("Remove the calendar \"{name}\"?"),
-            "All its events go too, also in Outlook on the web.",
-            "Remove",
+            tr!("Remove the calendar \"{name}\"?", name = name),
+            tr!("All its events go too, also in Outlook on the web."),
+            tr!("Remove"),
             true,
             move |s, cx| {
                 s.server(
-                    "Removing the calendar",
+                    tr!("Removing the calendar"),
                     move |h| async move { mail::calendar::delete_calendar(&h, &c).await },
                     |shell, _, cx| {
-                        shell.notice = Some("Calendar removed".into());
+                        shell.notice = Some(tr!("Calendar removed").into());
                         shell.load_calendar(true, cx);
                     },
                     cx,
@@ -172,9 +173,9 @@ impl Shell {
     /// The notice when the account of an event has no session.
     pub(crate) fn no_event_session(&mut self, calendar_id: &str, what: &str) {
         self.notice = Some(match foreign_account(calendar_id) {
-            Some(acct) => format!("Sign in to {} first", self.account_name(acct)),
-            None if self.no_account() => format!("{what}: add an account first"),
-            None => format!("{what}: not sent to the server, sign in first"),
+            Some(acct) => tr!("Sign in to {acct} first", acct = self.account_name(acct)),
+            None if self.no_account() => tr!("{what}: add an account first", what = what),
+            None => tr!("{what}: not sent to the server, sign in first", what = what),
         });
     }
 
@@ -213,13 +214,13 @@ impl Shell {
                 .collect();
             self.cal.all = all;
             self.cal.apply_filter();
-            self.notice = Some(format!("{} (demo, only on this screen)", answer_notice(answer, scope)));
+            self.notice = Some(tr!("{what} (demo, only on this screen)", what = answer_notice(answer, scope)));
             cx.notify();
             return;
         }
         self.cal_server(
             calendar_id,
-            "Answering the invite",
+            tr!("Answering the invite"),
             move |h| async move { mail::calendar::respond(&h, &id, answer, "", true).await },
             move |shell, _, cx| {
                 shell.notice = Some(answer_notice(answer, scope).into());
@@ -243,15 +244,15 @@ impl Shell {
             return;
         };
         let verb = match answer {
-            Response::Accepted => "Accept",
-            Response::TentativelyAccepted => "Tentative",
-            _ => "Decline",
+            Response::Accepted => tr!("Accept"),
+            Response::TentativelyAccepted => tr!("Tentative"),
+            _ => tr!("Decline"),
         };
         self.ask_choice(
-            format!("{verb}: this event or the series?"),
-            "This meeting repeats. Answer only this one, or all events in the series?",
-            "This event",
-            "All events in the series",
+            tr!("{answer}: this event or the series?", answer = verb),
+            tr!("This meeting repeats. Answer only this one, or all events in the series?"),
+            tr!("This event"),
+            tr!("All events in the series"),
             false,
             move |s, series, cx| {
                 let (id, scope) = if series {
@@ -289,9 +290,9 @@ impl Shell {
         };
         self.ask_choice(
             what.title(),
-            format!("{} This meeting repeats.", what.text()),
-            "This event",
-            "All events in the series",
+            tr!("{text} This meeting repeats.", text = what.text()),
+            tr!("This event"),
+            tr!("All events in the series"),
             true,
             move |s, series, cx| {
                 let (id, scope) = if series {
@@ -328,13 +329,13 @@ impl Shell {
                 .collect();
             self.cal.all = all;
             self.cal.apply_filter();
-            self.notice = Some(format!("{} (demo, only on this screen)", what.notice(scope)));
+            self.notice = Some(tr!("{what} (demo, only on this screen)", what = what.notice(scope)));
             cx.notify();
             return;
         }
         self.cal_server(
             &calendar_id,
-            "Removing the event",
+            tr!("Removing the event"),
             move |h| async move {
                 if what == RemoveKind::Cancel {
                     // cancel tells the attendees, a lone event just goes

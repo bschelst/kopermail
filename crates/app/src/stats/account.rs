@@ -5,6 +5,7 @@
 //! One account on the statistics page: its numbers as a short list, a donut of its
 //! folders and the bars of its biggest folders. A line between the accounts, no box.
 
+use lang::tr;
 use gpui::{
     Context, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement, SharedString, StatefulInteractiveElement as _, Styled, div,
@@ -16,7 +17,7 @@ use store::FolderUsage;
 use super::charts::{self, BarRow};
 use super::pie::{self, Donut, Slice};
 use super::view::{
-    DONUT_CARD_MAX, DONUT_CARD_W, DONUT_SMALL, NOT_KNOWN, folders_title, mails, pct, section_title,
+    DONUT_CARD_MAX, DONUT_CARD_W, DONUT_SMALL, folders_title, mails, not_known, pct, section_title,
 };
 use super::{AccountStats, StatsData, TOP_FOLDERS, count_text};
 use crate::settings::human_size;
@@ -57,7 +58,7 @@ fn line(
     hover: Option<String>,
     p: &Palette,
 ) -> gpui::AnyElement {
-    let unknown = value == NOT_KNOWN;
+    let unknown = value == not_known();
     let el = h_flex()
         .id(id)
         .w_full()
@@ -120,7 +121,7 @@ impl Shell {
         for (i, a) in d.accounts.iter().enumerate() {
             list = list.child(self.account_part(i, a, p, cx));
         }
-        v_flex().gap_2().child(section_title("Accounts", p)).child(list)
+        v_flex().gap_2().child(section_title(tr!("Accounts"), p)).child(list)
     }
 
     fn account_part(&self, i: usize, a: &AccountStats, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -187,7 +188,7 @@ impl Shell {
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("Nothing in the cache yet. The numbers come after the first sync."),
+                    .child(tr!("Nothing in the cache yet. The numbers come after the first sync.")),
             );
         }
         part.child(
@@ -215,39 +216,36 @@ impl Shell {
         };
         let v = |text: String| (text, None);
         // without a server count the unread count is not known either, not 0
-        let unread = server.map_or_else(|| NOT_KNOWN.to_owned(), |_| count_text(a.server_unread()));
+        let unread = server.map_or_else(|| not_known().to_owned(), |_| count_text(a.server_unread()));
         let size_hover = if sized < cached {
-            format!(
-                "As the server reports it. The server gave a size for {} of the {} cached mails.",
-                count_text(sized),
-                count_text(cached)
-            )
+            tr!(
+                "As the server reports it. The server gave a size for {sized} of the {cached} cached mails.", sized = count_text(sized), cached = count_text(cached))
         } else {
-            "As the server reports it, for all cached mails".to_owned()
+            tr!("As the server reports it, for all cached mails").to_owned()
         };
         v_flex()
             .flex_1()
             .min_w(px(DONUT_CARD_W))
             .max_w(px(DONUT_CARD_MAX))
             .gap_3()
-            .child(col_head("Numbers", None, p))
+            .child(col_head(tr!("Numbers"), None, p))
             .child(v_flex().w_full().child(line(
                 id("server"),
-                "Mails on the server",
-                v(server.map_or_else(|| NOT_KNOWN.to_owned(), count_text)),
+                tr!("Mails on the server"),
+                v(server.map_or_else(|| not_known().to_owned(), count_text)),
                 server.is_none().then(|| {
-                    "This server gave no mail count yet. An IMAP account gives it from the next sync on."
+                    tr!("This server gave no mail count yet. An IMAP account gives it from the next sync on.")
                         .to_owned()
                 }),
                 p,
             ))
-            .child(line(id("unread"), "Unread", v(unread), Some("All folders, at the last sync".into()), p))
-            .child(line(id("folders"), "Folders", v(count_text(a.folders.len() as u64)), None, p))
-            .child(line(id("cached"), "Kept offline", offline, Some("Mails in the local cache, and their part of the mails on the server".into()), p))
-            .child(line(id("bodies"), "Full texts offline", v(count_text(a.bodies)), Some("Mails whose whole text is in the cache, they open without the server".into()), p))
-            .child(line(id("size"), "Size of cached mails", v(human_size(bytes)), Some(size_hover), p))
-            .child(line(id("quota"), "Mailbox size on the server", v(a.server_size.map_or_else(|| NOT_KNOWN.to_owned(), |s| super::size_text(s.used, s.limit))), Some(if a.server_size.is_some() { "All folders on the server, as the server reports it".to_owned() } else { "The server gave no mailbox size".to_owned() }), p))
-            .child(line(id("disk"), "Cache on disk", v(human_size(a.cache_bytes)), None, p)))
+            .child(line(id("unread"), tr!("Unread"), v(unread), Some(tr!("All folders, at the last sync").into()), p))
+            .child(line(id("folders"), tr!("Folders"), v(count_text(a.folders.len() as u64)), None, p))
+            .child(line(id("cached"), tr!("Kept offline"), offline, Some(tr!("Mails in the local cache, and their part of the mails on the server").into()), p))
+            .child(line(id("bodies"), tr!("Full texts offline"), v(count_text(a.bodies)), Some(tr!("Mails whose whole text is in the cache, they open without the server").into()), p))
+            .child(line(id("size"), tr!("Size of cached mails"), v(human_size(bytes)), Some(size_hover), p))
+            .child(line(id("quota"), tr!("Mailbox size on the server"), v(a.server_size.map_or_else(|| not_known().to_owned(), |s| super::size_text(s.used, s.limit))), Some(if a.server_size.is_some() { tr!("All folders on the server, as the server reports it").to_owned() } else { tr!("The server gave no mailbox size").to_owned() }), p))
+            .child(line(id("disk"), tr!("Cache on disk"), v(human_size(a.cache_bytes)), None, p)))
     }
 
     /// The share of the biggest folders, the rest as one "other" part.
@@ -266,7 +264,7 @@ impl Shell {
             .collect();
         if rest > 0 {
             slices.push(Slice {
-                label: "Other folders".into(),
+                label: tr!("Other folders").into(),
                 value: rest,
                 color: pie::rest_color(p),
             });
@@ -275,24 +273,24 @@ impl Shell {
         let d = Donut {
             id: &id,
             size: DONUT_SMALL,
-            unit: if known { "mails" } else { "cached mails" },
+            unit: if known { tr!("mails") } else { tr!("cached mails") },
             focus: None,
             value_text: count_text,
             hovered: self.donut_hovered(&id),
         };
         let note = if known {
-            "Mails on the server at the last sync."
+            tr!("Mails on the server at the last sync.")
         } else {
-            "Cached mails: the server gave no count."
+            tr!("Cached mails: the server gave no count.")
         };
         v_flex()
             .flex_1()
             .min_w(px(DONUT_CARD_W))
             .max_w(px(DONUT_CARD_MAX))
             .gap_3()
-            .child(col_head("Mail by folder", None, p))
+            .child(col_head(tr!("Mail by folder"), None, p))
             .child(if slices.is_empty() {
-                div().text_sm().text_color(p.muted).child("No folder has mail yet.")
+                div().text_sm().text_color(p.muted).child(tr!("No folder has mail yet."))
             } else {
                 pie::donut(d, slices, self.donut_hover(&id, cx), p)
             })
@@ -309,16 +307,11 @@ impl Shell {
             .iter()
             .map(|f| {
                 let hover = if by_size {
-                    format!("{}: {} for {} cached", f.name, human_size(f.bytes), mails(f.cached))
+                    tr!("{folder}: {size} for {mails} cached", folder = f.name, size = human_size(f.bytes), mails = mails(f.cached))
                 } else if known {
-                    format!(
-                        "{}: {} on the server, {} cached",
-                        f.name,
-                        mails(f.server_total),
-                        count_text(f.cached)
-                    )
+                    tr!("{folder}: {mails} on the server, {cached} cached", folder = f.name, mails = mails(f.server_total), cached = count_text(f.cached))
                 } else {
-                    format!("{}: {} cached", f.name, mails(f.cached))
+                    tr!("{folder}: {mails} cached", folder = f.name, mails = mails(f.cached))
                 };
                 let value = folder_value(f, by_size, known);
                 BarRow {
@@ -354,9 +347,9 @@ impl Shell {
             }))
         };
         let note = match (by_size, known) {
-            (true, _) => "Size of the cached mails only, as the server reports it.",
-            (false, true) => "Mails on the server at the last sync.",
-            (false, false) => "Cached mails: the server gave no count.",
+            (true, _) => tr!("Size of the cached mails only, as the server reports it."),
+            (false, true) => tr!("Mails on the server at the last sync."),
+            (false, false) => tr!("Cached mails: the server gave no count."),
         };
         v_flex()
             .flex_1()
@@ -365,11 +358,11 @@ impl Shell {
             .gap_3()
             .child(col_head(
                 &title,
-                Some(h_flex().child(toggle("Mails", false)).child(toggle("Size", true))),
+                Some(h_flex().child(toggle(tr!("Mails"), false)).child(toggle(tr!("Size"), true))),
                 p,
             ))
             .child(if rows.is_empty() {
-                div().text_sm().text_color(p.muted).child("No folder has mail yet.")
+                div().text_sm().text_color(p.muted).child(tr!("No folder has mail yet."))
             } else {
                 charts::bar_list(&format!("st-folders-{i}"), rows, p)
             })

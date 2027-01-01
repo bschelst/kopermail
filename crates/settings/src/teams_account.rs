@@ -44,7 +44,7 @@ pub fn parse_teams_account(typed: &str) -> Result<Option<String>, &'static str> 
     if valid_teams_account(name) {
         Ok(Some(name.to_owned()))
     } else {
-        Err("The Teams account is 1 to 32 of a-z, 0-9, - and _, starting with a letter or digit (like rxt)")
+        Err(lang::tr!("The Teams account is 1 to 32 of a-z, 0-9, - and _, starting with a letter or digit (like rxt)"))
     }
 }
 

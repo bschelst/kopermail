@@ -110,7 +110,7 @@ impl Shell {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(div().truncate().font_weight(gpui::FontWeight::SEMIBOLD).child(a.name.clone()))
+                            .child(div().truncate().font_weight(gpui::FontWeight::SEMIBOLD).child(super::shown_name(a)))
                             .child(div().text_xs().text_color(p.muted).truncate().child(if a.local {
                                 tr!("Calendar and contacts, kept encrypted").to_owned()
                             } else {

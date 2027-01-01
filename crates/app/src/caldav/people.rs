@@ -5,6 +5,7 @@
 //! The dav address books in People: their contacts next to the ones of the account,
 //! each book as a folder in the left column, and save / delete of a contact in it.
 
+use lang::tr;
 use dav::client::Cond;
 use dav::vcard::{Card, Phone as VPhone};
 use gpui::{
@@ -142,17 +143,17 @@ impl Shell {
         let made = (|| match id {
             Some(id) => {
                 let key = id.strip_prefix(super::PREFIX).ok_or("not a dav contact")?;
-                let r = self.dav.index.get(key).cloned().ok_or("That contact is not here any more")?;
-                let item = self.dav.colls.get(&r.coll).and_then(|s| s.items.get(&r.href)).cloned().ok_or("That contact is not here any more")?;
+                let r = self.dav.index.get(key).cloned().ok_or(tr!("That contact is not here any more"))?;
+                let item = self.dav.colls.get(&r.coll).and_then(|s| s.items.get(&r.href)).cloned().ok_or(tr!("That contact is not here any more"))?;
                 self.dav_book_writable(&r.coll)?;
-                let old = dav::vcard::parse(&item.data).ok_or("The contact on the server can not be read")?;
-                let body = dav::vcard::update_card(&item.data, &card_from(&old, &new)).ok_or("The contact on the server can not be read")?;
+                let old = dav::vcard::parse(&item.data).ok_or(tr!("The contact on the server can not be read"))?;
+                let body = dav::vcard::update_card(&item.data, &card_from(&old, &new)).ok_or(tr!("The contact on the server can not be read"))?;
                 let cond = if item.etag.is_empty() { Cond::Match("*".into()) } else { Cond::Match(item.etag) };
                 Ok::<_, String>((r, Write::Put { body, cond }))
             }
             None => {
-                let book = book.ok_or("No address book to save in")?;
-                let (a, b) = self.dav_coll(&book).ok_or("That address book is gone")?;
+                let book = book.ok_or(tr!("No address book to save in"))?;
+                let (a, b) = self.dav_coll(&book).ok_or(tr!("That address book is gone"))?;
                 self.dav_book_writable(&b.url)?;
                 let uid = uuid::Uuid::new_v4().to_string();
                 let card = Card { uid: uid.clone(), ..card_from(&Card::default(), &new) };
@@ -161,7 +162,7 @@ impl Shell {
             }
         })();
         match made {
-            Ok((r, w)) => self.dav_write(r, w, "Contact saved", cx),
+            Ok((r, w)) => self.dav_write(r, w, tr!("Contact saved"), cx),
             Err(e) => {
                 if let Some(f) = self.people.form.as_mut() {
                     f.error = Some(e.clone());
@@ -174,7 +175,7 @@ impl Shell {
 
     fn dav_book_writable(&self, url: &str) -> Result<(), String> {
         let ok = self.settings.dav.iter().flat_map(|a| a.collections.iter()).any(|c| c.url == url && c.can_write);
-        if ok { Ok(()) } else { Err("That address book is read only".into()) }
+        if ok { Ok(()) } else { Err(tr!("That address book is read only").into()) }
     }
 
     /// Delete dav contacts (with If-Match each).
@@ -183,11 +184,11 @@ impl Shell {
             let Some(key) = id.strip_prefix(super::PREFIX) else { continue };
             let Some(r) = self.dav.index.get(key).cloned() else { continue };
             if self.dav_book_writable(&r.coll).is_err() {
-                self.notice = Some("That address book is read only".into());
+                self.notice = Some(tr!("That address book is read only").into());
                 continue;
             }
             let etag = self.dav.colls.get(&r.coll).and_then(|s| s.items.get(&r.href)).map(|i| i.etag.clone()).filter(|e| !e.is_empty());
-            self.dav_write(r, Write::Delete { etag }, "Contact deleted", cx);
+            self.dav_write(r, Write::Delete { etag }, tr!("Contact deleted"), cx);
         }
     }
 
@@ -197,11 +198,11 @@ impl Shell {
             .settings
             .dav
             .iter()
-            .flat_map(|a| a.collections.iter().filter(|c| c.enabled && !c.is_calendar()))
-            .map(|c| {
+            .flat_map(|a| a.collections.iter().filter(|c| c.enabled && !c.is_calendar()).map(move |c| (a, c)))
+            .map(|(a, c)| {
                 let id = coll_id(&c.url);
                 let n = self.people.dav.iter().filter(|x| x.folder_id == id).count();
-                (id, c.name.clone(), n)
+                (id, super::shown_coll(a, c), n)
             })
             .collect();
         if books.is_empty() {
@@ -229,7 +230,7 @@ impl Shell {
         }
         Some(
             v_flex()
-                .child(div().px_3().pt_4().pb_1().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Address books"))
+                .child(div().px_3().pt_4().pb_1().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(tr!("Address books")))
                 .child(rows),
         )
     }

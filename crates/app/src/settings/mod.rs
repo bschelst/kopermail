@@ -680,7 +680,7 @@ impl Shell {
     pub fn open_settings_file(&mut self, cx: &mut Context<Self>) {
         // the demo keeps its settings in memory, the real file is not touched
         if self.demo {
-            self.notice = Some("Demo mode: the settings file is not opened".into());
+            self.notice = Some(tr!("Demo mode: the settings file is not opened").into());
             cx.notify();
             return;
         }
@@ -688,7 +688,7 @@ impl Shell {
             match settings::on_disk::save_seen(&self.paths.settings, &self.settings) {
                 Ok(seen) => self.settings_seen = Some(seen),
                 Err(e) => {
-                    self.notice = Some(format!("Settings not saved: {e}"));
+                    self.notice = Some(tr!("Settings not saved: {e}", e = e));
                     return;
                 }
             }
@@ -699,7 +699,7 @@ impl Shell {
     pub fn reload_settings_file(&mut self, cx: &mut Context<Self>) {
         // no real settings in the demo, not even for reading
         if self.demo {
-            self.notice = Some("Demo mode: the settings file is not loaded".into());
+            self.notice = Some(tr!("Demo mode: the settings file is not loaded").into());
             cx.notify();
             return;
         }
@@ -724,15 +724,15 @@ impl Shell {
             }
             OnDisk::Broken => {
                 self.notice =
-                    Some("settings.json is not valid, nothing loaded. Fix the file and try again".into());
+                    Some(tr!("settings.json is not valid, nothing loaded. Fix the file and try again").into());
                 cx.notify();
             }
             OnDisk::Unreadable => {
-                self.notice = Some("settings.json can not be read, nothing loaded".into());
+                self.notice = Some(tr!("settings.json can not be read, nothing loaded").into());
                 cx.notify();
             }
             OnDisk::Same => {
-                self.notice = Some("There is no settings.json to load".into());
+                self.notice = Some(tr!("There is no settings.json to load").into());
                 cx.notify();
             }
         }

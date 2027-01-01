@@ -159,21 +159,21 @@ impl Shell {
             .child(
                 Button::new("contact-mail")
                     .icon(IconName::Mail)
-                    .label("Send mail")
+                    .label(tr!("Send mail"))
                     .small()
                     .primary()
                     .disabled(!has_mail)
-                    .tooltip("Write a mail to this person")
+                    .tooltip(tr!("Write a mail to this person"))
                     .on_click(cx.listener(move |this, _, _, cx| this.compose_to(to.clone(), cx))),
             )
             .child(
                 Button::new("contact-meet")
                     .icon(IconName::Calendar)
-                    .label("Meeting")
+                    .label(tr!("Meeting"))
                     .small()
                     .outline()
                     .disabled(!has_mail)
-                    .tooltip("A new meeting with this person invited")
+                    .tooltip(tr!("A new meeting with this person invited"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.new_meeting_with(meet_to.clone(), window, cx)
                     })),
@@ -181,7 +181,7 @@ impl Shell {
             .child(
                 Button::new("contact-edit")
                     .icon(IconName::Pencil)
-                    .label("Edit")
+                    .label(tr!("Edit"))
                     .small()
                     .outline()
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -194,7 +194,7 @@ impl Shell {
                     .small()
                     .outline()
                     .selected(fav)
-                    .tooltip(if fav { "Remove from Favorites" } else { "Add to Favorites" })
+                    .tooltip(if fav { tr!("Remove from Favorites") } else { tr!("Add to Favorites") })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.toggle_people_favorite(fav_id.clone(), cx)
                     })),
@@ -222,7 +222,7 @@ impl Shell {
         for (i, m) in found.into_iter().take(RECENT).enumerate() {
             let id = m.id.clone();
             let when = chrono::DateTime::from_timestamp(m.received, 0)
-                .map(|t| t.with_timezone(&chrono::Local).format("%-d %b").to_string())
+                .map(|t| t.with_timezone(&chrono::Local).format_localized(lang::date("%-d %b"), lang::locale()).to_string())
                 .unwrap_or_default();
             let subject = if m.subject.trim().is_empty() {
                 tr!("(no subject)").to_owned()

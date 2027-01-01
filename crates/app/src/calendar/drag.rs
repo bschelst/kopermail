@@ -9,6 +9,7 @@
 //! columns, so the mouse is followed also over other events. Let go without moving and
 //! it is a plain click: the event opens.
 
+use lang::tr;
 use chrono::{Duration as Days, Local, NaiveDate, NaiveTime, TimeZone as _};
 use gpui::{
     Context, InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _,
@@ -53,11 +54,11 @@ pub struct Drag {
 /// Why an event stays where it is, None when it can move.
 pub fn lock_reason(e: &Event) -> Option<&'static str> {
     if e.is_cancelled {
-        Some("A cancelled event can not be moved")
+        Some(tr!("A cancelled event can not be moved"))
     } else if e.all_day {
-        Some("An all day event moves in the form (Edit)")
+        Some(tr!("An all day event moves in the form (Edit)"))
     } else if !e.is_organizer && !e.attendees.is_empty() {
-        Some("Only the organizer can move this meeting")
+        Some(tr!("Only the organizer can move this meeting"))
     } else {
         None
     }
@@ -245,9 +246,9 @@ impl Shell {
         // caldav: only the whole series for now, one of it needs an override on the server
         if crate::caldav::is_dav(&d.calendar_id) {
             self.ask(
-                "Move the series?",
-                "This event repeats. Here the whole series moves, all events by the same time.",
-                "Move all events",
+                tr!("Move the series?"),
+                tr!("This event repeats. Here the whole series moves, all events by the same time."),
+                tr!("Move all events"),
                 false,
                 move |s, cx| s.dav_move_series(d.id.clone(), delta, cx),
                 cx,
@@ -255,10 +256,10 @@ impl Shell {
             return;
         }
         self.ask_choice(
-            "Move: this event or the series?",
-            "This event repeats. Move only this one, or all events in the series?",
-            "This event",
-            "All events in the series",
+            tr!("Move: this event or the series?"),
+            tr!("This event repeats. Move only this one, or all events in the series?"),
+            tr!("This event"),
+            tr!("All events in the series"),
             false,
             move |s, series, cx| match (series, master.clone()) {
                 (true, Some(m)) => s.cal_move_series(&d, m, delta, cx),
@@ -279,18 +280,18 @@ impl Shell {
                     e.end = e.start + length;
                 }
             }
-            self.notice = Some("Moved the series (demo, only on this screen)".into());
+            self.notice = Some(tr!("Moved the series (demo, only on this screen)").into());
             cx.notify();
             return;
         }
         self.cal_server(
             &d.calendar_id,
-            "Moving the series",
+            tr!("Moving the series"),
             move |h| async move { {
                 mail::calendar::move_series(&h, &master, |t| dav::ical_write::add_wall(t, delta, &Local)).await
             } },
             |shell, _, cx| {
-                shell.notice = Some("Moved the series".into());
+                shell.notice = Some(tr!("Moved the series").into());
                 shell.load_calendar(true, cx);
             },
             cx,
@@ -305,7 +306,7 @@ impl Shell {
             return;
         }
         if self.demo {
-            self.notice = Some("Moved (demo, only on this screen)".into());
+            self.notice = Some(tr!("Moved (demo, only on this screen)").into());
         }
         // show it on the new place right away, the server follows
         for e in self.cal.events.iter_mut().chain(self.cal.all.iter_mut()) {
@@ -317,10 +318,10 @@ impl Shell {
         let id = d.id;
         self.cal_server(
             &d.calendar_id,
-            "Moving the event",
+            tr!("Moving the event"),
             move |h| async move { mail::calendar::move_event(&h, &id, start, end).await },
             |shell, _, cx| {
-                shell.notice = Some("Event moved".into());
+                shell.notice = Some(tr!("Event moved").into());
                 shell.load_calendar(true, cx);
             },
             cx,
@@ -447,13 +448,13 @@ impl Shell {
                         let teams = self.teams_allowed("");
                         move |menu, _, _| {
                             let (t1, t2) = (this.clone(), this.clone());
-                            menu.item(PopupMenuItem::new("New event").icon(IconName::CalendarPlus).on_click(
+                            menu.item(PopupMenuItem::new(tr!("New event")).icon(IconName::CalendarPlus).on_click(
                                 move |_, window, cx| {
                                     let _ = t1.update(cx, |s, cx| s.new_event(None, window, cx));
                                 },
                             ))
                             .item(
-                                PopupMenuItem::new("New Teams meeting")
+                                PopupMenuItem::new(tr!("New Teams meeting"))
                                     .icon(IconName::Video)
                                     .disabled(!teams)
                                     .on_click(move |_, window, cx| {

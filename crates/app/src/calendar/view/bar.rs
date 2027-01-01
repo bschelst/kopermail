@@ -4,6 +4,7 @@
 
 //! The buttons and chips above the calendar.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -15,11 +16,11 @@ impl Shell {
         let this = cx.entity().downgrade();
         Button::new("cal-zone")
             .icon(IconName::Globe)
-            .label("Time zone")
+            .label(tr!("Time zone"))
             .small()
             .when(current.is_some(), |b| b.outline())
             .when(current.is_none(), |b| b.ghost())
-            .tooltip("A second time zone next to the hours")
+            .tooltip(tr!("A second time zone next to the hours"))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 // 18 zones, more than fits under the ribbon on a small window
@@ -38,9 +39,9 @@ impl Shell {
                             });
                         })
                 };
-                let mut m = menu.item(pick("Only my time zone", None)).separator();
+                let mut m = menu.item(pick(tr!("Only my time zone"), None)).separator();
                 for (name, label) in super::super::zones::ZONES {
-                    m = m.item(pick(label, Some(name)));
+                    m = m.item(pick(lang::text(label), Some(name)));
                 }
                 m
             })
@@ -76,7 +77,7 @@ impl Shell {
         let current = self.settings.general.holiday_country.clone();
         Button::new("cal-add")
             .icon(IconName::Plus)
-            .label("Add calendar")
+            .label(tr!("Add calendar"))
             .small()
             .ghost()
             .dropdown_caret(true)
@@ -84,14 +85,14 @@ impl Shell {
                 let t = this.clone();
                 let mut m = menu
                     .item(
-                        PopupMenuItem::new("New calendar")
+                        PopupMenuItem::new(tr!("New calendar"))
                             .icon(IconName::CalendarPlus)
                             .on_click(move |_, window, cx| {
                                 let _ = t.update(cx, |s, cx| s.ask_new_calendar(window, cx));
                             }),
                     )
                     .separator()
-                    .label("Holidays");
+                    .label(tr!("Holidays"));
                 let pick = |label: &str, code: Option<&'static str>| {
                     let t = this.clone();
                     PopupMenuItem::new(label.to_owned())
@@ -106,12 +107,12 @@ impl Shell {
                             });
                         })
                 };
-                m = m.item(pick("No holidays", None));
+                m = m.item(pick(tr!("No holidays"), None));
                 for (code, name) in super::super::holidays::COUNTRIES {
-                    m = m.item(pick(name, Some(code)));
+                    m = m.item(pick(lang::text(name), Some(code)));
                 }
                 m.separator().item(
-                    PopupMenuItem::new("Shared calendar (on the web)")
+                    PopupMenuItem::new(tr!("Shared calendar (on the web)"))
                         .icon(IconName::ExternalLink)
                         .on_click(|_, _, cx| {
                             cx.open_url("https://outlook.office.com/calendar/addcalendar")
@@ -135,11 +136,11 @@ impl Shell {
         let this = cx.entity().downgrade();
         Button::new("cal-filter")
             .icon(IconName::List)
-            .label("Filter")
+            .label(tr!("Filter"))
             .small()
             .when(f.is_on(), |b| b.outline())
             .when(!f.is_on(), |b| b.ghost())
-            .tooltip("Show only some of the events")
+            .tooltip(tr!("Show only some of the events"))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 // one line per category, it scrolls when there are many
@@ -158,33 +159,33 @@ impl Shell {
                 };
                 let mut m = menu
                     .item(set(
-                        "All events".into(),
+                        tr!("All events").into(),
                         f.only == Only::All,
                         Box::new(|f| f.only = Only::All),
                     ))
                     .item(set(
-                        "Only meetings (with others)".into(),
+                        tr!("Only meetings (with others)").into(),
                         f.only == Only::Meetings,
                         Box::new(|f| f.only = Only::Meetings),
                     ))
                     .item(set(
-                        "Only my appointments".into(),
+                        tr!("Only my appointments").into(),
                         f.only == Only::Appointments,
                         Box::new(|f| f.only = Only::Appointments),
                     ))
                     .separator()
                     .item(set(
-                        "Hide declined".into(),
+                        tr!("Hide declined").into(),
                         f.hide_declined,
                         Box::new(|f| f.hide_declined = !f.hide_declined),
                     ))
                     .item(set(
-                        "Hide canceled".into(),
+                        tr!("Hide canceled").into(),
                         f.hide_canceled,
                         Box::new(|f| f.hide_canceled = !f.hide_canceled),
                     ));
                 if !cats.is_empty() {
-                    m = m.separator().label("Category");
+                    m = m.separator().label(tr!("Category"));
                     for c in &cats {
                         let on = f.category.as_deref() == Some(c.as_str());
                         let c2 = c.clone();
@@ -202,7 +203,7 @@ impl Shell {
                     }
                 }
                 m.separator().item(set(
-                    "Clear the filter".into(),
+                    tr!("Clear the filter").into(),
                     false,
                     Box::new(|f| *f = CalFilter::default()),
                 ))
@@ -215,11 +216,11 @@ impl Shell {
         // the big ribbon: a tile like New mail, the arrow as a narrow part of it
         let big = crate::ribbon::is_big();
         let main = if big {
-            crate::ribbon::large("cal-new", IconName::CalendarPlus, "New event")
+            crate::ribbon::large("cal-new", IconName::CalendarPlus, tr!("New event"))
         } else {
             Button::new("cal-new")
                 .icon(IconName::Plus)
-                .label("New event")
+                .label(tr!("New event"))
                 .small()
         };
         let more = Button::new("cal-new-more").icon(IconName::ChevronDown);
@@ -232,24 +233,24 @@ impl Shell {
             .when(big, |d| d.gap_px())
             .child(
                 main.primary()
-                    .tooltip("Plan a meeting or an appointment")
+                    .tooltip(tr!("Plan a meeting or an appointment"))
                     .on_click(cx.listener(|this, _, window, cx| this.new_event(None, window, cx))),
             )
             .child(
                 more.primary()
-                    .tooltip("Other things to make")
+                    .tooltip(tr!("Other things to make"))
                     .dropdown_menu(move |menu, _, _| {
                         // only calendar things here, a new mail is on the Mail page
                         let (a, t) = (this.clone(), this.clone());
                         menu.item(
-                            PopupMenuItem::new("Event")
+                            PopupMenuItem::new(tr!("Event"))
                                 .icon(IconName::Calendar)
                                 .on_click(move |_, window, cx| {
                                     let _ = a.update(cx, |s, cx| s.new_event(None, window, cx));
                                 }),
                         )
                         .item(
-                            PopupMenuItem::new("Teams meeting")
+                            PopupMenuItem::new(tr!("Teams meeting"))
                                 .icon(IconName::Video)
                                 .on_click(move |_, window, cx| {
                                     let _ = t.update(cx, |s, cx| s.new_teams_meeting(window, cx));
@@ -276,7 +277,7 @@ impl Shell {
             .child(
                 Button::new("cal-today")
                     .icon(IconName::Calendar)
-                    .label("Today")
+                    .label(tr!("Today"))
                     .small()
                     .outline()
                     .on_click(cx.listener(|this, _, _, cx| this.cal_today(cx))),
@@ -286,7 +287,7 @@ impl Shell {
                     .icon(IconName::ChevronLeft)
                     .small()
                     .ghost()
-                    .tooltip("Back")
+                    .tooltip(tr!("Back"))
                     .on_click(cx.listener(|this, _, _, cx| this.cal_step(false, cx))),
             )
             .child(
@@ -294,7 +295,7 @@ impl Shell {
                     .icon(IconName::ChevronRight)
                     .small()
                     .ghost()
-                    .tooltip("Forward")
+                    .tooltip(tr!("Forward"))
                     .on_click(cx.listener(|this, _, _, cx| this.cal_step(true, cx))),
             )
             .child(
@@ -304,7 +305,7 @@ impl Shell {
                     .child(title(self.cal.mode, first, last)),
             )
             .when(self.cal.loading, |d| {
-                d.child(crate::ui::busy("Loading...", p))
+                d.child(crate::ui::busy(tr!("Loading..."), p))
             })
             .children(
                 self.cal

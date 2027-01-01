@@ -4,7 +4,7 @@
 
 //! The contact groups in Settings > Calendar & contact accounts: a box with one group per line.
 
-use lang::tr;
+use lang::{tr, trn};
 use gpui::{
     AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div,
     prelude::FluentBuilder as _,
@@ -41,15 +41,20 @@ impl Shell {
         let n = groups.len();
         self.update_settings(move |st| st.mail.contact_groups = groups, cx);
         let saved = match n {
-            0 => "No contact groups".to_owned(),
-            1 => "1 contact group saved".to_owned(),
-            n => format!("{n} contact groups saved"),
+            0 => tr!("No contact groups").to_owned(),
+            n => trn!(n, "{n} contact group saved", "{n} contact groups saved"),
         };
-        self.notice = Some(match bad {
+        let note = match bad {
             0 => saved,
-            1 => format!("{saved}, 1 line left out, a line needs \"Name:\" and a good address"),
-            b => format!("{saved}, {b} lines left out, a line needs \"Name:\" and a good address"),
-        });
+            b => trn!(
+                b,
+                "{saved}, {n} line left out, a line needs \"Name:\" and a good address",
+                "{saved}, {n} lines left out, a line needs \"Name:\" and a good address",
+                saved = saved
+            ),
+        };
+        self.groups_note = Some(note.clone());
+        self.notice = Some(note);
         cx.notify();
     }
 
@@ -73,7 +78,7 @@ impl Shell {
                     .gap_3()
                     // the status bar with the notice sits behind the settings
                     .when_some(
-                        self.notice.clone().filter(|n| n.contains("contact group")),
+                        self.notice.clone().filter(|n| self.groups_note.as_ref() == Some(n)),
                         |d, n| {
                             d.child(
                                 div()

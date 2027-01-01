@@ -34,7 +34,7 @@ pub(crate) fn human_size(bytes: u64) -> String {
     if unit == 0 {
         format!("{bytes} B")
     } else {
-        format!("{value:.1} {}", UNITS[unit])
+        lang::number(format!("{value:.1} {}", UNITS[unit]))
     }
 }
 

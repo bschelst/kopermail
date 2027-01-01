@@ -101,7 +101,7 @@ impl Shell {
             let label = if secs == 0 {
                 tr!("Until closed").to_owned()
             } else {
-                format!("{secs} s")
+                tr!("{secs} s", secs = secs)
             };
             chips = chips.child(
                 ui::segment(("popup-secs", i), label, p, now == secs).on_click(cx.listener(

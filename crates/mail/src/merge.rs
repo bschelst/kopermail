@@ -80,14 +80,14 @@ fn same(name: &str) -> String {
 /// The list out of the bytes of the file, or why not (shown as it is).
 pub fn read_list(bytes: &[u8]) -> Result<MergeList, String> {
     if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err("This file is too big for a list of people (5 MB at most)".into());
+        return Err(lang::tr!("This file is too big for a list of people (5 MB at most)").into());
     }
     if bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
-        return Err("This is a spreadsheet. Save it as CSV first, then pick that file".into());
+        return Err(lang::tr!("This is a spreadsheet. Save it as CSV first, then pick that file").into());
     }
     let text = decode(bytes);
     if text.contains('\0') {
-        return Err("This is not a text file. Pick a CSV file".into());
+        return Err(lang::tr!("This is not a text file. Pick a CSV file").into());
     }
     let rows = split_rows(&text)?;
     make_list(rows)
@@ -172,7 +172,7 @@ fn split_rows(text: &str) -> Result<Vec<Vec<String>>, String> {
         }
     }
     if quoted {
-        return Err("The file has a \" that is never closed, so the columns can not be read".into());
+        return Err(lang::tr!("The file has a \" that is never closed, so the columns can not be read").into());
     }
     push_cell(&mut row, &mut cell)?;
     push_row(&mut rows, &mut row);
@@ -183,10 +183,10 @@ fn push_cell(row: &mut Vec<String>, cell: &mut String) -> Result<(), String> {
     let done = std::mem::take(cell);
     let done = done.trim();
     if done.chars().count() > MAX_CELL {
-        return Err(format!("A cell of the file has more than {MAX_CELL} characters"));
+        return Err(lang::tr!("A cell of the file has more than {n} characters", n = MAX_CELL));
     }
     if row.len() >= MAX_COLUMNS && !done.is_empty() {
-        return Err(format!("The file has more than {MAX_COLUMNS} columns"));
+        return Err(lang::tr!("The file has more than {n} columns", n = MAX_COLUMNS));
     }
     // millions of empty ones at the end of a line cost only memory
     if row.len() < MAX_COLUMNS {
@@ -240,33 +240,33 @@ fn visible(s: &str) -> String {
 
 fn make_list(mut rows: Vec<Vec<String>>) -> Result<MergeList, String> {
     if rows.is_empty() {
-        return Err("The file is empty".into());
+        return Err(lang::tr!("The file is empty").into());
     }
     let width = rows[0].len().min(MAX_COLUMNS);
     // one separator too many and each cell after it belongs to the wrong column
     if let Some(i) = rows.iter().position(|r| r.iter().skip(width).any(|c| !c.is_empty())) {
-        return Err(format!(
-            "Line {} has more columns than the first line. Put \" around a text with a separator in it",
-            i + 1
+        return Err(lang::tr!(
+            "Line {n} has more columns than the first line. Put \" around a text with a separator in it",
+            n = i + 1
         ));
     }
     // a address in the first line: there are no column names
     let head = if rows[0].iter().any(|c| meant_as_address(c)) { Vec::new() } else { rows.remove(0) };
     if let Some(i) = head.iter().position(|h| h.chars().count() > MAX_NAME) {
-        return Err(format!("The name of column {} has more than {MAX_NAME} characters", i + 1));
+        return Err(lang::tr!("The name of column {n} has more than {max} characters", n = i + 1, max = MAX_NAME));
     }
     if let Some(h) = head.iter().find(|h| h.contains(['{', '}'])) {
-        return Err(format!("The column \"{h}\" has a {{ or }} in its name, that can not be a field. Give it another name"));
+        return Err(lang::tr!("The column \"{name}\" has a curly brace in its name, that can not be a field. Give it another name", name = h));
     }
     let columns: Vec<String> = (0..width)
         .map(|i| match head.get(i).map(|h| h.split_whitespace().collect::<Vec<_>>().join(" ")) {
             Some(h) if !h.is_empty() => h,
-            _ => format!("Column {}", i + 1),
+            _ => lang::tr!("Column {n}", n = i + 1),
         })
         .collect();
     for (i, c) in columns.iter().enumerate() {
         if columns[..i].iter().any(|b| same(b) == same(c)) {
-            return Err(format!("Two columns have the name \"{c}\". Give each its own name"));
+            return Err(lang::tr!("Two columns have the name \"{name}\". Give each its own name", name = c));
         }
     }
     // also the ones that are left out later: else the column of somebody else can win
@@ -276,7 +276,7 @@ fn make_list(mut rows: Vec<Vec<String>>) -> Result<MergeList, String> {
     if let Some(i) = (0..width).find(|&i| named(i))
         && !(0..width).any(|i| named(i) && count(i) > 0)
     {
-        return Err(format!("The column \"{}\" has no mail addresses in it", columns[i]));
+        return Err(lang::tr!("The column \"{name}\" has no mail addresses in it", name = columns[i]));
     }
     // the column that is called e-mail, else one that has it in its name ("Manager e-mail" is
     // somebody else), else the one with the most addresses
@@ -284,7 +284,7 @@ fn make_list(mut rows: Vec<Vec<String>>) -> Result<MergeList, String> {
         .find(|&i| named(i) && count(i) > 0)
         .or_else(|| (0..width).find(|&i| columns[i].to_lowercase().contains("mail") && count(i) > 0))
         .or_else(|| (0..width).rev().max_by_key(|&i| count(i)).filter(|&i| count(i) > 0))
-        .ok_or("No mail addresses found in this file")?;
+        .ok_or(lang::tr!("No mail addresses found in this file"))?;
     let mut seen = std::collections::HashSet::new();
     let (mut bad, mut doubles) = (0, 0);
     let mut people = Vec::new();
@@ -296,12 +296,13 @@ fn make_list(mut rows: Vec<Vec<String>>) -> Result<MergeList, String> {
         }
     }
     if people.is_empty() {
-        return Err(format!("No address in the column \"{}\" can be used", columns[email]));
+        return Err(lang::tr!("No address in the column \"{name}\" can be used", name = columns[email]));
     }
     if people.len() > MAX_PEOPLE {
-        return Err(format!(
-            "The file has {} people, a mail merge takes {MAX_PEOPLE} at most. Split it in more files",
-            people.len()
+        return Err(lang::tr!(
+            "The file has {n} people, a mail merge takes {max} at most. Split it in more files",
+            n = people.len(),
+            max = MAX_PEOPLE
         ));
     }
     Ok(MergeList { columns, rows: people, email, bad, doubles })
@@ -352,7 +353,7 @@ pub fn fill(
         }
         if let Some(after) = rest.strip_prefix("{{") {
             let (name, tags, left) = field_at(after, html)?;
-            let v = value(&name).ok_or_else(|| format!("The list has no column \"{name}\""))?;
+            let v = value(&name).ok_or_else(|| lang::tr!("The list has no column \"{name}\"", name = name))?;
             out.push_str(&safe(&v, kind));
             // <b> that opened inside the field has to stay, its </b> comes later
             out.push_str(&tags);
@@ -365,7 +366,7 @@ pub fn fill(
     }
     // "{" and "{" with a tag in between looks like a field to the writer
     if html && without_tags(src).matches("{{").count() != found {
-        return Err("A field has other formatting in the middle of its {{ }}. Type it again".into());
+        return Err(lang::tr!("A field has other formatting in the middle of its {{ }}. Type it again").into());
     }
     if out.len() > max {
         return Err(TOO_LONG.into());
@@ -381,7 +382,7 @@ fn ends_line(tag: &str) -> bool {
 fn no_field_in(tag: &str) -> Result<(), String> {
     let low = tag.to_lowercase();
     if low.contains("{{") || low.contains("%7b%7b") {
-        return Err("A field inside the address of a link or picture can not be filled in".into());
+        return Err(lang::tr!("A field inside the address of a link or picture can not be filled in").into());
     }
     Ok(())
 }
@@ -431,13 +432,13 @@ fn field_at(s: &str, html: bool) -> Result<(String, String, &str), String> {
             let plain = if html { unescape(&name) } else { name };
             let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
             if plain.is_empty() {
-                return Err("There is a empty field: {{}}".into());
+                return Err(lang::tr!("There is a empty field: {{}}").into());
             }
             return Ok((plain, tags, left));
         }
         let c = rest.chars().next().filter(|_| name.len() <= MAX_FIELD);
         let Some(c) = c else {
-            return Err("A field starts with {{ but has no }} after its name".into());
+            return Err(lang::tr!("A field is opened with two curly braces but not closed after its name").into());
         };
         let tag = if html && c == '<' { tag_at(rest) } else { "" };
         if tag.len() > 1 {
@@ -732,7 +733,7 @@ mod tests {
     fn a_wrong_field_stops_it() {
         let no = |s: &str| fill(s, Text::Html, ann).unwrap_err();
         assert!(no("{{Frist name}}").contains("\"Frist name\""));
-        assert!(no("{{First name").contains("no }}"));
+        assert!(no("{{First name").contains("not closed"));
         assert!(no("{{ }}").contains("empty"));
         assert!(no("{<b>{First name}}</b>").contains("formatting"));
         assert!(no("<a href=\"https://example.com/{{First name}}\">x</a>").contains("link"));

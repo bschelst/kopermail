@@ -92,7 +92,7 @@ impl Shell {
                 ));
             }
         }
-        let name = |c: &str| crate::langs::by_code(c).map_or_else(|| c.to_owned(), |l| l.name.to_owned());
+        let name = |c: &str| crate::langs::by_code(c).map_or_else(|| c.to_owned(), |l| l.shown().to_owned());
         let into = match t.target.as_str() {
             "" => tr!("System language ({name})", name = name(&self.mt_target())),
             c => name(c),
@@ -183,7 +183,7 @@ impl Shell {
             move |s, text, cx| {
                 let key = text.trim().to_owned();
                 if !key_ok(&key) {
-                    s.notice = Some("That key looks wrong, nothing saved".into());
+                    s.notice = Some(tr!("That key looks wrong, nothing saved").into());
                     return;
                 }
                 let name = if libre { LIBRE_KEY } else { DEEPL_KEY };
@@ -199,10 +199,10 @@ impl Shell {
                             },
                             cx,
                         );
-                        s.notice = Some("Key saved".into());
+                        s.notice = Some(tr!("Key saved").into());
                     }
                     Err(e) => {
-                        s.notice = Some(format!("The key could not go into the keyring: {e}"))
+                        s.notice = Some(tr!("The key could not go into the keyring: {e}", e = e))
                     }
                 }
             },
@@ -223,7 +223,7 @@ impl Shell {
             },
             cx,
         );
-        self.notice = Some("Key removed".into());
+        self.notice = Some(tr!("Key removed").into());
     }
 
     fn ask_libre_url(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
@@ -239,7 +239,7 @@ impl Shell {
                     let url = u.as_str().trim_end_matches('/').to_owned();
                     s.update_settings(move |st| st.translate.libre_url = url, cx);
                 }
-                Err(why) => s.notice = Some(format!("Address not saved: {why}")),
+                Err(why) => s.notice = Some(tr!("Address not saved: {why}", why = why)),
             },
             window,
             cx,

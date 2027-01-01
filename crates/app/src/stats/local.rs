@@ -6,6 +6,7 @@
 //! with the part of it that are kept full texts and offline files, as one bar per
 //! account and a total. Biggest first, the page scrolls with many accounts.
 
+use lang::tr;
 use gpui::{
     Div, FontWeight, InteractiveElement as _, ParentElement, SharedString,
     StatefulInteractiveElement as _, Styled, div, px,
@@ -63,12 +64,12 @@ pub(super) fn local_sizes(accts: &[AccountStats], p: &Palette) -> Div {
         let all = t + f + r;
         // the bar is as long as this account against the biggest one
         let len = share(all, biggest);
-        let tip: SharedString = format!(
-            "{}: full texts {}, offline files {}, mail list and index {}",
-            a.label,
-            human_size(t),
-            human_size(f),
-            human_size(r)
+        let tip: SharedString = tr!(
+            "{account}: full texts {texts}, offline files {files}, mail list and index {rest}",
+            account = a.label,
+            texts = human_size(t),
+            files = human_size(f),
+            rest = human_size(r)
         )
         .into();
         let bar = h_flex()
@@ -121,7 +122,7 @@ pub(super) fn local_sizes(accts: &[AccountStats], p: &Palette) -> Div {
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child("Total on this computer"),
+                    .child(tr!("Total on this computer")),
             )
             .child(
                 div()
@@ -137,24 +138,24 @@ pub(super) fn local_sizes(accts: &[AccountStats], p: &Palette) -> Div {
     let failed = accts.iter().filter(|a| a.failed.is_some()).count();
     v_flex()
         .gap_3()
-        .child(super::view::section_title("Local size per account", p))
+        .child(super::view::section_title(tr!("Local size per account"), p))
         .child(div().text_sm().text_color(p.muted).child(
-            "What each account keeps on this computer: the cache file with its mail list, the full texts and the files of offline mail.",
+            tr!("What each account keeps on this computer: the cache file with its mail list, the full texts and the files of offline mail."),
         ))
         .child(
             h_flex()
                 .gap_4()
                 .flex_wrap()
-                .child(swatch(texts_c, "Full texts", p))
-                .child(swatch(files_c, "Offline files", p))
-                .child(swatch(rest_c, "Mail list and index", p)),
+                .child(swatch(texts_c, tr!("Full texts"), p))
+                .child(swatch(files_c, tr!("Offline files"), p))
+                .child(swatch(rest_c, tr!("Mail list and index"), p)),
         )
         .child(rows)
         .children((failed > 0).then(|| {
             div()
                 .text_xs()
                 .text_color(p.muted)
-                .child(format!("{failed} account(s) left out, their cache could not be read"))
+                .child(tr!("{failed} account(s) left out, their cache could not be read", failed = failed))
         }))
 }
 

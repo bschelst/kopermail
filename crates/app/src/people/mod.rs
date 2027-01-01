@@ -11,6 +11,7 @@ pub(crate) mod layout;
 pub(crate) mod table;
 pub(crate) mod view;
 
+use lang::{tr, trn};
 use gpui::{AppContext as _, Context, Entity, Window};
 use gpui_kit::component::input::InputState;
 use mail::contacts::{Contact, NewContact, Phone, PhoneKind};
@@ -152,7 +153,7 @@ impl Shell {
             self.people.folder_list.clear();
             self.people.loading = true;
             self.people_server(
-                "Loading the contact folder",
+                tr!("Loading the contact folder"),
                 move |h| async move { mail::contacts::contacts(&h, Some(&id)).await },
                 move |shell, list, _| {
                     // an other account, or an other folder that has its own answer to come
@@ -200,14 +201,14 @@ impl Shell {
 
     /// Asks a name, then makes a contact folder with it.
     pub(crate) fn new_contact_folder(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
-        if self.needs_account("New contact folder", cx) {
+        if self.needs_account(tr!("New contact folder"), cx) {
             return;
         }
         self.ask_text(
-            "New contact folder",
-            "The folder comes under Contacts, also in Outlook.",
-            "Name of the folder",
-            "Create",
+            tr!("New contact folder"),
+            tr!("The folder comes under Contacts, also in Outlook."),
+            tr!("Name of the folder"),
+            tr!("Create"),
             |s, name, cx| s.contact_folder_op(FolderOp::Create(name), cx),
             window,
             cx,
@@ -222,10 +223,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.ask_text(
-            format!("Rename {now}"),
-            "The new name of the contact folder.",
+            tr!("Rename {now}", now = now),
+            tr!("The new name of the contact folder."),
             &now,
-            "Rename",
+            tr!("Rename"),
             move |s, name, cx| s.contact_folder_op(FolderOp::Rename(id, name), cx),
             window,
             cx,
@@ -234,9 +235,9 @@ impl Shell {
 
     pub(crate) fn ask_delete_contact_folder(&mut self, id: String, name: String, cx: &mut Context<Self>) {
         self.ask(
-            format!("Delete {name}?"),
-            "The folder and the contacts in it are deleted, also in Outlook.",
-            "Delete",
+            tr!("Delete {name}?", name = name),
+            tr!("The folder and the contacts in it are deleted, also in Outlook."),
+            tr!("Delete"),
             true,
             move |s, cx| s.contact_folder_op(FolderOp::Delete(id), cx),
             cx,
@@ -246,13 +247,13 @@ impl Shell {
     /// Runs a folder change on the server, then reads the folders again.
     fn contact_folder_op(&mut self, op: FolderOp, cx: &mut Context<Self>) {
         let Some((_, h)) = self.people_handle() else {
-            self.notice = Some("Sign in first to change contact folders".into());
+            self.notice = Some(tr!("Sign in first to change contact folders").into());
             return;
         };
         let done = match &op {
-            FolderOp::Create(_) => "Contact folder made",
-            FolderOp::Rename(..) => "Contact folder renamed",
-            FolderOp::Delete(_) => "Contact folder deleted",
+            FolderOp::Create(_) => tr!("Contact folder made"),
+            FolderOp::Rename(..) => tr!("Contact folder renamed"),
+            FolderOp::Delete(_) => tr!("Contact folder deleted"),
         };
         // a deleted folder that was open: back to all contacts
         if let FolderOp::Delete(id) = &op
@@ -277,7 +278,7 @@ impl Shell {
                 s.notice = Some(match res {
                     Ok(Ok(())) => done.to_owned(),
                     Ok(Err(e)) => format!("{e:#}"),
-                    Err(e) => format!("Contact folder change failed: {e}"),
+                    Err(e) => tr!("Contact folder change failed: {e}", e = e),
                 });
                 s.load_contact_folders(cx);
                 cx.notify();
@@ -293,7 +294,7 @@ impl Shell {
         if checked.contains(id) && checked.len() > 1 {
             DraggedContacts {
                 ids: checked.iter().cloned().collect(),
-                label: format!("{} contacts", checked.len()),
+                label: trn!(checked.len(), "{n} contact", "{n} contacts"),
             }
         } else {
             DraggedContacts {
@@ -320,14 +321,14 @@ impl Shell {
             return;
         }
         let what = if ids.len() == 1 {
-            "Moving the contact".to_owned()
+            tr!("Moving the contact").to_owned()
         } else {
-            format!("Moving {} contacts", ids.len())
+            trn!(ids.len(), "Moving {n} contact", "Moving {n} contacts")
         };
         self.notice = Some(format!("{what}..."));
         let count = ids.len();
         self.people_server(
-            "Moving contacts",
+            tr!("Moving contacts"),
             move |h| async move {
                 // one after the other: each is a copy and a delete
                 // a failure halfway still reloads the lists: some did move
@@ -348,13 +349,13 @@ impl Shell {
             },
             move |shell, (failed, no_photo, first): (usize, usize, Option<String>), cx| {
                 let mut text = match first {
-                    Some(e) if failed == count => format!("Not moved: {e}"),
-                    Some(e) => format!("{failed} of {count} not moved: {e}"),
-                    None if count == 1 => "Contact moved".into(),
-                    None => format!("{count} contacts moved"),
+                    Some(e) if failed == count => tr!("Not moved: {e}", e = e),
+                    Some(e) => tr!("{failed} of {count} not moved: {e}", failed = failed, count = count, e = e),
+                    None if count == 1 => tr!("Contact moved").into(),
+                    None => tr!("{count} contacts moved", count = count),
                 };
                 if no_photo > 0 {
-                    text.push_str(&format!(", {no_photo} without its photo"));
+                    text.push_str(&tr!(", {n} without its photo", n = no_photo));
                 }
                 shell.notice = Some(text);
                 shell.after_contact_move(cx);
@@ -393,7 +394,7 @@ impl Shell {
     pub fn open_people(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.view = crate::state::View::People;
         if self.people.search.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search contacts"));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Search contacts")));
             self.people.search_sub = Some(cx.subscribe(
                 &input,
                 |_, _, _: &gpui_kit::component::input::InputEvent, cx| cx.notify(),
@@ -436,7 +437,7 @@ impl Shell {
             return;
         }
         let Some((_, h)) = self.people_handle() else {
-            self.notice = Some(format!("{what}: sign in to that account first"));
+            self.notice = Some(tr!("{what}: sign in to that account first", what = what));
             return;
         };
         self.server_via(h, what, make, then, cx);
@@ -461,15 +462,15 @@ impl Shell {
             return;
         }
         if self.no_account() && self.settings.dav.is_empty() {
-            self.people.error = Some("No account yet. Add one in Settings > Accounts to see your contacts".into());
+            self.people.error = Some(tr!("No account yet. Add one in Settings > Accounts to see your contacts").into());
             return;
         }
         // only imap or pop: there is nothing to sign in to, say where contacts can live
         if handle.is_none() && self.accounts_for(Page::People).is_empty() {
             self.people.loaded = true;
             self.people.error = Some(
-                "IMAP and POP accounts have no contacts on the server. In Settings > Calendar & contact accounts: \
-                 add an address book on this computer, or a CardDAV account"
+                tr!("IMAP and POP accounts have no contacts on the server. In Settings > Calendar & contact accounts: \
+                 add an address book on this computer, or a CardDAV account")
                     .into(),
             );
             return;
@@ -477,8 +478,8 @@ impl Shell {
         let Some((acct, _)) = handle else {
             self.people.error = Some(
                 match self.shown_account(Page::People, self.people.account.as_deref()) {
-                    Some(a) => format!("Sign in to {} to see its contacts", self.account_name(&a)),
-                    None => "Sign in to see your contacts".into(),
+                    Some(a) => tr!("Sign in to {a} to see its contacts", a = self.account_name(&a)),
+                    None => tr!("Sign in to see your contacts").into(),
                 },
             );
             return;
@@ -496,7 +497,7 @@ impl Shell {
         self.people.error = None;
         self.people.loading = true;
         self.people_server(
-            "Loading contacts",
+            tr!("Loading contacts"),
             |h| async move { mail::contacts::contacts(&h, None).await },
             move |shell, list, cx| {
                 // picked an other account while this one was loading
@@ -530,7 +531,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings.dav.is_empty() && self.needs_account("New contact", cx) {
+        if self.settings.dav.is_empty() && self.needs_account(tr!("New contact"), cx) {
             return;
         }
         let c = id
@@ -561,15 +562,15 @@ impl Shell {
         };
         let form = ContactForm {
             id,
-            name: field("Name", c.display_name.clone()),
+            name: field(tr!("Name"), c.display_name.clone()),
             email: field(
-                "Email address",
+                tr!("Email address"),
                 c.emails.first().cloned().unwrap_or_default(),
             ),
-            phone: field("Work phone", phone_of(PhoneKind::Business)),
-            mobile: field("Mobile", phone_of(PhoneKind::Mobile)),
-            company: field("Company", c.company.clone()),
-            title: field("Job title", c.job_title.clone()),
+            phone: field(tr!("Work phone"), phone_of(PhoneKind::Business)),
+            mobile: field(tr!("Mobile"), phone_of(PhoneKind::Mobile)),
+            company: field(tr!("Company"), c.company.clone()),
+            title: field(tr!("Job title"), c.job_title.clone()),
             error: None,
         };
         form.name.update(cx, |s, cx| s.focus(window, cx));
@@ -612,7 +613,7 @@ impl Shell {
             return;
         }
         self.people_server(
-            "Saving the contact",
+            tr!("Saving the contact"),
             move |h| async move {
                 match id {
                     Some(id) => mail::contacts::update_contact(&h, &id, &new).await,
@@ -623,7 +624,7 @@ impl Shell {
             },
             |shell, _, cx| {
                 shell.people.form = None;
-                shell.notice = Some("Contact saved".into());
+                shell.notice = Some(tr!("Contact saved").into());
                 shell.load_people(cx);
             },
             cx,
@@ -638,9 +639,9 @@ impl Shell {
         }
         let n = ids.len();
         self.ask(
-            format!("Delete {n} contacts?"),
-            "They go to Deleted Items of your mailbox.",
-            "Delete",
+            trn!(n, "Delete {n} contact?", "Delete {n} contacts?"),
+            tr!("They go to Deleted Items of your mailbox."),
+            tr!("Delete"),
             true,
             move |s, cx| {
                 s.people.open = None;
@@ -652,7 +653,7 @@ impl Shell {
                     return;
                 }
                 s.people_server(
-                    "Deleting the contacts",
+                    tr!("Deleting the contacts"),
                     move |h| async move {
                         for id in &ids {
                             mail::contacts::delete_contact(&h, id).await?;
@@ -678,9 +679,9 @@ impl Shell {
             .unwrap_or_default();
         if crate::caldav::is_dav(&id) {
             self.ask(
-                format!("Delete {name}?"),
-                "It goes from the address book on the server.",
-                "Delete",
+                tr!("Delete {name}?", name = name),
+                tr!("It goes from the address book on the server."),
+                tr!("Delete"),
                 true,
                 move |s, cx| {
                     s.people.open = None;
@@ -691,14 +692,14 @@ impl Shell {
             return;
         }
         self.ask(
-            format!("Delete {name}?"),
-            "The contact goes to Deleted Items of your mailbox.",
-            "Delete",
+            tr!("Delete {name}?", name = name),
+            tr!("The contact goes to Deleted Items of your mailbox."),
+            tr!("Delete"),
             true,
             move |s, cx| {
                 s.people.open = None;
                 s.people_server(
-                    "Deleting the contact",
+                    tr!("Deleting the contact"),
                     move |h| async move { mail::contacts::delete_contact(&h, &id).await },
                     |shell, _, cx| shell.load_people(cx),
                     cx,
@@ -732,8 +733,8 @@ impl Shell {
             let written = job.await;
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match written {
-                    Ok(path) => format!("{count} contacts saved in {}", path.display()),
-                    Err(e) => format!("Export failed: {e:#}"),
+                    Ok(path) => tr!("{count} contacts saved in {path}", count = count, path = path.display()),
+                    Err(e) => tr!("Export failed: {e}", e = format!("{:#}", e)),
                 });
                 cx.notify();
             });
@@ -748,7 +749,7 @@ impl Shell {
         }
         // the account of now: an other one can be picked while the file dialog is open
         let Some((_, handle)) = self.people_handle() else {
-            self.notice = Some("Importing contacts: sign in to that account first".into());
+            self.notice = Some(tr!("Importing contacts: sign in to that account first").into());
             cx.notify();
             return;
         };
@@ -756,7 +757,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Import".into()),
+            prompt: Some(tr!("Import").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else {
@@ -781,14 +782,14 @@ impl Shell {
             };
             let _ = this.update(cx, |s, cx| {
                 if cards.is_empty() {
-                    s.notice = Some("No contacts found in that file".into());
+                    s.notice = Some(tr!("No contacts found in that file").into());
                     cx.notify();
                     return;
                 }
                 let n = cards.len();
                 s.server_via(
                     handle,
-                    "Importing contacts",
+                    tr!("Importing contacts"),
                     move |h| async move {
                         for c in &cards {
                             mail::contacts::create_contact(&h, c, None).await?;
@@ -796,7 +797,7 @@ impl Shell {
                         Ok(())
                     },
                     move |shell, _, cx| {
-                        shell.notice = Some(format!("{n} contacts imported"));
+                        shell.notice = Some(trn!(n, "{n} contact imported", "{n} contacts imported"));
                         shell.load_people(cx);
                     },
                     cx,
@@ -811,10 +812,10 @@ impl Shell {
 /// a look at its size.
 fn read_vcards(path: &std::path::Path) -> Result<String, String> {
     use std::io::Read as _;
-    let bad = |e: std::io::Error| format!("That file can not be read: {e}");
+    let bad = |e: std::io::Error| tr!("That file can not be read: {e}", e = e);
     // looked at before the open too: opening a pipe waits for ever
     if !std::fs::metadata(path).map_err(bad)?.is_file() {
-        return Err("That is not a file".into());
+        return Err(tr!("That is not a file").into());
     }
     let max = mail::contacts::MAX_VCARD_BYTES;
     let mut raw = Vec::new();
@@ -822,9 +823,9 @@ fn read_vcards(path: &std::path::Path) -> Result<String, String> {
         .and_then(|f| f.take(max as u64 + 1).read_to_end(&mut raw))
         .map_err(bad)?;
     if raw.len() > max {
-        return Err("That file is too big for contacts".into());
+        return Err(tr!("That file is too big for contacts").into());
     }
-    String::from_utf8(raw).map_err(|_| "That file is not a contacts file (no UTF-8 text)".into())
+    String::from_utf8(raw).map_err(|_| tr!("That file is not a contacts file (no UTF-8 text)").into())
 }
 
 /// A empty line looks like a fault, so say that the contact has no name.

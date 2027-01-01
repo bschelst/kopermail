@@ -50,6 +50,16 @@ impl DateStyle {
         }
     }
 
+    /// The day with its weekday in front, for the dates in the mail list and the reader.
+    pub const fn day_pattern(self) -> &'static str {
+        match self {
+            Self::Names => "%a %-d %b %Y",
+            Self::Numbers => "%a %d/%m/%Y",
+            Self::Us => "%a %m/%d/%Y",
+            Self::Iso => "%a %Y-%m-%d",
+        }
+    }
+
     /// The day as a chrono pattern.
     pub const fn pattern(self) -> &'static str {
         match self {

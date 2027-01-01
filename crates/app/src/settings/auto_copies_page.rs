@@ -6,7 +6,7 @@
 //! forward of the open account when the compose opens. One per line, for all kinds of
 //! accounts.
 
-use lang::tr;
+use lang::{tr, trn};
 use gpui::{
     AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div,
     prelude::FluentBuilder as _,
@@ -65,17 +65,20 @@ impl Shell {
             cx,
         );
         let saved = match n {
-            0 => "No automatic copies".to_owned(),
-            1 => "1 automatic copy saved".to_owned(),
-            n => format!("{n} automatic copies saved"),
+            0 => tr!("No automatic copies").to_owned(),
+            n => trn!(n, "{n} automatic copy saved", "{n} automatic copies saved"),
         };
-        self.notice = Some(match bad {
+        let note = match bad {
             0 => saved,
-            b => format!(
-                "{saved}, {b} left out: one good address per line, each one time, at most {} per box",
-                settings::MAX_AUTO_COPIES
+            b => tr!(
+                "{saved}, {n} left out: one good address per line, each one time, at most {max} per box",
+                saved = saved,
+                n = b,
+                max = settings::MAX_AUTO_COPIES
             ),
-        });
+        };
+        self.copies_note = Some(note.clone());
+        self.notice = Some(note);
         cx.notify();
     }
 
@@ -108,7 +111,7 @@ impl Shell {
                     .when_some(
                         self.notice
                             .clone()
-                            .filter(|n| n.contains("automatic cop") || n.contains("Automatic cop")),
+                            .filter(|n| self.copies_note.as_ref() == Some(n)),
                         |d, n| {
                             d.child(
                                 div()

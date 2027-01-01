@@ -86,7 +86,7 @@ impl StatusLog {
     /// What a problem was about is solved: the red line that starts with this goes. In the
     /// list it stays.
     pub(crate) fn solved(&mut self, start: &str) {
-        if self.sticky.as_deref().is_some_and(|s| s.starts_with(start)) {
+        if self.sticky.as_deref().is_some_and(|s| says(s, start)) {
             self.sticky = None;
         }
     }
@@ -96,9 +96,9 @@ impl StatusLog {
         if problem {
             self.sticky = Some(text.clone());
             self.sticky_account = account.clone();
-        } else if text.starts_with("Synced")
+        } else if says(&text, "Synced")
             && self.sticky_account == account
-            && self.sticky.as_deref().is_some_and(|s| s.starts_with("Sync failed"))
+            && self.sticky.as_deref().is_some_and(|s| says(s, "Sync failed"))
         {
             // the sync works again, its old error does not need to hang there
             self.sticky = None;
@@ -117,6 +117,12 @@ impl StatusLog {
             detail: detail.map(|d| readable(&d)).filter(|d| !d.trim().is_empty()),
         });
     }
+}
+
+/// Does this line start with these english words, also when it is shown in an other
+/// language.
+fn says(text: &str, start: &str) -> bool {
+    text.starts_with(start) || lang::source(text).is_some_and(|k| k.starts_with(start))
 }
 
 /// A server error as it comes ("... gave http 403: {"error":{"code":"X","message":"Y"...")
@@ -155,8 +161,8 @@ fn still_shown(
 /// The text of a sync outcome for the list, None while it runs or did not run.
 fn sync_line(s: &SyncStatus) -> Option<(String, bool)> {
     match s {
-        SyncStatus::Done(t) => Some((format!("Synced: {t}"), false)),
-        SyncStatus::Failed(e) => Some((format!("Sync failed: {e}"), true)),
+        SyncStatus::Done(t) => Some((tr!("Synced: {t}", t = t), false)),
+        SyncStatus::Failed(e) => Some((tr!("Sync failed: {e}", e = e), true)),
         SyncStatus::Idle | SyncStatus::Running => None,
     }
 }

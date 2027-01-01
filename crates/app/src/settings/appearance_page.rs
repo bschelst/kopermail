@@ -46,7 +46,7 @@ impl Shell {
         for (i, sch) in SCHEMES.iter().enumerate() {
             let id = sch.id;
             let on = a.scheme == id;
-            let name = sch.name;
+            let name = lang::text(sch.name);
             schemes = schemes.child(
                 div()
                     .id(("scheme", i))

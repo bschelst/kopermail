@@ -191,7 +191,7 @@ fn date_rows(lines: Vec<(&'static str, String)>, p: &Palette) -> Div {
         return rows.child(tr!("From a file, no dates known"));
     }
     rows.children(lines.into_iter().map(|(what, day)| {
-        h_flex().child(div().w(crate::theme::spx(DATE_LABEL_W)).flex_none().child(what)).child(div().text_color(p.text).child(day))
+        h_flex().child(div().w(crate::theme::spx(DATE_LABEL_W)).flex_none().child(lang::text(what))).child(div().text_color(p.text).child(day))
     }))
 }
 

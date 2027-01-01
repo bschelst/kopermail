@@ -5,8 +5,9 @@
 //! New event: the fields outlook asks first. Title, day, from and to, people, place
 //! and a teams meeting or not.
 
+use lang::tr;
 use chrono::{
-    Duration as Days, Local, NaiveDate, NaiveTime, TimeZone, Timelike as _, Weekday,
+    Datelike as _, Duration as Days, Local, NaiveDate, NaiveTime, TimeZone, Timelike as _, Weekday,
 };
 use gpui::{AppContext as _, Context, Entity, Subscription, Task, Window};
 use gpui_kit::component::calendar::Date;
@@ -141,6 +142,29 @@ pub(crate) fn picked_time(sel: &TimeSelect, cx: &gpui::App) -> Option<NaiveTime>
     sel.read(cx).selected_value().and_then(|v| parse_time(v))
 }
 
+/// The date in a date picker. It only knows the english month names, so in an other language
+/// it are numbers.
+pub(crate) fn picker_pattern(style: settings::DateStyle) -> &'static str {
+    match (style, lang::current()) {
+        (settings::DateStyle::Names, "de") => "%d.%m.%Y",
+        (settings::DateStyle::Names, l) if l != "en" => "%d/%m/%Y",
+        _ => style.pattern(),
+    }
+}
+
+/// What the form shows for a repeat, with the day of the start in it like outlook does.
+fn repeat_label(r: Repeat, start: NaiveDate) -> String {
+    let named = |pattern: &'static str| start.format_localized(lang::date(pattern), lang::locale()).to_string();
+    match r {
+        Repeat::Never => tr!("Does not repeat").into(),
+        Repeat::Daily => tr!("Every day").into(),
+        Repeat::Workdays => tr!("Every workday").into(),
+        Repeat::Weekly => tr!("Every week on {day}", day = named("%A")),
+        Repeat::Monthly => tr!("Every month on day {n}", n = start.day()),
+        Repeat::Yearly => tr!("Every year on {day}", day = named("%-d %B")),
+    }
+}
+
 impl Shell {
     /// Open the form, for the next half hour of `day` (today: from now on).
     pub fn new_event(
@@ -209,7 +233,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings.dav.is_empty() && self.needs_account("New event", cx) {
+        if self.settings.dav.is_empty() && self.needs_account(tr!("New event"), cx) {
             return;
         }
         let r = &self.settings.regional;
@@ -218,18 +242,18 @@ impl Shell {
             WeekStart::Monday => Weekday::Mon,
             WeekStart::Sunday => Weekday::Sun,
         };
-        let subject = input(window, cx, "Add a title", "");
+        let subject = input(window, cx, tr!("Add a title"), "");
         subject.update(cx, |s, cx| s.focus(window, cx));
         let day_pick = cx.new(|cx| {
             let mut s = DatePickerState::new(window, cx)
-                .date_format(style.pattern())
+                .date_format(picker_pattern(style))
                 .first_day_of_week(first);
             s.set_date(day, window, cx);
             s
         });
         let last_pick = cx.new(|cx| {
             let mut s = DatePickerState::new(window, cx)
-                .date_format(style.pattern())
+                .date_format(picker_pattern(style))
                 .first_day_of_week(first);
             s.set_date(day, window, cx);
             s
@@ -237,7 +261,7 @@ impl Shell {
         let extra = [start, end];
         let from = time_select(window, cx, fmt, start, &extra);
         let to = time_select(window, cx, fmt, end, &extra);
-        let people = input(window, cx, "Invite people", "");
+        let people = input(window, cx, tr!("Invite people"), "");
         let mut subs = vec![
             cx.subscribe_in(
                 &people,
@@ -299,13 +323,13 @@ impl Shell {
             }),
         ];
         let description =
-            cx.new(|cx| crate::editor::RichEditor::new(cx).placeholder("Add a description"));
+            cx.new(|cx| crate::editor::RichEditor::new(cx).placeholder(tr!("Add a description")));
         // redraw the formatting bar while typing
         subs.push(cx.observe(&description, |_, _, cx| cx.notify()));
         let length = (end - start).num_minutes().rem_euclid(24 * 60).max(30);
         let until = cx.new(|cx| {
             DatePickerState::new(window, cx)
-                .date_format(style.pattern())
+                .date_format(picker_pattern(style))
                 .first_day_of_week(first)
         });
         self.cal.form = Some(EventForm {
@@ -317,7 +341,7 @@ impl Shell {
             from,
             to,
             people,
-            place: input(window, cx, "Add a location", ""),
+            place: input(window, cx, tr!("Add a location"), ""),
             teams: false,
             description,
             desc_start: String::new(),
@@ -361,14 +385,14 @@ impl Shell {
         };
         let this = cx.entity().downgrade();
         let pick = Button::new("ev-repeat")
-            .label(f.repeat.label(first))
+            .label(repeat_label(f.repeat, first))
             .small()
             .outline()
             .dropdown_caret(true)
             .dropdown_menu(move |mut menu, _, _| {
                 for r in Repeat::ALL {
                     let t = this.clone();
-                    menu = menu.item(PopupMenuItem::new(r.label(first)).on_click(
+                    menu = menu.item(PopupMenuItem::new(repeat_label(r, first)).on_click(
                         move |_, _, cx| {
                             let _ = t.update(cx, |s, cx| {
                                 if let Some(f) = s.cal.form.as_mut() {
@@ -382,13 +406,13 @@ impl Shell {
                 menu
             });
         let label = |t: &'static str| gpui::div().text_xs().text_color(p.muted).child(t);
-        let mut row = v_flex().gap_1().child(label("Repeat")).child(pick);
+        let mut row = v_flex().gap_1().child(label(tr!("Repeat"))).child(pick);
         if f.repeat != Repeat::Never {
             row = row.child(
-                h_flex().gap_2().items_center().child(label("Until")).child(
+                h_flex().gap_2().items_center().child(label(tr!("Until"))).child(
                     gpui::div().flex_1().child(
                         DatePicker::new(&f.until)
-                            .placeholder("No end")
+                            .placeholder(tr!("No end"))
                             .cleanable(true)
                             .small(),
                     ),
@@ -466,17 +490,17 @@ impl Shell {
         let read = |e: &Entity<InputState>| e.read(cx).value().to_string();
         let subject = read(&f.subject).trim().to_owned();
         if subject.is_empty() {
-            return Err("Give the event a title".into());
+            return Err(tr!("Give the event a title").into());
         }
         let Date::Single(Some(day)) = f.day.read(cx).date() else {
-            return Err("Pick a day".into());
+            return Err(tr!("Pick a day").into());
         };
         let last = match f.last.read(cx).date() {
             Date::Single(Some(d)) => d,
             _ => day,
         };
         if last < day {
-            return Err("The last day is before the first day".into());
+            return Err(tr!("The last day is before the first day").into());
         }
         let (start, end) = if f.all_day {
             // all day: midnight utc of the day and of the one after the last, outlook
@@ -484,12 +508,12 @@ impl Shell {
             let utc = |d: NaiveDate| d.and_time(NaiveTime::MIN).and_utc().timestamp();
             (utc(day), utc(last + Days::days(1)))
         } else {
-            let from = picked_time(&f.from, cx).ok_or("Pick a start time")?;
-            let to = picked_time(&f.to, cx).ok_or("Pick an end time")?;
-            let s = local_unix(day, from).ok_or("That start time does not exist that day")?;
+            let from = picked_time(&f.from, cx).ok_or(tr!("Pick a start time"))?;
+            let to = picked_time(&f.to, cx).ok_or(tr!("Pick an end time"))?;
+            let s = local_unix(day, from).ok_or(tr!("That start time does not exist that day"))?;
             // an end before the start goes to the next day, like a night shift
             let end_day = if last == day && to <= from { day + Days::days(1) } else { last };
-            let e = local_unix(end_day, to).ok_or("That end time does not exist that day")?;
+            let e = local_unix(end_day, to).ok_or(tr!("That end time does not exist that day"))?;
             (s, e)
         };
         let recurrence = (f.editing.is_none() && f.repeat != Repeat::Never).then(|| {
@@ -525,7 +549,7 @@ impl Shell {
             &read(&f.people),
         ));
         if let Some(bad) = attendees.iter().find(|a| mail::bare_address(a).is_none()) {
-            return Err(format!("\"{bad}\" is no mail address"));
+            return Err(tr!("\"{address}\" is no mail address", address = bad));
         }
         let desc = f.description.read(cx);
         let desc_text = desc.text().trim().to_owned();
@@ -537,7 +561,7 @@ impl Shell {
         // a changed event with the text as it was: the body (and its teams block) stays
         let keep_body = f.desc_state.keeps(f.editing.is_some(), desc_text == f.desc_start);
         if f.editing.is_none() && f.desc_state == super::description::DescState::Loading {
-            return Err("The description is still loading, one moment".into());
+            return Err(tr!("The description is still loading, one moment").into());
         }
         Ok(NewEvent {
             subject,
@@ -626,7 +650,7 @@ impl Shell {
         }
         // no session for that account: say so and leave the form like it was
         if !self.demo && self.event_handle(&cal_id).is_none() {
-            self.no_event_session(&cal_id, "Saving the event");
+            self.no_event_session(&cal_id, tr!("Saving the event"));
             cx.notify();
             return;
         }
@@ -636,7 +660,7 @@ impl Shell {
         }
         // checked above, but a sign out can come in between
         let Some(handle) = self.event_handle(&cal_id) else {
-            self.no_event_session(&cal_id, "Saving the event");
+            self.no_event_session(&cal_id, tr!("Saving the event"));
             cx.notify();
             return;
         };
@@ -662,8 +686,8 @@ impl Shell {
             let _ = this.update(cx, |shell, cx| {
                 let failed = match outcome {
                     Ok(Ok(())) => None,
-                    Ok(Err(e)) => Some(format!("Saving the event failed: {e:#}")),
-                    Err(e) => Some(format!("Saving the event crashed: {e}")),
+                    Ok(Err(e)) => Some(tr!("Saving the event failed: {e}", e = format!("{:#}", e))),
+                    Err(e) => Some(tr!("Saving the event crashed: {e}", e = e)),
                 };
                 match failed {
                     None => {
@@ -710,9 +734,9 @@ impl Shell {
         self.cal.apply_filter();
         self.cal.form = None;
         self.notice = Some(if changed {
-            "Changed (demo, only on this screen)".into()
+            tr!("Changed (demo, only on this screen)").into()
         } else {
-            "Saved (demo, only on this screen)".into()
+            tr!("Saved (demo, only on this screen)").into()
         });
         cx.notify();
     }
@@ -721,10 +745,10 @@ impl Shell {
 /// What the status bar says after a save.
 fn saved_notice(changed: bool, invites: bool) -> &'static str {
     match (changed, invites) {
-        (true, true) => "Changed, the people get the update",
-        (true, false) => "Changed",
-        (false, true) => "Saved, the invites are sent",
-        (false, false) => "Saved in your calendar",
+        (true, true) => tr!("Changed, the people get the update"),
+        (true, false) => tr!("Changed"),
+        (false, true) => tr!("Saved, the invites are sent"),
+        (false, false) => tr!("Saved in your calendar"),
     }
 }
 
@@ -804,6 +828,14 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeats_say_the_day() {
+        let d = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap_or_default();
+        assert_eq!(repeat_label(Repeat::Weekly, d), "Every week on Wednesday");
+        assert_eq!(repeat_label(Repeat::Monthly, d), "Every month on day 2");
+        assert_eq!(repeat_label(Repeat::Yearly, d), "Every year on 2 December");
+    }
 
     #[test]
     fn the_form_keeps_the_days_of_an_event() {

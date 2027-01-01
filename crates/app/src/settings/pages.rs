@@ -111,7 +111,7 @@ impl Shell {
             |s, cx| {
                 let fresh = s.settings.reset_keeping_accounts();
                 s.update_settings(move |st| *st = fresh, cx);
-                s.notice = Some("Settings reset, your accounts are kept".into());
+                s.notice = Some(tr!("Settings reset, your accounts are kept").into());
             },
             cx,
         );
@@ -600,7 +600,7 @@ impl Shell {
         // in two rows when they dont fit next to the name
         let date = div().flex().flex_wrap().justify_end().gap_1().children(
             DateStyle::ALL.into_iter().map(|d| {
-                ui::segment(d.example(), d.example(), p, r.date_style == d).on_click(cx.listener(
+                ui::segment(d.example(), day_example(d), p, r.date_style == d).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.update_settings(|s| s.regional.date_style = d, cx)
                     },
@@ -639,6 +639,13 @@ impl Shell {
             .child(ui::row(tr!("Week starts on"), None, week, p))
 
     }
+}
+
+/// The day of the buttons in the language of the screen: 29 nov 2026, 29. Nov 2026.
+fn day_example(style: DateStyle) -> String {
+    chrono::NaiveDate::from_ymd_opt(2026, 11, 29)
+        .map(|d| d.format_localized(lang::date(style.pattern()), lang::locale()).to_string())
+        .unwrap_or_else(|| style.example().to_owned())
 }
 
 /// the seconds offered for "Mark as read", the current one stays in when it is another

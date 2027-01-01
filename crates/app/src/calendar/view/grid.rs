@@ -4,6 +4,7 @@
 
 //! The day and week grid: hours, columns and the blocks in it.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -27,7 +28,7 @@ impl Shell {
                     .iter()
                     .find(|o| o.id == acct)
                     .map(|o| o.label())
-                    .unwrap_or_else(|| "Other account".into());
+                    .unwrap_or_else(|| tr!("Other account").into());
                 cols.push((e.calendar_id.clone(), name));
             }
         }
@@ -35,9 +36,9 @@ impl Shell {
         if cols.is_empty() {
             // only the hours and nothing else looked broken, say why it is empty
             let text = if self.cal.calendars.is_empty() {
-                "No calendars yet. Sign in, or wait until they are loaded."
+                tr!("No calendars yet. Sign in, or wait until they are loaded.")
             } else {
-                "All calendars are switched off. Switch one on under My calendars."
+                tr!("All calendars are switched off. Switch one on under My calendars.")
             };
             return v_flex()
                 .flex_1()
@@ -46,7 +47,7 @@ impl Shell {
                 .gap_2()
                 .p_8()
                 .text_color(p.muted)
-                .child(div().text_lg().child("Split view"))
+                .child(div().text_lg().child(tr!("Split view")))
                 .child(div().text_sm().child(text));
         }
         let start = local_midnight(day);
@@ -83,7 +84,7 @@ impl Shell {
                             .text_xs()
                             .text_color(p.muted)
                             .truncate()
-                            .child(day.format("%A %-d %B").to_string()),
+                            .child(day.format_localized(lang::date("%A %-d %B"), lang::locale()).to_string()),
                     ),
             );
             let mut cell = v_flex()
@@ -256,7 +257,7 @@ impl Shell {
             .items_end()
             .pb_1()
             .child(label(name))
-            .child(label("Here".into()))
+            .child(label(tr!("Here").into()))
     }
 
     /// The hours on the left; with a second time zone its times stand before ours.

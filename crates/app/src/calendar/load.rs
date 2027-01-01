@@ -4,6 +4,7 @@
 
 //! Open the calendar, load its days and walk through them.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -20,7 +21,7 @@ impl Shell {
             && !self.kind_of(&self.active_id).is_mail_server()
         {
             self.server(
-                "Loading the calendars",
+                tr!("Loading the calendars"),
                 |h| async move { mail::calendar::calendars(&h).await },
                 |shell, list, cx| {
                     // a long list: the first ones on, the rest off until picked
@@ -109,7 +110,7 @@ impl Shell {
         }
         // not marked as loaded: after the first sign-in it loads for real
         if self.no_account() && self.settings.dav.is_empty() {
-            self.cal.error = Some("No account yet. Add one in Settings > Accounts to see your calendar".into());
+            self.cal.error = Some(tr!("No account yet. Add one in Settings > Accounts to see your calendar").into());
             return;
         }
         // an imap or pop account: no calendar of its own, only caldav and the other
@@ -118,15 +119,15 @@ impl Shell {
         if mail_server && other_accounts.is_empty() {
             self.cal.loaded = Some((start, end));
             self.cal.error = self.dav_calendars().is_empty().then(|| {
-                "IMAP and POP accounts have no calendar. In Settings > Calendar & contact accounts: add one on this computer, or a CalDAV account".into()
+                tr!("IMAP and POP accounts have no calendar. In Settings > Calendar & contact accounts: add one on this computer, or a CalDAV account").into()
             });
             return;
         }
         if self.handle.is_none() {
             self.cal.error = Some(if cached {
-                "Not signed in, this is the calendar of the last time".into()
+                tr!("Not signed in, this is the calendar of the last time").into()
             } else {
-                "Sign in to see the calendar".into()
+                tr!("Sign in to see the calendar").into()
             });
             return;
         }
@@ -138,7 +139,7 @@ impl Shell {
         self.cal.error = None;
         let generation = self.account_gen;
         self.server(
-            "Loading the calendar",
+            tr!("Loading the calendar"),
             move |h| async move {
                 // the other accounts at the same time, each with a limit: one account that
                 // hangs (sign in not done) may not keep the week empty
@@ -159,7 +160,7 @@ impl Shell {
                 // the other accounts that gave nothing, they keep their cached events
                 let mut missing: Vec<String> = Vec::new();
                 let mut failed = (!own_ready).then(|| {
-                    "This account is not signed in, use Sign in in the status bar".to_owned()
+                    tr!("This account is not signed in, use Sign in in the status bar").to_owned()
                 });
                 let ids = if own_ready { ids } else { Vec::new() };
                 for id in ids {

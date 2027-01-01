@@ -637,22 +637,22 @@ pub fn risky_reason(name: &str) -> Option<&'static str> {
     const DISKS: &[&str] = &["iso", "img", "vhd", "vhdx", "udf"];
     let e = ext.as_str();
     Some(if PROGRAMS.contains(&e) {
-        "Programs and scripts can harm your computer"
+        lang::tr!("Programs and scripts can harm your computer")
     } else if WEB.contains(&e) {
-        "Web pages can run scripts in your browser"
+        lang::tr!("Web pages can run scripts in your browser")
     } else if MACROS.contains(&e) {
-        "This file can hold macros"
+        lang::tr!("This file can hold macros")
     } else if e == "rtf" {
-        "Rich text files can hold hidden objects"
+        lang::tr!("Rich text files can hold hidden objects")
     } else if e == "msg" {
-        "Outlook item files can hold hidden files"
+        lang::tr!("Outlook item files can hold hidden files")
     } else if e == "one" || e == "onepkg" {
-        "OneNote files can hold hidden files"
+        lang::tr!("OneNote files can hold hidden files")
     } else if DISKS.contains(&e) {
-        "Disk images can hide programs"
+        lang::tr!("Disk images can hide programs")
     } else {
         // no extension too: unknown what it does
-        "Unknown file type"
+        lang::tr!("Unknown file type")
     })
 }
 
@@ -663,7 +663,7 @@ pub fn risky_notice(name: &str) -> Option<String> {
 
 /// same wording as risky_notice, for a caller that has the reason already
 pub fn not_opened_notice(name: &str, reason: &str) -> String {
-    format!("{name} was not opened: {reason}. Save it and open it yourself if you trust it.")
+    lang::tr!("{name} was not opened: {reason}. Save it and open it yourself if you trust it.", name = name, reason = reason)
 }
 
 // documents without macros, pictures, sound and video, text, archives, mail and

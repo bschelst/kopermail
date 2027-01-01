@@ -43,29 +43,23 @@ pub enum Failure {
     NotDocument,
 }
 
+fn too_big(mb: usize, max: usize) -> String {
+    lang::tr!("This file is too big to show here ({n} MB, the limit is {max} MB)", n = mb, max = max)
+}
+
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::TooBig(n) => write!(
-                f,
-                "This file is too big to show here ({} MB, the limit is {} MB)",
-                n.div_ceil(1024 * 1024),
-                MAX_PDF_BYTES / (1024 * 1024)
-            ),
-            Self::NotPdf => f.write_str("This is no PDF file"),
-            Self::Locked => f.write_str("This PDF has a password, it can't be shown here"),
-            Self::Damaged => f.write_str("This PDF can't be shown here"),
-            Self::NoPages => f.write_str("This PDF has no pages"),
-            Self::TooSlow => f.write_str("This PDF takes too long to show here"),
-            Self::Gone => f.write_str("The preview stopped"),
-            Self::Binary => f.write_str("This file is no plain text"),
-            Self::NotDocument => f.write_str("This document can't be shown here, open it with its program"),
-            Self::TextTooBig(n) => write!(
-                f,
-                "This file is too big to show here ({} MB, the limit is {} MB)",
-                n.div_ceil(1024 * 1024),
-                MAX_TEXT_FILE / (1024 * 1024)
-            ),
+            Self::TooBig(n) => f.write_str(&too_big(n.div_ceil(1024 * 1024), MAX_PDF_BYTES / (1024 * 1024))),
+            Self::NotPdf => f.write_str(lang::tr!("This is no PDF file")),
+            Self::Locked => f.write_str(lang::tr!("This PDF has a password, it can't be shown here")),
+            Self::Damaged => f.write_str(lang::tr!("This PDF can't be shown here")),
+            Self::NoPages => f.write_str(lang::tr!("This PDF has no pages")),
+            Self::TooSlow => f.write_str(lang::tr!("This PDF takes too long to show here")),
+            Self::Gone => f.write_str(lang::tr!("The preview stopped")),
+            Self::Binary => f.write_str(lang::tr!("This file is no plain text")),
+            Self::NotDocument => f.write_str(lang::tr!("This document can't be shown here, open it with its program")),
+            Self::TextTooBig(n) => f.write_str(&too_big(n.div_ceil(1024 * 1024), MAX_TEXT_FILE / (1024 * 1024))),
         }
     }
 }

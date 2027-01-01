@@ -14,6 +14,7 @@ mod fetching;
 mod mcp_server;
 mod header_image;
 
+use lang::tr;
 use mcp_server::policy_from;
 pub(crate) use header_image::{decode_theme_picture, settings_header_image};
 
@@ -105,6 +106,12 @@ pub struct Shell {
     pub shortcuts_ui: crate::keymap::PageState,
     /// the "Your quotes" field of Settings > Signatures & templates
     pub quotes_area: Option<Entity<gpui_kit::component::input::TextareaState>>,
+    /// what the last save of the contact groups said, shown in Settings
+    pub(crate) groups_note: Option<String>,
+    /// the same for the other From addresses
+    pub(crate) senders_note: Option<String>,
+    pub(crate) copies_note: Option<String>,
+    pub(crate) quotes_note: Option<String>,
     /// the contact groups box of Settings > Calendar & contact accounts
     pub groups_area: Option<Entity<gpui_kit::component::input::TextareaState>>,
     /// the Send from box of Settings > Account: the account it was filled for and the box.
@@ -622,7 +629,7 @@ impl Shell {
         if let Ok(mut s) = self.store.lock()
             && let Err(e) = s.discard_draft(id)
         {
-            self.notice = Some(format!("Could not discard draft: {e}"));
+            self.notice = Some(tr!("Could not discard draft: {e}", e = e));
         }
         self.reload_from_store();
     }
@@ -647,14 +654,14 @@ impl Shell {
             // now stays in memory till then
             OnDisk::Broken if on_disk::just_written(&self.paths.settings) => {
                 self.notice = Some(
-                    "settings.json is being changed outside Kopermail, this change is saved later"
+                    tr!("settings.json is being changed outside Kopermail, this change is saved later")
                         .into(),
                 );
                 false
             }
             OnDisk::Unreadable => {
                 self.notice = Some(
-                    "settings.json can not be read now, this change is saved later".into(),
+                    tr!("settings.json can not be read now, this change is saved later").into(),
                 );
                 false
             }
@@ -662,16 +669,13 @@ impl Shell {
             // what the app has. No copy, no save: else that edit is gone for good
             OnDisk::Broken => match settings::keep_copy(&self.paths.settings, "broken") {
                 Ok(copy) => {
-                    self.notice = Some(format!(
-                        "settings.json was changed outside Kopermail but is not valid, that version is kept in {}",
-                        copy.display()
-                    ));
+                    self.notice = Some(tr!("settings.json was changed outside Kopermail but is not valid, that version is kept in {path}", path = copy.display()));
                     true
                 }
                 Err(e) => {
                     tracing::warn!("settings: the invalid file is not copied: {e}");
                     self.notice = Some(
-                        "settings.json is not valid and no copy could be made, fix the file; this change is saved later"
+                        tr!("settings.json is not valid and no copy could be made, fix the file; this change is saved later")
                             .into(),
                     );
                     false
@@ -700,7 +704,7 @@ impl Shell {
                     self.settings_seen = Some(seen);
                     self.settings_waiting = None;
                 }
-                Err(e) => self.notice = Some(format!("Settings not saved: {e}")),
+                Err(e) => self.notice = Some(tr!("Settings not saved: {e}", e = e)),
             }
         } else if !self.demo {
             // not saved now: keep what changed, it goes on top of the file later
@@ -719,6 +723,7 @@ impl Shell {
         }
         if before.general.language != self.settings.general.language {
             lang::set(self.settings.general.language.as_deref());
+            gpui_kit::component::set_locale(lang::current());
             // the groups of the list are kept on their name, that one is an other now
             self.collapsed_groups.clear();
             // the recent picks of ctrl+k keep their text, so in the old language

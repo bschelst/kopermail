@@ -4,6 +4,7 @@
 
 //! The list of calendars on the left.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -14,8 +15,13 @@ impl Shell {
         let (sel_a, sel_b) = self.cal.days();
         let first = anchor.with_day(1).unwrap_or(anchor);
         let start = super::super::monday(first);
+        // the first letter of each day in the language of the app, the week starts on monday
+        let letters = (0..7).map(|d| {
+            let name = (start + Days::days(d)).format_localized("%a", lang::locale()).to_string();
+            name.chars().take(1).flat_map(char::to_uppercase).collect::<String>()
+        });
         let mut grid = v_flex().gap_0p5().child(h_flex().children(
-            ["", "M", "T", "W", "T", "F", "S", "S"].map(|d| {
+            std::iter::once(String::new()).chain(letters).map(|d| {
                 div()
                     .w(crate::theme::spx(26.))
                     .text_xs()
@@ -81,7 +87,7 @@ impl Shell {
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(first.format("%B %Y").to_string()),
+                            .child(first.format_localized(lang::date("%B %Y"), lang::locale()).to_string()),
                     )
                     .child(
                         h_flex()
@@ -112,7 +118,7 @@ impl Shell {
             .child(h_flex().child(self.cal_add_button(cx)))
             .child(self.cal_fold_head(
                 "fold-calendars",
-                "My calendars",
+                tr!("My calendars"),
                 self.cal.calendars_folded,
                 |s| s.cal.calendars_folded = !s.cal.calendars_folded,
                 p,
@@ -148,12 +154,12 @@ impl Shell {
                                 let (t, c) = (this.clone(), gone.clone());
                                 if c.is_default || !c.can_edit {
                                     return menu.item(
-                                        PopupMenuItem::new("The main calendar stays")
+                                        PopupMenuItem::new(tr!("The main calendar stays"))
                                             .disabled(true),
                                     );
                                 }
                                 menu.item(
-                                    PopupMenuItem::new("Remove calendar")
+                                    PopupMenuItem::new(tr!("Remove calendar"))
                                         .icon(IconName::Trash)
                                         .on_click(move |_, _, cx| {
                                             let c = c.clone();
@@ -172,9 +178,9 @@ impl Shell {
                 d.child(
                     Button::new("cal-show-all")
                         .label(if all {
-                            "Show less".to_string()
+                            tr!("Show less").to_string()
                         } else {
-                            format!("Show all ({n})")
+                            tr!("Show all ({n})", n = n)
                         })
                         .small()
                         .ghost()
@@ -209,7 +215,7 @@ impl Shell {
                                 div()
                                     .text_sm()
                                     .truncate()
-                                    .child(format!("Holidays: {name}")),
+                                    .child(tr!("Holidays: {name}", name = name)),
                             )
                     }),
             )
@@ -226,13 +232,13 @@ impl Shell {
         if groups.is_empty() {
             return None;
         }
-        let picks: Vec<(Option<String>, String)> = std::iter::once((None, "All groups".to_owned()))
+        let picks: Vec<(Option<String>, String)> = std::iter::once((None, tr!("All groups").to_owned()))
             .chain(groups.groups.iter().map(|g| (Some(g.id.clone()), g.name.clone())))
             .collect();
         let now = groups.calendar_group().map(|g| g.id.clone());
         let label = match groups.calendar_group() {
-            Some(g) => format!("Groups: {}", g.name),
-            None => "Groups: All".to_owned(),
+            Some(g) => tr!("Groups: {name}", name = g.name),
+            None => tr!("Groups: All").to_owned(),
         };
         let this = cx.entity().downgrade();
         Some(
@@ -241,7 +247,7 @@ impl Shell {
                 .label(label)
                 .small()
                 .ghost()
-                .tooltip("Which account group the combined calendar shows")
+                .tooltip(tr!("Which account group the combined calendar shows"))
                 .dropdown_caret(true)
                 .dropdown_menu(move |menu, _, _| {
                     picks.iter().fold(menu, |menu, (id, name)| {
@@ -323,7 +329,7 @@ impl Shell {
         let folded = self.cal.accounts_folded;
         let mut legend = v_flex().gap_1p5().pt_4().child(self.cal_fold_head(
             "fold-accounts",
-            "Accounts",
+            tr!("Accounts"),
             folded,
             |s| s.cal.accounts_folded = !s.cal.accounts_folded,
             p,
@@ -347,9 +353,9 @@ impl Shell {
                     .hover(move |s| s.bg(hover))
                     .tooltip(move |window, cx| {
                         let tip = if off {
-                            "Show its meetings"
+                            tr!("Show its meetings")
                         } else {
-                            "Hide its meetings"
+                            tr!("Hide its meetings")
                         };
                         gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
                     })

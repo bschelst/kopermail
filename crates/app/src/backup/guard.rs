@@ -10,6 +10,7 @@
 //! the mail and the translation service. Only new gateways and chat assistants come in, and only
 //! when this keyring has no password for their id.
 
+use lang::tr;
 use std::collections::HashSet;
 
 use settings::{
@@ -246,55 +247,34 @@ fn copies(
 pub(crate) fn text(g: &Guarded) -> String {
     let mut t = String::new();
     if !g.new_gateways.is_empty() {
-        t.push_str(&format!(" New gateway(s): {}.", g.new_gateways.join(", ")));
+        t.push_str(&tr!(" New gateway(s): {names}.", names = g.new_gateways.join(", ")));
     }
     if !g.new_assistants.is_empty() {
-        t.push_str(&format!(
-            " New assistant(s): {}.",
-            g.new_assistants.join(", ")
-        ));
+        t.push_str(&tr!(" New assistant(s): {names}.", names = g.new_assistants.join(", ")));
     }
     if g.left_out > 0 {
-        t.push_str(&format!(
-            " {} gateway(s) or assistant(s) of the backup left out, the ones of here stay.",
-            g.left_out
-        ));
+        t.push_str(&tr!(" {n} gateway(s) or assistant(s) of the backup left out, the ones of here stay.", n = g.left_out));
     }
     if g.program_assistants > 0 {
-        t.push_str(&format!(
-            " Not restored: {} command line assistant(s) (they run programs, add them by hand).",
-            g.program_assistants
-        ));
+        t.push_str(&tr!(" Not restored: {n} command line assistant(s) (they run programs, add them by hand).", n = g.program_assistants));
     }
     if g.commands > 0 {
-        t.push_str(&format!(
-            " Not restored: {} assistant commands (they run programs, add them by hand).",
-            g.commands
-        ));
+        t.push_str(&tr!(" Not restored: {n} assistant commands (they run programs, add them by hand).", n = g.commands));
     }
     if g.new_trusted > 0 {
-        t.push_str(&format!(" {} trusted sender(s) added.", g.new_trusted));
+        t.push_str(&tr!(" {n} trusted sender(s) added.", n = g.new_trusted));
     }
     if g.new_let_in > 0 {
-        t.push_str(&format!(
-            " {} new sender(s) let in, the junk filter of this computer skips them too.",
-            g.new_let_in
-        ));
+        t.push_str(&tr!(" {n} new sender(s) let in, the junk filter of this computer skips them too.", n = g.new_let_in));
     }
     if !g.new_copies.is_empty() {
-        t.push_str(&format!(
-            " All mail of the new account(s) also goes to: {}.",
-            g.new_copies.join(", ")
-        ));
+        t.push_str(&tr!(" All mail of the new account(s) also goes to: {addresses}.", addresses = g.new_copies.join(", ")));
     }
     if g.translate_left_out {
-        t.push_str(" Not restored: the translation service, choose it by hand.");
+        t.push_str(tr!(" Not restored: the translation service, choose it by hand."));
     }
     if g.copies_left_out > 0 {
-        t.push_str(&format!(
-            " Not restored: the always-copy addresses of {} account(s), set them by hand.",
-            g.copies_left_out
-        ));
+        t.push_str(&tr!(" Not restored: the always-copy addresses of {n} account(s), set them by hand.", n = g.copies_left_out));
     }
     t
 }
