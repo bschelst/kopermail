@@ -102,7 +102,12 @@ fn context_is_capped_and_flat() {
             ..Default::default()
         })
         .collect();
-    let c = results_context("from:ana", &hits);
+    let c = results_context("from:ana", &hits, |id| crate::row_owner::Target {
+        account: "a".into(),
+        id: id.into(),
+    });
+    assert_eq!(c.mails.len(), MAX_RESULTS);
+    assert_eq!(c.mails[2].0.id, "m2");
     assert_eq!(c.count, MAX_RESULTS);
     assert!(c.text.contains("the first 30 of 40"));
     assert!(c.text.contains("30. "));

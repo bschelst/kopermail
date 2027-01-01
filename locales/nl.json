@@ -1702,6 +1702,7 @@
   "Mails from {mark} get no warning anymore, also a faked one. Settings > Privacy & security takes it back.": "Bij mails van {mark} krijg je geen waarschuwing meer, ook niet bij een vervalste. Je maakt dit ongedaan in Instellingen > Privacy en beveiliging.",
   "Mails in the local cache, and their part of the mails on the server": "Mails in de lokale cache en hun aandeel in de mails op de server",
   "Mails in the local cache, {bodies} of them with their whole text": "Mails in de lokale cache, {bodies} daarvan met hun volledige tekst",
+  "Mails in this answer, click to open": "Mails in dit antwoord, klik om te openen",
   "Mails on the server": "Mails op de server",
   "Mails on the server at the last sync.": "Mails op de server bij de laatste synchronisatie.",
   "Mails that fit a rule get their sender and subject in its colour in the message list, also in All inboxes. The first rule that fits wins. Only the look changes, the mail stays where it is.": "Bij mails die aan een regel voldoen, krijgen afzender en onderwerp de kleur van die regel in de berichtenlijst, ook in Alle Postvakken IN. De eerste regel die past wint. Alleen het uiterlijk verandert, de mail blijft waar hij is.",

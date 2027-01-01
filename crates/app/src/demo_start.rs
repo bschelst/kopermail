@@ -305,6 +305,16 @@ pub(super) fn demo_open(shell: &gpui::Entity<Shell>, cx: &mut App) {
             );
             cx.notify();
         }
+        // an answer about found mails, with the rows that open them
+        "ai-found" => {
+            let hits = s.visible_messages().to_vec();
+            let list = crate::search_ai::results_context("plan", &hits, |id| s.target_of(id)).mails;
+            s.show_results(Some(hits));
+            s.settings.agents.panel = "floating".into();
+            s.ai.open = true;
+            s.ai.show_found("Two mails are about it:\n\n1. **Planning** from the team lead [[1]]\n2. The migration window [[3]]", &list);
+            cx.notify();
+        }
         // a reply to a newsletter with a picture from the web: it comes along in the
         // quote (the demo makes the picture up, it never goes on the internet)
         "compose-web" => {
