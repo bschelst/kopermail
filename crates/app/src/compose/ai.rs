@@ -65,7 +65,7 @@ impl Rewrite {
             Self::Translate(i) => {
                 let lang = crate::langs::LANGS
                     .get(i as usize)
-                    .map_or("English", |l| l.name);
+                    .map_or("English", |l| l.asked());
                 return format!("Translate this mail text to {lang}.");
             }
             Self::FromBullets => {

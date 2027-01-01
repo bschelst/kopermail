@@ -604,7 +604,7 @@ fn main() -> Result<()> {
     // before anything makes a text
     lang::set(settings.general.language.as_deref());
     // the date picker and the text fields have there own texts
-    gpui_kit::component::set_locale(lang::current());
+    gpui_kit::component::set_locale(lang::library_code());
     let log_dir = paths
         .database
         .parent()

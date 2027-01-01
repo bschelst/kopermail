@@ -5,7 +5,7 @@
 //! Mail merge: one mail with {{fields}} in it, sent to each person of a CSV file apart.
 //! The outbox sends them one by one, see outbox/merge.rs.
 
-use lang::{tr, trn};
+use lang::{tr, trc, trn};
 use std::io::Read as _;
 use std::path::Path;
 
@@ -444,7 +444,7 @@ impl ComposeView {
                         .primary()
                         .on_click(cx.listener(|v, _, window, cx| v.merge_go(window, cx))),
                 )
-                .child(Button::new("merge-no").label(tr!("Cancel")).small().outline().on_click(cx.listener(|v, _, _, cx| {
+                .child(Button::new("merge-no").label(trc!("send|Cancel")).small().outline().on_click(cx.listener(|v, _, _, cx| {
                     v.merge.ask = None;
                     cx.notify();
                 })))

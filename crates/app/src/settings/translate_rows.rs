@@ -252,7 +252,11 @@ impl Shell {
     /// The language search popup of the Agents page, here for one language.
     fn open_mt_lang_pick(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         let p = crate::theme::palette(cx);
-        let picker = cx.new(|cx| crate::langs::picker::LangPicker::new(p, window, cx));
+        let now = crate::langs::by_code(&self.mt_target()).map_or("", |l| l.code);
+        // the service does not know the dialects, the assistant does
+        let picker = cx.new(|cx| {
+            crate::langs::picker::LangPicker::of(tr!("Translate into"), |l| !l.only_assistant(), now, p, window, cx)
+        });
         let sub = cx.subscribe(&picker, |s, _, ev: &crate::langs::picker::LangPicked, cx| {
             s.mt_lang_pick = None;
             let lang = ev.0.and_then(|i| crate::langs::LANGS.get(usize::from(i)));

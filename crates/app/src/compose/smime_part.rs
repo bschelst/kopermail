@@ -6,7 +6,7 @@
 //! (can encrypt to them or not) and the question before an encrypted Send when
 //! someone has no certificate.
 
-use lang::tr;
+use lang::{tr, trc};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -328,7 +328,7 @@ impl ComposeView {
                 )
                 .child(
                     Button::new("smime-send-cancel")
-                        .label(tr!("Cancel"))
+                        .label(trc!("send|Cancel"))
                         .small()
                         .outline()
                         .on_click(cx.listener(|v, _, _, cx| {

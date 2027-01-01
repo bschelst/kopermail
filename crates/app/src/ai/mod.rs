@@ -66,7 +66,7 @@ impl AiTask {
             Self::Agenda => (Task::Agenda, ""),
             Self::Ask => (Task::Ask, ""),
             Self::Translate(i) => {
-                let lang = crate::langs::LANGS.get(i as usize).map_or("English", |l| l.name);
+                let lang = crate::langs::LANGS.get(i as usize).map_or("English", |l| l.asked());
                 (Task::Translate, lang)
             }
             Self::FreeSlot => (Task::FreeSlot, ""),

@@ -109,7 +109,8 @@ pub(crate) fn clean_langs(list: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for l in list {
         let l = l.trim().to_ascii_lowercase();
-        let ok = (2..=3).contains(&l.len()) && l.chars().all(|c| c.is_ascii_lowercase());
+        let short = (2..=3).contains(&l.len()) && l.chars().all(|c| c.is_ascii_lowercase());
+        let ok = short || crate::valid_lang_code(&l);
         if ok && !out.contains(&l) {
             out.push(l);
         }
@@ -305,16 +306,17 @@ mod tests {
             "nl".into(),
             "en".into(),
             "x y".into(),
-            "fr".into(),
+            "nl-BE".into(),
+            "nl-".into(),
+            "vls".into(),
             "de".into(),
-            "es".into(),
             "it".into(),
         ];
         let s = s.sanitized();
         assert_eq!(s.general.folder_labels.len(), 1);
         assert_eq!(s.general.folder_labels[0].label, "One");
         assert_eq!(s.storage.offline_folders.len(), 1);
-        assert_eq!(s.agents.translate_into, vec!["en", "nl", "fr", "de", "es"]);
+        assert_eq!(s.agents.translate_into, vec!["en", "nl", "nl-be", "vls", "de"]);
     }
 
     #[test]

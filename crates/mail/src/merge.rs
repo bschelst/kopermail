@@ -203,6 +203,9 @@ fn push_row(rows: &mut Vec<Vec<String>>, row: &mut Vec<String>) {
     }
 }
 
+/// A normal dot and what looks like one in a domain.
+const DOTS: [char; 5] = ['.', '\u{ff0e}', '\u{3002}', '\u{ff61}', '\u{fe52}'];
+
 fn usable(cell: &str) -> Option<&str> {
     // "Ann <a@..>, Bob <b@..>" would give only Bob. The name can be the address itself
     let name = cell.rfind('<').map_or("", |i| &cell[..i]);
@@ -219,7 +222,8 @@ fn usable(cell: &str) -> Option<&str> {
     // 't.hof@.. can start with a quote itself
     let is_to = |w: &str| [w.to_lowercase(), bare(w)].contains(&to.to_lowercase());
     let other = |w: &str| {
-        !is_to(w) && bare(w).split_once('@').is_some_and(|(u, d)| !u.is_empty() && d.contains('.'))
+        // the wide dots count too. Not replaced in the name, before the @ it is an other mailbox
+        !is_to(w) && bare(w).split_once('@').is_some_and(|(u, d)| !u.is_empty() && d.contains(DOTS))
     };
     (!name.split(ends).any(other)).then_some(to)
 }
@@ -615,6 +619,13 @@ mod tests {
         assert!(!ok("_ann@example.com <ann@example.com>"));
         assert!(!ok("ann@example.com@ <x@evil.example>"));
         assert!(!ok("ann\u{ff20}example.com <x@evil.example>"));
+        // and the wide dots
+        for dot in DOTS {
+            assert!(!ok(&format!("ann@example{dot}com <x@evil.example>")), "{dot:?}");
+        }
+        // before the @ a wide dot is an other mailbox, the same one on both sides is fine
+        assert!(!ok("ann\u{ff0e}jones@example.com <ann.jones@example.com>"));
+        assert!(ok("ann\u{ff0e}jones@example.com <ann\u{ff0e}jones@example.com>"));
         for blank in ['\u{a0}', '\u{200a}', '\u{202f}', '\u{200b}', '\t'] {
             assert!(!ok(&format!("ann@{blank}example.com <x@evil.example>")), "{blank:?}");
             assert!(!ok(&format!("ann{blank}@example.com <x@evil.example>")), "{blank:?}");

@@ -4,7 +4,8 @@
 
 //! The language of the texts on the screen. A text in the code stays english, `tr!` looks it
 //! up in locales/<language>.json. What is not translated yet comes in english, so a language
-//! that is half done works too. How to add one: docs/TRANSLATING.md.
+//! that is half done works too. Flemish takes the rest from dutch, west flemish from flemish
+//! (`parent`). How to add one: docs/TRANSLATING.md.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -31,7 +32,11 @@ pub struct Language {
 
 /// english first, then on their code
 static ALL: LazyLock<Vec<Language>> = LazyLock::new(|| {
-    let mut all: Vec<Language> = FILES.iter().filter_map(|(code, json)| read(code, json)).collect();
+    let own: Vec<Language> = FILES.iter().filter_map(|(code, json)| read(code, json)).collect();
+    let mut all: Vec<Language> = own
+        .iter()
+        .map(|l| Language { code: l.code, name: l.name, texts: with_parents(l, &own), dates: l.dates })
+        .collect();
     all.sort_by_key(|l| (l.code != "en", l.code));
     all
 });
@@ -52,6 +57,44 @@ fn read(code: &'static str, json: &'static str) -> Option<Language> {
         .collect();
     let name = texts.get(NAME_KEY).copied().filter(|_| code != "en").unwrap_or(if code == "en" { "English" } else { code });
     Some(Language { code, name, texts, dates: dates(code) })
+}
+
+/// The language that fills in what this one does not have: "nl-BE" has dutch under it.
+fn parent(code: &str) -> Option<&str> {
+    // west flemish is no region of an other code, so it has to be told
+    if code == "vls" { Some("nl-BE") } else { code.rsplit_once('-').map(|(main, _)| main) }
+}
+
+/// The texts of the language, with the ones of its parents for what is missing.
+fn with_parents(own: &Language, all: &[Language]) -> HashMap<&'static str, &'static str> {
+    let mut texts = own.texts.clone();
+    let mut up = parent(own.code);
+    while let Some(code) = up {
+        for (k, v) in all.iter().filter(|l| l.code == code).flat_map(|l| &l.texts) {
+            texts.entry(*k).or_insert(*v);
+        }
+        up = parent(code);
+    }
+    texts
+}
+
+/// The code for a library with texts of its own. Those do not know west flemish and would
+/// show english.
+pub fn library_code() -> &'static str {
+    match current() {
+        "vls" => "nl-BE",
+        code => code,
+    }
+}
+
+/// How an assistant is asked for flemish: only "Flemish" gives plain dutch too often. None for
+/// a language where the english name is enough.
+pub fn asked(code: &str) -> Option<&'static str> {
+    match code.replace('_', "-").to_ascii_lowercase().as_str() {
+        "nl-be" => Some("Flemish (Dutch the way it is written in Belgium)"),
+        "vls" => Some("West Flemish (the dialect of West Flanders, written the way people there spell it, not standard Dutch)"),
+        _ => None,
+    }
 }
 
 /// Every language there is, english first.
@@ -78,9 +121,9 @@ pub fn locale() -> chrono::Locale {
 }
 
 /// A number that is written the english way ("1,234.5") how this language writes it:
-/// "1.234,5" in dutch and german.
+/// "1.234,5" in dutch, flemish and german.
 pub fn number(english: String) -> String {
-    if matches!(current(), "nl" | "de") { swap_marks(&english) } else { english }
+    if matches!(current(), "nl" | "nl-BE" | "vls" | "de") { swap_marks(&english) } else { english }
 }
 
 fn swap_marks(number: &str) -> String {
@@ -121,8 +164,11 @@ fn dates(code: &str) -> chrono::Locale {
         ("kk", "KZ"), ("ko", "KR"), ("ms", "MY"), ("nb", "NO"), ("sl", "SI"), ("sr", "RS"),
         ("sv", "SE"), ("uk", "UA"), ("vi", "VN"), ("zh", "CN"),
     ];
-    if code == "en" {
-        return chrono::Locale::POSIX;
+    match code {
+        "en" => return chrono::Locale::POSIX,
+        // there is no locale of it, the days are the ones of flanders
+        "vls" => return chrono::Locale::nl_BE,
+        _ => {}
     }
     let with_country = match code.split_once('-') {
         Some((lang, country)) => format!("{lang}_{country}"),
@@ -293,8 +339,10 @@ mod tests {
     #[test]
     fn picks_the_language_of_the_computer() {
         let code = |w: &[&str]| ALL[pick(&w.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())].code;
-        assert_eq!(code(&["nl-BE"]), "nl");
-        assert_eq!(code(&["nl_BE.UTF-8", "fr-BE"]), "nl");
+        assert_eq!(code(&["nl-NL"]), "nl");
+        assert_eq!(code(&["nl-BE"]), "nl-BE");
+        assert_eq!(code(&["nl_BE.UTF-8", "fr-BE"]), "nl-BE");
+        assert_eq!(code(&["vls-BE"]), "vls");
         // the first one is not there: the next one of the user
         assert_eq!(code(&["xx-YY", "nl"]), "nl");
         assert_eq!(code(&["xx"]), "en");
@@ -344,10 +392,33 @@ mod tests {
         assert_eq!(source(&tr!("Sync failed: {e}", e = "http 500")), Some("Sync failed: {e}"));
         assert_eq!(source(&tr!("Synced: {t}", t = "3 mappen")), Some("Synced: {t}"));
         assert_eq!(number("98,645".into()), "98.645");
+        // flemish: its own word, else the dutch one
+        assert_eq!(set(Some("nl-BE")), "nl-BE");
+        assert_eq!((tr!("Mobile"), tr!("New mail")), ("Gsm", "Nieuwe mail"));
+        assert_eq!(number("98,645".into()), "98.645");
+        // west flemish: its own, then flemish, then dutch, and never english before those
+        assert_eq!(set(Some("vls")), "vls");
+        assert_eq!(library_code(), "nl-BE");
+        assert_eq!((tr!("Delete"), tr!("Password"), tr!("Folding the newsletters")), ("Wegdoen", "Paswoord", "Nieuwsbrieven vouwen"));
+        assert_eq!(number("98,645".into()), "98.645");
         assert_eq!(set(Some("en")), "en");
+        assert_eq!(library_code(), "en");
         assert_eq!(number("98,645".into()), "98,645");
         assert_eq!(source("New mail"), None);
         assert_eq!(tr!("New mail"), "New mail");
+    }
+
+    #[test]
+    fn a_language_has_the_texts_of_its_parents() {
+        let of = |code: &str| ALL.iter().find(|l| l.code == code).unwrap();
+        let (nl, be, vls) = (of("nl"), of("nl-BE"), of("vls"));
+        for k in nl.texts.keys() {
+            assert!(be.texts.contains_key(k) && vls.texts.contains_key(k), "{k}");
+        }
+        assert_eq!([nl.name, be.name, vls.name], ["Nederlands", "Vlaams", "West-Vlams"]);
+        assert_eq!((parent("vls"), parent("nl-BE"), parent("nl")), (Some("nl-BE"), Some("nl"), None));
+        // a language without a parent does not get texts of an other one
+        assert!(!of("de").texts.values().any(|v| *v == "Nieuwe mail"));
     }
 
     #[test]
@@ -371,6 +442,8 @@ mod tests {
         assert_eq!(dates("nl"), chrono::Locale::nl_NL);
         assert_eq!(dates("sv"), chrono::Locale::sv_SE);
         assert_eq!(dates("pt-BR"), chrono::Locale::pt_BR);
+        assert_eq!(dates("nl-BE"), chrono::Locale::nl_BE);
+        assert_eq!(dates("vls"), chrono::Locale::nl_BE);
         assert_eq!(dates("xx"), chrono::Locale::POSIX);
         // a typo in the list would give english without a word
         for code in ["ar", "be", "bs", "ca", "cs", "cy", "da", "el", "et", "eu", "fa", "ga", "gl", "he", "hi", "hy", "ja",

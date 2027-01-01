@@ -4,7 +4,7 @@
 
 //! The bar under Send when something looks forgotten, and the dark page switch.
 
-use lang::tr;
+use lang::{tr, trc};
 use gpui::{AnyElement, Context, Div, IntoElement as _, ParentElement, SharedString, Styled, div};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
@@ -59,7 +59,7 @@ impl ComposeView {
                 )
                 .child(
                     Button::new("send-cancel")
-                        .label(tr!("Cancel"))
+                        .label(trc!("send|Cancel"))
                         .small()
                         .outline()
                         .on_click(cx.listener(|v, _, _, cx| {
@@ -110,7 +110,7 @@ impl ComposeView {
                 )
                 .child(
                     Button::new("send-missing-cancel")
-                        .label(tr!("Cancel"))
+                        .label(trc!("send|Cancel"))
                         .small()
                         .outline()
                         .on_click(cx.listener(|v, _, _, cx| {

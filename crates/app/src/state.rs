@@ -723,7 +723,7 @@ impl Shell {
         }
         if before.general.language != self.settings.general.language {
             lang::set(self.settings.general.language.as_deref());
-            gpui_kit::component::set_locale(lang::current());
+            gpui_kit::component::set_locale(lang::library_code());
             // the groups of the list are kept on their name, that one is an other now
             self.collapsed_groups.clear();
             // the recent picks of ctrl+k keep their text, so in the old language

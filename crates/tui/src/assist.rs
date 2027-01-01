@@ -77,6 +77,9 @@ fn label(task: Task, event: bool) -> &'static str {
 /// knows. Empty: english.
 fn translate_into(codes: &[String]) -> String {
     let code = codes.first().map(String::as_str).unwrap_or("en");
+    if let Some(name) = lang::asked(code) {
+        return name.to_owned();
+    }
     let name = match code.split(['-', '_']).next().unwrap_or("") {
         "en" => "English",
         "nl" => "Dutch",
@@ -408,7 +411,9 @@ mod tests {
     #[test]
     fn the_language_comes_from_the_settings() {
         assert_eq!(translate_into(&[]), "English");
-        assert_eq!(translate_into(&["nl-BE".into()]), "Dutch");
+        assert_eq!(translate_into(&["nl-NL".into()]), "Dutch");
+        assert!(translate_into(&["nl-be".into()]).starts_with("Flemish"));
+        assert!(translate_into(&["vls".into()]).starts_with("West Flemish"));
         assert_eq!(translate_into(&["xx".into()]), "the language with code xx");
     }
 }
