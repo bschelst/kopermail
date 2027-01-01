@@ -7,6 +7,7 @@
 //! accounts). A click on a half hour moves the meeting there, "First free time" finds
 //! the first spot where everyone can.
 
+use lang::tr;
 use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeZone as _, Timelike as _, Utc};
 use gpui::{
     Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
@@ -238,7 +239,7 @@ impl Shell {
         f.avail = Some(Avail { day: Some(day), loading: true, asked: asked.clone(), ticket, ..Avail::default() });
         cx.notify();
         self.server(
-            "Asking the calendars",
+            tr!("Asking the calendars"),
             move |h| async move { Ok(fetch(h, people, start, end).await.map_err(|e| format!("{e:#}"))) },
             move |shell, answer: Result<Value, String>, cx| {
                 // the form was closed, or an other ask came after this one
@@ -251,7 +252,7 @@ impl Shell {
                         tracing::info!("getSchedule: {e}");
                         Avail {
                             day: Some(day),
-                            error: Some("The calendars of these people can not be read now".into()),
+                            error: Some(tr!("The calendars of these people can not be read now").into()),
                             asked,
                             ticket,
                             ..Avail::default()
@@ -300,7 +301,7 @@ impl Shell {
             Some(i) => self.sched_pick(i, window, cx),
             None => {
                 if let Some(f) = self.cal.form.as_mut() {
-                    f.error = Some("No time that day where everybody can, try an other day".into());
+                    f.error = Some(tr!("No time that day where everybody can, try an other day").into());
                 }
                 cx.notify();
             }
@@ -318,13 +319,13 @@ impl Shell {
         let head = h_flex()
             .gap_2()
             .items_center()
-            .child(div().flex_1().text_xs().text_color(p.muted).child("Availability"))
+            .child(div().flex_1().text_xs().text_color(p.muted).child(tr!("Availability")))
             .child(
                 Button::new("sched-load")
-                    .label(if avail.is_some() { "Refresh" } else { "Show availability" })
+                    .label(if avail.is_some() { tr!("Refresh") } else { tr!("Show availability") })
                     .xsmall()
                     .outline()
-                    .tooltip("When the people are busy that day, from their calendars")
+                    .tooltip(tr!("When the people are busy that day, from their calendars"))
                     .on_click(cx.listener(|this, _, _, cx| this.sched_load(cx))),
             )
             .when_some_first_free(has_rows, cx);
@@ -333,7 +334,7 @@ impl Shell {
             return Some(out);
         };
         if a.loading {
-            return Some(out.child(div().text_xs().text_color(p.muted).child("Asking the calendars...")));
+            return Some(out.child(div().text_xs().text_color(p.muted).child(tr!("Asking the calendars..."))));
         }
         if let Some(e) = &a.error {
             return Some(out.child(div().text_xs().text_color(p.muted).child(SharedString::from(e.clone()))));
@@ -345,7 +346,7 @@ impl Shell {
         let me = self.account.as_ref().map(|a| a.1.to_ascii_lowercase());
         for (n, (who, cells)) in a.rows.iter().enumerate() {
             let name = if me.as_deref() == Some(who.as_str()) {
-                "You".to_owned()
+                tr!("You").to_owned()
             } else {
                 who.split('@').next().unwrap_or(who).to_owned()
             };
@@ -391,10 +392,10 @@ impl FirstFree for gpui::Div {
         }
         self.child(
             Button::new("sched-first")
-                .label("First free time")
+                .label(tr!("First free time"))
                 .xsmall()
                 .primary()
-                .tooltip("The first half hour of that day where everybody can")
+                .tooltip(tr!("The first half hour of that day where everybody can"))
                 .on_click(cx.listener(|this, _, window, cx| this.sched_first_free(window, cx))),
         )
     }
@@ -451,10 +452,10 @@ fn legend(p: &Palette) -> Div {
         .gap_3()
         .pt_1()
         .flex_wrap()
-        .child(item(cell_color(Slot::Busy, p), "Busy"))
-        .child(item(cell_color(Slot::Tentative, p), "Tentative"))
-        .child(item(cell_color(Slot::Away, p), "Away"))
-        .child(item(cell_color(Slot::Unknown, p), "No info"))
+        .child(item(cell_color(Slot::Busy, p), tr!("Busy")))
+        .child(item(cell_color(Slot::Tentative, p), tr!("Tentative")))
+        .child(item(cell_color(Slot::Away, p), tr!("Away")))
+        .child(item(cell_color(Slot::Unknown, p), tr!("No info")))
 }
 
 #[cfg(test)]

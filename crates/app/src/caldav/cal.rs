@@ -6,6 +6,7 @@
 //! unfolded), their rows under "Other calendars" with colour and on/off, and the pick of
 //! the calendar a new event goes in.
 
+use lang::tr;
 use dav::ical::Occurrence;
 use gpui::{
     Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
@@ -80,7 +81,7 @@ pub(crate) fn event_of(o: &Occurrence, key: &str, cal_id: &str) -> Event {
         .unwrap_or_default();
     Event {
         id: format!("{}{key}:{}", super::PREFIX, o.start),
-        subject: if i.summary.trim().is_empty() { "(no title)".into() } else { i.summary.clone() },
+        subject: if i.summary.trim().is_empty() { tr!("(no title)").into() } else { i.summary.clone() },
         start: o.start,
         end: o.end,
         all_day: i.all_day,
@@ -150,9 +151,9 @@ impl Shell {
                     .filter(|c| c.enabled && c.is_calendar())
                     .map(|c| DavCal {
                         id: coll_id(&c.url),
-                        name: c.name.clone(),
+                        name: super::shown_coll(a, c),
                         can_write: c.can_write,
-                        account: a.name.clone(),
+                        account: super::shown_name(a),
                     })
             })
             .collect()
@@ -246,7 +247,7 @@ impl Shell {
                     .items_center()
                     .cursor_pointer()
                     .tooltip({
-                        let t = SharedString::from(format!("{} · {}", c.account, if c.can_write { "you can change it" } else { "read only" }));
+                        let t = SharedString::from(format!("{} · {}", c.account, if c.can_write { tr!("you can change it") } else { tr!("read only") }));
                         move |w, cx| gpui_kit::component::tooltip::Tooltip::new(t.clone()).build(w, cx)
                     })
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_calendar(id.clone(), cx)))
@@ -267,7 +268,7 @@ impl Shell {
                                 .px_1()
                                 .text_sm()
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child("Other calendars"),
+                                .child(tr!("Other calendars")),
                         )
                         .child(
                             Button::new("dav-refresh")
@@ -275,7 +276,7 @@ impl Shell {
                                 .xsmall()
                                 .ghost()
                                 .loading(busy)
-                                .tooltip("Sync the CalDAV calendars now")
+                                .tooltip(tr!("Sync the CalDAV calendars now"))
                                 .on_click(cx.listener(|this, _, _, cx| this.dav_sync_all(cx))),
                         ),
                 )
@@ -328,7 +329,7 @@ impl Shell {
             h_flex()
                 .gap_2()
                 .items_center()
-                .child(div().text_sm().text_color(p.muted).child("Save in"))
+                .child(div().text_sm().text_color(p.muted).child(tr!("Save in")))
                 .child(
                     Button::new("dav-save-in")
                         .label(label)

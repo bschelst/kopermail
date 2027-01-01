@@ -6,6 +6,7 @@
 //! and saving that after one changed word cut the rest off. So the whole text is asked when
 //! the form opens, and until it is there the field can not be changed.
 
+use lang::tr;
 use gpui::Context;
 use mail::calendar::Event;
 use richtext::{Block, Doc};
@@ -27,8 +28,8 @@ impl DescState {
     pub(super) fn note(self) -> Option<&'static str> {
         match self {
             Self::Whole => None,
-            Self::Loading => Some("Loading the description..."),
-            Self::Missing => Some("The description could not be read. It stays as it is when you save."),
+            Self::Loading => Some(tr!("Loading the description...")),
+            Self::Missing => Some(tr!("The description could not be read. It stays as it is when you save.")),
         }
     }
 
@@ -146,7 +147,7 @@ impl Shell {
         }
         if let Some(f) = self.cal.form.as_mut() {
             if copy {
-                f.error = Some("Only the start of the description could be read, check it before you save".into());
+                f.error = Some(tr!("Only the start of the description could be read, check it before you save").into());
             } else {
                 f.desc_state = DescState::Missing;
             }

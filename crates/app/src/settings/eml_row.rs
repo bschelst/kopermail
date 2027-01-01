@@ -55,14 +55,14 @@ impl Shell {
                 match out {
                     Ok(Made::Done) => {
                         s.eml_default = Some(true);
-                        s.notice = Some("Kopermail now opens .eml files".into());
+                        s.notice = Some(tr!("Kopermail now opens .eml files").into());
                     }
                     // the row asks again the next time General opens
                     Ok(Made::UserPicks) => {
                         s.eml_default = None;
-                        s.notice = Some("Pick Kopermail for .eml in Default apps".into());
+                        s.notice = Some(tr!("Pick Kopermail for .eml in Default apps").into());
                     }
-                    Err(e) => s.notice = Some(format!("Could not set the program for .eml files: {e}")),
+                    Err(e) => s.notice = Some(tr!("Could not set the program for .eml files: {e}", e = e)),
                 }
                 cx.notify();
             });

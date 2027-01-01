@@ -6,7 +6,7 @@
 //! per line. The From button of a new mail offers them. Only for accounts that send
 //! over smtp (imap, pop3, Gmail), outlook sends from the mailbox itself.
 
-use lang::tr;
+use lang::{tr, trn};
 use gpui::{
     AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, div,
     prelude::FluentBuilder as _,
@@ -55,17 +55,18 @@ impl Shell {
             cx,
         );
         let saved = match n {
-            0 => "No other From addresses".to_owned(),
-            1 => "1 From address saved".to_owned(),
-            n => format!("{n} From addresses saved"),
+            0 => tr!("No other From addresses").to_owned(),
+            n => trn!(n, "{n} From address saved", "{n} From addresses saved"),
         };
-        self.notice = Some(match bad {
+        let note = match bad {
             0 => saved,
-            b => format!(
-                "{saved}, {b} left out: one good address per line, each one time, at most {}",
-                settings::MAX_SENDERS
+            b => tr!(
+                "{saved}, {n} left out: one good address per line, each one time, at most {max}",
+                saved = saved, n = b, max = settings::MAX_SENDERS
             ),
-        });
+        };
+        self.senders_note = Some(note.clone());
+        self.notice = Some(note);
         cx.notify();
     }
 
@@ -107,7 +108,7 @@ impl Shell {
                     .items_center()
                     .gap_3()
                     .when_some(
-                        self.notice.clone().filter(|n| n.contains("From address")),
+                        self.notice.clone().filter(|n| self.senders_note.as_ref() == Some(n)),
                         |d, n| {
                             d.child(
                                 div()

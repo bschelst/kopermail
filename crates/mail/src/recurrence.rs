@@ -35,18 +35,6 @@ impl Repeat {
         Self::Monthly,
         Self::Yearly,
     ];
-
-    /// What the form shows, with the day of the start in it like outlook does.
-    pub fn label(self, start: NaiveDate) -> String {
-        match self {
-            Self::Never => "Does not repeat".into(),
-            Self::Daily => "Every day".into(),
-            Self::Workdays => "Every workday".into(),
-            Self::Weekly => format!("Every week on {}", day_name(start.weekday())),
-            Self::Monthly => format!("Every month on day {}", start.day()),
-            Self::Yearly => format!("Every year on {}", start.format("%-d %B")),
-        }
-    }
 }
 
 /// A series to make: how it repeats, till when, and the local time and zone of the
@@ -160,12 +148,5 @@ mod tests {
         let early = NaiveDate::from_ymd_opt(2026, 1, 1);
         let r = pattern_json(&rec(Repeat::Daily, early), false).unwrap_or_default();
         assert_eq!(r["Range"]["Type"], "NoEnd");
-    }
-
-    #[test]
-    fn labels_say_the_day() {
-        let d = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap_or_default();
-        assert_eq!(Repeat::Weekly.label(d), "Every week on Wednesday");
-        assert_eq!(Repeat::Yearly.label(d), "Every year on 2 December");
     }
 }

@@ -6,6 +6,7 @@
 //! whole series. Every write carries If-Match (or If-None-Match for a new one); when the
 //! server copy changed in the mean time we fetch it again and tell the user.
 
+use lang::tr;
 use dav::client::Cond;
 use dav::ical_write::{EventDraft, add_exdate, add_wall, master_times, new_event, update_event, wall_between};
 use gpui::Context;
@@ -100,9 +101,9 @@ impl Shell {
     }
 
     fn dav_new_event(&self, ev: &NewEvent, cal_id: &str) -> Result<(ItemRef, Write, &'static str), String> {
-        let (acct, coll) = self.dav_coll(cal_id).ok_or("That calendar is gone")?;
+        let (acct, coll) = self.dav_coll(cal_id).ok_or(tr!("That calendar is gone"))?;
         if !coll.can_write {
-            return Err("That calendar is read only".into());
+            return Err(tr!("That calendar is read only").into());
         }
         let uid = uuid::Uuid::new_v4().to_string();
         let draft = draft_of(ev, uid.clone(), String::new(), &acct.email);
@@ -112,13 +113,13 @@ impl Shell {
             href: format!("{}{uid}.ics", coll.url),
         };
         let body = new_event(&draft, now());
-        Ok((r, Write::Put { body, cond: Cond::New }, "Saved in your calendar"))
+        Ok((r, Write::Put { body, cond: Cond::New }, tr!("Saved in your calendar")))
     }
 
     fn dav_change_event(&self, ev: &NewEvent, id: &str) -> Result<(ItemRef, Write, &'static str), String> {
-        let (r, item) = self.dav_item_of(id).ok_or("That event is not here any more, refresh the calendar")?;
+        let (r, item) = self.dav_item_of(id).ok_or(tr!("That event is not here any more, refresh the calendar"))?;
         self.dav_writable(&r)?;
-        let master = dav::ical::master(&item.data).ok_or("The event on the server can not be read")?;
+        let master = dav::ical::master(&item.data).ok_or(tr!("The event on the server can not be read"))?;
         let email = self.dav_account(&r.acct).map(|a| a.email.clone()).unwrap_or_default();
         let draft = draft_of(ev, master.uid.clone(), master.description.clone(), &email);
         // a series: the form shows one of it, the master moves as much as that one did
@@ -131,8 +132,8 @@ impl Shell {
             }),
             _ => None,
         };
-        let body = update_event(&item.data, &draft, shift, now()).ok_or("The event on the server can not be read")?;
-        let note = if master.recurring { "Changed, the whole series" } else { "Changed" };
+        let body = update_event(&item.data, &draft, shift, now()).ok_or(tr!("The event on the server can not be read"))?;
+        let note = if master.recurring { tr!("Changed, the whole series") } else { tr!("Changed") };
         Ok((r, Write::Put { body, cond: cond_of(&item.etag) }, note))
     }
 
@@ -141,17 +142,17 @@ impl Shell {
             .dav_account(&r.acct)
             .and_then(|a| a.collections.iter().find(|c| c.url == r.coll))
             .is_some_and(|c| c.can_write);
-        if ok { Ok(()) } else { Err("That calendar is read only".into()) }
+        if ok { Ok(()) } else { Err(tr!("That calendar is read only").into()) }
     }
 
     /// An event dragged to another time.
     pub(crate) fn dav_move_event(&mut self, id: String, start: i64, end: i64, cx: &mut Context<Self>) {
         let made = (|| {
-            let (r, item) = self.dav_item_of(&id).ok_or("That event is not here any more")?;
+            let (r, item) = self.dav_item_of(&id).ok_or(tr!("That event is not here any more"))?;
             self.dav_writable(&r)?;
-            let m = dav::ical::master(&item.data).ok_or("The event can not be read")?;
+            let m = dav::ical::master(&item.data).ok_or(tr!("The event can not be read"))?;
             if m.recurring {
-                return Err("A repeating event moves in the form (Edit), it moves the whole series".to_owned());
+                return Err(tr!("A repeating event moves in the form (Edit), it moves the whole series").to_owned());
             }
             let draft = EventDraft {
                 uid: m.uid,
@@ -165,11 +166,11 @@ impl Shell {
                 transparent: m.transparent,
                 ..EventDraft::default()
             };
-            let body = update_event(&item.data, &draft, None, now()).ok_or("The event can not be read")?;
+            let body = update_event(&item.data, &draft, None, now()).ok_or(tr!("The event can not be read"))?;
             Ok((r, Write::Put { body, cond: cond_of(&item.etag) }))
         })();
         match made {
-            Ok((r, w)) => self.dav_write(r, w, "Moved", cx),
+            Ok((r, w)) => self.dav_write(r, w, tr!("Moved"), cx),
             Err(e) => self.notice = Some(e),
         }
         cx.notify();
@@ -179,10 +180,10 @@ impl Shell {
     /// trough its master.
     pub(crate) fn dav_move_series(&mut self, id: String, delta: i64, cx: &mut Context<Self>) {
         let made = (|| {
-            let (r, item) = self.dav_item_of(&id).ok_or("That event is not here any more")?;
+            let (r, item) = self.dav_item_of(&id).ok_or(tr!("That event is not here any more"))?;
             self.dav_writable(&r)?;
-            let m = dav::ical::master(&item.data).ok_or("The event can not be read")?;
-            let (ms, me) = master_times(&item.data, local_tz()).ok_or("The event can not be read")?;
+            let m = dav::ical::master(&item.data).ok_or(tr!("The event can not be read"))?;
+            let (ms, me) = master_times(&item.data, local_tz()).ok_or(tr!("The event can not be read"))?;
             let start = add_wall(ms, delta, &local_tz());
             let end = start + (me - ms);
             let draft = EventDraft {
@@ -198,11 +199,11 @@ impl Shell {
                 ..EventDraft::default()
             };
             let body = update_event(&item.data, &draft, Some((start, end)), now())
-                .ok_or("The event can not be read")?;
+                .ok_or(tr!("The event can not be read"))?;
             Ok::<_, String>((r, Write::Put { body, cond: cond_of(&item.etag) }))
         })();
         match made {
-            Ok((r, w)) => self.dav_write(r, w, "Moved the series", cx),
+            Ok((r, w)) => self.dav_write(r, w, tr!("Moved the series"), cx),
             Err(e) => self.notice = Some(e),
         }
         cx.notify();
@@ -211,19 +212,19 @@ impl Shell {
     /// Remove an event: this one of a series (EXDATE) or all of it.
     pub(crate) fn dav_remove_event(&mut self, id: String, scope: Scope, cx: &mut Context<Self>) {
         let made = (|| {
-            let (r, item) = self.dav_item_of(&id).ok_or("That event is not here any more")?;
+            let (r, item) = self.dav_item_of(&id).ok_or(tr!("That event is not here any more"))?;
             self.dav_writable(&r)?;
             let one_of_series = scope == Scope::This && dav::ical::master(&item.data).is_some_and(|m| m.recurring);
             match (one_of_series, parse_event_id(&id).and_then(|(_, s)| s)) {
                 (true, Some(start)) => {
                     let all_day = dav::ical::master(&item.data).is_some_and(|m| m.all_day);
-                    let body = add_exdate(&item.data, start, all_day).ok_or("The event can not be read")?;
-                    Ok::<_, String>((r, Write::Put { body, cond: cond_of(&item.etag) }, "Removed this one"))
+                    let body = add_exdate(&item.data, start, all_day).ok_or(tr!("The event can not be read"))?;
+                    Ok::<_, String>((r, Write::Put { body, cond: cond_of(&item.etag) }, tr!("Removed this one")))
                 }
                 _ => Ok((
                     r,
                     Write::Delete { etag: Some(item.etag.clone()).filter(|e| !e.is_empty()) },
-                    "Removed",
+                    tr!("Removed"),
                 )),
             }
         })();
@@ -241,7 +242,7 @@ impl Shell {
             self.dav_write_demo(&r, w);
             self.cal.form = None;
             self.people.form = None;
-            self.notice = Some(format!("{note} (demo, only on this screen)"));
+            self.notice = Some(tr!("{what} (demo, only on this screen)", what = note));
             self.dav_refresh_views(cx);
             return;
         }
@@ -250,7 +251,7 @@ impl Shell {
             return;
         }
         let Some(login) = self.dav_account(&r.acct).and_then(|a| self.dav_login(a)) else {
-            self.notice = Some("No password for that calendar in the keyring".into());
+            self.notice = Some(tr!("No password for that calendar in the keyring").into());
             return;
         };
         let target = r.clone();
@@ -268,12 +269,12 @@ impl Shell {
                 let failed = match outcome {
                     Ok(Ok(())) => None,
                     Ok(Err(dav::DavError::Conflict)) => Some(
-                        "It was changed on the server in the mean time. The newest version shows now, \
-                         make your change again if it is still needed."
+                        tr!("It was changed on the server in the mean time. The newest version shows now, \
+                         make your change again if it is still needed.")
                             .to_owned(),
                     ),
-                    Ok(Err(e)) => Some(format!("Saving failed: {e}")),
-                    Err(e) => Some(format!("Saving crashed: {e}")),
+                    Ok(Err(e)) => Some(tr!("Saving failed: {e}", e = e)),
+                    Err(e) => Some(tr!("Saving crashed: {e}", e = e)),
                 };
                 match &failed {
                     None => {
@@ -318,9 +319,9 @@ impl Shell {
         let kept = match (self.dav_store(), self.dav.colls.get(&r.coll)) {
             (Some(store), Some(st)) => match store.lock() {
                 Ok(mut s) => super::cache::save(&mut s, &r.coll, st, now()),
-                Err(_) => Err("the store is locked".to_owned()),
+                Err(_) => Err(tr!("the store is locked").to_owned()),
             },
-            _ => Err("the local store could not be opened".to_owned()),
+            _ => Err(tr!("the local store could not be opened").to_owned()),
         };
         match kept {
             Ok(()) => {
@@ -330,7 +331,7 @@ impl Shell {
             }
             Err(e) => {
                 tracing::warn!("dav: local save failed: {e}");
-                let msg = format!("Saving on this computer failed: {e}");
+                let msg = tr!("Saving on this computer failed: {e}", e = e);
                 if let Some(f) = self.cal.form.as_mut() {
                     f.busy = false;
                     f.error = Some(msg.clone());

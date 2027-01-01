@@ -133,7 +133,7 @@ impl Shell {
     fn set_browser(&mut self, path: &Path, cx: &mut Context<Self>) {
         match check_browser(path) {
             Ok(ok) => self.update_settings(move |st| st.general.browser = Some(ok), cx),
-            Err(e) => self.notice = Some(format!("Browser not changed: {e}")),
+            Err(e) => self.notice = Some(tr!("Browser not changed: {e}", e = e)),
         }
         cx.notify();
     }

@@ -79,7 +79,7 @@ impl Shell {
                         });
                     }
                 }
-                self.notice = Some("Gateway saved".into());
+                self.notice = Some(tr!("Gateway saved").into());
                 // the address can be new, ask the right machine for the numbers
                 self.focus_gateway_stats(id.to_owned(), cx);
             }

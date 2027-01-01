@@ -4,6 +4,7 @@
 
 //! The month page.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -53,13 +54,13 @@ impl Shell {
         let mut weeks = v_flex().flex_1().min_h_0().child(
             h_flex().children(
                 [
-                    "Monday",
-                    "Tuesday",
-                    "Wednesday",
-                    "Thursday",
-                    "Friday",
-                    "Saturday",
-                    "Sunday",
+                    tr!("Monday"),
+                    tr!("Tuesday"),
+                    tr!("Wednesday"),
+                    tr!("Thursday"),
+                    tr!("Friday"),
+                    tr!("Saturday"),
+                    tr!("Sunday"),
                 ]
                 .map(|d| {
                     // 5 px: in line with the day numbers under it (padding plus border)

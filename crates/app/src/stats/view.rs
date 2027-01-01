@@ -7,6 +7,7 @@
 //! the cached mail. Few boxes: space and type sizes make the order. Everything wraps,
 //! so it works from a small window up.
 
+use lang::{tr, trn};
 use chrono::{Local, TimeZone as _};
 use gpui::{
     App, Context, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement,
@@ -27,7 +28,9 @@ use crate::state::Shell;
 use crate::theme::Palette;
 
 /// what a number shows when the server does not give it
-pub const NOT_KNOWN: &str = "not known";
+pub fn not_known() -> &'static str {
+    tr!("not known")
+}
 /// the column charts are this high
 const CHART_H: f32 = 150.;
 /// a label in the account picker of the graphs is cut after this
@@ -45,19 +48,11 @@ pub(super) const DONUT_CARD_W: f32 = 380.;
 pub(super) const DONUT_CARD_MAX: f32 = 470.;
 
 pub(super) fn mails(n: u64) -> String {
-    if n == 1 {
-        "1 mail".into()
-    } else {
-        format!("{} mails", count_text(n))
-    }
+    trn!(n as usize, "{count} mail", "{count} mails", count = count_text(n))
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{} {many}", count_text(n as u64))
-    }
+fn accounts(n: usize) -> String {
+    trn!(n, "{count} account", "{count} accounts", count = count_text(n as u64))
 }
 
 /// "42%" of a part, "" when the whole is 0
@@ -78,37 +73,33 @@ pub(super) fn hero_line(accts: &[AccountStats]) -> String {
     let unknown: Vec<&AccountStats> = accts.iter().filter(|a| a.server_total().is_none()).collect();
     let known = accts.len() - unknown.len();
     // one account is one server, more accounts are more servers
-    let where_ = if known > 1 { "on the servers" } else { "on the server" };
+    let place = if known > 1 {
+        tr!("on the servers, in {accounts}", accounts = accounts(known))
+    } else {
+        tr!("on the server, in {accounts}", accounts = accounts(known))
+    };
     match unknown.as_slice() {
-        [] => format!("{where_}, in {}", plural(known, "account", "accounts")),
-        _ if known == 0 => "on the server: the servers gave no count yet".to_owned(),
-        [a] => format!(
-            "{where_}, in {}. {} gave no count yet",
-            plural(known, "account", "accounts"),
-            a.label
-        ),
-        many => format!(
-            "{where_}, in {}. {} gave no count yet",
-            plural(known, "account", "accounts"),
-            plural(many.len(), "account", "accounts")
-        ),
+        [] => place,
+        _ if known == 0 => tr!("on the server: the servers gave no count yet").to_owned(),
+        [a] => tr!("{place}. {who} gave no count yet", place = place, who = a.label),
+        many => tr!("{place}. {who} gave no count yet", place = place, who = accounts(many.len())),
     }
 }
 
 /// "Top 9 senders": named by the rows there are, not by the most there could be
 pub(super) fn senders_title(n: usize) -> String {
     match n {
-        1 => "Top sender".to_owned(),
-        n => format!("Top {n} senders"),
+        1 => tr!("Top sender").to_owned(),
+        n => tr!("Top {n} senders", n = n),
     }
 }
 
 /// the folder bars: "Biggest 10 folders" only when more are left out
 pub(super) fn folders_title(shown: usize, more: bool) -> String {
     if more {
-        format!("Biggest {shown} folders")
+        tr!("Biggest {shown} folders", shown = shown)
     } else {
-        "Folders, biggest first".to_owned()
+        tr!("Folders, biggest first").to_owned()
     }
 }
 
@@ -124,17 +115,17 @@ pub(super) fn section_title(text: &str, p: &Palette) -> Div {
 fn size_figure(id: ElementId, accts: &[AccountStats], p: &Palette) -> gpui::AnyElement {
     let t = super::size_total(accts);
     let (value, hover) = if t.known == 0 {
-        (NOT_KNOWN.to_owned(), "The servers gave no mailbox size".to_owned())
+        (not_known().to_owned(), tr!("The servers gave no mailbox size").to_owned())
     } else {
         (
             super::size_text(t.used, t.limit),
-            "All folders on the server, as the servers report it".to_owned(),
+            tr!("All folders on the server, as the servers report it").to_owned(),
         )
     };
     v_flex()
         .flex_none()
         .gap_0p5()
-        .child(figure(id, value, "mailbox size on the server", Some(hover), p))
+        .child(figure(id, value, tr!("mailbox size on the server"), Some(hover), p))
         .children(super::size_remark(&t).map(|r| {
             div().text_xs().text_color(p.muted).max_w(px(260.)).child(r)
         }))
@@ -149,7 +140,7 @@ pub(super) fn figure(
     hover: Option<String>,
     p: &Palette,
 ) -> gpui::AnyElement {
-    let unknown = value == NOT_KNOWN;
+    let unknown = value == not_known();
     let el = v_flex()
         .id(id)
         .flex_none()
@@ -239,28 +230,28 @@ impl Shell {
     }
 
     fn stats_home(&self, _: &Palette, cx: &mut Context<Self>) -> Vec<PageGroup> {
-        let refresh = ribbon::sized("stats-refresh", IconName::RefreshCw, "Refresh", true)
-            .tooltip("Count the numbers again")
+        let refresh = ribbon::sized("stats-refresh", IconName::RefreshCw, tr!("Refresh"), true)
+            .tooltip(tr!("Count the numbers again"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.refresh_stats(cx);
                 cx.notify();
             }))
             .into_any_element();
-        let print = ribbon::sized("stats-print", IconName::Printer, "Print", true)
-            .tooltip("Print the statistics, from the browser")
+        let print = ribbon::sized("stats-print", IconName::Printer, tr!("Print"), true)
+            .tooltip(tr!("Print the statistics, from the browser"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.print_stats(cx);
                 cx.notify();
             }))
             .into_any_element();
-        let pdf = ribbon::sized("stats-pdf", IconName::Download, "Save as PDF...", true)
-            .tooltip("Save the statistics as a PDF file")
+        let pdf = ribbon::sized("stats-pdf", IconName::Download, tr!("Save as PDF..."), true)
+            .tooltip(tr!("Save the statistics as a PDF file"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.save_stats_pdf(cx);
                 cx.notify();
             }))
             .into_any_element();
-        vec![("Statistics", vec![refresh, print, pdf], vec![])]
+        vec![(tr!("Statistics"), vec![refresh, print, pdf], vec![])]
     }
 
     fn stats_view(&self, _: &Palette, _: &mut Context<Self>) -> Vec<PageGroup> {
@@ -269,7 +260,7 @@ impl Shell {
 
     pub fn stats_body(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let content = match &self.stats.data {
-            None => crate::ui::page_busy("Counting the mail...", p),
+            None => crate::ui::page_busy(tr!("Counting the mail..."), p),
             Some(d) if d.accounts.is_empty() => self.stats_no_account(p, cx),
             Some(d) => v_flex()
                 .w_full()
@@ -323,11 +314,11 @@ impl Shell {
             .data
             .as_ref()
             .and_then(|d| Local.timestamp_opt(d.made, 0).single())
-            .map(|t| format!("Counted at {}", t.format("%H:%M")));
+            .map(|t| tr!("Counted at {t}", t = t.format("%H:%M")));
         let sub = match (self.demo, when) {
-            (true, _) => "Demo: made-up numbers, no real mailbox is read".to_owned(),
+            (true, _) => tr!("Demo: made-up numbers, no real mailbox is read").to_owned(),
             (false, Some(w)) => {
-                format!("{w}. Server numbers are from the last sync, the rest from the local cache.")
+                tr!("{when}. Server numbers are from the last sync, the rest from the local cache.", when = w)
             }
             (false, None) => String::new(),
         };
@@ -346,12 +337,12 @@ impl Shell {
                             .text_2xl()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
-                            .child("Statistics"),
+                            .child(tr!("Statistics")),
                     )
                     .child(div().text_sm().text_color(p.muted).child(sub)),
             )
             .when(self.stats.loading && self.stats.data.is_some(), |d| {
-                d.child(crate::ui::busy("Counting...", p))
+                d.child(crate::ui::busy(tr!("Counting..."), p))
             })
     }
 
@@ -367,18 +358,18 @@ impl Shell {
                     .text_xl()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child("No account yet"),
+                    .child(tr!("No account yet")),
             )
             .child(
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("Add an account, its numbers show here after the first sync"),
+                    .child(tr!("Add an account, its numbers show here after the first sync")),
             )
             .child(
                 Button::new("stats-add-account")
                     .icon(IconName::Plus)
-                    .label("Add an account")
+                    .label(tr!("Add an account"))
                     .primary()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.onboarding = true;
@@ -402,13 +393,13 @@ impl Shell {
                         .text_xl()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
-                        .child("Nothing synced yet"),
+                        .child(tr!("Nothing synced yet")),
                 )
                 .child(
                     div()
                         .text_sm()
                         .text_color(p.muted)
-                        .child("The numbers come after the first sync"),
+                        .child(tr!("The numbers come after the first sync")),
                 );
         }
         let folders: usize = accts.iter().map(|a| a.folders.len()).sum();
@@ -427,10 +418,10 @@ impl Shell {
             .items_start()
             .gap_x(px(40.))
             .gap_y_4()
-            .child(figure(id("unread"), count_text(unread), "unread", Some("In all folders, as the server counted them at the last sync".into()), p))
-            .child(figure(id("folders"), count_text(folders as u64), "folders", None, p))
-            .child(figure(id("cached"), count_text(cached), "kept offline", Some(format!("Mails in the local cache, {} of them with their whole text", count_text(bodies))), p))
-            .child(figure(id("disk"), human_size(disk), "cache on disk", Some("The size of the local cache files".into()), p))
+            .child(figure(id("unread"), count_text(unread), tr!("unread"), Some(tr!("In all folders, as the server counted them at the last sync").into()), p))
+            .child(figure(id("folders"), count_text(folders as u64), tr!("folders"), None, p))
+            .child(figure(id("cached"), count_text(cached), tr!("kept offline"), Some(tr!("Mails in the local cache, {bodies} of them with their whole text", bodies = count_text(bodies))), p))
+            .child(figure(id("disk"), human_size(disk), tr!("cache on disk"), Some(tr!("The size of the local cache files").into()), p))
             .child(size_figure(id("quota"), accts, p));
         let headline = v_flex()
             .gap_1()
@@ -445,7 +436,7 @@ impl Shell {
                     })
                     .text_color(if all_unknown { p.muted } else { p.text })
                     .child(if all_unknown {
-                        NOT_KNOWN.to_owned()
+                        not_known().to_owned()
                     } else {
                         count_text(server)
                     }),
@@ -494,47 +485,47 @@ impl Shell {
             .gap_y(px(40.))
             .child(self.donut_card(
                 "st-pie-accounts",
-                ("Mail per account", "on the server", None),
+                (tr!("Mail per account"), tr!("on the server"), None),
                 per_account,
-                "Server counts, last sync.".to_owned(),
+                tr!("Server counts, last sync.").to_owned(),
                 p,
                 cx,
             ))
             .child(self.donut_card(
                 "st-pie-read",
-                ("Read and unread", "unread", Some(0)),
+                (tr!("Read and unread"), tr!("unread"), Some(0)),
                 vec![
                     Slice {
-                        label: "Unread".into(),
+                        label: tr!("Unread").into(),
                         value: unread.min(total),
                         color: colors[0],
                     },
                     Slice {
-                        label: "Read".into(),
+                        label: tr!("Read").into(),
                         value: total.saturating_sub(unread),
                         color: rest,
                     },
                 ],
-                "All folders, last sync.".to_owned(),
+                tr!("All folders, last sync.").to_owned(),
                 p,
                 cx,
             ))
             .child(self.donut_card(
                 "st-pie-offline",
-                ("Kept offline", "in the cache", Some(0)),
+                (tr!("Kept offline"), tr!("in the cache"), Some(0)),
                 vec![
                     Slice {
-                        label: "In the cache".into(),
+                        label: tr!("In the cache").into(),
                         value: cached,
                         color: colors[1],
                     },
                     Slice {
-                        label: "Server only".into(),
+                        label: tr!("Server only").into(),
                         value: total - cached,
                         color: rest,
                     },
                 ],
-                "Readable without a connection.".to_owned(),
+                tr!("Readable without a connection.").to_owned(),
                 p,
                 cx,
             ))
@@ -558,15 +549,13 @@ impl Shell {
                 v_flex()
                     .flex_1()
                     .min_w(px(220.))
-                    .child(section_title("Mail in the cache", p))
+                    .child(section_title(tr!("Mail in the cache"), p))
                     .child(
                         div()
                             .text_sm()
                             .text_color(p.muted)
-                            .child(format!(
-                                "From the {} cached mails, not from the whole mailbox",
-                                count_text(m.cached)
-                            )),
+                            .child(tr!(
+                                "From the {cached} cached mails, not from the whole mailbox", cached = count_text(m.cached))),
                     ),
             );
         if with_mail.len() > 1 {
@@ -579,7 +568,7 @@ impl Shell {
                         cx.notify();
                     }))
             };
-            let mut picks = h_flex().flex_wrap().child(pick(0, "All accounts".into(), None));
+            let mut picks = h_flex().flex_wrap().child(pick(0, tr!("All accounts").into(), None));
             for (n, a) in with_mail.iter().enumerate() {
                 let short = crate::ui::middle_ellipsis(&a.label, SCOPE_CHARS);
                 picks = picks.child(pick(n + 1, short, Some(a.id.clone())));
@@ -590,7 +579,7 @@ impl Shell {
             div()
                 .text_sm()
                 .text_color(p.muted)
-                .child("No mail in the cache yet, the graphs come after the first sync.")
+                .child(tr!("No mail in the cache yet, the graphs come after the first sync."))
         } else {
             h_flex()
                 .w_full()
@@ -613,22 +602,21 @@ impl Shell {
         // would run into the one before it (the tooltip names every day)
         let ticks: Vec<(usize, String)> = (0..days.len().saturating_sub(1))
             .filter(|i| (DAYS - 1 - i).is_multiple_of(7))
-            .map(|i| (i, day_of(i).format("%-d %b").to_string()))
+            .map(|i| (i, day_of(i).format_localized(lang::date("%-d %b"), lang::locale()).to_string()))
             .collect();
         let tips = (0..days.len())
-            .map(|i| format!("{}: {}", day_of(i).format("%a %-d %b"), mails(days[i])))
+            .map(|i| format!("{}: {}", day_of(i).format_localized(lang::date("%a %-d %b"), lang::locale()), mails(days[i])))
             .collect();
         let total: u64 = days.iter().sum();
         let keep = self.settings.mail.sync_days;
-        let mut note = format!(
-            "{} in the last {DAYS} days. Sent items and drafts not counted.",
-            mails(total)
-        );
+        let mut note = tr!(
+            "{total} in the last {days} days. Sent items and drafts not counted.", total = mails(total), days = DAYS);
         if !self.demo && (keep as usize) < DAYS {
-            note.push_str(&format!(" The cache keeps {keep} days of mail."));
+            note.push(' ');
+            note.push_str(&tr!("The cache keeps {days} days of mail.", days = keep));
         }
         charts::card(
-            "Mail received per day",
+            tr!("Mail received per day"),
             note,
             charts::columns("st-days", days, &ticks, tips, CHART_H, p),
             GRAPH_W,
@@ -642,19 +630,19 @@ impl Shell {
         let d = Donut {
             id,
             size: DONUT_SMALL,
-            unit: "size with files",
+            unit: tr!("size with files"),
             focus: Some(0),
             value_text: human_size,
             hovered: self.donut_hovered(id),
         };
         let slices = vec![
             Slice {
-                label: "With files".into(),
+                label: tr!("With files").into(),
                 value: m.with_files_bytes,
                 color: pie::colors(p)[0],
             },
             Slice {
-                label: "Without files".into(),
+                label: tr!("Without files").into(),
                 value: without,
                 color: pie::rest_color(p),
             },
@@ -663,13 +651,13 @@ impl Shell {
         let numbers = figure(
             "st-files-n".into(),
             count_text(m.with_files),
-            "mails with files",
-            Some(format!("{} of the cached mails", pct(m.with_files, m.cached))),
+            tr!("mails with files"),
+            Some(tr!("{cached} of the cached mails", cached = pct(m.with_files, m.cached))),
             p,
         );
         charts::card(
-            "Attachments",
-            "Size of the whole mails, as the server gives it.".into(),
+            tr!("Attachments"),
+            tr!("Size of the whole mails, as the server gives it.").into(),
             v_flex()
                 .w_full()
                 .gap_5()
@@ -690,8 +678,8 @@ fn hours_card(hours: &[u64; 24], p: &Palette) -> Div {
         .map(|h| format!("{h:02}:00 - {:02}:00: {}", (h + 1) % 24, mails(hours[h])))
         .collect();
     charts::card(
-        "Mail by hour of the day",
-        "Local time. Sent items and drafts not counted.".into(),
+        tr!("Mail by hour of the day"),
+        tr!("Local time. Sent items and drafts not counted.").into(),
         charts::columns("st-hours", hours, &ticks, tips, CHART_H, p),
         GRAPH_W,
         p,
@@ -717,13 +705,13 @@ fn senders_card(senders: &[store::SenderCount], p: &Palette) -> Div {
         })
         .collect();
     let body = if rows.is_empty() {
-        div().text_sm().text_color(p.muted).child("No senders in the cache.")
+        div().text_sm().text_color(p.muted).child(tr!("No senders in the cache."))
     } else {
         charts::bar_list("st-senders", rows, p)
     };
     charts::card(
         &senders_title(senders.len()),
-        "By address, received mail only.".into(),
+        tr!("By address, received mail only.").into(),
         body,
         GRAPH_W,
         p,

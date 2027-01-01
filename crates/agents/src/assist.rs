@@ -528,11 +528,11 @@ fn prompt_fits_in_args(plan: &RunPlan) -> Result<(), String> {
     }
     let total: usize = plan.run.args.iter().map(|a| a.len() + 1).sum();
     if total > MAX_PROMPT_ARG_BYTES {
-        return Err(format!(
-            "The mail is too long for this agent ({} KB, at most {} KB). Take an agent that \
+        return Err(lang::tr!(
+            "The mail is too long for this agent ({n} KB, at most {max} KB). Take an agent that \
              reads the question on stdin, or a chat API.",
-            total / 1000,
-            MAX_PROMPT_ARG_BYTES / 1000
+            n = total / 1000,
+            max = MAX_PROMPT_ARG_BYTES / 1000
         ));
     }
     Ok(())

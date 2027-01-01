@@ -209,7 +209,7 @@ impl Shell {
                     Ok((name, text)) => s.edit_imported_signature(name, text, window, cx),
                     Err(e) => {
                         tracing::warn!("signature import: {e:#}");
-                        s.notice = Some(format!("Could not import the signature: {e}"));
+                        s.notice = Some(tr!("Could not import the signature: {e}", e = e));
                     }
                 }
                 cx.notify();
@@ -350,7 +350,7 @@ impl Shell {
             cx,
         );
         self.snippet_edit = None;
-        self.notice = Some("Saved".into());
+        self.notice = Some(tr!("Saved").into());
         cx.notify();
     }
 

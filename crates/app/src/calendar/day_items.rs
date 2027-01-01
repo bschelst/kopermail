@@ -5,6 +5,7 @@
 //! The events inside one day column: blocks side by side, the "+N" block with its
 //! list, and the long events as a thin strip on the left. Where they go: layout.rs.
 
+use lang::{tr, trn};
 use chrono::NaiveDate;
 use gpui::{
     Context, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement,
@@ -176,11 +177,7 @@ impl Shell {
         let is_open = self.cal.more.as_ref() == Some(&open);
         let accent = p.accent;
         let text = p.text;
-        let tip = SharedString::from(if n == 1 {
-            "1 more event".to_owned()
-        } else {
-            format!("{n} more events")
-        });
+        let tip = SharedString::from(trn!(n, "{n} more event", "{n} more events"));
         div()
             .absolute()
             .top(px(top_of(m.start)))
@@ -299,7 +296,7 @@ impl Shell {
                     .py_1()
                     .text_xs()
                     .text_color(p.muted)
-                    .child(format!("{n} more at this time")),
+                    .child(tr!("{n} more at this time", n = n)),
             )
             .children(rows)
             // a bar you can see: 12 more in a list of 9 rows did not show there was more

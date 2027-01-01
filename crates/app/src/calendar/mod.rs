@@ -12,6 +12,7 @@ mod desc_scroll;
 mod description;
 mod event_text;
 
+use lang::tr;
 pub(crate) use change::RemoveKind;
 pub use days::{all_day_on, clean_preview, local_midnight, monday, place_day_in, range};
 #[cfg(test)]
@@ -76,10 +77,10 @@ impl CalMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Day => "Day",
-            Self::WorkWeek => "Work week",
-            Self::Week => "Week",
-            Self::Month => "Month",
+            Self::Day => tr!("Day"),
+            Self::WorkWeek => tr!("Work week"),
+            Self::Week => tr!("Week"),
+            Self::Month => tr!("Month"),
         }
     }
 }

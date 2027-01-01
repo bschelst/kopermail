@@ -5,6 +5,7 @@
 //! The contact table: A-Z letter groups like outlook, columns that fit the room, and
 //! only the rows on screen are built (smooth with thousands of contacts).
 
+use lang::tr;
 use std::rc::Rc;
 
 use gpui::{
@@ -170,15 +171,15 @@ impl Shell {
             .border_b_1()
             .border_color(p.border)
             .child(div().w(px(18. + 18. + 32. + 2. * layout::GAP)).flex_none())
-            .child(cell(cols.name).child("Name"))
-            .child(cell(cols.mail).child("Email"))
-            .when(cols.phone > 0., |d| d.child(cell(cols.phone).child("Phone")))
-            .when(cols.company > 0., |d| d.child(cell(cols.company).child("Company")))
-            .when(cols.title > 0., |d| d.child(cell(cols.title).child("Job title")))
+            .child(cell(cols.name).child(tr!("Name")))
+            .child(cell(cols.mail).child(tr!("Email")))
+            .when(cols.phone > 0., |d| d.child(cell(cols.phone).child(tr!("Phone"))))
+            .when(cols.company > 0., |d| d.child(cell(cols.company).child(tr!("Company"))))
+            .when(cols.title > 0., |d| d.child(cell(cols.title).child(tr!("Job title"))))
             .child(div().flex_1());
         if list.is_empty() {
             let note = if self.people.loading {
-                crate::ui::page_busy("Loading contacts...", p).into_any_element()
+                crate::ui::page_busy(tr!("Loading contacts..."), p).into_any_element()
             } else {
                 let text = self.people.error.clone().unwrap_or_else(|| {
                     let searching = self
@@ -186,7 +187,7 @@ impl Shell {
                         .search
                         .as_ref()
                         .is_some_and(|s| !s.read(cx).value().trim().is_empty());
-                    if searching { "No contacts match the search" } else { "No contacts" }.into()
+                    if searching { tr!("No contacts match the search") } else { tr!("No contacts") }.into()
                 });
                 div().p_5().text_color(p.muted).child(text).into_any_element()
             };
@@ -321,7 +322,7 @@ impl Shell {
                                 .icon(IconName::FolderInput)
                                 .xsmall()
                                 .ghost()
-                                .tooltip("Remove from this folder (back to Your contacts)")
+                                .tooltip(tr!("Remove from this folder (back to Your contacts)"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.move_contacts(vec![back_id.clone()], None, cx)

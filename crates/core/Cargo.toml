@@ -9,6 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+lang.workspace = true
 serde.workspace = true
 # the signature of a windows update (update_sig.rs)
 base64 = "0.23"

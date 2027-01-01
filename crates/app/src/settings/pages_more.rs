@@ -83,7 +83,7 @@ impl Shell {
                     .map(|d| {
                         tr!(
                                 "made {date}",
-                                date = d.with_timezone(&chrono::Local).format_localized("%-d %b %Y", lang::locale())
+                                date = d.with_timezone(&chrono::Local).format_localized(lang::date("%-d %b %Y"), lang::locale())
                         )
                     })
                     .unwrap_or_default()
@@ -122,7 +122,7 @@ impl Shell {
                                     cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(c.clone()));
                                         this.notice =
-                                            Some("Config copied, it has the token in it".into());
+                                            Some(tr!("Config copied, it has the token in it").into());
                                         cx.notify();
                                     }),
                                 )
@@ -155,7 +155,7 @@ impl Shell {
                         tr!("Make token"),
                         |s, name, cx| {
                             if s.add_mcp_token(name).is_some() {
-                                s.notice = Some("Token made: copy its config below".into());
+                                s.notice = Some(tr!("Token made: copy its config below").into());
                             }
                             cx.notify();
                         },

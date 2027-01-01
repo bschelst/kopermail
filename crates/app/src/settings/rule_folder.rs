@@ -208,7 +208,7 @@ impl Shell {
             return;
         };
         if form.account != self.active_id {
-            self.notice = Some("An other account is open now, open the rule again".into());
+            self.notice = Some(tr!("An other account is open now, open the rule again").into());
             return;
         }
         let Some(e) = form.edit.as_ref() else {
@@ -216,21 +216,21 @@ impl Shell {
         };
         let name = e.folder_name.read(cx).value().trim().to_string();
         if name.is_empty() {
-            self.notice = Some("Give the new folder a name".into());
+            self.notice = Some(tr!("Give the new folder a name").into());
             return;
         }
         if name.chars().count() > 255 || name.contains(['/', '\\']) {
-            self.notice = Some("A folder name can not have / or \\ in it".into());
+            self.notice = Some(tr!("A folder name can not have / or \\ in it").into());
             return;
         }
         if self.demo {
-            self.notice = Some("Demo mode: folders are not changed".into());
+            self.notice = Some(tr!("Demo mode: folders are not changed").into());
             return;
         }
         let parent = e.move_to.clone();
         let made_name = name.clone();
         self.server(
-            "Making the folder",
+            tr!("Making the folder"),
             move |h| async move {
                 mail::folders::create_folder(&h, parent.as_deref(), &name).await
             },
@@ -240,7 +240,7 @@ impl Shell {
                     e.made_folder = Some((id, made_name));
                     e.naming_folder = false;
                 });
-                shell.notice = Some("Folder made, the rule moves mail to it".into());
+                shell.notice = Some(tr!("Folder made, the rule moves mail to it").into());
                 shell.start_sync(std::time::Duration::ZERO, cx);
             },
             cx,

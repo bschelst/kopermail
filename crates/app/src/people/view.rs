@@ -4,6 +4,7 @@
 
 //! The People page: ribbon, the table of contacts, the details or the form on the right.
 
+use lang::tr;
 use gpui::{
     Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement,
     StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _, px,
@@ -20,11 +21,9 @@ impl Shell {
     pub fn people_body(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let (shown, rows) = self.people_rows(cx);
         let title = match &self.people.filter {
-            super::PeopleFilter::All => format!(
-                "Your contacts ({})",
-                self.people.list.len() + self.people.dav.len()
-            ),
-            super::PeopleFilter::Favorites => format!("Favorites ({})", shown.len()),
+            super::PeopleFilter::All => tr!(
+                "Your contacts ({n})", n = self.people.list.len() + self.people.dav.len()),
+            super::PeopleFilter::Favorites => tr!("Favorites ({n})", n = shown.len()),
             super::PeopleFilter::Category(c) => format!("{c} ({})", shown.len()),
             super::PeopleFilter::Folder(id) => {
                 let name = self
@@ -34,7 +33,7 @@ impl Shell {
                     .find(|f| &f.id == id)
                     .map(|f| f.name.clone())
                     .or_else(|| self.dav_book_name(id))
-                    .unwrap_or_else(|| "Folder".into());
+                    .unwrap_or_else(|| tr!("Folder").into());
                 format!("{name} ({})", shown.len())
             }
         };
@@ -131,17 +130,17 @@ impl Shell {
         let big = |id: &'static str, icon: IconName, label: &'static str| {
             crate::ribbon::sized(id, icon, label, true)
         };
-        let new = big("pp-new", IconName::UserPlus, "New contact")
+        let new = big("pp-new", IconName::UserPlus, tr!("New contact"))
             .on_click(cx.listener(|this, _, window, cx| this.edit_contact(None, window, cx)))
             .into_any_element();
-        let edit = big("pp-edit", IconName::Pencil, "Edit")
+        let edit = big("pp-edit", IconName::Pencil, tr!("Edit"))
             .disabled(!has)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.edit_contact(edit_id.clone(), window, cx)
             }))
             .into_any_element();
         let ticked = !self.people.checked.is_empty();
-        let delete = big("pp-delete", IconName::Trash, "Delete")
+        let delete = big("pp-delete", IconName::Trash, tr!("Delete"))
             .disabled(!has && !ticked)
             .on_click(cx.listener(move |this, _, _, cx| {
                 // the ticked ones first, else the open one
@@ -152,7 +151,7 @@ impl Shell {
                 }
             }))
             .into_any_element();
-        let email = big("pp-mail", IconName::Mail, "Send mail")
+        let email = big("pp-mail", IconName::Mail, tr!("Send mail"))
             .disabled(mail_to.is_none())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(addr) = mail_to.clone() {
@@ -160,9 +159,9 @@ impl Shell {
                 }
             }))
             .into_any_element();
-        let meet = big("pp-meet", IconName::Calendar, "New meeting")
+        let meet = big("pp-meet", IconName::Calendar, tr!("New meeting"))
             .disabled(meet_to.is_none())
-            .tooltip("A new meeting with this person invited")
+            .tooltip(tr!("A new meeting with this person invited"))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(addr) = meet_to.clone() {
                     this.new_meeting_with(addr, window, cx)
@@ -173,9 +172,9 @@ impl Shell {
             "pp-fav",
             IconName::Star,
             if is_fav {
-                "Remove from Favorites"
+                tr!("Remove from Favorites")
             } else {
-                "Add to Favorites"
+                tr!("Add to Favorites")
             },
         )
         .disabled(!has)
@@ -185,47 +184,47 @@ impl Shell {
             }
         }))
         .into_any_element();
-        let import = big("pp-import", IconName::Download, "Import contacts")
-            .tooltip("Add contacts from a vCard (.vcf) file")
+        let import = big("pp-import", IconName::Download, tr!("Import contacts"))
+            .tooltip(tr!("Add contacts from a vCard (.vcf) file"))
             .on_click(cx.listener(|this, _, _, cx| this.import_contacts(cx)))
             .into_any_element();
         let this = cx.entity().downgrade();
-        let export = big("pp-export", IconName::Upload, "Export contacts")
+        let export = big("pp-export", IconName::Upload, tr!("Export contacts"))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 let (a, b) = (this.clone(), this.clone());
                 menu.item(
-                    PopupMenuItem::new("As vCard (.vcf)").icon(IconName::Contact).on_click(move |_, _, cx| {
+                    PopupMenuItem::new(tr!("As vCard (.vcf)")).icon(IconName::Contact).on_click(move |_, _, cx| {
                         let _ = a.update(cx, |s, cx| s.export_contacts(false, cx));
                     }),
                 )
                 .item(
-                    PopupMenuItem::new("As CSV (spreadsheet)").icon(IconName::FileSpreadsheet).on_click(move |_, _, cx| {
+                    PopupMenuItem::new(tr!("As CSV (spreadsheet)")).icon(IconName::FileSpreadsheet).on_click(move |_, _, cx| {
                         let _ = b.update(cx, |s, cx| s.export_contacts(true, cx));
                     }),
                 )
             })
             .into_any_element();
-        let refresh = big("pp-refresh", IconName::RefreshCw, "Refresh")
-            .tooltip("Load the contacts from the server again")
+        let refresh = big("pp-refresh", IconName::RefreshCw, tr!("Refresh"))
+            .tooltip(tr!("Load the contacts from the server again"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.load_people(cx);
                 this.dav_sync_all(cx);
             }))
             .into_any_element();
         vec![
-            ("New", vec![new], vec![]),
-            ("Edit", vec![edit, delete], vec![]),
-            ("Communicate", vec![email, meet], vec![]),
-            ("Categorize", vec![fav], vec![]),
-            ("Import and export", vec![import, export], vec![]),
-            ("Refresh", vec![refresh], vec![]),
+            (tr!("New"), vec![new], vec![]),
+            (tr!("Edit"), vec![edit, delete], vec![]),
+            (tr!("Communicate"), vec![email, meet], vec![]),
+            (tr!("Categorize"), vec![fav], vec![]),
+            (tr!("Import and export"), vec![import, export], vec![]),
+            (tr!("Refresh"), vec![refresh], vec![]),
         ]
     }
 
     /// View of the people ribbon: the sort, the rest is the same on every page.
     fn people_view(&self, _: &Palette, cx: &mut Context<Self>) -> Vec<crate::ribbon::PageGroup> {
-        vec![("Sort", vec![self.people_sort_button(true, cx)], vec![])]
+        vec![(tr!("Sort"), vec![self.people_sort_button(true, cx)], vec![])]
     }
 
     /// The left column: all contacts, favorites, the categories and the folders.
@@ -293,7 +292,7 @@ impl Shell {
                     .child(item(
                         "pn-all".into(),
                         IconName::Users,
-                        format!("Your contacts ({})", self.people.list.len() + self.people.dav.len()),
+                        tr!("Your contacts ({n})", n = self.people.list.len() + self.people.dav.len()),
                         F::All,
                         cx,
                     )),
@@ -301,13 +300,13 @@ impl Shell {
             .child(item(
                 "pn-fav".into(),
                 IconName::Star,
-                format!("Favorites ({favs})"),
+                tr!("Favorites ({favs})", favs = favs),
                 F::Favorites,
                 cx,
             ));
         let cats = super::categories_of(&self.people.list);
         if !cats.is_empty() {
-            col = col.child(caption("Categories"));
+            col = col.child(caption(tr!("Categories")));
             for (i, c) in cats.into_iter().enumerate() {
                 col = col.child(item(
                     gpui::SharedString::from(format!("pn-cat-{i}")),
@@ -323,14 +322,14 @@ impl Shell {
         col = col.child(
             h_flex()
                 .items_center()
-                .child(div().flex_1().child(caption("Contact folders")))
+                .child(div().flex_1().child(caption(tr!("Contact folders"))))
                 .child(
                     div().pt_3().child(
                         Button::new("pn-folder-new")
                             .icon(IconName::Plus)
                             .xsmall()
                             .ghost()
-                            .tooltip("New contact folder")
+                            .tooltip(tr!("New contact folder"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.new_contact_folder(window, cx)
                             })),
@@ -343,7 +342,7 @@ impl Shell {
                     .px_3()
                     .text_xs()
                     .text_color(p.muted)
-                    .child("No folders yet. Use + to add one"),
+                    .child(tr!("No folders yet. Use + to add one")),
             );
         }
         for (i, f) in self.people.folders.iter().enumerate().take(50) {
@@ -380,7 +379,7 @@ impl Shell {
                                     .icon(IconName::Pencil)
                                     .xsmall()
                                     .ghost()
-                                    .tooltip("Rename")
+                                    .tooltip(tr!("Rename"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.rename_contact_folder(
                                             rid.clone(),
@@ -395,7 +394,7 @@ impl Shell {
                                     .icon(IconName::Trash)
                                     .xsmall()
                                     .ghost()
-                                    .tooltip("Delete")
+                                    .tooltip(tr!("Delete"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.ask_delete_contact_folder(
                                             did.clone(),
@@ -449,9 +448,9 @@ impl Shell {
         use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
         let by_last = self.people.by_last;
         let this = cx.entity().downgrade();
-        let label = if by_last { "Last name" } else { "First name" };
+        let label = if by_last { tr!("Last name") } else { tr!("First name") };
         let b = if in_ribbon {
-            crate::ribbon::sized("pp-sort-ribbon", IconName::ArrowUpDown, "Sort", true)
+            crate::ribbon::sized("pp-sort-ribbon", IconName::ArrowUpDown, tr!("Sort"), true)
                 .dropdown_caret(true)
         } else {
             Button::new("pp-sort")
@@ -462,7 +461,7 @@ impl Shell {
         };
         b.dropdown_menu(move |menu, _, _| {
             let (a, b) = (this.clone(), this.clone());
-            menu.item(PopupMenuItem::new("First name").checked(!by_last).on_click(
+            menu.item(PopupMenuItem::new(tr!("First name")).checked(!by_last).on_click(
                 move |_, _, cx| {
                     let _ = a.update(cx, |s, cx| {
                         s.people.by_last = false;
@@ -471,7 +470,7 @@ impl Shell {
                 },
             ))
             .item(
-                PopupMenuItem::new("Last name")
+                PopupMenuItem::new(tr!("Last name"))
                     .checked(by_last)
                     .on_click(move |_, _, cx| {
                         let _ = b.update(cx, |s, cx| {
@@ -536,22 +535,22 @@ impl Shell {
                     .text_lg()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(if f.id.is_some() {
-                        "Edit contact"
+                        tr!("Edit contact")
                     } else {
-                        "New contact"
+                        tr!("New contact")
                     }),
             )
-            .child(label("Name"))
+            .child(label(tr!("Name")))
             .child(Input::new(&f.name).small())
-            .child(label("Email address"))
+            .child(label(tr!("Email address")))
             .child(Input::new(&f.email).small())
-            .child(label("Work phone"))
+            .child(label(tr!("Work phone")))
             .child(Input::new(&f.phone).small())
-            .child(label("Mobile"))
+            .child(label(tr!("Mobile")))
             .child(Input::new(&f.mobile).small())
-            .child(label("Company"))
+            .child(label(tr!("Company")))
             .child(Input::new(&f.company).small())
-            .child(label("Job title"))
+            .child(label(tr!("Job title")))
             .child(Input::new(&f.title).small())
             .children(
                 f.error
@@ -565,7 +564,7 @@ impl Shell {
                     .justify_end()
                     .child(
                         Button::new("contact-cancel")
-                            .label("Cancel")
+                            .label(tr!("Cancel"))
                             .small()
                             .outline()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -576,7 +575,7 @@ impl Shell {
                     .child(
                         Button::new("contact-save")
                             .icon(IconName::Save)
-                            .label("Save")
+                            .label(tr!("Save"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| this.save_contact(cx))),

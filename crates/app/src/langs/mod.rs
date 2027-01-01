@@ -8,6 +8,7 @@
 
 pub(crate) mod picker;
 
+use lang::{tk, tr};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -43,56 +44,63 @@ const fn n(code: &'static str, name: &'static str, native: &'static str) -> Lang
 }
 
 pub const LANGS: [Lang; 49] = [
-    l("en", "English", "English", "gb"),
-    l("nl", "Dutch", "Nederlands", "nl"),
-    l("fr", "French", "Français", "fr"),
-    l("de", "German", "Deutsch", "de"),
-    l("es", "Spanish", "Español", "es"),
-    l("it", "Italian", "Italiano", "it"),
-    l("pt", "Portuguese", "Português", "pt"),
-    l("pl", "Polish", "Polski", "pl"),
-    l("sv", "Swedish", "Svenska", "se"),
-    l("da", "Danish", "Dansk", "dk"),
-    l("no", "Norwegian", "Norsk", "no"),
-    l("fi", "Finnish", "Suomi", "fi"),
-    l("is", "Icelandic", "Íslenska", "is"),
-    l("cs", "Czech", "Čeština", "cz"),
-    l("sk", "Slovak", "Slovenčina", "sk"),
-    l("hu", "Hungarian", "Magyar", "hu"),
-    l("ro", "Romanian", "Română", "ro"),
-    l("bg", "Bulgarian", "Български", "bg"),
-    l("hr", "Croatian", "Hrvatski", "hr"),
-    l("sr", "Serbian", "Српски", "rs"),
-    l("sl", "Slovenian", "Slovenščina", "si"),
-    l("el", "Greek", "Ελληνικά", "gr"),
-    l("tr", "Turkish", "Türkçe", "tr"),
-    l("ru", "Russian", "Русский", "ru"),
-    l("uk", "Ukrainian", "Українська", "ua"),
-    l("et", "Estonian", "Eesti", "ee"),
-    l("lv", "Latvian", "Latviešu", "lv"),
-    l("lt", "Lithuanian", "Lietuvių", "lt"),
-    l("ga", "Irish", "Gaeilge", "ie"),
-    l("mt", "Maltese", "Malti", "mt"),
-    l("ar", "Arabic", "العربية", "sa"),
-    l("he", "Hebrew", "עברית", "il"),
-    l("fa", "Persian", "فارسی", "ir"),
-    l("hi", "Hindi", "हिन्दी", "in"),
-    l("bn", "Bengali", "বাংলা", "bd"),
-    l("ur", "Urdu", "اردو", "pk"),
-    l("zh", "Chinese", "中文", "cn"),
-    l("ja", "Japanese", "日本語", "jp"),
-    l("ko", "Korean", "한국어", "kr"),
-    l("th", "Thai", "ไทย", "th"),
-    l("vi", "Vietnamese", "Tiếng Việt", "vn"),
-    l("id", "Indonesian", "Bahasa Indonesia", "id"),
-    l("ms", "Malay", "Bahasa Melayu", "my"),
-    l("tl", "Filipino", "Filipino", "ph"),
-    l("sw", "Swahili", "Kiswahili", "ke"),
-    l("af", "Afrikaans", "Afrikaans", "za"),
-    n("ca", "Catalan", "Català"),
-    n("eo", "Esperanto", "Esperanto"),
-    n("la", "Latin", "Latina"),
+    l("en", tk!("English"), "English", "gb"),
+    l("nl", tk!("Dutch"), "Nederlands", "nl"),
+    l("fr", tk!("French"), "Français", "fr"),
+    l("de", tk!("German"), "Deutsch", "de"),
+    l("es", tk!("Spanish"), "Español", "es"),
+    l("it", tk!("Italian"), "Italiano", "it"),
+    l("pt", tk!("Portuguese"), "Português", "pt"),
+    l("pl", tk!("Polish"), "Polski", "pl"),
+    l("sv", tk!("Swedish"), "Svenska", "se"),
+    l("da", tk!("Danish"), "Dansk", "dk"),
+    l("no", tk!("Norwegian"), "Norsk", "no"),
+    l("fi", tk!("Finnish"), "Suomi", "fi"),
+    l("is", tk!("Icelandic"), "Íslenska", "is"),
+    l("cs", tk!("Czech"), "Čeština", "cz"),
+    l("sk", tk!("Slovak"), "Slovenčina", "sk"),
+    l("hu", tk!("Hungarian"), "Magyar", "hu"),
+    l("ro", tk!("Romanian"), "Română", "ro"),
+    l("bg", tk!("Bulgarian"), "Български", "bg"),
+    l("hr", tk!("Croatian"), "Hrvatski", "hr"),
+    l("sr", tk!("Serbian"), "Српски", "rs"),
+    l("sl", tk!("Slovenian"), "Slovenščina", "si"),
+    l("el", tk!("Greek"), "Ελληνικά", "gr"),
+    l("tr", tk!("Turkish"), "Türkçe", "tr"),
+    l("ru", tk!("Russian"), "Русский", "ru"),
+    l("uk", tk!("Ukrainian"), "Українська", "ua"),
+    l("et", tk!("Estonian"), "Eesti", "ee"),
+    l("lv", tk!("Latvian"), "Latviešu", "lv"),
+    l("lt", tk!("Lithuanian"), "Lietuvių", "lt"),
+    l("ga", tk!("Irish"), "Gaeilge", "ie"),
+    l("mt", tk!("Maltese"), "Malti", "mt"),
+    l("ar", tk!("Arabic"), "العربية", "sa"),
+    l("he", tk!("Hebrew"), "עברית", "il"),
+    l("fa", tk!("Persian"), "فارسی", "ir"),
+    l("hi", tk!("Hindi"), "हिन्दी", "in"),
+    l("bn", tk!("Bengali"), "বাংলা", "bd"),
+    l("ur", tk!("Urdu"), "اردو", "pk"),
+    l("zh", tk!("Chinese"), "中文", "cn"),
+    l("ja", tk!("Japanese"), "日本語", "jp"),
+    l("ko", tk!("Korean"), "한국어", "kr"),
+    l("th", tk!("Thai"), "ไทย", "th"),
+    l("vi", tk!("Vietnamese"), "Tiếng Việt", "vn"),
+    l("id", tk!("Indonesian"), "Bahasa Indonesia", "id"),
+    l("ms", tk!("Malay"), "Bahasa Melayu", "my"),
+    l("tl", tk!("Filipino"), "Filipino", "ph"),
+    l("sw", tk!("Swahili"), "Kiswahili", "ke"),
+    l("af", tk!("Afrikaans"), "Afrikaans", "za"),
+    n("ca", tk!("Catalan"), "Català"),
+    n("eo", tk!("Esperanto"), "Esperanto"),
+    n("la", tk!("Latin"), "Latina"),
 ];
+
+impl Lang {
+    /// The name in the language of the app. `name` stays english, the assistant gets that one.
+    pub fn shown(&self) -> &'static str {
+        lang::text(self.name)
+    }
+}
 
 pub fn by_code(code: &str) -> Option<&'static Lang> {
     LANGS.iter().find(|l| l.code == code)
@@ -137,7 +145,7 @@ pub(crate) fn fold(s: &str) -> String {
         .collect()
 }
 
-/// The languages that match: english name, own name or the code. Empty: all.
+/// The languages that match: the name on the screen, the english or own one, or the code. Empty: all.
 pub fn search(query: &str) -> Vec<&'static Lang> {
     let q = fold(query.trim());
     if q.is_empty() {
@@ -145,7 +153,7 @@ pub fn search(query: &str) -> Vec<&'static Lang> {
     }
     LANGS
         .iter()
-        .filter(|l| fold(l.name).contains(&q) || fold(l.native).contains(&q) || l.code == q)
+        .filter(|l| fold(l.name).contains(&q) || fold(l.shown()).contains(&q) || fold(l.native).contains(&q) || l.code == q)
         .collect()
 }
 
@@ -155,7 +163,7 @@ pub fn toggle(chosen: &[String], code: &str) -> Result<Vec<String>, &'static str
         return Ok(chosen.iter().filter(|c| *c != code).cloned().collect());
     }
     if chosen.len() >= MAX_TRANSLATE_LANGS {
-        return Err("at most 5");
+        return Err(tr!("at most 5"));
     }
     if by_code(code).is_none() {
         return Ok(chosen.to_vec());

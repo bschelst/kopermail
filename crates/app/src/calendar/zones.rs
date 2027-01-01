@@ -5,29 +5,30 @@
 //! The second time zone of the calendar: a short list to pick from, and the hour
 //! labels of a day in that zone (summer time of that zone is taken in account).
 
+use lang::tk;
 use chrono::{Local, NaiveDate, TimeZone as _};
 use chrono_tz::Tz;
 
 /// (IANA name, what the menu shows)
 pub const ZONES: &[(&str, &str)] = &[
     ("UTC", "UTC"),
-    ("Europe/London", "London, Dublin, Lisbon"),
-    ("Europe/Brussels", "Brussels, Amsterdam, Paris, Berlin"),
-    ("Europe/Helsinki", "Helsinki, Athens, Kyiv"),
-    ("Europe/Istanbul", "Istanbul"),
-    ("Europe/Moscow", "Moscow"),
-    ("Asia/Dubai", "Dubai"),
-    ("Asia/Kolkata", "India"),
-    ("Asia/Singapore", "Singapore, Kuala Lumpur"),
-    ("Asia/Shanghai", "China, Hong Kong"),
-    ("Asia/Tokyo", "Tokyo, Seoul"),
-    ("Australia/Sydney", "Sydney, Melbourne"),
-    ("Pacific/Auckland", "Auckland"),
-    ("America/Sao_Paulo", "Sao Paulo"),
-    ("America/New_York", "New York, Toronto"),
-    ("America/Chicago", "Chicago, Mexico City"),
-    ("America/Denver", "Denver"),
-    ("America/Los_Angeles", "Los Angeles, Vancouver"),
+    ("Europe/London", tk!("London, Dublin, Lisbon")),
+    ("Europe/Brussels", tk!("Brussels, Amsterdam, Paris, Berlin")),
+    ("Europe/Helsinki", tk!("Helsinki, Athens, Kyiv")),
+    ("Europe/Istanbul", tk!("Istanbul")),
+    ("Europe/Moscow", tk!("Moscow")),
+    ("Asia/Dubai", tk!("Dubai")),
+    ("Asia/Kolkata", tk!("India")),
+    ("Asia/Singapore", tk!("Singapore, Kuala Lumpur")),
+    ("Asia/Shanghai", tk!("China, Hong Kong")),
+    ("Asia/Tokyo", tk!("Tokyo, Seoul")),
+    ("Australia/Sydney", tk!("Sydney, Melbourne")),
+    ("Pacific/Auckland", tk!("Auckland")),
+    ("America/Sao_Paulo", tk!("Sao Paulo")),
+    ("America/New_York", tk!("New York, Toronto")),
+    ("America/Chicago", tk!("Chicago, Mexico City")),
+    ("America/Denver", tk!("Denver")),
+    ("America/Los_Angeles", tk!("Los Angeles, Vancouver")),
 ];
 
 pub fn parse(name: Option<&str>) -> Option<Tz> {
@@ -39,7 +40,7 @@ pub fn short_name(name: &str) -> String {
     ZONES
         .iter()
         .find(|(n, _)| *n == name)
-        .map(|(_, l)| l.split(',').next().unwrap_or(l).trim().to_owned())
+        .map(|(_, l)| lang::text(l).split(',').next().unwrap_or_default().trim().to_owned())
         .unwrap_or_else(|| name.rsplit('/').next().unwrap_or(name).replace('_', " "))
 }
 

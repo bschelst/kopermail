@@ -4,6 +4,7 @@
 
 //! The panel of one event and the form of a new one.
 
+use lang::{tr, trc};
 use super::*;
 
 impl Shell {
@@ -17,15 +18,15 @@ impl Shell {
         let (when, hours) = if e.all_day {
             let (first, last) = super::super::days::all_day_dates(e);
             let hours = if last > first {
-                format!("All day, until {}", last.format("%a %-d %b"))
+                tr!("All day, until {day}", day = last.format_localized(lang::date("%a %-d %b"), lang::locale()))
             } else {
-                "All day".to_owned()
+                tr!("All day").to_owned()
             };
-            (first.format("%A %-d %B %Y").to_string(), hours)
+            (first.format_localized(lang::date("%A %-d %B %Y"), lang::locale()).to_string(), hours)
         } else {
             let local = |ts: i64| chrono::DateTime::from_timestamp(ts, 0).map(|t| t.with_timezone(&Local));
             let day = local(e.start)
-                .map(|t| t.format("%A %-d %B %Y").to_string())
+                .map(|t| t.format_localized(lang::date("%A %-d %B %Y"), lang::locale()).to_string())
                 .unwrap_or_default();
             // over midnight: the end day too, else 23:00 – 01:00 reads like a mistake
             let other_day = match (local(e.start), local(e.end)) {
@@ -33,7 +34,7 @@ impl Shell {
                 _ => false,
             };
             let end = match local(e.end) {
-                Some(b) if other_day => format!("{} {}", b.format("%a %-d %b"), time_label(e.end)),
+                Some(b) if other_day => format!("{} {}", b.format_localized(lang::date("%a %-d %b"), lang::locale()), time_label(e.end)),
                 _ => time_label(e.end),
             };
             (day, format!("{} – {end}", time_label(e.start)))
@@ -130,7 +131,7 @@ impl Shell {
                             .icon(IconName::X)
                             .small()
                             .ghost()
-                            .tooltip("Close (Esc)")
+                            .tooltip(tr!("Close (Esc)"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.cal.open = None;
                                 // also the next meeting opened from above the ribbon
@@ -151,7 +152,7 @@ impl Shell {
                     .child(div().text_sm().child(sel_text("cal-ev-when", &when)))
                     .child(div().text_sm().child(sel_text("cal-ev-hours", &hours)))
                     .when(e.is_recurring, |d| {
-                        d.child(div().text_xs().text_color(p.muted).child("Recurring"))
+                        d.child(div().text_xs().text_color(p.muted).child(tr!("Recurring")))
                     }),
                 p,
             ))
@@ -189,19 +190,19 @@ impl Shell {
                     div()
                         .text_sm()
                         .text_color(p.danger)
-                        .child("The organizer cancelled this meeting"),
+                        .child(tr!("The organizer cancelled this meeting")),
                     p,
                 ))
             })
             .when(can_answer, |d| {
                 let state = match e.response {
-                    Response::Accepted => "Accepted",
-                    Response::TentativelyAccepted => "Tentative",
-                    Response::Declined => "Declined",
-                    _ => "Not answered",
+                    Response::Accepted => tr!("Accepted"),
+                    Response::TentativelyAccepted => tr!("Tentative"),
+                    Response::Declined => tr!("Declined"),
+                    _ => tr!("Not answered"),
                 };
                 let series = if e.in_series() {
-                    " · part of a series"
+                    tr!(" · part of a series")
                 } else {
                     ""
                 };
@@ -213,15 +214,15 @@ impl Shell {
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("Your answer: {state}{series}")),
+                                .child(tr!("Your answer: {state}{series}", state = state, series = series)),
                         )
                         .child(
                             h_flex()
                                 .flex_wrap()
                                 .gap_2()
-                                .child(answer("Accept", Response::Accepted, cx))
-                                .child(answer("Tentative", Response::TentativelyAccepted, cx))
-                                .child(answer("Decline", Response::Declined, cx)),
+                                .child(answer(tr!("Accept"), Response::Accepted, cx))
+                                .child(answer(tr!("Tentative"), Response::TentativelyAccepted, cx))
+                                .child(answer(tr!("Decline"), Response::Declined, cx)),
                         )
                         // Remove with the answers, alone in the corner it was easy to miss
                         .child(h_flex().child(remove_button(cx))),
@@ -243,9 +244,9 @@ impl Shell {
                     div().text_sm().child(sel_text(
                         "cal-ev-org",
                         &if e.is_organizer && !can_answer {
-                            "You organize this".to_owned()
+                            tr!("You organize this").to_owned()
                         } else {
-                            format!("{} invited you", e.organizer)
+                            tr!("{organizer} invited you", organizer = e.organizer)
                         },
                     )),
                     p,
@@ -264,7 +265,7 @@ impl Shell {
                 )
             })
             .when(!attendees.is_empty(), |d| {
-                d.child(div().text_xs().text_color(p.muted).child("People"))
+                d.child(div().text_xs().text_color(p.muted).child(tr!("People")))
                     .child(v_flex().gap_1().children(attendees))
             })
             // a long text can scroll above the assistant card
@@ -292,7 +293,7 @@ impl Shell {
                             d.child(
                                 Button::new("cal-edit")
                                     .icon(IconName::Pencil)
-                                    .label("Edit")
+                                    .label(tr!("Edit"))
                                     .small()
                                     .outline()
                                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -325,9 +326,9 @@ impl Shell {
             .border_color(p.border)
             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(
                 if f.editing.is_some() {
-                    "Edit event"
+                    tr!("Edit event")
                 } else {
-                    "New event"
+                    tr!("New event")
                 },
             ))
             .children(self.cal_teams_toggle(p, cx))
@@ -335,8 +336,8 @@ impl Shell {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(v_flex().flex_1().child(label("Day")).child(DatePicker::new(&f.day).small()))
-                    .child(v_flex().flex_1().child(label("Last day")).child(DatePicker::new(&f.last).small())),
+                    .child(v_flex().flex_1().child(label(tr!("Day"))).child(DatePicker::new(&f.day).small()))
+                    .child(v_flex().flex_1().child(label(tr!("Last day"))).child(DatePicker::new(&f.last).small())),
             )
             .when(!f.all_day, |d| {
                 d.child(
@@ -345,13 +346,13 @@ impl Shell {
                         .child(
                             v_flex()
                                 .flex_1()
-                                .child(label("From"))
+                                .child(label(trc!("time|From")))
                                 .child(Select::new(&f.from).small()),
                         )
                         .child(
                             v_flex()
                                 .flex_1()
-                                .child(label("To"))
+                                .child(label(trc!("time|To")))
                                 .child(Select::new(&f.to).small()),
                         ),
                 )
@@ -359,7 +360,7 @@ impl Shell {
             .child(
                 h_flex().gap_4().child(
                     gpui_kit::component::checkbox::Checkbox::new("ev-all-day")
-                        .label("All day")
+                        .label(tr!("All day"))
                         .checked(f.all_day)
                         .on_click(cx.listener(|this, on: &bool, _, cx| {
                             if let Some(f) = this.cal.form.as_mut() {
@@ -371,10 +372,10 @@ impl Shell {
             )
             .children(self.dav_target_pick(p, cx))
             .children(self.cal_repeat_row(p, cx))
-            .child(label("People"))
+            .child(label(tr!("People")))
             .child(self.cal_people_field(p, cx))
             .children(self.sched_view(p, cx))
-            .child(label("Location"))
+            .child(label(trc!("place|Location")))
             .child(Input::new(&f.place).small())
             .child(self.cal_description(&f.description, f.desc_state.note(), &f.desc_scroll, p, cx))
             .children(
@@ -389,7 +390,7 @@ impl Shell {
                     .justify_end()
                     .child(
                         Button::new("ev-cancel")
-                            .label("Cancel")
+                            .label(tr!("Cancel"))
                             .small()
                             .outline()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -400,7 +401,7 @@ impl Shell {
                     .child(
                         Button::new("ev-save")
                             .icon(IconName::Send)
-                            .label(if f.busy { "Saving..." } else { "Save" })
+                            .label(if f.busy { tr!("Saving...") } else { tr!("Save") })
                             .small()
                             .primary()
                             .disabled(f.busy)

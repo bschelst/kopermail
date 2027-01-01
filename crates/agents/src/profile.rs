@@ -89,8 +89,8 @@ pub struct AgentProfile {
 /// how a model setting reads in the list of assistants
 fn model_text(model: &str) -> String {
     match crate::newest::family_setting(model) {
-        Some(family) => format!("newest {family} (follows new releases)"),
-        None if model.trim().is_empty() => "no model".into(),
+        Some(family) => lang::tr!("newest {family} (follows new releases)", family = family),
+        None if model.trim().is_empty() => lang::tr!("no model").into(),
         None => model.to_owned(),
     }
 }
@@ -136,13 +136,13 @@ impl AgentProfile {
         match &self.backend {
             AgentBackend::Command if self.model_flag().is_none() => String::new(),
             AgentBackend::Command if self.model.trim().is_empty() => {
-                "model: default of the agent (follows its updates)".into()
+                lang::tr!("model: default of the agent (follows its updates)").into()
             }
-            AgentBackend::Command => format!("model: {}", self.model.trim()),
+            AgentBackend::Command => lang::tr!("model: {name}", name = self.model.trim()),
             AgentBackend::OpenAi {
                 base_url, model, ..
             } => {
-                format!("model: {} · {base_url}", model_text(model))
+                format!("{} · {base_url}", lang::tr!("model: {name}", name = model_text(model)))
             }
             AgentBackend::Anthropic { model, .. } => {
                 format!("Anthropic · model: {}", model_text(model))
@@ -167,12 +167,12 @@ impl AgentProfile {
         if !self.is_command() {
             return String::new();
         }
-        let mut out = String::from(
+        let mut out = String::from(lang::tr!(
             " It is a program on this computer: a mail can try to make it read your files, and \
-             not every program can be stopped from that.",
-        );
+             not every program can be stopped from that."
+        ));
         if self.command.contains("{prompt}") {
-            out.push_str(" While it runs, other users of this computer can see the text in the list of processes.");
+            out.push_str(lang::tr!(" While it runs, other users of this computer can see the text in the list of processes."));
         }
         out
     }

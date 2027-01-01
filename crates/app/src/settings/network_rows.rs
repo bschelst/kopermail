@@ -4,6 +4,7 @@
 
 //! Settings > General: "Start Kopermail when you sign in" and the proxy.
 
+use lang::tk;
 use lang::tr;
 use gpui::{Context, Div, ParentElement as _, Stateful, Styled as _, div, prelude::*};
 use gpui_kit::component::Sizable as _;
@@ -35,7 +36,7 @@ impl Drop for PortalBusy {
 
 /// The browser of a Microsoft 365 / Outlook.com account keeps the proxy it started with.
 pub(crate) const PROXY_RESTART: &str =
-    "Restart Kopermail to use the new proxy for Microsoft 365 / Outlook.com accounts";
+    tk!("Restart Kopermail to use the new proxy for Microsoft 365 / Outlook.com accounts");
 
 impl Shell {
     /// The switch shows the entry on disk, not a saved setting: removed by hand is off.
@@ -58,13 +59,13 @@ impl Shell {
         .on_click(cx.listener(move |this, _, _, cx| {
             // the demo keeps its hands off the real computer
             if this.demo {
-                this.notice = Some("Not in the demo".into());
+                this.notice = Some(tr!("Not in the demo").into());
             } else if flatpak {
                 #[cfg(target_os = "linux")]
                 this.autostart_over_portal(!on, cx);
             } else if let Err(e) = crate::autostart::set(!on) {
                 tracing::warn!("autostart: {e:#}");
-                this.notice = Some(format!("Could not change the start at sign in: {e:#}"));
+                this.notice = Some(tr!("Could not change the start at sign in: {e}", e = format!("{:#}", e)));
             }
             cx.notify();
         }))
@@ -74,7 +75,7 @@ impl Shell {
     #[cfg(target_os = "linux")]
     fn autostart_over_portal(&mut self, on: bool, cx: &mut Context<Self>) {
         use std::sync::atomic::Ordering;
-        const ELSE: &str = "Use your desktop's startup settings to start Kopermail at sign in.";
+        const ELSE: &str = tk!("Use your desktop's startup settings to start Kopermail at sign in.");
         // a second click while the portal dialog is still open does nothing
         if PORTAL_BUSY.swap(true, Ordering::AcqRel) {
             return;
@@ -88,18 +89,18 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let msg = match job.await {
                 Ok(Ok(Ok(now))) if now == on => None,
-                Ok(Ok(Ok(_))) => Some(format!("Your desktop did not allow it. {ELSE}")),
+                Ok(Ok(Ok(_))) => Some(tr!("Your desktop did not allow it. {hint}", hint = lang::text(ELSE))),
                 Ok(Ok(Err(e))) => {
                     tracing::warn!("autostart portal: {e:#}");
-                    Some(format!("Could not change the start at sign in. {ELSE}"))
+                    Some(tr!("Could not change the start at sign in. {hint}", hint = lang::text(ELSE)))
                 }
                 Ok(Err(_)) => {
                     tracing::warn!("autostart portal: no answer in {PORTAL_WAIT:?}");
-                    Some(format!("Your desktop did not answer in time. {ELSE}"))
+                    Some(tr!("Your desktop did not answer in time. {hint}", hint = lang::text(ELSE)))
                 }
                 Err(e) => {
                     tracing::warn!("autostart portal crashed: {e}");
-                    Some(format!("Could not change the start at sign in. {ELSE}"))
+                    Some(tr!("Could not change the start at sign in. {hint}", hint = lang::text(ELSE)))
                 }
             };
             let _ = this.update(cx, |s, cx| {
@@ -178,10 +179,10 @@ impl Shell {
                     );
                     // a real change has the restart notice already
                     if s.settings.general.proxy() == before {
-                        s.notice = Some("Proxy saved".into());
+                        s.notice = Some(tr!("Proxy saved").into());
                     }
                 }
-                Err(why) => s.notice = Some(format!("Proxy not changed: {why}")),
+                Err(why) => s.notice = Some(tr!("Proxy not changed: {why}", why = why)),
             },
             window,
             cx,

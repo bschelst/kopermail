@@ -14,6 +14,7 @@ pub(crate) mod people;
 pub(crate) mod setup;
 pub(crate) mod setup_view;
 
+use lang::tr;
 pub(crate) use cal::local_tz;
 
 use std::collections::{HashMap, HashSet};
@@ -91,6 +92,21 @@ struct Job {
 
 fn kind_of(c: &DavCollection) -> Kind {
     if c.is_calendar() { Kind::Cal } else { Kind::Card }
+}
+
+/// The name of an account on the screen. The local one is saved with its english name, so
+/// that one is translated here. A name from the user or a server stays.
+pub(crate) fn shown_name(a: &DavAccount) -> String {
+    if a.local && a.name == "On this computer" { tr!("On this computer").to_owned() } else { a.name.clone() }
+}
+
+/// The same for a calendar or address book in it.
+pub(crate) fn shown_coll(a: &DavAccount, c: &DavCollection) -> String {
+    match c.name.as_str() {
+        "Calendar" if a.local => tr!("Calendar").to_owned(),
+        "Contacts" if a.local => tr!("Contacts").to_owned(),
+        _ => c.name.clone(),
+    }
 }
 
 impl Shell {
@@ -224,7 +240,7 @@ impl Shell {
             self.dav_sync(&id, cx);
         }
         self.dav_timer(cx);
-        self.notice = Some("Calendars and contacts: syncing".into());
+        self.notice = Some(tr!("Calendars and contacts: syncing").into());
     }
 
     /// Sync the switched on collections of one account (or only `only`).
@@ -241,7 +257,7 @@ impl Shell {
             return;
         }
         let Some(login) = self.dav_login(&acct) else {
-            self.dav.errors.insert(id.to_owned(), "No password in the keyring, edit the account and type it again".into());
+            self.dav.errors.insert(id.to_owned(), tr!("No password in the keyring, edit the account and type it again").into());
             return;
         };
         let jobs: Vec<Job> = acct

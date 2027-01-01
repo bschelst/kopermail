@@ -134,7 +134,7 @@ impl Shell {
     /// right click > Colour mails from this sender: the editor with its address in
     pub(crate) fn colour_rule_from_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.selected().cloned() else {
-            self.notice = Some("Open a mail first".into());
+            self.notice = Some(tr!("Open a mail first").into());
             cx.notify();
             return;
         };
@@ -195,7 +195,7 @@ impl Shell {
             cx,
         );
         self.colour_edit = None;
-        self.notice = Some(format!("Colour rule \"{name}\" saved"));
+        self.notice = Some(tr!("Colour rule \"{name}\" saved", name = name));
         cx.notify();
     }
 

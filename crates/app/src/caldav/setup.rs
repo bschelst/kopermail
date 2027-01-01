@@ -365,7 +365,7 @@ impl Shell {
         );
         self.dav.form = None;
         self.dav.errors.remove(&id);
-        self.notice = Some("Calendars and contacts added, they sync now".into());
+        self.notice = Some(tr!("Calendars and contacts added, they sync now").into());
         if self.demo {
             self.dav_refresh_views(cx);
         } else {
@@ -377,7 +377,7 @@ impl Shell {
 
     /// Remove an account after a question: its copies and password go too.
     pub(crate) fn dav_ask_remove(&mut self, id: String, cx: &mut Context<Self>) {
-        let name = self.dav_account(&id).map(|a| a.name.clone()).unwrap_or_default();
+        let name = self.dav_account(&id).map(super::shown_name).unwrap_or_default();
         let local = self.dav_account(&id).is_some_and(|a| a.local);
         // a local one has no copy anywhere else: say that it is really gone
         let text = if local {
@@ -418,7 +418,7 @@ impl Shell {
             return;
         }
         if self.settings.dav.len() >= settings::MAX_DAV_ACCOUNTS {
-            self.notice = Some("There are too many calendar accounts already".into());
+            self.notice = Some(tr!("There are too many calendar accounts already").into());
             cx.notify();
             return;
         }
@@ -434,7 +434,7 @@ impl Shell {
             self.dav.colls.entry(u).or_default();
         }
         self.dav.last.insert(id, super::now());
-        self.notice = Some("Calendar and contacts on this computer added".into());
+        self.notice = Some(tr!("Calendar and contacts on this computer added").into());
         self.dav_refresh_views(cx);
         cx.notify();
     }

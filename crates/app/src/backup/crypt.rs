@@ -5,6 +5,7 @@
 //! The passwords in a backup, locked with a passphrase: argon2id makes the key from it,
 //! aes-256-gcm locks the json of the secrets. Both from vetted crates, nothing own.
 
+use lang::tr;
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
@@ -41,26 +42,24 @@ pub(crate) struct Sealed {
 }
 
 fn key(pass: &str, salt: &[u8], m: u32, t: u32, p: u32) -> Result<Zeroizing<[u8; 32]>, String> {
-    let params = Params::new(m, t, p, Some(32)).map_err(|e| format!("bad key settings: {e}"))?;
+    let params = Params::new(m, t, p, Some(32)).map_err(|e| tr!("bad key settings: {e}", e = e))?;
     let mut out = Zeroizing::new([0u8; 32]);
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
         .hash_password_into(pass.as_bytes(), salt, out.as_mut())
-        .map_err(|e| format!("no key: {e}"))?;
+        .map_err(|e| tr!("no key: {e}", e = e))?;
     Ok(out)
 }
 
 pub(crate) fn seal(plain: &[u8], pass: &str) -> Result<Sealed, String> {
     if pass.chars().count() < MIN_PASSPHRASE {
-        return Err(format!(
-            "the passphrase needs at least {MIN_PASSPHRASE} characters"
-        ));
+        return Err(tr!("the passphrase needs at least {min} characters", min = MIN_PASSPHRASE));
     }
     let mut salt = [0u8; 16];
     let mut nonce = [0u8; 12];
     rand::rng().fill_bytes(&mut salt);
     rand::rng().fill_bytes(&mut nonce);
     let k = key(pass, &salt, M_KIB, T_COST, P_COST)?;
-    let cipher = Aes256Gcm::new_from_slice(k.as_ref()).map_err(|_| "bad key length".to_string())?;
+    let cipher = Aes256Gcm::new_from_slice(k.as_ref()).map_err(|_| tr!("bad key length").to_string())?;
     let data = cipher
         .encrypt(
             Nonce::from_slice(&nonce),
@@ -69,7 +68,7 @@ pub(crate) fn seal(plain: &[u8], pass: &str) -> Result<Sealed, String> {
                 aad: AAD,
             },
         )
-        .map_err(|_| "the passwords could not be locked".to_string())?;
+        .map_err(|_| tr!("the passwords could not be locked").to_string())?;
     Ok(Sealed {
         kdf: "argon2id".into(),
         m_kib: M_KIB,
@@ -90,22 +89,22 @@ pub(crate) fn open(s: &Sealed, pass: &str) -> Result<Zeroizing<Vec<u8>>, String>
         && (1..=MAX_P).contains(&s.p)
         && s.data.len() <= MAX_SEALED;
     if !sane {
-        return Err("the locked passwords in this backup are not of a kind we read".into());
+        return Err(tr!("the locked passwords in this backup are not of a kind we read").into());
     }
     let salt = B64
         .decode(&s.salt)
-        .map_err(|_| "broken backup".to_string())?;
+        .map_err(|_| tr!("broken backup").to_string())?;
     let nonce = B64
         .decode(&s.nonce)
-        .map_err(|_| "broken backup".to_string())?;
+        .map_err(|_| tr!("broken backup").to_string())?;
     let data = B64
         .decode(&s.data)
-        .map_err(|_| "broken backup".to_string())?;
+        .map_err(|_| tr!("broken backup").to_string())?;
     if !(8..=64).contains(&salt.len()) || nonce.len() != 12 {
-        return Err("broken backup".into());
+        return Err(tr!("broken backup").into());
     }
     let k = key(pass, &salt, s.m_kib, s.t, s.p)?;
-    let cipher = Aes256Gcm::new_from_slice(k.as_ref()).map_err(|_| "bad key length".to_string())?;
+    let cipher = Aes256Gcm::new_from_slice(k.as_ref()).map_err(|_| tr!("bad key length").to_string())?;
     cipher
         .decrypt(
             Nonce::from_slice(&nonce),
@@ -115,7 +114,7 @@ pub(crate) fn open(s: &Sealed, pass: &str) -> Result<Zeroizing<Vec<u8>>, String>
             },
         )
         .map(Zeroizing::new)
-        .map_err(|_| "wrong passphrase, or the backup was changed".to_string())
+        .map_err(|_| tr!("wrong passphrase, or the backup was changed").to_string())
 }
 
 #[cfg(test)]

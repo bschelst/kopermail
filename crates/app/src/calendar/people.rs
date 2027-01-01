@@ -6,6 +6,7 @@
 //! (circle, name underlined, ;) that wrap, typing after them, and the suggestions with
 //! avatar, name and address: the own cache at once, the address book after a pause.
 
+use lang::tr;
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _,
     MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -232,7 +233,7 @@ impl Shell {
         let tip = SharedString::from(if valid {
             entry.trim().to_owned()
         } else {
-            format!("Not a valid address: {}", entry.trim())
+            tr!("Not a valid address: {entry}", entry = entry.trim())
         });
         let addr = address_of(entry);
         let this = cx.entity().downgrade();
@@ -264,10 +265,10 @@ impl Shell {
             .context_menu(move |menu, _, _| {
                 let rm = this.clone();
                 let copy = addr.clone();
-                menu.item(PopupMenuItem::new("Copy address").on_click(move |_, _, cx| {
+                menu.item(PopupMenuItem::new(tr!("Copy address")).on_click(move |_, _, cx| {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
                 }))
-                .item(PopupMenuItem::new("Remove").on_click(move |_, _, cx| {
+                .item(PopupMenuItem::new(tr!("Remove")).on_click(move |_, _, cx| {
                     let _ = rm.update(cx, |s, cx| s.cal_people_remove(i, cx));
                 }))
             })
@@ -389,7 +390,7 @@ impl Shell {
                     .border_t_1()
                     .border_color(p.border)
                     .text_xs()
-                    .child(format!("Top {n} results.")),
+                    .child(tr!("Top {n} results.", n = n)),
             );
         Some(
             div()

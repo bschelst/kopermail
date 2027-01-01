@@ -11,6 +11,7 @@ mod grid;
 mod month;
 mod panels;
 
+use lang::tr;
 use chrono::{Datelike as _, Duration as Days, Local, NaiveDate, Timelike as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui::{
@@ -48,26 +49,28 @@ pub(super) fn time_label(unix: i64) -> String {
 
 fn title(mode: CalMode, first: NaiveDate, last: NaiveDate) -> String {
     match mode {
-        CalMode::Day => first.format("%A %-d %B %Y").to_string(),
+        CalMode::Day => first.format_localized(lang::date("%A %-d %B %Y"), lang::locale()).to_string(),
         CalMode::Month => {
             // the month of the middle of the six weeks
             let mid = first + Days::days(15);
-            mid.format("%B %Y").to_string()
+            mid.format_localized(lang::date("%B %Y"), lang::locale()).to_string()
         }
         _ => {
             let week = first.iso_week().week();
             if first.month() == last.month() {
-                format!(
-                    "{}–{} {} (week {week})",
-                    first.day(),
-                    last.day(),
-                    first.format("%B %Y")
+                tr!(
+                    "{first}–{last} {month} (week {week})",
+                    first = first.day(),
+                    last = last.day(),
+                    month = first.format_localized(lang::date("%B %Y"), lang::locale()),
+                    week = week
                 )
             } else {
-                format!(
-                    "{} – {} (week {week})",
-                    first.format("%-d %b"),
-                    last.format("%-d %b %Y")
+                tr!(
+                    "{first} – {last} (week {week})",
+                    first = first.format_localized(lang::date("%-d %b"), lang::locale()),
+                    last = last.format_localized(lang::date("%-d %b %Y"), lang::locale()),
+                    week = week
                 )
             }
         }
@@ -205,7 +208,7 @@ impl Shell {
             return self.account_name(acct);
         }
         if let Some((a, c)) = self.dav_coll(&e.calendar_id) {
-            return format!("{} · {}", a.name, c.name);
+            return format!("{} · {}", crate::caldav::shown_name(a), crate::caldav::shown_coll(a, c));
         }
         let mine = self.account_name(&self.active_id);
         match self.cal.calendars.iter().find(|c| c.id == e.calendar_id) {

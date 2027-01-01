@@ -39,7 +39,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .unwrap_or(Path::new("."));
     let name = path
         .file_name()
-        .ok_or_else(|| std::io::Error::other("no file name"))?;
+        .ok_or_else(|| std::io::Error::other(tr!("no file name")))?;
     let mut tmp_name = std::ffi::OsString::from(".");
     tmp_name.push(name);
     tmp_name.push(format!(".{}.tmp", rand::random::<u32>()));
@@ -101,23 +101,17 @@ fn build_and_write(
         too_big = true;
     }
     write_private(path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut text = format!(
-        "Backup saved to {} ({} accounts",
-        path.display(),
-        settings.accounts.len()
-    );
+    let mut text = tr!(
+        "Backup saved to {path} ({n} accounts", path = path.display(), n = settings.accounts.len());
     if kept > 0 {
-        text.push_str(&format!(", {kept} passwords locked with the passphrase"));
+        text.push_str(&tr!(", {kept} passwords locked with the passphrase", kept = kept));
     }
     if items > 0 && !too_big {
-        text.push_str(&format!(", {items} events and contacts on this computer"));
+        text.push_str(&tr!(", {n} events and contacts on this computer", n = items));
     }
     text.push(')');
     if too_big {
-        text.push_str(&format!(
-            ". The calendar and contacts on this computer are bigger than {} MB and are not in it",
-            MAX_FILE >> 20
-        ));
+        text.push_str(&tr!(". The calendar and contacts on this computer are bigger than {size} MB and are not in it", size = MAX_FILE >> 20));
     }
     Ok(text)
 }
@@ -125,10 +119,7 @@ fn build_and_write(
 fn read_backup(path: &Path) -> Result<Backup, String> {
     let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if len > MAX_FILE {
-        return Err(format!(
-            "the file is bigger than {} MB, no backup of Kopermail",
-            MAX_FILE >> 20
-        ));
+        return Err(tr!("the file is bigger than {size} MB, no backup of Kopermail", size = MAX_FILE >> 20));
     }
     let mut bytes = Vec::new();
     std::fs::File::open(path)
@@ -141,7 +132,7 @@ fn read_backup(path: &Path) -> Result<Backup, String> {
 fn unlock(sealed: &super::Sealed, pass: &str) -> Result<Vec<Secret>, String> {
     let plain = crypt::open(sealed, pass)?;
     let list: Vec<Secret> = serde_json::from_slice(&plain)
-        .map_err(|_| "the passwords in the backup are broken".to_string())?;
+        .map_err(|_| tr!("the passwords in the backup are broken").to_string())?;
     Ok(list
         .into_iter()
         .filter(|s| {
@@ -203,7 +194,7 @@ impl Shell {
 
     pub fn export_backup(&mut self, cx: &mut Context<Self>) {
         if self.demo {
-            self.notice = Some("Demo mode: no backup is made".into());
+            self.notice = Some(tr!("Demo mode: no backup is made").into());
             cx.notify();
             return;
         }
@@ -229,10 +220,8 @@ impl Shell {
             tr!("Next"),
             |s, first, cx| {
                 if first.chars().count() < crypt::MIN_PASSPHRASE {
-                    s.notice = Some(format!(
-                        "The passphrase needs at least {} characters, no backup made",
-                        crypt::MIN_PASSPHRASE
-                    ));
+                    s.notice = Some(tr!(
+                        "The passphrase needs at least {min} characters, no backup made", min = crypt::MIN_PASSPHRASE));
                     return;
                 }
                 let first = Zeroizing::new(first);
@@ -247,7 +236,7 @@ impl Shell {
                             s.save_backup(Some(first), cx);
                         } else {
                             s.notice =
-                                Some("The two passphrases are not the same, no backup made".into());
+                                Some(tr!("The two passphrases are not the same, no backup made").into());
                         }
                     },
                     cx,
@@ -276,8 +265,8 @@ impl Shell {
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match out {
                     Ok(Ok(text)) => text,
-                    Ok(Err(e)) => format!("No backup made: {e}"),
-                    Err(e) => format!("The backup crashed: {e}"),
+                    Ok(Err(e)) => tr!("No backup made: {e}", e = e),
+                    Err(e) => tr!("The backup crashed: {e}", e = e),
                 });
                 cx.notify();
             });
@@ -287,7 +276,7 @@ impl Shell {
 
     pub fn restore_backup(&mut self, cx: &mut Context<Self>) {
         if self.demo {
-            self.notice = Some("Demo mode: nothing is restored".into());
+            self.notice = Some(tr!("Demo mode: nothing is restored").into());
             cx.notify();
             return;
         }
@@ -313,7 +302,7 @@ impl Shell {
             let _ = this.update(cx, |s, cx| match read {
                 Ok(b) => s.restore_loaded(b, cx),
                 Err(e) => {
-                    s.notice = Some(format!("Not restored: {e}"));
+                    s.notice = Some(tr!("Not restored: {e}", e = e));
                     cx.notify();
                 }
             });
@@ -358,7 +347,7 @@ impl Shell {
             let _ = this.update(cx, |s, cx| match got {
                 Ok(secrets) => s.confirm_restore(b.settings, b.local_dav, secrets, cx),
                 Err(e) => {
-                    s.notice = Some(format!("Not restored: {e}"));
+                    s.notice = Some(tr!("Not restored: {e}", e = e));
                     cx.notify();
                 }
             });
@@ -384,7 +373,7 @@ impl Shell {
                 Ok(taken) => s.confirm_with(from, local, secrets, taken, cx),
                 // without the look in the keyring no restore, else a gateway could come in
                 Err(e) => {
-                    s.notice = Some(format!("Not restored: {e}"));
+                    s.notice = Some(tr!("Not restored: {e}", e = e));
                     cx.notify();
                 }
             });
@@ -476,18 +465,18 @@ impl Shell {
                 };
                 // the events and contacts on this computer, into the local account here
                 let added = s.dav_restore_local(&targets, &local, cx);
-                let mut text = format!("Backup restored, {} new account(s)", plan.new.len());
+                let mut text = tr!("Backup restored, {n} new account(s)", n = plan.new.len());
                 if added > 0 {
-                    text.push_str(&format!(", {added} events and contacts on this computer"));
+                    text.push_str(&tr!(", {n} events and contacts on this computer", n = added));
                 }
                 if let Ok(copy) = &kept {
-                    text.push_str(&format!(". Your settings before it are in {}", copy.display()));
+                    text.push_str(&tr!(". Your settings before it are in {path}", path = copy.display()));
                 }
                 if !plan.new.is_empty() {
-                    text.push_str(", restart Kopermail to open them");
+                    text.push_str(tr!(", restart Kopermail to open them"));
                 }
                 if !need.is_empty() {
-                    text.push_str(&format!(". Still needed: {}", need.join("; ")));
+                    text.push_str(&tr!(". Still needed: {what}", what = need.join("; ")));
                 }
                 s.notice = Some(text);
                 cx.notify();

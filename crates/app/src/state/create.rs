@@ -4,6 +4,7 @@
 
 //! Make the state of the main window at the start.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -23,15 +24,15 @@ impl Shell {
         let zoom_slider = crate::mail_zoom::slider(settings.mail.text_zoom, cx);
         let search = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Search")
+                .placeholder(tr!("Search"))
                 // esc empties the box, that leaves the search like in outlook
                 .clean_on_escape()
         });
         let account_menu_search =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search an account"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Search an account")));
         let folder_filter = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Filter folders")
+                .placeholder(tr!("Filter folders"))
                 .clean_on_escape()
         });
         // each letter filters the tree at once
@@ -48,7 +49,7 @@ impl Shell {
         .detach();
         let storage_filter = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Filter folders")
+                .placeholder(tr!("Filter folders"))
                 .clean_on_escape()
         });
         // a other filter starts at the first page again
@@ -62,7 +63,7 @@ impl Shell {
         let language_select = crate::settings::language_select(window, cx);
         let addon_filter = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Search add-ons")
+                .placeholder(tr!("Search add-ons"))
                 .clean_on_escape()
         });
         cx.observe(&addon_filter, |_, _, cx| cx.notify()).detach();
@@ -134,6 +135,10 @@ impl Shell {
             settings_search_sub: None,
             shortcuts_ui: Default::default(),
             quotes_area: None,
+            groups_note: None,
+            senders_note: None,
+            copies_note: None,
+            quotes_note: None,
             groups_area: None,
             send_from_area: None,
             auto_copy_areas: None,

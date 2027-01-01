@@ -15,6 +15,7 @@ mod pie;
 pub(crate) mod print;
 mod view;
 
+use lang::tr;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -187,19 +188,21 @@ pub fn size_remark(t: &SizeTotal) -> Option<String> {
     let all = t.known + t.unknown.len();
     let who = match t.unknown.as_slice() {
         [one] => one.clone(),
-        [a, b] => format!("{a} and {b}"),
-        more => format!("{} accounts", more.len()),
+        [a, b] => tr!("{a} and {b}", a = a, b = b),
+        more => tr!("{n} accounts", n = more.len()),
     };
-    let verb = if t.unknown.len() > 2 { "are" } else { "is" };
-    let what = if t.unknown.len() > 2 { "sizes" } else { "size" };
-    Some(format!("{} of {all} accounts, the {what} of {who} {verb} not known", t.known))
+    Some(if t.unknown.len() > 2 {
+        tr!("{known} of {all} accounts, the sizes of {who} are not known", known = t.known, all = all, who = who)
+    } else {
+        tr!("{known} of {all} accounts, the size of {who} is not known", known = t.known, all = all, who = who)
+    })
 }
 
 /// "2.1 GB", or "2.1 GB of 50 GB" with a limit
 pub fn size_text(used: u64, limit: Option<u64>) -> String {
     let short = |b: u64| crate::settings::human_size(b).replace(".0 ", " ");
     match limit {
-        Some(l) => format!("{} of {}", short(used), short(l)),
+        Some(l) => tr!("{used} of {limit}", used = short(used), limit = short(l)),
         None => short(used),
     }
 }
@@ -282,7 +285,7 @@ pub fn count_text(n: u64) -> String {
         }
         out.push(c);
     }
-    out
+    lang::number(out)
 }
 
 /// The top of an axis: the max rounded up to 1, 2 or 5 times a power of ten,
@@ -315,11 +318,11 @@ struct Source {
 
 fn kind_label(k: &settings::AccountKind) -> &'static str {
     match k {
-        settings::AccountKind::Microsoft => "Microsoft 365",
+        settings::AccountKind::Microsoft => tr!("Microsoft 365"),
         settings::AccountKind::Personal => "Outlook.com",
         settings::AccountKind::Imap { .. } => "IMAP",
         settings::AccountKind::Pop { .. } => "POP3",
-        settings::AccountKind::Shared { .. } => "Shared mailbox",
+        settings::AccountKind::Shared { .. } => tr!("Shared mailbox"),
     }
 }
 
@@ -357,7 +360,7 @@ fn count(src: &Source, today: NaiveDate) -> AccountStats {
         None => match src.store.lock() {
             Ok(s) => run(&s),
             Err(_) => {
-                out.failed = Some("The cache of this account is not available".into());
+                out.failed = Some(tr!("The cache of this account is not available").into());
                 return out;
             }
         },
@@ -376,7 +379,7 @@ fn count(src: &Source, today: NaiveDate) -> AccountStats {
         }
         Err(e) => {
             tracing::warn!("stats of {}: {e}", src.id);
-            out.failed = Some("The cache of this account could not be read".into());
+            out.failed = Some(tr!("The cache of this account could not be read").into());
         }
     }
     tracing::debug!(account = %src.id, ms = t.elapsed().as_millis() as u64, "stats counted");
@@ -533,7 +536,7 @@ impl Shell {
                     }
                     Err(e) => {
                         tracing::warn!("stats counting stopped: {e}");
-                        s.notice = Some("Statistics: the counting stopped".into());
+                        s.notice = Some(tr!("Statistics: the counting stopped").into());
                     }
                 }
                 cx.notify();

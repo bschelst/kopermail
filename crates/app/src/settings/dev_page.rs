@@ -106,8 +106,8 @@ impl Shell {
                                     true,
                                     move |s, cx| {
                                         s.notice = Some(match crate::devlog::clear(&dir) {
-                                            Ok(()) => "Logs cleared".into(),
-                                            Err(e) => format!("Clearing the logs failed: {e}"),
+                                            Ok(()) => tr!("Logs cleared").into(),
+                                            Err(e) => tr!("Clearing the logs failed: {e}", e = e),
                                         });
                                         cx.notify();
                                     },

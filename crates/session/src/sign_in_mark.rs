@@ -21,7 +21,7 @@ pub(crate) fn bar_text(name: Option<&str>, address: Option<&str>) -> Option<Stri
         (None, Some(a)) => a.to_owned(),
         (None, None) => return None,
     };
-    Some(format!("Kopermail: sign in for {who}"))
+    Some(lang::tr!("Kopermail: sign in for {who}", who = who))
 }
 
 /// The script for every new document of the window. The text goes in as a json string

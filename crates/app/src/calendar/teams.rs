@@ -5,6 +5,7 @@
 //! Teams bits of the calendar: the on/off button on top of the event form, the
 //! description editor, and the join block in the event panel (like outlook has it).
 
+use lang::tr;
 use gpui::{
     AnyElement, ClipboardItem, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement as _, ParentElement as _, Styled as _, div, px,
@@ -64,11 +65,11 @@ impl Shell {
             .checked(on)
             .disabled(!allowed)
             .tooltip(if !allowed {
-                "Teams works with a work or school account"
+                tr!("Teams works with a work or school account")
             } else if on {
-                "A Teams link is added when you save"
+                tr!("A Teams link is added when you save")
             } else {
-                "Add a Teams link to this event"
+                tr!("Add a Teams link to this event")
             })
             .on_click(cx.listener(|this, on: &bool, _, cx| {
                 if let Some(f) = this.cal.form.as_mut() {
@@ -77,9 +78,9 @@ impl Shell {
                 cx.notify();
             }));
         let hint = if !allowed {
-            Some("Not available for this calendar")
+            Some(tr!("Not available for this calendar"))
         } else if on {
-            Some("Join link comes after saving")
+            Some(tr!("Join link comes after saving"))
         } else {
             None
         };
@@ -92,7 +93,7 @@ impl Shell {
                         .items_center()
                         .when(!allowed, |d| d.opacity(0.5))
                         .child(div().text_color(p.accent).child(IconName::Video))
-                        .child(div().flex_1().text_sm().child("Teams meeting"))
+                        .child(div().flex_1().text_sm().child(tr!("Teams meeting")))
                         .child(switch),
                 )
                 .children(hint.map(|h| {
@@ -120,7 +121,7 @@ impl Shell {
             return v_flex()
                 .gap_1()
                 .text_color(p.muted)
-                .child(div().text_xs().child("Description"))
+                .child(div().text_xs().child(tr!("Description")))
                 .child(div().text_sm().child(note))
                 .into_any_element();
         }
@@ -130,7 +131,7 @@ impl Shell {
         editor.update(cx, |e, cx| e.set_dark(dark, cx));
         v_flex()
             .gap_1()
-            .child(div().text_xs().text_color(p.muted).child("Description"))
+            .child(div().text_xs().text_color(p.muted).child(tr!("Description")))
             .child(
                 v_flex()
                     .border_1()
@@ -192,18 +193,20 @@ impl Shell {
                     .items_center()
                     .child(div().text_color(p.accent).child(IconName::Video))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(if teams {
-                        "Microsoft Teams meeting"
+                        tr!("Microsoft Teams meeting")
                     } else {
-                        "Online meeting"
+                        tr!("Online meeting")
                     })),
             )
             .child(
+                // the german button is long, the copy one goes to the next line then
                 h_flex()
+                    .flex_wrap()
                     .gap_2()
                     .child(
                         Button::new("cal-join")
                             .icon(IconName::Video)
-                            .label(if teams { "Join Teams meeting" } else { "Join" })
+                            .label(if teams { tr!("Join Teams meeting") } else { tr!("Join") })
                             .small()
                             .primary()
                             .on_click(cx.listener(move |this, _, _, cx| this.open_link_of(&join, &account, cx))),
@@ -211,12 +214,12 @@ impl Shell {
                     .child(
                         Button::new("cal-join-copy")
                             .icon(IconName::Copy)
-                            .label("Copy link")
+                            .label(tr!("Copy link"))
                             .small()
                             .outline()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                                this.notice = Some("Teams link copied".into());
+                                this.notice = Some(tr!("Teams link copied").into());
                                 cx.notify();
                             })),
                     ),
