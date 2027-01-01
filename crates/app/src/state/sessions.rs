@@ -9,8 +9,11 @@ use super::*;
 
 /// What the bar says about the sign-in window that stays open.
 fn window_stays_text(name: &str, minimized: bool) -> String {
-    let which = if minimized { "minimized browser window" } else { "browser window of the sign-in" };
-    format!("{name}: leave the {which} open, it keeps you signed in")
+    if minimized {
+        tr!("{name}: leave the minimized browser window open, it keeps you signed in", name = name)
+    } else {
+        tr!("{name}: leave the browser window of the sign-in open, it keeps you signed in", name = name)
+    }
 }
 
 impl Shell {
@@ -27,7 +30,7 @@ impl Shell {
     fn start_session_with(&mut self, in_view: bool, cx: &mut Context<Self>) {
         // the render browser starts with the first opened mail, not here
         if self.demo {
-            self.notice = Some("Demo mode, there is no account to sign in to".into());
+            self.notice = Some(tr!("Demo mode, there is no account to sign in to").into());
             return;
         }
         // a shared mailbox has no sign-in of its own: it uses its owner's session
@@ -36,7 +39,7 @@ impl Shell {
             settings::AccountKind::Shared { .. }
         ) {
             self.bind_shared_all();
-            self.notice = Some("A shared mailbox uses the session of its account".into());
+            self.notice = Some(tr!("A shared mailbox uses the session of its account").into());
             cx.notify();
             return;
         }
@@ -45,14 +48,14 @@ impl Shell {
         // account never came back
         if self.kind_of(&self.active_id).is_mail_server() {
             let id = self.active_id.clone();
-            self.notice = Some("Connecting to the mail server again".into());
+            self.notice = Some(tr!("Connecting to the mail server again").into());
             self.reconnect_account(&id, None, cx);
             cx.notify();
             return;
         }
         // its profile is deleted right now, a browser on it would lose its sign-in
         if self.removing_first && self.active_id == crate::accounts::PRIMARY {
-            self.notice = Some("This account is being removed, add a new one in Settings > Accounts".into());
+            self.notice = Some(tr!("This account is being removed, add a new one in Settings > Accounts").into());
             cx.notify();
             return;
         }
@@ -199,7 +202,7 @@ impl Shell {
                 }
                 if ready && self.account.is_none() {
                     self.server(
-                        "Reading the account",
+                        tr!("Reading the account"),
                         |h| async move { mail::me(&h).await },
                         |shell, who, cx| {
                             let addr = who.1.trim().to_ascii_lowercase();

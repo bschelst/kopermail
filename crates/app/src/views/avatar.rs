@@ -5,6 +5,7 @@
 //! Round person pictures like outlook: the profile photo when microsoft has one, else
 //! the initials on a colour that is always the same for the same person.
 
+use lang::tr;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -399,10 +400,10 @@ impl Shell {
             let out = task.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match out {
-                    Ok(n) => format!("Saved photos cleared ({n})"),
+                    Ok(n) => tr!("Saved photos cleared ({n})", n = n),
                     Err(e) => {
                         tracing::warn!("photo cache not cleared: {e}");
-                        "The saved photos could not be cleared, see the log".into()
+                        tr!("The saved photos could not be cleared, see the log").into()
                     }
                 });
                 cx.notify();

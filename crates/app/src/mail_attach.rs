@@ -5,6 +5,7 @@
 //! Mails dragged from the list onto a mail that is being written: each one comes in
 //! as a .eml attachment, like outlook does it with a dragged mail.
 
+use lang::tr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -30,12 +31,12 @@ impl Shell {
             return;
         }
         if ids.len() > MAX_DRAGGED {
-            self.notice = Some(format!("Attach at most {MAX_DRAGGED} mails at once"));
+            self.notice = Some(tr!("Attach at most {max} mails at once", max = MAX_DRAGGED));
             cx.notify();
             return;
         }
         let Some(dir) = drop_dir() else {
-            self.notice = Some("Attaching mails: no place to keep them".into());
+            self.notice = Some(tr!("Attaching mails: no place to keep them").into());
             cx.notify();
             return;
         };
@@ -50,7 +51,7 @@ impl Shell {
                 None => self.handle.clone(),
             };
             let Some(handle) = handle else {
-                self.notice = Some("Attaching mails: sign in first".into());
+                self.notice = Some(tr!("Attaching mails: sign in first").into());
                 continue;
             };
             // search results are not in messages, look in what the list shows first
@@ -67,7 +68,7 @@ impl Shell {
             let (id, dir, to) = (crate::row_owner::real_id(id).to_owned(), dir.join(n.to_string()), to.clone());
             self.server_via(
                 handle,
-                "Attaching mail",
+                tr!("Attaching mail"),
                 move |h| async move {
                     let text = mail::folders::mime(&h, &id).await?;
                     if text.len() > mail::MAX_TOTAL_ATTACHMENT_BYTES {
@@ -99,8 +100,8 @@ impl Shell {
             });
             let _ = me.update(cx, |s, cx| {
                 s.notice = Some(match title {
-                    Ok(t) => format!("Attached to the new mail: {t}"),
-                    Err(_) => "Not attached, that mail is closed".to_owned(),
+                    Ok(t) => tr!("Attached to the new mail: {t}", t = t),
+                    Err(_) => tr!("Not attached, that mail is closed").to_owned(),
                 });
                 cx.notify();
             });
@@ -111,12 +112,12 @@ impl Shell {
     fn attach_demo_mail(&mut self, id: &str, dir: PathBuf, to: WeakEntity<ComposeView>, cx: &mut Context<Self>) {
         let Some(m) = self.visible_messages().iter().find(|m| m.id == id).cloned() else { return };
         let text = crate::demo::body_for(&m).text;
-        let raw = format!("From: {}\r\nSubject: {}\r\n\r\n{text}", m.from, m.subject);
+        let raw = format!("From: {from}\r\nSubject: {subject}\r\n\r\n{text}", from = m.from, subject = m.subject, text = text);
         let name = crate::compose::eml_file_name(&m.subject);
         let saved = crate::open_files::make_private(&dir).and_then(|()| mail::attachments::save_to(&dir, &name, raw.as_bytes()));
         match saved {
             Ok(path) => Self::give_mail(path, to, cx),
-            Err(e) => self.notice = Some(format!("Attaching mail: {e:#}")),
+            Err(e) => self.notice = Some(tr!("Attaching mail: {e}", e = format!("{:#}", e))),
         }
     }
 }

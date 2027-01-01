@@ -6,6 +6,7 @@
 //! pieces with their place on it; a drag selects the pieces between start and end, cut
 //! at the character under the mouse. Copy joins them back with line breaks.
 
+use lang::tr;
 use session::TextBox;
 
 /// Where a point on the picture falls: piece and character in it.
@@ -402,7 +403,7 @@ impl crate::state::Shell {
                 .unwrap_or_else(|| html_of(&texts, &ranges(&texts, a, b)));
             let item = crate::clip::rich_item(text, &html);
             cx.write_to_clipboard(item);
-            self.notice = Some("Copied".into());
+            self.notice = Some(tr!("Copied").into());
             cx.notify();
         }
     }
@@ -411,7 +412,7 @@ impl crate::state::Shell {
     pub fn copy_mail_link(&mut self, url: &str, cx: &mut gpui::Context<Self>) {
         let (real, _) = super::link_unwrap::unwrap(url);
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(real));
-        self.notice = Some("Link copied".into());
+        self.notice = Some(tr!("Link copied").into());
         cx.notify();
     }
 

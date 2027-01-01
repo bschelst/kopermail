@@ -4,6 +4,7 @@
 
 //! State behind the Automatic replies and Rules pages: the input fields and the calls.
 
+use lang::tk;
 use lang::tr;
 use chrono::{Local, NaiveDateTime, TimeZone as _};
 use gpui::{AppContext as _, Context, Entity, Subscription, Task, Window};
@@ -111,15 +112,17 @@ impl PatternCheck {
 
 /// The "contains" fields in the order of the editor, for the name in an error.
 pub const CONTAINS_FIELDS: [&str; 4] = [
-    "Sender contains",
-    "Subject contains",
-    "Body contains",
-    "To or Cc contains",
+    tk!("Sender contains"),
+    tk!("Subject contains"),
+    tk!("Body contains"),
+    tk!("To or Cc contains"),
 ];
 
 /// A bad pattern with the field in front: "Sender contains: unclosed group".
-pub fn pattern_error(field: &str, why: &str) -> String {
-    format!("{field}: {}", why.strip_prefix("Bad regex pattern: ").unwrap_or(why))
+pub fn pattern_error(field: &'static str, why: &str) -> String {
+    // the reason comes in the language of the screen, so its start too
+    let start = lang::tr!("Bad regex pattern: {why}", why = "");
+    format!("{}: {}", lang::text(field), why.strip_prefix(start.as_str()).unwrap_or(why))
 }
 
 /// The first bad one of the field texts, each as one pattern. Empty ones are skipped.
@@ -239,10 +242,8 @@ pub fn parse_kb(text: &str) -> Result<Option<u32>, String> {
         .filter(|n| (1..=settings::MAX_RULE_KB).contains(n))
         .map(Some)
         .ok_or_else(|| {
-            format!(
-                "A size is a whole number of KB, 1 to {}",
-                settings::MAX_RULE_KB
-            )
+            tr!(
+                "A size is a whole number of KB, 1 to {max}", max = settings::MAX_RULE_KB)
         })
 }
 
@@ -330,7 +331,7 @@ impl Shell {
             return;
         }
         self.server(
-            "Loading automatic replies",
+            tr!("Loading automatic replies"),
             |h| async move { mail::mailbox::auto_replies(&h).await },
             move |shell, a: AutoReplies, cx| shell.fill_auto_form(&account, a, cx),
             cx,
@@ -370,11 +371,11 @@ impl Shell {
     pub fn save_auto_replies(&mut self, cx: &mut Context<Self>) {
         let demo = self.demo;
         if self.no_account() {
-            self.notice = Some("Automatic replies: add an account first, in Settings > Accounts".into());
+            self.notice = Some(tr!("Automatic replies: add an account first, in Settings > Accounts").into());
             return;
         }
         if !demo && self.forms.auto.as_ref().is_some_and(|f| !f.loaded) {
-            self.notice = Some("The automatic replies are not loaded yet, open this page again".into());
+            self.notice = Some(tr!("The automatic replies are not loaded yet, open this page again").into());
             return;
         }
         let Some(f) = self
@@ -398,26 +399,26 @@ impl Shell {
             end: parse_local(&end_text),
         };
         if a.status == AutoReplyStatus::Scheduled && (a.start.is_none() || a.end.is_none()) {
-            self.notice = Some("Start and end are like 2026-12-01 08:00".into());
+            self.notice = Some(tr!("Start and end are like 2026-12-01 08:00").into());
             return;
         }
         if self.demo {
-            self.notice = Some("Demo mode: not saved on a server".into());
+            self.notice = Some(tr!("Demo mode: not saved on a server").into());
             return;
         }
         if self.handle.is_none() {
-            self.notice = Some("Automatic replies are not saved, sign in first".into());
+            self.notice = Some(tr!("Automatic replies are not saved, sign in first").into());
             return;
         }
         f.busy = true;
         let account = f.account.clone();
         let account2 = account.clone();
         self.server_or(
-            "Saving automatic replies",
+            tr!("Saving automatic replies"),
             move |h| async move { mail::mailbox::set_auto_replies(&h, &a).await },
             move |shell, _, _| {
                 shell.auto_form_saved(&account);
-                shell.notice = Some("Automatic replies saved".into());
+                shell.notice = Some(tr!("Automatic replies saved").into());
             },
             move |shell, _| shell.auto_form_saved(&account2),
             cx,
@@ -478,7 +479,7 @@ impl Shell {
         }
         let account = self.active_id.clone();
         self.server(
-            "Loading rules",
+            tr!("Loading rules"),
             |h| async move { mail::mailbox::rules(&h).await },
             move |shell, list: Vec<Rule>, _| {
                 // not of the account that was open before
@@ -645,18 +646,18 @@ impl Shell {
             return;
         }
         if self.demo {
-            self.notice = Some("Demo mode: not saved on a server".into());
+            self.notice = Some(tr!("Demo mode: not saved on a server").into());
             return;
         }
         let account = self.active_id.clone();
         self.server(
-            "Saving the rule",
+            tr!("Saving the rule"),
             move |h| async move { mail::mailbox::save_rule(&h, &rule).await },
             move |shell, _, cx| {
                 if let Some(f) = shell.forms.rules.as_mut().filter(|f| f.account == account) {
                     f.edit = None;
                 }
-                shell.notice = Some("Rule saved".into());
+                shell.notice = Some(tr!("Rule saved").into());
                 shell.reload_rules(cx);
             },
             cx,
@@ -692,7 +693,7 @@ impl Shell {
             r.enabled = enabled;
         }
         self.server(
-            "Changing the rule",
+            tr!("Changing the rule"),
             move |h| async move { mail::mailbox::enable_rule(&h, &id, enabled).await },
             |_, _, _| {},
             cx,
@@ -716,7 +717,7 @@ impl Shell {
             return;
         }
         self.server(
-            "Deleting the rule",
+            tr!("Deleting the rule"),
             move |h| async move { mail::mailbox::delete_rule(&h, &id).await },
             |shell, _, cx| shell.reload_rules(cx),
             cx,
@@ -727,7 +728,7 @@ impl Shell {
     /// filled in from it. Rules go trough the open account, the one of this mail.
     pub fn create_rule_from_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.selected().cloned() else {
-            self.notice = Some("Open a mail first".into());
+            self.notice = Some(tr!("Open a mail first").into());
             return;
         };
         self.create_rule_from_mail(&m, window, cx);

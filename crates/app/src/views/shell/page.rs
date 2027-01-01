@@ -4,6 +4,7 @@
 
 //! The whole window: panes, bars and what lies over them.
 
+use lang::tr;
 use super::*;
 
 impl Render for Shell {
@@ -227,7 +228,7 @@ impl Shell {
                 let picked = gpui_kit::base::TextSelection::selected_text(window, cx);
                 if !picked.trim().is_empty() {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(picked));
-                    this.notice = Some("Copied".into());
+                    this.notice = Some(tr!("Copied").into());
                     cx.notify();
                     return;
                 }

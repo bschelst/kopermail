@@ -6,6 +6,7 @@
 //! shows in a mail window, read only: the mail is on no server, so reply, move and
 //! delete are off. Its files can be opened and saved, they come out of the .eml.
 
+use lang::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -140,15 +141,15 @@ fn read_capped(path: &Path) -> Result<Vec<u8>, String> {
     let f = opts.open(path).map_err(|e| e.to_string())?;
     let meta = f.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() {
-        return Err("that is no file".into());
+        return Err(tr!("that is no file").into());
     }
     if meta.len() > MAX_EML {
-        return Err(format!("it is {} MB, more than Kopermail opens", meta.len() / (1024 * 1024)));
+        return Err(tr!("it is {size} MB, more than Kopermail opens", size = meta.len() / (1024 * 1024)));
     }
     let mut out = Vec::new();
     f.take(MAX_EML + 1).read_to_end(&mut out).map_err(|e| e.to_string())?;
     if out.len() as u64 > MAX_EML {
-        return Err("it grew past what Kopermail opens".into());
+        return Err(tr!("it grew past what Kopermail opens").into());
     }
     Ok(out)
 }
@@ -174,7 +175,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Open a saved mail (.eml)".into()),
+            prompt: Some(tr!("Open a saved mail (.eml)").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = pick.await else { return };
@@ -201,7 +202,7 @@ impl Shell {
             let _ = this.update(cx, |s, cx| match out {
                 Ok(bytes) => s.open_eml_bytes(name, bytes, cx),
                 Err(e) => {
-                    s.notice = Some(format!("{name} could not be opened: {e}"));
+                    s.notice = Some(tr!("{name} could not be opened: {e}", name = name, e = e));
                     cx.notify();
                 }
             });
@@ -212,7 +213,7 @@ impl Shell {
     /// show a mail from its MIME bytes in a mail window
     pub(crate) fn open_eml_bytes(&mut self, name: String, bytes: Vec<u8>, cx: &mut Context<Self>) {
         if bytes.len() as u64 > MAX_EML {
-            self.notice = Some(format!("{name} is too big to open here"));
+            self.notice = Some(tr!("{name} is too big to open here", name = name));
             cx.notify();
             return;
         }
@@ -226,7 +227,7 @@ impl Shell {
             let parsed = parsed.await.ok().flatten();
             let _ = this.update(cx, |s, cx| {
                 let Some((msg, preset)) = parsed else {
-                    s.notice = Some(format!("{name} is no mail Kopermail can read"));
+                    s.notice = Some(tr!("{name} is no mail Kopermail can read", name = name));
                     cx.notify();
                     return;
                 };
@@ -248,8 +249,8 @@ impl Shell {
             .iter()
             .find(|(id, _)| id == mid)
             .map(|(_, r)| r.clone())
-            .ok_or("the .eml is closed, open it again")?;
-        let v = imapmail::eml_attachment(&raw, aid).ok_or("that file is not in the .eml")?;
+            .ok_or(tr!("the .eml is closed, open it again"))?;
+        let v = imapmail::eml_attachment(&raw, aid).ok_or(tr!("that file is not in the .eml"))?;
         let name = v.get("Name").and_then(|n| n.as_str()).unwrap_or("file").to_owned();
         let b64 = v.get("ContentBytes").and_then(|b| b.as_str()).unwrap_or_default();
         let bytes = base64::engine::general_purpose::STANDARD
@@ -263,7 +264,7 @@ impl Shell {
         let (name, bytes) = match self.eml_part(&mid, &info.id) {
             Ok(x) => x,
             Err(e) => {
-                self.notice = Some(format!("{} could not be opened: {e}", info.name));
+                self.notice = Some(tr!("{name} could not be opened: {e}", name = info.name, e = e));
                 cx.notify();
                 return;
             }
@@ -283,7 +284,7 @@ impl Shell {
             match crate::open_files::dir() {
                 Ok(d) => d,
                 Err(e) => {
-                    self.notice = Some(format!("Cannot open: {e}"));
+                    self.notice = Some(tr!("Cannot open: {e}", e = e));
                     cx.notify();
                     return;
                 }
@@ -302,8 +303,8 @@ impl Shell {
                         s.notice = None;
                         cx.open_with_system(&path);
                     }
-                    Ok(path) => s.notice = Some(format!("Saved to {}", path.display())),
-                    Err(e) => s.notice = Some(format!("The file could not be saved: {e}")),
+                    Ok(path) => s.notice = Some(tr!("Saved to {path}", path = path.display())),
+                    Err(e) => s.notice = Some(tr!("The file could not be saved: {e}", e = e)),
                 }
                 cx.notify();
             });

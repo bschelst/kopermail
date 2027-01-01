@@ -142,7 +142,7 @@ pub(crate) fn status_link(link: &str, p: &Palette) -> Div {
                 .child(SharedString::from(host)),
         )
         .child(div().min_w_0().truncate().child(SharedString::from(after)))
-        .when(wrapped, |d| d.child(div().flex_none().pl_2().text_xs().child("(protected link)")))
+        .when(wrapped, |d| d.child(div().flex_none().pl_2().text_xs().child(tr!("(protected link)"))))
 }
 
 /// "Copy link" (the real target) and "Copy protected link" for the right click on a

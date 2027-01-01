@@ -7,6 +7,7 @@
 //! its sha256, into the own font folder of the user. No root, no package manager.
 //! Linux and macos: windows has Segoe UI Symbol for that style already.
 
+use lang::tr;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use gpui::Context;
@@ -69,10 +70,10 @@ pub(crate) fn can_install() -> bool {
 /// only the exact file we pinned is kept
 fn checked(bytes: &[u8]) -> Result<(), String> {
     if bytes.is_empty() {
-        return Err("the file came back empty".into());
+        return Err(tr!("the file came back empty").into());
     }
     if hex(&Sha256::digest(bytes)) != SHA256 {
-        return Err("the file is not the expected font (checksum differs)".into());
+        return Err(tr!("the file is not the expected font (checksum differs)").into());
     }
     Ok(())
 }
@@ -85,12 +86,12 @@ async fn download(dir: std::path::PathBuf) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let mut resp = client.get(URL).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("the server said {}", resp.status()));
+        return Err(tr!("the server said {status}", status = resp.status()));
     }
     let mut out = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
         if out.len() + chunk.len() > MAX_BYTES {
-            return Err("the file is too big for this font".into());
+            return Err(tr!("the file is too big for this font").into());
         }
         out.extend_from_slice(&chunk);
     }
@@ -115,14 +116,14 @@ impl Shell {
             return;
         };
         if self.demo {
-            self.notice = Some("Demo mode: fonts are not downloaded".into());
+            self.notice = Some(tr!("Demo mode: fonts are not downloaded").into());
             cx.notify();
             return;
         }
         if STATE.compare_exchange(IDLE, BUSY, Ordering::Relaxed, Ordering::Relaxed).is_err() {
             return;
         }
-        self.notice = Some("Getting Noto Emoji (2 MB)...".into());
+        self.notice = Some(tr!("Getting Noto Emoji (2 MB)...").into());
         let job = self.rt.spawn(download(dir));
         cx.spawn(async move |this, cx| {
             let out = job.await.map_err(|e| e.to_string()).and_then(|r| r);
@@ -131,12 +132,12 @@ impl Shell {
                     Ok(()) => {
                         STATE.store(DONE, Ordering::Relaxed);
                         tracing::info!("emoji: Noto Emoji installed");
-                        s.notice = Some("Noto Emoji installed. Restart Kopermail to use it.".into());
+                        s.notice = Some(tr!("Noto Emoji installed. Restart Kopermail to use it.").into());
                     }
                     Err(e) => {
                         STATE.store(IDLE, Ordering::Relaxed);
                         tracing::warn!("emoji: Noto Emoji not installed: {e}");
-                        s.notice = Some(format!("Noto Emoji could not be installed: {e}"));
+                        s.notice = Some(tr!("Noto Emoji could not be installed: {e}", e = e));
                     }
                 }
                 cx.notify();

@@ -18,7 +18,7 @@ use crate::translate_view::Mt;
 /// "Dutch" for nl, else the code itself
 fn lang_name(code: &str) -> String {
     let main = code.split('-').next().unwrap_or(code).to_ascii_lowercase();
-    crate::langs::by_code(&main).map_or_else(|| code.to_owned(), |l| l.name.to_owned())
+    crate::langs::by_code(&main).map_or_else(|| code.to_owned(), |l| l.shown().to_owned())
 }
 
 /// The line above a translation. The mail was already in the language asked: say so,

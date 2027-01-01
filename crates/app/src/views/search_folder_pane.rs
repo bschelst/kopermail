@@ -146,7 +146,7 @@ impl Shell {
                         .flex_none()
                         .text_xs()
                         .text_color(p.muted)
-                        .child("local"),
+                        .child(tr!("local")),
                 );
             }
             col = col.child(row);

@@ -28,8 +28,8 @@ impl Shell {
         let failed = job.result.as_ref().is_some_and(|(_, f)| *f);
         let line = match &job.result {
             Some((text, _)) => text.clone(),
-            None if skipped > 0 => format!("{done} of about {total} mails, {skipped} skipped"),
-            None => format!("{done} of about {total} mails"),
+            None if skipped > 0 => tr!("{done} of about {total} mails, {skipped} skipped", done = done, total = total, skipped = skipped),
+            None => tr!("{done} of about {total} mails", done = done, total = total),
         };
         let part = if running { done as f32 / total as f32 } else { 1. };
         let bar = div()

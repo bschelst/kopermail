@@ -80,7 +80,7 @@ pub(crate) fn full_date(unix: i64, fmt: TimeFormat, style: settings::DateStyle) 
         return String::new();
     };
     let t = utc.with_timezone(&Local);
-    let day = format!("{} {}", t.format_localized("%a", lang::locale()), t.format_localized(style.pattern(), lang::locale()));
+    let day = t.format_localized(lang::date(style.day_pattern()), lang::locale());
     let time = match fmt {
         TimeFormat::H24 => t.format("%H:%M"),
         TimeFormat::H12 => t.format("%-I:%M %p"),
@@ -104,9 +104,9 @@ pub(crate) fn short_date(unix: i64, (fmt, style): (TimeFormat, settings::DateSty
             TimeFormat::H12 => t.format("%-I:%M %p").to_string(),
         }
     } else if t.year() == now.year() {
-        t.format_localized(style.short_pattern(), lang::locale()).to_string()
+        t.format_localized(lang::date(style.short_pattern()), lang::locale()).to_string()
     } else {
-        t.format_localized(style.pattern(), lang::locale()).to_string()
+        t.format_localized(lang::date(style.pattern()), lang::locale()).to_string()
     }
 }
 

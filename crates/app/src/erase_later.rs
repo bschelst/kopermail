@@ -6,6 +6,7 @@
 //! is gone here already (sent, discarded, deleted). Their ids wait in the encrypted cache
 //! of the account and are tried again till the server has them not anymore.
 
+use lang::{tk, tr};
 use std::collections::HashSet;
 
 use gpui::Context;
@@ -19,9 +20,9 @@ const KEY: &str = "erase-drafts";
 const MAX_KEPT: usize = 500;
 
 pub(crate) const STILL_THERE: &str =
-    "an older readable version is still in Drafts on the mail server, deleting it is tried again";
+    tk!("an older readable version is still in Drafts on the mail server, deleting it is tried again");
 const NOT_KEPT: &str =
-    "An older readable version is still in Drafts on the mail server, delete it there yourself";
+    tk!("An older readable version is still in Drafts on the mail server, delete it there yourself");
 
 /// In the shell: only who has something waiting, the ids are in the cache.
 #[derive(Default)]
@@ -106,13 +107,13 @@ impl Shell {
             if self.ready_handle(account).is_some() {
                 self.erase_kept(account, true, cx);
             } else {
-                self.notice = Some(format!("Deleted here, but {STILL_THERE}"));
+                self.notice = Some(tr!("Deleted here, but {still_there}", still_there = lang::text(STILL_THERE)));
             }
             return;
         }
         // not saved: this one try is all there is
         let Some(h) = self.ready_handle(account) else {
-            self.notice = Some(NOT_KEPT.into());
+            self.notice = Some(lang::text(NOT_KEPT).into());
             return;
         };
         let task = self.rt.spawn(async move { mail::discard_all(&h, ids).await });
@@ -121,7 +122,7 @@ impl Shell {
                 return;
             }
             let _ = this.update(cx, |s, cx| {
-                s.notice = Some(NOT_KEPT.into());
+                s.notice = Some(lang::text(NOT_KEPT).into());
                 cx.notify();
             });
         })
@@ -136,9 +137,9 @@ impl Shell {
         }
         if self.keep_to_erase(account, left) {
             self.ensure_local_timer(cx);
-            format!(", but {STILL_THERE}")
+            tr!(", but {still_there}", still_there = lang::text(STILL_THERE))
         } else {
-            format!(". {NOT_KEPT}")
+            format!(". {}", lang::text(NOT_KEPT))
         }
     }
 
@@ -180,7 +181,7 @@ impl Shell {
                     Err(_) => tracing::warn!("drafts to erase not updated, the cache is locked by a crash"),
                 }
                 if say && !left.is_empty() {
-                    s.notice = Some(format!("Deleted here, but {STILL_THERE}"));
+                    s.notice = Some(tr!("Deleted here, but {still_there}", still_there = lang::text(STILL_THERE)));
                     cx.notify();
                 }
             });

@@ -5,6 +5,7 @@
 //! The opened .pst files in the folder pane, under the accounts: "PST: <name>" with its
 //! folder tree, a button to copy folders into the account and one to close the file.
 
+use lang::tr;
 use std::collections::HashSet;
 
 use gpui::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div, prelude::*, px};
@@ -51,7 +52,7 @@ impl Shell {
             .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("PST: {}", f.name))))
             .child(
                 button("pst-import", IconName::FolderInput)
-                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new("Import into account...").build(w, cx))
+                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(tr!("Import into account...")).build(w, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.open_pst_import(slot, cx);
@@ -59,7 +60,7 @@ impl Shell {
             )
             .child(
                 button("pst-close", IconName::Close)
-                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new("Close the data file").build(w, cx))
+                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(tr!("Close the data file")).build(w, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.close_pst(slot, cx);
@@ -73,7 +74,7 @@ impl Shell {
             return col.into_any_element();
         }
         if f.tree.is_empty() {
-            col = col.child(div().pl(px(8. + INDENT + ARROW)).py_0p5().text_xs().text_color(p.muted).child("No folders in this file."));
+            col = col.child(div().pl(px(8. + INDENT + ARROW)).py_0p5().text_xs().text_color(p.muted).child(tr!("No folders in this file.")));
         }
         let parents: HashSet<&str> = f.tree.iter().filter_map(|t| t.parent_id.as_deref()).collect();
         let hover = p.raised;

@@ -5,6 +5,7 @@
 //! A little snail that brings your mail while the browser login session starts, with a
 //! silly line under it. Only on screen while the session starts, at 8 frames a second.
 
+use lang::tk;
 use gpui::{Animation, AnimationExt as _, IntoElement, ParentElement as _, Styled as _, div};
 use gpui_kit::component::v_flex;
 
@@ -16,26 +17,26 @@ const TRACK: usize = 24;
 const CRAWL_SECS: u64 = 6;
 /// the funny lines, they go round once in a run
 const CAPTIONS: [&str; 20] = [
-    "Waking up the browser",
-    "Asking Microsoft nicely",
-    "The snail is doing its best",
-    "Sharpening the pencils",
-    "Polishing the inbox",
-    "The snail says hi",
-    "Untangling the internet cables",
-    "Feeding the snail a lettuce leaf",
-    "Tying the snail's shoelaces",
-    "Looking for the reply-all button to hide it",
-    "Sorting out the spam from the ham",
-    "Making a coffee for the snail",
-    "Lining up the envelopes",
-    "Licking the stamps",
-    "Folding the newsletters",
-    "Putting your meetings in a nice order",
-    "Checking if Monday is over yet",
-    "Warming up the paperclips",
-    "Dusting off the attachments",
-    "Shooing away the phishers",
+    tk!("Waking up the browser"),
+    tk!("Asking Microsoft nicely"),
+    tk!("The snail is doing its best"),
+    tk!("Sharpening the pencils"),
+    tk!("Polishing the inbox"),
+    tk!("The snail says hi"),
+    tk!("Untangling the internet cables"),
+    tk!("Feeding the snail a lettuce leaf"),
+    tk!("Tying the snail's shoelaces"),
+    tk!("Looking for the reply-all button to hide it"),
+    tk!("Sorting out the spam from the ham"),
+    tk!("Making a coffee for the snail"),
+    tk!("Lining up the envelopes"),
+    tk!("Licking the stamps"),
+    tk!("Folding the newsletters"),
+    tk!("Putting your meetings in a nice order"),
+    tk!("Checking if Monday is over yet"),
+    tk!("Warming up the paperclips"),
+    tk!("Dusting off the attachments"),
+    tk!("Shooing away the phishers"),
 ];
 /// crawls in one run of the animation, a new line every 3 seconds
 const CRAWLS: u64 = 10;
@@ -52,7 +53,7 @@ pub(crate) fn snail_frame(t: f32) -> (String, String) {
 /// The caption at `t` (0..1 of the whole run).
 pub(crate) fn caption(t: f32) -> &'static str {
     let ix = (t.clamp(0., 0.9999) * CAPTIONS.len() as f32) as usize;
-    CAPTIONS[ix.min(CAPTIONS.len() - 1)]
+    lang::text(CAPTIONS[ix.min(CAPTIONS.len() - 1)])
 }
 
 /// The snail, the track and the caption, they move on their own.

@@ -6,6 +6,7 @@
 //! with the same manager and the people that report to them. When the server does not
 //! give the directory to this session, the page says so and offers the web version.
 
+use lang::{tr, trn};
 use gpui::{
     Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement,
     StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _, px,
@@ -140,10 +141,8 @@ impl Shell {
         };
         let Some(h) = self.handle_for(&acct) else {
             // "that account" pointed at nothing on the page, say which one
-            self.org.error = Some(format!(
-                "Sign in to {} to see the org chart",
-                self.account_name(&acct)
-            ));
+            self.org.error = Some(tr!(
+                "Sign in to {acct} to see the org chart", acct = self.account_name(&acct)));
             return;
         };
         // the cache file is read once per account, off the ui thread (can be big)
@@ -256,10 +255,10 @@ impl Shell {
     /// Find somebody by name: the first hit of the address book opens in the chart.
     fn ask_org_person(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         self.ask_text(
-            "Find a person",
-            "A name or an address of your organisation.",
-            "Name",
-            "Show",
+            tr!("Find a person"),
+            tr!("A name or an address of your organisation."),
+            tr!("Name"),
+            tr!("Show"),
             |s, q, cx| {
                 let Some(acct) = s.shown_account(Page::Org, s.org.account.as_deref()) else {
                     return;
@@ -279,7 +278,7 @@ impl Shell {
                             s.load_org(Some(addr), true, cx);
                         }
                         None => {
-                            s.notice = Some("Nobody found with that name".into());
+                            s.notice = Some(tr!("Nobody found with that name").into());
                             cx.notify();
                         }
                     });
@@ -299,26 +298,26 @@ impl Shell {
 
     /// Home of the org ribbon.
     fn org_home(&self, _: &Palette, cx: &mut Context<Self>) -> Vec<PageGroup> {
-        let me = ribbon::sized("org-home", IconName::User, "Me", true)
-            .tooltip("Back to yourself")
+        let me = ribbon::sized("org-home", IconName::User, tr!("Me"), true)
+            .tooltip(tr!("Back to yourself"))
             .on_click(cx.listener(|this, _, _, cx| this.load_org(None, true, cx)))
             .into_any_element();
         // nothing looked at before: nothing to go back to
-        let back = ribbon::sized("org-back", IconName::ChevronLeft, "Back", true)
+        let back = ribbon::sized("org-back", IconName::ChevronLeft, tr!("Back"), true)
             .disabled(self.org.history.is_empty())
             .on_click(cx.listener(|this, _, _, cx| this.org_back(cx)))
             .into_any_element();
-        let find = ribbon::sized("org-find", IconName::Search, "Find a person", true)
+        let find = ribbon::sized("org-find", IconName::Search, tr!("Find a person"), true)
             .on_click(cx.listener(|this, _, window, cx| this.ask_org_person(window, cx)))
             .into_any_element();
-        let web = ribbon::sized("org-web", IconName::ExternalLink, "Open on the web", true)
-            .tooltip("The full Org Explorer in your browser")
+        let web = ribbon::sized("org-web", IconName::ExternalLink, tr!("Open on the web"), true)
+            .tooltip(tr!("The full Org Explorer in your browser"))
             .on_click(cx.listener(|_, _, _, cx| cx.open_url(ORG_WEB)))
             .into_any_element();
         vec![
-            ("Navigate", vec![me, back], vec![]),
-            ("Find", vec![find], vec![]),
-            ("Web", vec![web], vec![]),
+            (tr!("Navigate"), vec![me, back], vec![]),
+            (tr!("Find"), vec![find], vec![]),
+            (tr!("Web"), vec![web], vec![]),
         ]
     }
 
@@ -336,17 +335,17 @@ impl Shell {
                 .child(
                     div()
                         .text_lg()
-                        .child("The org chart is not available in this session"),
+                        .child(tr!("The org chart is not available in this session")),
                 )
                 .child(
                     div()
                         .text_sm()
                         .text_color(p.muted)
-                        .child("Microsoft does not give the directory to the mail sign-in here."),
+                        .child(tr!("Microsoft does not give the directory to the mail sign-in here.")),
                 )
                 .child(
                     Button::new("org-web-big")
-                        .label("Open Org Explorer in the browser")
+                        .label(tr!("Open Org Explorer in the browser"))
                         .primary()
                         .on_click(cx.listener(|_, _, _, cx| cx.open_url(ORG_WEB))),
                 )
@@ -354,8 +353,8 @@ impl Shell {
             self.org_chart(v, p, cx)
         } else if self.org.error.is_none() {
             let text = match &self.org.loading_name {
-                Some(n) => format!("Loading {n}..."),
-                None => "Loading the org chart...".to_owned(),
+                Some(n) => tr!("Loading {n}...", n = n),
+                None => tr!("Loading the org chart...").to_owned(),
             };
             crate::ui::page_busy(text, p)
         } else {
@@ -377,7 +376,7 @@ crate::ui::empty_state(
                     .p_6()
                     // a reload over the chart that is there
                     .when(self.org.loading && self.org.view.is_some(), |d| {
-                        d.child(crate::ui::busy("Loading...", p))
+                        d.child(crate::ui::busy(tr!("Loading..."), p))
                     })
                     .child(body),
             )
@@ -395,7 +394,7 @@ crate::ui::empty_state(
             col = col
                 .child(
                     Button::new("org-more")
-                        .label(format!("Show {hidden} more"))
+                        .label(tr!("Show {hidden} more", hidden = hidden))
                         .small()
                         .outline()
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -423,7 +422,7 @@ crate::ui::empty_state(
                         .pt_4()
                         .text_sm()
                         .text_color(p.muted)
-                        .child(format!("Also reporting to {boss}")),
+                        .child(tr!("Also reporting to {boss}", boss = boss)),
                 )
                 .child(self.person_chips("peer", page_of(&v.peers, self.org.peers_shown), p, cx))
                 .children(self.more_chips("peer-more", v.peers.len(), self.org.peers_shown, cx, |o| {
@@ -437,7 +436,7 @@ crate::ui::empty_state(
                         .pt_4()
                         .text_sm()
                         .text_color(p.muted)
-                        .child(format!("Reporting to {}", v.person.name)),
+                        .child(tr!("Reporting to {name}", name = v.person.name)),
                 )
                 .child(self.person_chips("report", page_of(&v.reports, self.org.reports_shown), p, cx))
                 .children(self.more_chips(
@@ -585,7 +584,7 @@ crate::ui::empty_state(
                 d.child(
                     Button::new("org-mail")
                         .icon(IconName::Mail)
-                        .label("Send mail")
+                        .label(tr!("Send mail"))
                         .small()
                         .primary()
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -596,7 +595,7 @@ crate::ui::empty_state(
                 .child(
                     Button::new("org-copy")
                         .icon(IconName::Copy)
-                        .label("Copy address")
+                        .label(tr!("Copy address"))
                         .small()
                         .outline()
                         .on_click(move |_, _, cx| {
@@ -648,7 +647,7 @@ crate::ui::empty_state(
         let left = total.saturating_sub(shown.max(CHIP_PAGE));
         (left > 0).then(|| {
             Button::new(id)
-                .label(format!("Show {} more ({left} left)", left.min(CHIP_PAGE)))
+                .label(tr!("Show {n} more ({left} left)", n = left.min(CHIP_PAGE), left = left))
                 .small()
                 .outline()
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -715,7 +714,7 @@ crate::ui::empty_state(
                             .child(n.to_string())
                     }))
                     .when_some(below, |d, n| {
-                        let tip = format!("{n} people report to {}", who.name);
+                        let tip = trn!(n, "{n} person reports to {name}", "{n} people report to {name}", name = who.name);
                         d.tooltip(move |window, cx| {
                             gpui_kit::component::tooltip::Tooltip::new(tip.clone())
                                 .build(window, cx)

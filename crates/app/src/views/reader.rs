@@ -31,12 +31,12 @@ pub(crate) fn full_date(unix: i64, fmt: TimeFormat) -> String {
         return String::new();
     };
     // the time apart: am and pm are empty in many languages, 3:05 could be both then
-    format!("{}, {}", t.format_localized("%A %-d %B %Y", lang::locale()), clock(&t, fmt))
+    format!("{}, {}", t.format_localized(lang::date("%A %-d %B %Y"), lang::locale()), clock(&t, fmt))
 }
 
 /// The same for the head over a quoted mail, in the language of the app like outlook does.
 pub(crate) fn full_date_sent(unix: i64, fmt: TimeFormat) -> String {
-    local_time(unix).map_or_else(String::new, |t| format!("{}, {}", t.format_localized("%A %-d %B %Y", lang::locale()), clock(&t, fmt)))
+    local_time(unix).map_or_else(String::new, |t| format!("{}, {}", t.format_localized(lang::date("%A %-d %B %Y"), lang::locale()), clock(&t, fmt)))
 }
 
 fn local_time(unix: i64) -> Option<DateTime<Local>> {
@@ -69,7 +69,7 @@ pub(crate) fn short_full_date(unix: i64, fmt: TimeFormat, style: DateStyle) -> S
         return String::new();
     };
     let t = t.with_timezone(&Local);
-    let day = format!("{} {}", t.format_localized("%a", lang::locale()), t.format_localized(style.pattern(), lang::locale()));
+    let day = t.format_localized(lang::date(style.day_pattern()), lang::locale());
     let time = match fmt {
         TimeFormat::H24 => t.format("%H:%M"),
         TimeFormat::H12 => t.format("%-I:%M %p"),

@@ -10,6 +10,7 @@
 //! quoting is shared (outlook_core::start_command), each has its own command line.
 //! The switch in the settings shows what is on disk, not a saved setting.
 
+use lang::tr;
 #[cfg(any(all(unix, not(target_os = "macos")), test))]
 use std::path::Path;
 #[cfg(any(not(windows), test))]
@@ -46,13 +47,13 @@ pub fn in_flatpak() -> bool {
 fn exe_refusal(path: &str, is_file: bool) -> Option<&'static str> {
     let unified = path.replace('\\', "/");
     if unified.contains("/target/debug/") || unified.contains("/target/release/") {
-        return Some("this is a build from the source folder, install Kopermail first");
+        return Some(tr!("this is a build from the source folder, install Kopermail first"));
     }
     if path.ends_with(" (deleted)") {
-        return Some("the program was updated or removed, start Kopermail again first");
+        return Some(tr!("the program was updated or removed, start Kopermail again first"));
     }
     if !is_file {
-        return Some("the Kopermail program can not be found on disk");
+        return Some(tr!("the Kopermail program can not be found on disk"));
     }
     None
 }
@@ -168,6 +169,7 @@ pub fn is_on() -> bool {
 /// from the sandbox, so the answer is kept in our own config folder.
 #[cfg(target_os = "linux")]
 pub mod portal {
+    use lang::tr;
     use anyhow::{Context, Result};
     use ashpd::desktop::background::Background;
 
@@ -189,7 +191,7 @@ pub mod portal {
     /// Ask the portal, the result back: on or off now.
     pub async fn set(on: bool) -> Result<bool> {
         let answer = Background::request()
-            .reason("Start Kopermail when you sign in")
+            .reason(tr!("Start Kopermail when you sign in"))
             .auto_start(on)
             .command([COMMAND])
             .dbus_activatable(false)
@@ -203,14 +205,14 @@ pub mod portal {
         if now {
             if let Some(dir) = m.parent() {
                 std::fs::create_dir_all(dir)
-                    .with_context(|| format!("cannot create {}", dir.display()))?;
+                    .with_context(|| tr!("cannot create {path}", path = dir.display()))?;
             }
-            std::fs::write(&m, b"on\n").with_context(|| format!("cannot write {}", m.display()))?;
+            std::fs::write(&m, b"on\n").with_context(|| tr!("cannot write {path}", path = m.display()))?;
         } else {
             match std::fs::remove_file(&m) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e).with_context(|| format!("cannot remove {}", m.display())),
+                Err(e) => return Err(e).with_context(|| tr!("cannot remove {path}", path = m.display())),
             }
         }
         tracing::info!("start at sign in over the portal: {now}");
@@ -233,7 +235,7 @@ pub fn set(on: bool) -> Result<()> {
         return match std::fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e).with_context(|| format!("cannot remove {}", path.display())),
+            Err(e) => Err(e).with_context(|| tr!("cannot remove {path}", path = path.display())),
         };
     }
     let args = command()?;
@@ -242,8 +244,8 @@ pub fn set(on: bool) -> Result<()> {
     #[cfg(not(target_os = "macos"))]
     let text = desktop_entry(&args);
     let dir = path.parent().context("no folder")?;
-    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    std::fs::write(&path, text).with_context(|| format!("cannot write {}", path.display()))?;
+    std::fs::create_dir_all(dir).with_context(|| tr!("cannot create {path}", path = dir.display()))?;
+    std::fs::write(&path, text).with_context(|| tr!("cannot write {path}", path = path.display()))?;
     tracing::info!("kopermail starts at sign in now: {}", path.display());
     Ok(())
 }

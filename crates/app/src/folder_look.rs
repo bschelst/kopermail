@@ -6,6 +6,7 @@
 //! folder count, Move, Move up and Move down. Colour, count and order are only on
 //! this computer, Move goes to the server.
 
+use lang::tr;
 use gpui::{Context, Styled as _, WeakEntity, Window};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -137,20 +138,20 @@ impl Shell {
         };
         let name = name_of(&folder);
         let (where_to, dest) = match &onto {
-            Some(id) => (format!("under \"{}\"", name_of(id)), id.clone()),
-            None => ("to the top of the mailbox".to_owned(), TOP_OF_MAILBOX.to_owned()),
+            Some(id) => (tr!("under \"{name}\"", name = name_of(id)), id.clone()),
+            None => (tr!("to the top of the mailbox").to_owned(), TOP_OF_MAILBOX.to_owned()),
         };
         self.ask(
-            format!("Move \"{name}\"?"),
-            format!("The folder and everything in it go {where_to}."),
-            "Move",
+            tr!("Move \"{name}\"?", name = name),
+            tr!("The folder and everything in it go {where_to}.", where_to = where_to),
+            tr!("Move"),
             false,
             move |s, cx| {
                 s.server(
-                    "Moving the folder",
+                    tr!("Moving the folder"),
                     move |h| async move { mail::folders::move_folder(&h, &folder, &dest).await },
                     |shell, _, cx| {
-                        shell.notice = Some("Folder moved".into());
+                        shell.notice = Some(tr!("Folder moved").into());
                         shell.start_sync(std::time::Duration::ZERO, cx);
                     },
                     cx,

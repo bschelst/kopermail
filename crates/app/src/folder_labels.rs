@@ -7,6 +7,7 @@
 //! that shows a folder name (pane, favorites, move to, list header, rules, search
 //! folders) shows it. The server name stays known for the tooltip and a real rename.
 
+use lang::tr;
 use std::collections::HashMap;
 
 use gpui::Context;
@@ -67,7 +68,7 @@ impl Shell {
         used: f32,
     ) -> Option<gpui::SharedString> {
         match self.real_folder_name(account, &f.id) {
-            Some(real) => Some(format!("{}\nOn the server: {real}", f.name).into()),
+            Some(real) => Some(format!("{}\n{}", f.name, tr!("On the server: {name}", name = real)).into()),
             None => self.folder_name_tip(&f.name, used),
         }
     }
@@ -104,12 +105,11 @@ impl Shell {
             .map(str::to_owned)
             .unwrap_or_else(|| now.clone());
         self.ask_text(
-            "Relabel folder",
-            format!(
-                "A name of your own, only shown here. On the server it stays \"{real}\"."
-            ),
-            "Label",
-            "Relabel",
+            tr!("Relabel folder"),
+            tr!(
+                "A name of your own, only shown here. On the server it stays \"{real}\".", real = real),
+            tr!("Label"),
+            tr!("Relabel"),
             move |s, label, cx| s.set_folder_label(account, folder, Some(label), cx),
             window,
             cx,

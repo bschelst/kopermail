@@ -6,6 +6,7 @@
 //! with the rules on new mail of the Inbox, after them. What it learned is in the cache
 //! of the account (store junk_learned), the counting itself in outlook_core::junk.
 
+use lang::trn;
 use std::collections::HashSet;
 use std::sync::Mutex;
 
@@ -68,10 +69,7 @@ impl JunkPass {
 }
 
 pub(crate) fn junk_notice(n: usize) -> String {
-    match n {
-        1 => "Junk filter: 1 mail moved to Junk".to_owned(),
-        n => format!("Junk filter: {n} mails moved to Junk"),
-    }
+    trn!(n, "Junk filter: {n} mail moved to Junk", "Junk filter: {n} mails moved to Junk")
 }
 
 /// What the user said with these moves: (reported as junk, taken out of Junk). A mail that

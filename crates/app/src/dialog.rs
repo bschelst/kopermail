@@ -31,8 +31,8 @@ enum Card {
 impl Card {
     fn title(&self) -> String {
         match self {
-            Self::Stats(c) => format!("Statistics of {}", c.name),
-            Self::Rights(c) => format!("Permissions of {}", c.name),
+            Self::Stats(c) => tr!("Statistics of {name}", name = c.name),
+            Self::Rights(c) => tr!("Permissions of {name}", name = c.name),
         }
     }
 }

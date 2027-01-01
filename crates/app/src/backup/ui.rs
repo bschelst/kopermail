@@ -453,16 +453,17 @@ impl Shell {
                 s.update_settings(
                     |st| {
                         let (merged, plan) = super::merge(st, &from, &taken);
-                        let need = super::still_needed(&merged, &plan, &stored);
                         let targets = super::local_targets(&merged, &from);
                         *st = merged;
-                        done = Some((plan, need, targets));
+                        done = Some((plan, targets));
                     },
                     cx,
                 );
-                let Some((plan, need, targets)) = done else {
+                let Some((plan, targets)) = done else {
                     return;
                 };
+                // after the settings: the backup can have an other language
+                let need = super::still_needed(&s.settings, &plan, &stored);
                 // the events and contacts on this computer, into the local account here
                 let added = s.dav_restore_local(&targets, &local, cx);
                 let mut text = tr!("Backup restored, {n} new account(s)", n = plan.new.len());

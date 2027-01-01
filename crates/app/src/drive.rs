@@ -7,6 +7,7 @@
 //! downloads; how it looks is in drive_view.rs. Through microsoft graph. The "browse
 //! by" lists and the followed sites are in drive_browse.rs.
 
+use lang::{tk, tr};
 use gpui::{AppContext as _, Context, Entity, Subscription, Window};
 use gpui_kit::component::input::{InputEvent, InputState};
 use mail::onedrive::DriveFile;
@@ -16,7 +17,7 @@ use crate::state::Shell;
 
 /// when the own OneDrive address is not known (yet): the onedrive site sends you on
 pub(crate) const ONEDRIVE_WEB: &str = "https://onedrive.live.com/";
-pub(crate) const KINDS: [&str; 6] = ["All", "Word", "Excel", "PowerPoint", "PDF", "Other"];
+pub(crate) const KINDS: [&str; 6] = [tk!("All"), "Word", "Excel", "PowerPoint", "PDF", tk!("Other")];
 
 /// The part of OneDrive on screen, the items on the left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -111,7 +112,7 @@ impl Shell {
         self.view = crate::state::View::Drive;
         if self.drive.query.is_none() {
             let q =
-                cx.new(|cx| InputState::new(window, cx).placeholder("Filter by name or person"));
+                cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Filter by name or person")));
             self.drive.query_sub = Some(cx.subscribe(&q, |_, _, _: &InputEvent, cx| cx.notify()));
             self.drive.query = Some(q);
         }
@@ -129,10 +130,8 @@ impl Shell {
             return;
         };
         let Some(h) = self.handle_for(&acct) else {
-            self.drive.error = Some(format!(
-                "Sign in to {} to see its files",
-                self.account_name(&acct)
-            ));
+            self.drive.error = Some(tr!(
+                "Sign in to {acct} to see its files", acct = self.account_name(&acct)));
             return;
         };
         // another account: my files of that one, from the top
@@ -211,8 +210,8 @@ impl Shell {
         if f.size > mail::onedrive::MAX_OPEN_BYTES || (!save && risky.is_some()) {
             // say why, a risky one only is shown in onedrive, not run
             self.notice = Some(match risky.filter(|_| !save) {
-                Some(why) => format!("{} opens in the browser: {why}", f.name),
-                None => format!("{} opens in the browser", f.name),
+                Some(why) => tr!("{name} opens in the browser: {why}", name = f.name, why = why),
+                None => tr!("{name} opens in the browser", name = f.name),
             });
             let url = f.url.clone();
             self.open_link(&url, cx);
@@ -222,7 +221,7 @@ impl Shell {
             .shown_account(Page::Drive, self.drive.account.as_deref())
             .and_then(|a| self.handle_for(&a))
         else {
-            self.notice = Some("Sign in to that account first".into());
+            self.notice = Some(tr!("Sign in to that account first").into());
             return;
         };
         let dir = if save {
@@ -231,7 +230,7 @@ impl Shell {
             match settings::project_dirs() {
                 Ok(d) => d.cache_dir().join("onedrive"),
                 Err(e) => {
-                    self.notice = Some(format!("Cannot open: {e}"));
+                    self.notice = Some(tr!("Cannot open: {e}", e = e));
                     return;
                 }
             }
@@ -241,7 +240,7 @@ impl Shell {
         if !self.drive.fetching.insert(key.clone()) {
             return;
         }
-        self.notice = Some(format!("Fetching {}...", f.name));
+        self.notice = Some(tr!("Fetching {name}...", name = f.name));
         cx.notify();
         let task = self.rt.spawn(async move {
             let bytes = mail::onedrive::download(&h, &f).await?;
@@ -254,15 +253,15 @@ impl Shell {
                 s.drive.fetching.remove(&key);
                 match out {
                     Ok(Ok(path)) if save => {
-                        s.notice = Some(format!("Saved to {}", path.display()));
+                        s.notice = Some(tr!("Saved to {path}", path = path.display()));
                         s.drive.saved.insert(key, path);
                     }
                     Ok(Ok(path)) => {
                         s.notice = None;
                         cx.open_with_system(&path);
                     }
-                    Ok(Err(e)) => s.notice = Some(format!("Could not fetch the file: {e:#}")),
-                    Err(e) => s.notice = Some(format!("Could not fetch the file: {e}")),
+                    Ok(Err(e)) => s.notice = Some(tr!("Could not fetch the file: {e}", e = format!("{:#}", e))),
+                    Err(e) => s.notice = Some(tr!("Could not fetch the file: {e}", e = e)),
                 }
                 cx.notify();
             });
@@ -350,9 +349,9 @@ impl Shell {
                     Ok(Err(e)) => {
                         tracing::warn!("onedrive folder: {e:#}");
                         s.drive.mine_of = None;
-                        s.notice = Some(format!("Folder not loaded: {}", s.drive_error_text(&e)));
+                        s.notice = Some(tr!("Folder not loaded: {e}", e = s.drive_error_text(&e)));
                     }
-                    Err(e) => s.notice = Some(format!("Folder not loaded: {e}")),
+                    Err(e) => s.notice = Some(tr!("Folder not loaded: {e}", e = e)),
                 }
                 cx.notify();
             });
@@ -377,13 +376,12 @@ fn error_text(raw: &str, gateway: Option<&str>) -> String {
     }
     match gateway {
         Some(name) => {
-            let on = if name.is_empty() { "a gateway".into() } else { format!("the gateway {name}") };
-            format!(
+            let on = if name.is_empty() { tr!("a gateway").into() } else { tr!("the gateway {name}", name = name) };
+            tr!(
                 "This account runs on {on}, and Outlook gave no access to OneDrive there. \
-                 On a phone it never does. Mail and calendar are not affected."
-            )
+                 On a phone it never does. Mail and calendar are not affected.", on = on)
         }
-        None => "Outlook gave no access to OneDrive yet. Try Refresh in a minute.".into(),
+        None => tr!("Outlook gave no access to OneDrive yet. Try Refresh in a minute.").into(),
     }
 }
 

@@ -5,6 +5,7 @@
 //! The body of the hover card, like the people card of the new outlook: a status box,
 //! the contact details in two columns and the organisation (the manager).
 
+use lang::{tr, trc};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement as _,
@@ -28,18 +29,18 @@ const MANAGER_AVATAR: f32 = 32.;
 pub(crate) fn presence_label(pr: &mail::presence::Presence) -> Option<String> {
     use mail::presence::Availability as A;
     let base = match pr.availability {
-        A::Available => "Available",
-        A::Busy if pr.activity == "InAMeeting" => "In a meeting",
-        A::Busy if pr.activity == "InACall" => "In a call",
-        A::Busy => "Busy",
-        A::DoNotDisturb if pr.activity == "Presenting" => "Presenting",
-        A::DoNotDisturb => "Do not disturb",
-        A::Away => "Away",
-        A::BeRightBack => "Be right back",
-        A::Offline => "Offline",
+        A::Available => tr!("Available"),
+        A::Busy if pr.activity == "InAMeeting" => tr!("In a meeting"),
+        A::Busy if pr.activity == "InACall" => tr!("In a call"),
+        A::Busy => tr!("Busy"),
+        A::DoNotDisturb if pr.activity == "Presenting" => tr!("Presenting"),
+        A::DoNotDisturb => tr!("Do not disturb"),
+        A::Away => tr!("Away"),
+        A::BeRightBack => tr!("Be right back"),
+        A::Offline => tr!("Offline"),
         A::Unknown => return None,
     };
-    Some(if pr.out_of_office { format!("{base} • Out of office") } else { base.to_owned() })
+    Some(if pr.out_of_office { tr!("{base} • Out of office", base = base) } else { base.to_owned() })
 }
 
 /// The colour of the dot, the ones teams uses.
@@ -87,7 +88,7 @@ pub(crate) fn subtitle(i: &CardInfo) -> String {
 
 fn until_text(until: Option<i64>) -> Option<String> {
     let at = chrono::DateTime::from_timestamp(until?, 0)?.with_timezone(&chrono::Local);
-    Some(at.format_localized("%a %-d %b %Y", lang::locale()).to_string())
+    Some(at.format_localized(lang::date("%a %-d %b %Y"), lang::locale()).to_string())
 }
 
 /// First line and small line of the status box, None when there is nothing to say.
@@ -97,8 +98,8 @@ pub(crate) fn status_lines(
 ) -> Option<(String, Option<String>)> {
     if let Some(a) = away {
         let head = match until_text(a.until) {
-            Some(d) => format!("Out of office until {d}"),
-            None => "Out of office".to_owned(),
+            Some(d) => tr!("Out of office until {d}", d = d),
+            None => tr!("Out of office").to_owned(),
         };
         let small = (!a.text.is_empty()).then(|| a.text.clone());
         return Some((head, small));
@@ -152,18 +153,18 @@ fn cell(icon: IconName, label: &'static str, value: &str, mail: bool) -> Option<
 /// The contact details that have a value, in the order of outlook.
 pub(crate) fn detail_cells(addr: &str, i: &CardInfo) -> Vec<Cell> {
     let mut out: Vec<Cell> = [
-        cell(IconName::Mail, "Work email", addr, true),
-        cell(IconName::MessagesSquare, "Chat", addr, false),
-        cell(IconName::MapPin, "Work location", &i.office, false),
-        cell(IconName::Building2, "Company", &i.company, false),
-        cell(IconName::Briefcase, "Job title", &i.title, false),
-        cell(IconName::Building2, "Department", &i.department, false),
-        cell(IconName::MapPin, "Location", &i.location, false),
+        cell(IconName::Mail, tr!("Work email"), addr, true),
+        cell(IconName::MessagesSquare, tr!("Chat"), addr, false),
+        cell(IconName::MapPin, tr!("Work location"), &i.office, false),
+        cell(IconName::Building2, tr!("Company"), &i.company, false),
+        cell(IconName::Briefcase, tr!("Job title"), &i.title, false),
+        cell(IconName::Building2, tr!("Department"), &i.department, false),
+        cell(IconName::MapPin, trc!("place|Location"), &i.location, false),
     ]
     .into_iter()
     .flatten()
     .collect();
-    out.extend(i.phones.iter().filter_map(|ph| cell(IconName::Phone, "Phone", ph, false)));
+    out.extend(i.phones.iter().filter_map(|ph| cell(IconName::Phone, tr!("Phone"), ph, false)));
     out
 }
 
@@ -197,7 +198,7 @@ pub(crate) fn details(cells: &[Cell], shell: &WeakEntity<Shell>, p: &Palette) ->
         .gap_2()
         .border_t_1()
         .border_color(p.border)
-        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Contact details"));
+        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(tr!("Contact details")));
     for (row, pair) in cells.chunks(2).enumerate() {
         let mut line = h_flex().items_start().gap_3();
         for (j, c) in pair.iter().enumerate() {
@@ -266,8 +267,8 @@ pub(crate) fn organisation<V: 'static>(
             .gap_2()
             .border_t_1()
             .border_color(p.border)
-            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Organisation"))
-            .child(div().text_xs().text_color(p.muted).child("Manager"))
+            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(tr!("Organisation")))
+            .child(div().text_xs().text_color(p.muted).child(tr!("Manager")))
             .child(row)
             .into_any_element(),
     )

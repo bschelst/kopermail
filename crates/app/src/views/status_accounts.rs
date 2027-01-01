@@ -103,8 +103,8 @@ pub(crate) fn full_error(e: &str) -> String {
     let told = e.contains("as administrator") || e.contains("can not be closed");
     if handed_off(e) && !told {
         format!(
-            "{e}\n\nAnother Edge holds this profile: close it (or reboot the gateway machine), \
-             then Sign in again."
+            "{e}\n\n{}",
+            tr!("Another Edge holds this profile: close it (or reboot the gateway machine), then Sign in again.")
         )
     } else {
         e.to_owned()
@@ -120,7 +120,7 @@ fn tip_text(text: &str) -> String {
         return text.to_owned();
     }
     let cut: String = text.chars().take(TIP_MAX).collect();
-    format!("{}… (the rest is in the log)", cut.trim_end())
+    format!("{}… {}", cut.trim_end(), tr!("(the rest is in the log)"))
 }
 
 /// A tooltip for a long text: it wraps, also in a small window or with a big zoom.
@@ -400,7 +400,7 @@ impl Shell {
                                         .rounded_sm()
                                         .border_color(p.accent.opacity(0.5))
                                         .text_color(p.accent)
-                                        .child("open"),
+                                        .child(tr!("open")),
                                 )
                             }),
                     )
@@ -494,7 +494,7 @@ impl Shell {
     fn sign_out_any(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.demo {
             // made-up accounts: nothing on disk to forget
-            self.notice = Some("Demo mode, there is no account to sign out of".into());
+            self.notice = Some(tr!("Demo mode, there is no account to sign out of").into());
             return;
         }
         if id != self.active_id {

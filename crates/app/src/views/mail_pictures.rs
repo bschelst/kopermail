@@ -6,6 +6,7 @@
 //! shows it in the viewer. The native drawn mail knows where its pictures are, for a
 //! mail the browser drew its own picture boxes say it.
 
+use lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -387,7 +388,7 @@ impl Shell {
 
     pub fn copy_mail_picture(&mut self, image: Arc<Image>, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image));
-        self.notice = Some("Picture copied".into());
+        self.notice = Some(tr!("Picture copied").into());
         cx.notify();
     }
 
@@ -413,8 +414,8 @@ impl Shell {
                 .await;
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match written {
-                    Ok(()) => format!("Saved to {}", path.display()),
-                    Err(e) => format!("Could not save the picture: {e}"),
+                    Ok(()) => tr!("Saved to {path}", path = path.display()),
+                    Err(e) => tr!("Could not save the picture: {e}", e = e),
                 });
                 cx.notify();
             });

@@ -5,6 +5,7 @@
 //! Pages that belong to one Microsoft account (Org Explorer, OneDrive): which accounts
 //! can, the session of each, and the button to pick one in the page header.
 
+use lang::tr;
 use gpui::Context;
 use session::SessionHandle;
 
@@ -37,10 +38,10 @@ impl Page {
     /// what the page says when no account fits
     pub(crate) fn needs(self) -> &'static str {
         match self {
-            Page::Org => "Org Explorer needs a work or school (Microsoft 365) account",
-            Page::Drive => "OneDrive needs a Microsoft 365 or Outlook.com account",
-            Page::Todo => "To Do needs a Microsoft 365 or Outlook.com account",
-            Page::People => "Contacts need a Microsoft 365 or Outlook.com account",
+            Page::Org => tr!("Org Explorer needs a work or school (Microsoft 365) account"),
+            Page::Drive => tr!("OneDrive needs a Microsoft 365 or Outlook.com account"),
+            Page::Todo => tr!("To Do needs a Microsoft 365 or Outlook.com account"),
+            Page::People => tr!("Contacts need a Microsoft 365 or Outlook.com account"),
         }
     }
 }

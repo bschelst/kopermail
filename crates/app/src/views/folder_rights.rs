@@ -5,6 +5,7 @@
 //! "Permissions" of the folder menu: who can open this folder. Only to look at, there is
 //! nothing here that changes a permission.
 
+use lang::{tr, trn};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
@@ -34,16 +35,16 @@ pub(crate) struct RightsCard {
 /// the server calls it.
 fn level_text(level: &str) -> (&str, &'static str) {
     match level {
-        "None" => ("No access", ""),
-        "Owner" => ("Owner", ""),
-        "PublishingEditor" => ("Can edit", "also subfolders"),
-        "Editor" => ("Can edit", ""),
-        "PublishingAuthor" => ("Can add", "edits only their own, also subfolders"),
-        "Author" => ("Can add", "edits only their own"),
-        "NoneditingAuthor" => ("Can add", "deletes only their own"),
-        "Reviewer" => ("Can read", ""),
-        "Contributor" => ("Can add", "can not read"),
-        "Custom" => ("Custom", "own mix of permissions"),
+        "None" => (tr!("No access"), ""),
+        "Owner" => (tr!("Owner"), ""),
+        "PublishingEditor" => (tr!("Can edit"), tr!("also subfolders")),
+        "Editor" => (tr!("Can edit"), ""),
+        "PublishingAuthor" => (tr!("Can add"), tr!("edits only their own, also subfolders")),
+        "Author" => (tr!("Can add"), tr!("edits only their own")),
+        "NoneditingAuthor" => (tr!("Can add"), tr!("deletes only their own")),
+        "Reviewer" => (tr!("Can read"), ""),
+        "Contributor" => (tr!("Can add"), tr!("can not read")),
+        "Custom" => (tr!("Custom"), tr!("own mix of permissions")),
         other => (other, ""),
     }
 }
@@ -73,11 +74,10 @@ fn sharing(list: &[FolderRight]) -> Sharing {
 impl Sharing {
     fn text(self) -> String {
         match self {
-            Self::Private => "Not shared. Nobody else is listed with access.".into(),
-            Self::People(1) => "Shared with 1 person.".into(),
-            Self::People(n) => format!("Shared with {n} people."),
+            Self::Private => tr!("Not shared. Nobody else is listed with access.").into(),
+            Self::People(n) => trn!(n, "Shared with {n} person.", "Shared with {n} people."),
             Self::Everyone => {
-                "Open to everyone, also to people who are not in this list.".into()
+                tr!("Open to everyone, also to people who are not in this list.").into()
             }
         }
     }
@@ -124,8 +124,8 @@ fn in_order(list: &[FolderRight]) -> impl Iterator<Item = &FolderRight> {
 
 fn right_row(r: &FolderRight, p: &Palette) -> Div {
     let (who, address) = match &r.who {
-        Who::Default => ("Everyone else", ""),
-        Who::Anonymous => ("People who are not signed in", ""),
+        Who::Default => (tr!("Everyone else"), ""),
+        Who::Anonymous => (tr!("People who are not signed in"), ""),
         Who::Person { name, address } if name.is_empty() || name == address => (address.as_str(), ""),
         Who::Person { name, address } => (name.as_str(), address.as_str()),
     };
@@ -142,14 +142,14 @@ pub(crate) fn body(c: &RightsCard, p: &Palette) -> Div {
         .border_color(p.border)
         .text_xs()
         .text_color(p.muted)
-        .child(div().flex_1().child("Name"))
-        .child(div().flex_none().w(spx(LEVEL_W)).child("Permission"));
+        .child(div().flex_1().child(tr!("Name")))
+        .child(div().flex_none().w(spx(LEVEL_W)).child(tr!("Permission")));
     let list = v_flex()
         .id("folder-rights")
         .max_h(spx(LIST_H))
         .overflow_y_scroll()
         .pt_1()
-        .child(row("You", &c.address, level_text("Owner"), p))
+        .child(row(tr!("You"), &c.address, level_text("Owner"), p))
         .children(in_order(&c.rights).map(|r| right_row(r, p)));
     v_flex()
         .px(px(crate::dialog::POPUP_PAD))
@@ -187,17 +187,17 @@ impl Shell {
             return;
         }
         let Some(handle) = self.handle_for(account) else {
-            self.notice = Some("Permissions: sign in first".into());
+            self.notice = Some(tr!("Permissions: sign in first").into());
             return;
         };
         self.server_via(
             handle,
-            "Reading the permissions",
+            tr!("Reading the permissions"),
             move |h| async move { mail::folder_rights::folder_rights(&h, &id).await },
             move |s, rights, cx| {
                 // the answer took a moment, a question that is open by now stays
                 if s.dialog.is_some() {
-                    s.notice = Some("Permissions: close the open window and try again".into());
+                    s.notice = Some(tr!("Permissions: close the open window and try again").into());
                     return;
                 }
                 s.inform_rights(RightsCard { rights, ..card }, cx)

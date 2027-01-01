@@ -32,7 +32,7 @@ const PANEL_MAX_H: f32 = 420.;
 pub(crate) fn status_text(q: &Queued) -> String {
     let later = q.draft.send_at.filter(|&at| at > chrono::Utc::now().timestamp());
     match (&q.refused, q.tries) {
-        (Some(why), _) if crate::outbox::maybe_out(why) => tr!("Waits for you: {why}", why = why),
+        (Some(why), _) if crate::outbox::maybe_out(why) => tr!("Waits for you: {why}", why = crate::outbox::said(why)),
         (Some(why), _) => tr!("Not sent: {why}", why = crate::outbox::said(why)),
         // before the tries: this one tells why it does not just go again
         (None, _) if q.check => tr!("May have gone out already, Sent is checked before it goes again").to_owned(),

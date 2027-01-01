@@ -6,6 +6,7 @@
 //! cards of your latest files and the recent list, my files with its folders, shared.
 //! The browse lists and quick access are in drive_browse.rs.
 
+use lang::tr;
 use gpui::{
     Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px, rgb,
@@ -72,7 +73,7 @@ impl Shell {
             match self.drive.section {
                 DriveSection::Home => self.drive_home(p, cx),
                 DriveSection::Shared => self.drive_shared(p, cx),
-                DriveSection::Mine => self.drive_mine("My files".into(), p, cx),
+                DriveSection::Mine => self.drive_mine(tr!("My files").into(), p, cx),
                 DriveSection::People => self.drive_people(p, cx),
                 DriveSection::Meetings => self.drive_meetings(p, cx),
                 DriveSection::Media => self.drive_media(p, cx),
@@ -111,17 +112,17 @@ impl Shell {
                     }))
                     .into_any_element()
             };
-        let new = web("drive-new", IconName::Plus, "Create or upload", cx);
+        let new = web("drive-new", IconName::Plus, tr!("Create or upload"), cx);
         let open_web = web(
             "drive-web",
             IconName::ExternalLink,
-            "OneDrive on the web",
+            tr!("OneDrive on the web"),
             cx,
         );
         let sections = [
-            (DriveSection::Home, IconName::Clock, "Home"),
-            (DriveSection::Mine, IconName::Folder, "My files"),
-            (DriveSection::Shared, IconName::Users, "Shared"),
+            (DriveSection::Home, IconName::Clock, tr!("Home")),
+            (DriveSection::Mine, IconName::Folder, tr!("My files")),
+            (DriveSection::Shared, IconName::Users, tr!("Shared")),
         ]
         .into_iter()
         .enumerate()
@@ -132,15 +133,15 @@ impl Shell {
                 .into_any_element()
         })
         .collect();
-        let refresh = ribbon::sized("drive-refresh", IconName::RefreshCw, "Refresh", true)
-            .tooltip("Load the files again")
+        let refresh = ribbon::sized("drive-refresh", IconName::RefreshCw, tr!("Refresh"), true)
+            .tooltip(tr!("Load the files again"))
             .on_click(cx.listener(|this, _, _, cx| this.load_drive(cx)))
             .into_any_element();
         vec![
-            ("New", vec![new], vec![]),
-            ("Go to", sections, vec![]),
-            ("Refresh", vec![refresh], vec![]),
-            ("Web", vec![open_web], vec![]),
+            (tr!("New"), vec![new], vec![]),
+            (tr!("Go to"), sections, vec![]),
+            (tr!("Refresh"), vec![refresh], vec![]),
+            (tr!("Web"), vec![open_web], vec![]),
         ]
     }
 
@@ -175,9 +176,9 @@ impl Shell {
             )
             .child(div().h(px(6.)));
         let items = [
-            (DriveSection::Home, IconName::Clock, "Home"),
-            (DriveSection::Mine, IconName::Folder, "My files"),
-            (DriveSection::Shared, IconName::Users, "Shared"),
+            (DriveSection::Home, IconName::Clock, tr!("Home")),
+            (DriveSection::Mine, IconName::Folder, tr!("My files")),
+            (DriveSection::Shared, IconName::Users, tr!("Shared")),
         ];
         for (i, (section, icon, label)) in items.into_iter().enumerate() {
             let lead = icon.into_any_element();
@@ -210,7 +211,7 @@ impl Shell {
             .child(
                 div()
                     .text_lg()
-                    .child("OneDrive can not be reached from this session"),
+                    .child(tr!("OneDrive can not be reached from this session")),
             )
             .child(
                 div()
@@ -221,7 +222,7 @@ impl Shell {
             )
             .child(
                 Button::new("drive-web-big")
-                    .label("Open OneDrive in the browser")
+                    .label(tr!("Open OneDrive in the browser"))
                     .primary()
                     .on_click(cx.listener(|this, _, _, cx| {
                         let url = this.drive.web_url.clone();
@@ -233,7 +234,7 @@ impl Shell {
     /// Home: cards of the latest files, then the recent list with its filters.
     fn drive_home(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
         if self.drive.loading && self.drive.files.is_empty() {
-            return crate::ui::page_busy("Loading your files...", p);
+            return crate::ui::page_busy(tr!("Loading your files..."), p);
         }
         let mut cards = h_flex().gap_4().pb_2();
         for (i, f) in self.drive.files.iter().take(CARDS).enumerate() {
@@ -242,9 +243,9 @@ impl Shell {
         let files: Vec<&DriveFile> = self.drive.files.iter().collect();
         v_flex()
             .gap_4()
-            .child(section_title("For you", p))
+            .child(section_title(tr!("For you"), p))
             .child(cards)
-            .child(self.drive_filters("Recent", p, cx))
+            .child(self.drive_filters(tr!("Recent"), p, cx))
             .child(self.drive_table(&files, true, p, cx))
     }
 
@@ -274,7 +275,7 @@ impl Shell {
         }
         let files: Vec<&DriveFile> = self.drive.mine.iter().collect();
         let body = if self.drive.mine_loading && files.is_empty() {
-            crate::ui::page_busy("Loading the folder...", p)
+            crate::ui::page_busy(tr!("Loading the folder..."), p)
         } else {
             self.drive_table(&files, false, p, cx)
         };
@@ -289,7 +290,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let kind = if self.drive.kind.is_empty() {
-            "All"
+            KINDS[0]
         } else {
             self.drive.kind
         };
@@ -326,7 +327,7 @@ impl Shell {
                         };
                         d.child(div().text_color(icon_color).child(icon))
                     })
-                    .child(*k),
+                    .child(lang::text(k)),
             );
         }
         h_flex()
@@ -347,7 +348,7 @@ impl Shell {
                     .icon(IconName::RefreshCw)
                     .small()
                     .ghost()
-                    .tooltip("Refresh the list")
+                    .tooltip(tr!("Refresh the list"))
                     .on_click(cx.listener(|this, _, _, cx| this.load_drive(cx))),
             )
     }
@@ -409,7 +410,7 @@ impl Shell {
             .child(
                 h_flex().child(
                     Button::new(("drive-card-open", i))
-                        .label("Open")
+                        .label(tr!("Open"))
                         .small()
                         .outline()
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -429,7 +430,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let kind = if self.drive.kind.is_empty() {
-            "All"
+            KINDS[0]
         } else {
             self.drive.kind
         };
@@ -441,7 +442,7 @@ impl Shell {
         let shown: Vec<&DriveFile> = files
             .iter()
             .copied()
-            .filter(|f| !filter || kind == "All" || f.kind == kind)
+            .filter(|f| !filter || kind == KINDS[0] || f.kind == kind)
             .filter(|f| matches_query(f, &q))
             .collect();
         let col = |t: &'static str| div().text_xs().text_color(p.muted).child(t);
@@ -458,13 +459,13 @@ impl Shell {
                     .border_b_1()
                     .border_color(p.border)
                     .child(div().w(px(22.)))
-                    .child(col("Name").flex_1())
-                    .child(col("Changed").w(crate::theme::spx(150.)))
-                    .child(col("Owner").w(crate::theme::spx(200.)))
+                    .child(col(tr!("Name")).flex_1())
+                    .child(col(tr!("Changed")).w(crate::theme::spx(150.)))
+                    .child(col(tr!("Owner")).w(crate::theme::spx(200.)))
                     .child(div().w(crate::theme::spx(ACTIONS_W))),
             );
         if shown.is_empty() {
-            table = table.child(div().p_6().text_color(p.muted).child("No files"));
+            table = table.child(div().p_6().text_color(p.muted).child(tr!("No files")));
         }
         for (i, f) in shown.into_iter().enumerate() {
             table = table.child(self.drive_row(i, f, p, cx));
@@ -548,10 +549,10 @@ impl Shell {
                     .items_center()
                     .justify_end()
                     .when(busy, |d| {
-                        d.child(div().text_xs().text_color(p.accent).child("Downloading..."))
+                        d.child(div().text_xs().text_color(p.accent).child(tr!("Downloading...")))
                     })
                     .when_some(saved.filter(|_| !busy), |d, path| {
-                        let tip = format!("Saved to {}", path.display());
+                        let tip = tr!("Saved to {path}", path = path.display());
                         let dir = path.parent().map(std::path::Path::to_path_buf);
                         d.child(
                             h_flex()
@@ -560,7 +561,7 @@ impl Shell {
                                 .text_xs()
                                 .text_color(p.accent)
                                 .child(IconName::CircleCheck)
-                                .child("Saved"),
+                                .child(tr!("Saved")),
                         )
                         .child(
                             Button::new(("drive-shown", i))
@@ -582,7 +583,7 @@ impl Shell {
                                 .icon(IconName::Download)
                                 .xsmall()
                                 .ghost()
-                                .tooltip("Download")
+                                .tooltip(tr!("Download"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.drive_fetch(save_f.clone(), true, cx)
@@ -594,7 +595,7 @@ impl Shell {
                             .icon(IconName::Globe)
                             .xsmall()
                             .ghost()
-                            .tooltip("Open in the browser")
+                            .tooltip(tr!("Open in the browser"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.open_link(&web, cx)

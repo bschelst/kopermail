@@ -261,7 +261,9 @@ fn make_list(mut rows: Vec<Vec<String>>) -> Result<MergeList, String> {
     let columns: Vec<String> = (0..width)
         .map(|i| match head.get(i).map(|h| h.split_whitespace().collect::<Vec<_>>().join(" ")) {
             Some(h) if !h.is_empty() => h,
-            _ => lang::tr!("Column {n}", n = i + 1),
+            // not translated: this name goes in the mail as {{Column 2}}, and a saved draft has
+            // to find it back in an other language
+            _ => format!("Column {}", i + 1),
         })
         .collect();
     for (i, c) in columns.iter().enumerate() {

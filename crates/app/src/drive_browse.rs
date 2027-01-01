@@ -7,6 +7,7 @@
 //! The lists load when their item is opened, once per account. Shared with you comes
 //! from the search api too now, sharedWithMe is gone after november 2026.
 
+use lang::{tr, trn};
 use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _,
@@ -297,11 +298,11 @@ impl Shell {
     ) -> gpui::Div {
         let personal = self.drive.personal;
         let browse = [
-            (DriveSection::People, IconName::Users, "People", !personal),
-            (DriveSection::Meetings, IconName::Calendar, "Meetings", true),
-            (DriveSection::Media, IconName::Image, "Media", !personal),
+            (DriveSection::People, IconName::Users, tr!("People"), !personal),
+            (DriveSection::Meetings, IconName::Calendar, tr!("Meetings"), true),
+            (DriveSection::Media, IconName::Image, tr!("Media"), !personal),
         ];
-        let mut nav = nav.child(group_title("Browse files by", p));
+        let mut nav = nav.child(group_title(tr!("Browse files by"), p));
         for (i, (section, icon, label, shown)) in browse.into_iter().enumerate() {
             if shown {
                 let lead = icon.into_any_element();
@@ -319,15 +320,15 @@ impl Shell {
             return nav;
         }
         let b = &self.drive.browse;
-        nav = nav.child(group_title("Quick access", p));
+        nav = nav.child(group_title(tr!("Quick access"), p));
         if b.sites_loading && b.sites.is_empty() {
-            return nav.child(note("Loading...", p));
+            return nav.child(note(tr!("Loading..."), p));
         }
         if let Some(e) = &b.sites_error {
             return nav.child(note(e.clone(), p));
         }
         if b.sites.is_empty() {
-            return nav.child(note("No followed sites", p));
+            return nav.child(note(tr!("No followed sites"), p));
         }
         for (i, site) in b.sites.iter().enumerate() {
             let lead = tile(&site.name, 20.).into_any_element();
@@ -350,7 +351,7 @@ impl Shell {
             .sites
             .get(i)
             .map(|s| s.name.clone())
-            .unwrap_or_else(|| "Site".into())
+            .unwrap_or_else(|| tr!("Site").into())
     }
 
     /// A list that loads on its own: busy, its error, or the table.
@@ -363,7 +364,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         if lazy.loading && lazy.files.is_empty() {
-            return crate::ui::page_busy("Loading the files...", p);
+            return crate::ui::page_busy(tr!("Loading the files..."), p);
         }
         let body = match &lazy.error {
             Some(e) => error_box(e, p),
@@ -385,18 +386,18 @@ impl Shell {
             let files: Vec<&DriveFile> = self.drive.files.iter().filter(|f| f.shared).collect();
             return v_flex()
                 .gap_4()
-                .child(self.drive_filters("Shared with you", p, cx))
+                .child(self.drive_filters(tr!("Shared with you"), p, cx))
                 .child(
                     div()
                         .text_xs()
                         .text_color(p.muted)
-                        .child("The files of others you opened lately"),
+                        .child(tr!("The files of others you opened lately")),
                 )
                 .child(self.drive_table(&files, true, p, cx));
         }
         self.drive_lazy(
-            "Shared with you",
-            "Files people shared with you by name",
+            tr!("Shared with you"),
+            tr!("Files people shared with you by name"),
             &self.drive.browse.shared,
             p,
             cx,
@@ -405,8 +406,8 @@ impl Shell {
 
     pub(crate) fn drive_meetings(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
         self.drive_lazy(
-            "Meetings",
-            "The recordings of your meetings, from the Recordings folder of your OneDrive",
+            tr!("Meetings"),
+            tr!("The recordings of your meetings, from the Recordings folder of your OneDrive"),
             &self.drive.browse.meetings,
             p,
             cx,
@@ -418,8 +419,8 @@ impl Shell {
             return not_here(p);
         }
         self.drive_lazy(
-            "Media",
-            "Photos and videos in your OneDrive",
+            tr!("Media"),
+            tr!("Photos and videos in your OneDrive"),
             &self.drive.browse.media,
             p,
             cx,
@@ -433,12 +434,12 @@ impl Shell {
         }
         let lazy = &self.drive.browse.shared;
         if lazy.loading && lazy.files.is_empty() {
-            return crate::ui::page_busy("Loading the files...", p);
+            return crate::ui::page_busy(tr!("Loading the files..."), p);
         }
         if let Some(e) = &lazy.error {
             return v_flex()
                 .gap_4()
-                .child(crate::drive_view::section_title("People", p))
+                .child(crate::drive_view::section_title(tr!("People"), p))
                 .child(error_box(e, p));
         }
         if let Some(who) = &self.drive.browse.person {
@@ -461,7 +462,7 @@ impl Shell {
                             this.drive.browse.person = None;
                             cx.notify();
                         }))
-                        .child("People"),
+                        .child(tr!("People")),
                 )
                 .child(div().text_color(p.muted).child(IconName::ChevronRight))
                 .child(
@@ -486,16 +487,12 @@ impl Shell {
                 div()
                     .p_6()
                     .text_color(p.muted)
-                    .child("Nobody shared files with you"),
+                    .child(tr!("Nobody shared files with you")),
             );
         }
         for (i, person) in people.into_iter().enumerate() {
             let name = person.name.clone();
-            let count = if person.files == 1 {
-                "1 file".to_owned()
-            } else {
-                format!("{} files", person.files)
-            };
+            let count = trn!(person.files, "{n} file", "{n} files");
             list = list.child(
                 h_flex()
                     .id(("drive-person", i))
@@ -517,12 +514,12 @@ impl Shell {
         }
         v_flex()
             .gap_4()
-            .child(crate::drive_view::section_title("People", p))
+            .child(crate::drive_view::section_title(tr!("People"), p))
             .child(
                 div()
                     .text_xs()
                     .text_color(p.muted)
-                    .child("The people who shared files with you"),
+                    .child(tr!("The people who shared files with you")),
             )
             .child(list)
     }
@@ -552,7 +549,7 @@ fn not_here(p: &Palette) -> gpui::Div {
     div()
         .pt_10()
         .text_color(p.muted)
-        .child("Not available for Outlook.com accounts")
+        .child(tr!("Not available for Outlook.com accounts"))
 }
 
 #[cfg(test)]

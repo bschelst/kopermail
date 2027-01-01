@@ -142,7 +142,7 @@ impl Shell {
         self.sign_in_clicked.insert(id.to_owned(), now);
         if self.demo {
             // made-up accounts, no browser starts
-            self.notice = Some("Demo mode, there is no account to sign in to".into());
+            self.notice = Some(tr!("Demo mode, there is no account to sign in to").into());
         } else if id == self.active_id {
             tracing::info!("account {id}: sign in again, window in view");
             self.start_session_in_view(cx);

@@ -54,13 +54,13 @@ pub(crate) fn group(n: u64) -> String {
         }
         out.push(ch);
     }
-    out
+    lang::number(out)
 }
 
 fn day(t: i64) -> String {
     chrono::DateTime::from_timestamp(t, 0)
         .filter(|_| t > 0)
-        .map(|d| d.with_timezone(&chrono::Local).format_localized("%-d %b %Y", lang::locale()).to_string())
+        .map(|d| d.with_timezone(&chrono::Local).format_localized(lang::date("%-d %b %Y"), lang::locale()).to_string())
         .unwrap_or_else(|| "-".into())
 }
 

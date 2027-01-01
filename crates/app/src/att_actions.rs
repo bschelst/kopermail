@@ -5,6 +5,7 @@
 //! The menu of an attachment card: Preview, Quick print, Save as, Save all, Copy.
 //! The bytes come from the offline cache first, else from the server.
 
+use lang::{tr, trn};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -66,7 +67,7 @@ impl Shell {
             return;
         }
         let Some((store, handle)) = self.file_parts(account, &mid) else {
-            cx.defer(|cx| done(Err(crate::row_owner::ACCOUNT_GONE.into()), cx));
+            cx.defer(|cx| done(Err(lang::text(crate::row_owner::ACCOUNT_GONE).into()), cx));
             return;
         };
         if let Some(b) = mail::offline::cached_file(&store, &mid, &info.id) {
@@ -74,7 +75,7 @@ impl Shell {
             return;
         }
         if mid.starts_with(pstmail::FOLDER_PREFIX) {
-            cx.defer(|cx| done(Err("Open this file from the .pst with Open".into()), cx));
+            cx.defer(|cx| done(Err(tr!("Open this file from the .pst with Open").into()), cx));
             return;
         }
         // a file of an .eml comes out of the .eml itself
@@ -84,7 +85,7 @@ impl Shell {
             return;
         }
         let Some(h) = handle.filter(|_| !self.demo) else {
-            cx.defer(|cx| done(Err("Sign in first, the file is not on this computer".into()), cx));
+            cx.defer(|cx| done(Err(tr!("Sign in first, the file is not on this computer").into()), cx));
             return;
         };
         let task = self
@@ -120,8 +121,8 @@ impl Shell {
                 .await;
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match written {
-                    Ok(()) => format!("Saved to {}", path.display()),
-                    Err(e) => format!("Could not save {}: {e}", path.display()),
+                    Ok(()) => tr!("Saved to {path}", path = path.display()),
+                    Err(e) => tr!("Could not save {path}: {e}", path = path.display(), e = e),
                 });
                 cx.notify();
             });
@@ -137,7 +138,7 @@ impl Shell {
             let _ = me.update(cx, |s, cx| match r {
                 Ok(b) => s.save_bytes_as(name, b, cx),
                 Err(e) => {
-                    s.notice = Some(format!("Could not save {name}: {e}"));
+                    s.notice = Some(tr!("Could not save {name}: {e}", name = name, e = e));
                     cx.notify();
                 }
             });
@@ -148,7 +149,7 @@ impl Shell {
     pub(crate) fn save_all_attachments(&mut self, account: String, mid: String, list: Vec<AttachmentInfo>, cx: &mut Context<Self>) {
         let list: Vec<AttachmentInfo> = list.into_iter().filter(has_bytes).collect();
         if list.is_empty() {
-            self.notice = Some("No files to save".into());
+            self.notice = Some(tr!("No files to save").into());
             cx.notify();
             return;
         }
@@ -156,7 +157,7 @@ impl Shell {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Save the attachments here".into()),
+            prompt: Some(tr!("Save the attachments here").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(dirs))) = pick.await else {
@@ -165,7 +166,7 @@ impl Shell {
             let Some(dir) = dirs.into_iter().next() else { return };
             let _ = this.update(cx, |s, cx| {
                 let n = list.len();
-                s.notice = Some(format!("Saving {n} files to {}...", dir.display()));
+                s.notice = Some(trn!(n, "Saving {n} file to {dir}...", "Saving {n} files to {dir}...", dir = dir.display()));
                 s.save_one_by_one(account, mid, dir, list, cx);
                 cx.notify();
             });
@@ -193,8 +194,8 @@ impl Shell {
             let out = r.and_then(|b| mail::attachments::save_to(&dir, &name, &b).map_err(|e| format!("{e:#}")));
             let _ = me.update(cx, |s, cx| {
                 s.notice = Some(match out {
-                    Ok(p) => format!("Saved to {}", p.display()),
-                    Err(e) => format!("Could not save {name}: {e}"),
+                    Ok(p) => tr!("Saved to {path}", path = p.display()),
+                    Err(e) => tr!("Could not save {name}: {e}", name = name, e = e),
                 });
                 cx.notify();
                 s.save_one_by_one(acc, m, dir, rest, cx);
@@ -211,7 +212,7 @@ impl Shell {
                 let b = match r {
                     Ok(b) => b,
                     Err(e) => {
-                        s.notice = Some(format!("Could not copy {name}: {e}"));
+                        s.notice = Some(tr!("Could not copy {name}: {e}", name = name, e = e));
                         cx.notify();
                         return;
                     }
@@ -224,9 +225,9 @@ impl Shell {
                 match crate::open_files::dir().and_then(|d| mail::attachments::save_to(&d, &name, &b)) {
                     Ok(p) => {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(p.display().to_string()));
-                        s.notice = Some(format!("Copied the path of {name}"));
+                        s.notice = Some(tr!("Copied the path of {name}", name = name));
                     }
-                    Err(e) => s.notice = Some(format!("Could not copy {name}: {e:#}")),
+                    Err(e) => s.notice = Some(tr!("Could not copy {name}: {e}", name = name, e = format!("{:#}", e))),
                 }
                 cx.notify();
             });
@@ -252,7 +253,7 @@ impl Shell {
                 Ok(p) => p,
                 Err(e) => {
                     let _ = me.update(cx, |s, cx| {
-                        s.notice = Some(format!("Could not print {name}: {e}"));
+                        s.notice = Some(tr!("Could not print {name}: {e}", name = name, e = e));
                         cx.notify();
                     });
                     return;
@@ -267,10 +268,10 @@ impl Shell {
                 let printed = job.await;
                 let _ = me.update(cx, |s, cx| {
                     s.notice = Some(match printed {
-                        Ok(()) => format!("{name} sent to the printer"),
+                        Ok(()) => tr!("{name} sent to the printer", name = name),
                         Err(e) => {
                             cx.open_with_system(&path);
-                            format!("No quick print ({e}), {name} opened instead")
+                            tr!("No quick print ({e}), {name} opened instead", e = e, name = name)
                         }
                     });
                     cx.notify();
@@ -336,7 +337,7 @@ fn print_file(p: &std::path::Path) -> Result<(), String> {
     };
     // more than 32 is ok, else it is a error code (no program that prints this kind)
     let code = r as isize;
-    if code > 32 { Ok(()) } else { Err(format!("no program prints this kind of file (code {code})")) }
+    if code > 32 { Ok(()) } else { Err(tr!("no program prints this kind of file (code {code})", code = code)) }
 }
 
 /// the file to the default printer. The path goes as one argument, no shell
@@ -353,7 +354,7 @@ fn print_file(p: &std::path::Path) -> Result<(), String> {
     if status.success() {
         Ok(())
     } else {
-        Err(format!("lp gave {status}"))
+        Err(tr!("lp gave {status}", status = status))
     }
 }
 

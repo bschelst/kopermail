@@ -5,6 +5,7 @@
 //! The "New search folder" popup: pick a template (grouped like outlook), fill in its
 //! one value when it needs one, pick the account, OK.
 
+use lang::{tk, tr};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
@@ -29,7 +30,7 @@ const BODY_H: f32 = 420.;
 
 const GROUPS: [(&str, &[SearchKind]); 3] = [
     (
-        "Reading mail",
+        tk!("Reading mail"),
         &[
             SearchKind::Unread,
             SearchKind::Flagged,
@@ -38,11 +39,11 @@ const GROUPS: [(&str, &[SearchKind]); 3] = [
         ],
     ),
     (
-        "Mail from people",
+        tk!("Mail from people"),
         &[SearchKind::FromPeople, SearchKind::ToMe],
     ),
     (
-        "Organizing mail",
+        tk!("Organizing mail"),
         &[
             SearchKind::Categorized,
             SearchKind::Large,
@@ -63,17 +64,17 @@ pub struct NewSearchFolder {
 
 fn label(kind: SearchKind) -> &'static str {
     match kind {
-        SearchKind::Unread => "Unread mail",
-        SearchKind::Flagged => "Mail flagged for follow up",
-        SearchKind::UnreadOrFlagged => "Mail either unread or flagged for follow up",
-        SearchKind::Important => "Important mail",
-        SearchKind::FromPeople => "Mail from specific people",
-        SearchKind::ToMe => "Mail sent directly to me",
-        SearchKind::Categorized => "Categorized mail",
-        SearchKind::Large => "Large mail",
-        SearchKind::Old => "Old mail",
-        SearchKind::Attachments => "Mail with attachments",
-        SearchKind::Words => "Mail with specific words",
+        SearchKind::Unread => tr!("Unread mail"),
+        SearchKind::Flagged => tr!("Mail flagged for follow up"),
+        SearchKind::UnreadOrFlagged => tr!("Mail either unread or flagged for follow up"),
+        SearchKind::Important => tr!("Important mail"),
+        SearchKind::FromPeople => tr!("Mail from specific people"),
+        SearchKind::ToMe => tr!("Mail sent directly to me"),
+        SearchKind::Categorized => tr!("Categorized mail"),
+        SearchKind::Large => tr!("Large mail"),
+        SearchKind::Old => tr!("Old mail"),
+        SearchKind::Attachments => tr!("Mail with attachments"),
+        SearchKind::Words => tr!("Mail with specific words"),
     }
 }
 
@@ -96,17 +97,17 @@ fn icon(kind: SearchKind) -> IconName {
 /// one line under the title at the right: what lands in the folder
 fn about(kind: SearchKind) -> &'static str {
     match kind {
-        SearchKind::Unread => "Every mail you did not read yet, from all folders.",
-        SearchKind::Flagged => "Mail with a follow up flag, so nothing you flagged gets lost.",
-        SearchKind::UnreadOrFlagged => "Unread mail and flagged mail together in one list.",
-        SearchKind::Important => "Mail the sender marked as high importance.",
-        SearchKind::FromPeople => "All mail from the people you name, wherever it was filed.",
-        SearchKind::ToMe => "Mail with you in To, not in Cc and not sent to a group.",
-        SearchKind::Categorized => "Mail that has one or more categories.",
-        SearchKind::Large => "Mail above a size, handy to free up space.",
-        SearchKind::Old => "Mail older than a number of days, to clean up or archive.",
-        SearchKind::Attachments => "Every mail that has files attached.",
-        SearchKind::Words => "Mail with the words or phrases you give.",
+        SearchKind::Unread => tr!("Every mail you did not read yet, from all folders."),
+        SearchKind::Flagged => tr!("Mail with a follow up flag, so nothing you flagged gets lost."),
+        SearchKind::UnreadOrFlagged => tr!("Unread mail and flagged mail together in one list."),
+        SearchKind::Important => tr!("Mail the sender marked as high importance."),
+        SearchKind::FromPeople => tr!("All mail from the people you name, wherever it was filed."),
+        SearchKind::ToMe => tr!("Mail with you in To, not in Cc and not sent to a group."),
+        SearchKind::Categorized => tr!("Mail that has one or more categories."),
+        SearchKind::Large => tr!("Mail above a size, handy to free up space."),
+        SearchKind::Old => tr!("Mail older than a number of days, to clean up or archive."),
+        SearchKind::Attachments => tr!("Every mail that has files attached."),
+        SearchKind::Words => tr!("Mail with the words or phrases you give."),
     }
 }
 
@@ -114,17 +115,17 @@ fn about(kind: SearchKind) -> &'static str {
 fn input_text(need: SearchInput) -> (&'static str, &'static str, &'static str) {
     match need {
         SearchInput::Addresses => (
-            "Show mail from these addresses",
+            tr!("Show mail from these addresses"),
             "ann@example.com, bob@example.com",
             "",
         ),
         SearchInput::Words => (
-            "Show mail with these words or phrases, split with commas",
+            tr!("Show mail with these words or phrases, split with commas"),
             "budget, project plan",
             "",
         ),
-        SearchInput::Kilobytes => ("Show mail larger than (KB)", "100", "100"),
-        SearchInput::Days => ("Show mail older than (days)", "365", "365"),
+        SearchInput::Kilobytes => (tr!("Show mail larger than (KB)"), "100", "100"),
+        SearchInput::Days => (tr!("Show mail older than (days)"), "365", "365"),
     }
 }
 
@@ -140,7 +141,7 @@ pub(crate) fn parse_input(kind: SearchKind, text: &str) -> Result<(Vec<String>, 
     let number = |max: u32, what: &str| -> Result<u32, String> {
         match text.trim().parse::<u32>() {
             Ok(n) if (1..=max).contains(&n) => Ok(n),
-            _ => Err(format!("Type a number of {what} from 1 to {max}")),
+            _ => Err(tr!("Type a number of {what} from 1 to {max}", what = what, max = max)),
         }
     };
     match kind.needs() {
@@ -153,34 +154,32 @@ pub(crate) fn parse_input(kind: SearchKind, text: &str) -> Result<(Vec<String>, 
                 .filter(|a| !a.is_empty())
                 .collect();
             if all.is_empty() {
-                return Err("Type at least one mail address".into());
+                return Err(tr!("Type at least one mail address").into());
             }
             if all.len() > settings::MAX_SEARCH_TERMS {
-                return Err(format!("At most {} addresses", settings::MAX_SEARCH_TERMS));
+                return Err(tr!("At most {max} addresses", max = settings::MAX_SEARCH_TERMS));
             }
             if let Some(bad) = all.iter().find(|a| !settings::valid_search_address(a)) {
-                return Err(format!("{bad} is not a mail address"));
+                return Err(tr!("{bad} is not a mail address", bad = bad));
             }
             Ok((all, 0))
         }
         Some(SearchInput::Words) => {
             let all = list(text);
             if all.is_empty() {
-                return Err("Type at least one word".into());
+                return Err(tr!("Type at least one word").into());
             }
             if all.len() > settings::MAX_SEARCH_TERMS {
-                return Err(format!("At most {} words", settings::MAX_SEARCH_TERMS));
+                return Err(tr!("At most {max} words", max = settings::MAX_SEARCH_TERMS));
             }
             if all.iter().any(|w| !settings::valid_search_word(w)) {
-                return Err(format!(
-                    "A word can be at most {} characters",
-                    settings::MAX_SEARCH_WORD
-                ));
+                return Err(tr!(
+                    "A word can be at most {max} characters", max = settings::MAX_SEARCH_WORD));
             }
             Ok((all, 0))
         }
         Some(SearchInput::Kilobytes) => Ok((Vec::new(), number(settings::MAX_SEARCH_KB, "KB")?)),
-        Some(SearchInput::Days) => Ok((Vec::new(), number(settings::MAX_SEARCH_DAYS, "days")?)),
+        Some(SearchInput::Days) => Ok((Vec::new(), number(settings::MAX_SEARCH_DAYS, tr!("days"))?)),
     }
 }
 
@@ -201,7 +200,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.needs_account("New search folder", cx) {
+        if self.needs_account(tr!("New search folder"), cx) {
             return;
         }
         let kind = SearchKind::Unread;
@@ -289,13 +288,13 @@ impl Shell {
                 div()
                     .text_lg()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("New search folder"),
+                    .child(tr!("New search folder")),
             )
             .child(
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("Pick what the folder shows. The mails stay in their own folders."),
+                    .child(tr!("Pick what the folder shows. The mails stay in their own folders.")),
             );
         // the templates at the left, in their groups, scrolls on its own
         let mut templates = v_flex().py_2();
@@ -308,7 +307,7 @@ impl Shell {
                     .text_xs()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.muted)
-                    .child(title.to_uppercase()),
+                    .child(lang::text(title).to_uppercase()),
             );
             for kind in kinds {
                 templates = templates.child(template_row(*kind, d.kind == *kind, p, cx));
@@ -345,10 +344,10 @@ impl Shell {
         let on_server = kind_on_server(d.kind) && server_account(&self.kind_of(&d.account));
         let where_note = match (on_server, d.kind) {
             (true, SearchKind::Words) => {
-                "Made on the server, Outlook shows it too. The server searches the subject only."
+                tr!("Made on the server, Outlook shows it too. The server searches the subject only.")
             }
-            (true, _) => "Made on the server, Outlook shows it too.",
-            (false, _) => "Searches the mail cached on this computer.",
+            (true, _) => tr!("Made on the server, Outlook shows it too."),
+            (false, _) => tr!("Searches the mail cached on this computer."),
         };
         // the chosen template: its name and what it does, then its settings
         let chosen = v_flex()
@@ -369,7 +368,7 @@ impl Shell {
                         div()
                             .text_sm()
                             .font_weight(gpui::FontWeight::MEDIUM)
-                            .child("Search mail in"),
+                            .child(tr!("Search mail in")),
                     )
                     .child(accounts),
             )
@@ -413,7 +412,7 @@ impl Shell {
             .child(
                 Button::new("sf-cancel")
                     .outline()
-                    .label("Cancel")
+                    .label(tr!("Cancel"))
                     .min_w(crate::theme::spx(96.))
                     .on_click(cx.listener(|this, _, _, cx| this.answer_search_folder(false, cx))),
             )

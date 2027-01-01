@@ -5,6 +5,7 @@
 //! Mail actions from the ui. The local cache changes first so the screen reacts at once,
 //! then the server call runs. When that fails the user sees why, the next sync repairs it.
 
+use lang::tr;
 use std::future::Future;
 
 use gpui::Context;
@@ -55,9 +56,9 @@ impl Shell {
             // these calls are not queued (only mail changes go trough pending.rs), so
             // nothing of this reaches the server later
             self.notice = Some(if self.no_account() {
-                format!("{what}: add an account first")
+                tr!("{what}: add an account first", what = what)
             } else {
-                format!("{what} is not done on the server, sign in first")
+                tr!("{what} is not done on the server, sign in first", what = what)
             });
             cx.notify();
             return;
@@ -79,7 +80,7 @@ impl Shell {
         T: Send + 'static,
     {
         let Some(handle) = self.handle.clone().filter(|_| !self.demo) else {
-            fail(self, "not signed in".into());
+            fail(self, tr!("not signed in").into());
             return;
         };
         self.server_via_or(handle, what, make, then, fail, cx);
@@ -129,15 +130,14 @@ impl Shell {
                         tracing::debug!("{what} failed: {full}");
                         // plain words in the bar, the server text under it in the list
                         shell.status_log.detail(full.clone());
-                        shell.notice = Some(format!("{what} did not work. Click here for details"));
+                        shell.notice = Some(tr!("{what} did not work. Click here for details", what = what));
                         fail(shell, full);
                     }
                     Err(e) => {
                         tracing::error!("{what} crashed: {e}");
                         shell.status_log.detail(e.to_string());
-                        shell.notice = Some(format!(
-                            "{what} stopped on an error in the app. Click here for details"
-                        ));
+                        shell.notice = Some(tr!(
+                            "{what} stopped on an error in the app. Click here for details", what = what));
                         fail(shell, e.to_string());
                     }
                 }
@@ -159,7 +159,7 @@ impl Shell {
                 // a other thread panicked with the lock, the change is not made
                 tracing::error!("the cache lock is poisoned, a change was not saved");
                 self.notice =
-                    Some("Could not save the change in the local cache. Restart the app".into());
+                    Some(tr!("Could not save the change in the local cache. Restart the app").into());
                 return;
             }
         };
@@ -167,7 +167,7 @@ impl Shell {
             tracing::warn!("cache: {e}");
             self.status_log.detail(e.to_string());
             self.notice =
-                Some("Could not save the change in the local cache. Click here for details".into());
+                Some(tr!("Could not save the change in the local cache. Click here for details").into());
         }
     }
 
@@ -284,8 +284,8 @@ impl Shell {
                 // offline and not kept: say so, no endless "drawing"
                 self.body_loading = false;
                 self.notice = Some(
-                    "This mail is not on this computer. Sign in to read it, or make its \
-                     folder available offline."
+                    tr!("This mail is not on this computer. Sign in to read it, or make its \
+                     folder available offline.")
                         .into(),
                 );
             } else {
@@ -296,7 +296,7 @@ impl Shell {
                 let generation = self.account_gen;
                 let failed_id = id.clone();
                 self.server_or(
-                    "Opening the message",
+                    tr!("Opening the message"),
                     move |h| async move {
                         let t = std::time::Instant::now();
                         let h = h.click();
@@ -321,7 +321,7 @@ impl Shell {
                     move |shell, body: MessageBody, cx| {
                         let kept = store.lock().map(|mut s| s.put_body(&body));
                         if let Ok(Err(e)) = kept {
-                            shell.notice = Some(format!("Cache: {e}"));
+                            shell.notice = Some(tr!("Cache: {e}", e = e));
                         }
                         if shell.account_gen == generation
                             && shell.selected_message.as_deref() == Some(body.id.as_str())
@@ -443,7 +443,7 @@ impl Shell {
         self.local_each(&on, |s, id| s.set_flagged(id, on_off));
         self.refresh_lists(cx);
         self.send_changes(
-            "Flagging",
+            tr!("Flagging"),
             changes_for(&on, &PendingOp::Flag(on_off)),
             |_, _, _| {},
             cx,
@@ -453,11 +453,11 @@ impl Shell {
     /// Move or delete the selected message, then select the next one like outlook does.
     pub fn move_selected(&mut self, target: MoveTarget, cx: &mut Context<Self>) {
         let op = PendingOp::Move(crate::pending::place_of(&target));
-        self.remove_selected("Moving", op, cx, |_, _, _| {});
+        self.remove_selected(tr!("Moving"), op, cx, |_, _, _| {});
     }
 
     pub fn delete_selected(&mut self, permanent: bool, cx: &mut Context<Self>) {
-        self.remove_selected("Deleting", PendingOp::Delete { permanent }, cx, |_, _, _| {});
+        self.remove_selected(tr!("Deleting"), PendingOp::Delete { permanent }, cx, |_, _, _| {});
     }
 
     /// `after` gets the new ids of the moved mail, once the server is done (none when

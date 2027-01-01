@@ -103,14 +103,14 @@ impl Shell {
         }
         self.update_settings(move |s| s.google.client_id = id, cx);
         self.google_form = None;
-        self.notice = Some("Google sign-in saved".into());
+        self.notice = Some(tr!("Google sign-in saved").into());
         cx.notify();
     }
 
     /// Start a sign-in in the browser. The result comes back in `google_done`.
     pub(crate) fn start_google_sign_in(&mut self, target: GoogleTarget, cx: &mut Context<Self>) {
         let Some(client) = self.google_client() else {
-            self.notice = Some("Set a Google client id first (Settings > Accounts)".into());
+            self.notice = Some(tr!("Set a Google client id first (Settings > Accounts)").into());
             cx.notify();
             return;
         };
@@ -139,7 +139,7 @@ impl Shell {
                 .spawn(async move { sign_in.finish(&netproxy::client().unwrap_or_else(|_| reqwest::Client::new())).await })
                 .await;
             let res = match done {
-                Ok(Ok(t)) => t.refresh.ok_or_else(|| "google gave no refresh token".to_owned()),
+                Ok(Ok(t)) => t.refresh.ok_or_else(|| tr!("google gave no refresh token").to_owned()),
                 Ok(Err(e)) => Err(format!("{e:#}")),
                 Err(e) => Err(e.to_string()),
             };
@@ -155,7 +155,7 @@ impl Shell {
             Ok(r) => r,
             Err(e) => {
                 tracing::warn!("google sign-in failed: {e}");
-                self.notice = Some(format!("Google sign-in did not work: {e}"));
+                self.notice = Some(tr!("Google sign-in did not work: {e}", e = e));
                 cx.notify();
                 return;
             }
@@ -164,7 +164,7 @@ impl Shell {
             GoogleTarget::New { address, name } => {
                 let id = format!("a{}", chrono::Utc::now().timestamp_millis());
                 if let Err(e) = vault::secret_set(&google_secret_name(&id), &refresh) {
-                    self.notice = Some(format!("The sign-in could not go into the keyring: {e}"));
+                    self.notice = Some(tr!("The sign-in could not go into the keyring: {e}", e = e));
                     cx.notify();
                     return;
                 }
@@ -186,7 +186,7 @@ impl Shell {
             }
             GoogleTarget::Existing(id) => {
                 if let Err(e) = vault::secret_set(&google_secret_name(&id), &refresh) {
-                    self.notice = Some(format!("The sign-in could not go into the keyring: {e}"));
+                    self.notice = Some(tr!("The sign-in could not go into the keyring: {e}", e = e));
                     cx.notify();
                     return;
                 }
@@ -207,7 +207,7 @@ impl Shell {
                 // the password is not used anymore
                 vault::secret_delete(&crate::accounts::imap_secret_name(&id));
                 self.reconnect_account(&id, None, cx);
-                self.notice = Some("Signed in with Google, the account connects again".into());
+                self.notice = Some(tr!("Signed in with Google, the account connects again").into());
             }
         }
         cx.notify();

@@ -7,6 +7,7 @@
 //! the mail. Linux over our own bus code, windows and macOS over notify-rust, there a
 //! thread waits for the answer of the notification.
 
+use lang::{tk, tr};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -59,13 +60,13 @@ impl Click {
 pub(crate) fn buttons(mails: usize, locked: bool) -> &'static [(&'static str, &'static str)] {
     #[cfg(target_os = "linux")]
     const ONE: &[(&str, &str)] =
-        &[("open", "Open"), ("archive", "Archive"), ("read", "Mark as read"), ("delete", "Delete"), ("default", "Open")];
+        &[("open", tk!("Open")), ("archive", tk!("Archive")), ("read", tk!("Mark as read")), ("delete", tk!("Delete")), ("default", tk!("Open"))];
     #[cfg(not(target_os = "linux"))]
-    const ONE: &[(&str, &str)] = &[("open", "Open"), ("archive", "Archive"), ("read", "Mark as read"), ("delete", "Delete")];
+    const ONE: &[(&str, &str)] = &[("open", tk!("Open")), ("archive", tk!("Archive")), ("read", tk!("Mark as read")), ("delete", tk!("Delete"))];
     #[cfg(target_os = "linux")]
-    const PILE: &[(&str, &str)] = &[("open", "Open"), ("read", "Mark as read"), ("default", "Open")];
+    const PILE: &[(&str, &str)] = &[("open", tk!("Open")), ("read", tk!("Mark as read")), ("default", tk!("Open"))];
     #[cfg(not(target_os = "linux"))]
-    const PILE: &[(&str, &str)] = &[("open", "Open"), ("read", "Mark as read")];
+    const PILE: &[(&str, &str)] = &[("open", tk!("Open")), ("read", tk!("Mark as read"))];
     match mails {
         // locked: nobody may touch the mail from the desktop
         _ if locked => &[],
@@ -93,7 +94,7 @@ fn key_of(r: &notify_rust::NotificationResponse, list: &[(&str, &str)]) -> Optio
     match r {
         notify_rust::NotificationResponse::Default => Some("default".into()),
         notify_rust::NotificationResponse::Action(a) => {
-            list.iter().find(|(k, l)| k == a || l == a).map(|(k, _)| (*k).to_owned())
+            list.iter().find(|(k, l)| k == a || l == a || lang::source(a) == Some(*l)).map(|(k, _)| (*k).to_owned())
         }
         _ => None,
     }
@@ -107,7 +108,7 @@ pub(crate) fn show_with_buttons(
     list: &'static [(&'static str, &'static str)],
 ) -> Option<impl FnOnce() -> Option<String> + Send + 'static> {
     for (key, label) in list {
-        note.action(key, label);
+        note.action(key, lang::text(label));
     }
     // windows shows it now and gives the answers on a channel
     #[cfg(windows)]
@@ -213,7 +214,7 @@ impl Shell {
         if let Ok(mut s) = store.lock() {
             for id in ids {
                 if let Err(e) = s.remove_message(id) {
-                    self.notice = Some(format!("Cache: {e}"));
+                    self.notice = Some(tr!("Cache: {e}", e = e));
                 }
             }
         }
@@ -222,9 +223,9 @@ impl Shell {
         }
         self.refresh_lists(cx);
         let (what, op) = match click {
-            Click::Archive => ("Archiving", PendingOp::Move(crate::pending::place_of(&MoveTarget::Archive))),
-            Click::Delete => ("Deleting", PendingOp::Delete { permanent: false }),
-            Click::Read | Click::Open => ("Marking read", PendingOp::Read(true)),
+            Click::Archive => (tr!("Archiving"), PendingOp::Move(crate::pending::place_of(&MoveTarget::Archive))),
+            Click::Delete => (tr!("Deleting"), PendingOp::Delete { permanent: false }),
+            Click::Read | Click::Open => (tr!("Marking read"), PendingOp::Read(true)),
         };
         let changes = ids.iter().map(|id| Change::new(id, op.clone())).collect();
         self.send_changes_for(account.to_owned(), what, changes, |_, _, _| {}, cx);

@@ -6,6 +6,7 @@
 //! list is the first tab at the bottom, every new mail or reply gets a tab next to it.
 //! The x saves and closes, the pop-out button in the mail moves it to its own window.
 
+use lang::tr;
 use gpui::{
     AppContext as _, Context, Div, EntityId, InteractiveElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
@@ -30,9 +31,8 @@ impl Shell {
         }
         for init in std::mem::take(&mut self.pending_compose) {
             if self.compose_tabs.len() >= MAX_TABS {
-                self.notice = Some(format!(
-                    "{MAX_TABS} mails are open already, close one first"
-                ));
+                self.notice = Some(tr!(
+                    "{max} mails are open already, close one first", max = MAX_TABS));
                 break;
             }
             let view = cx.new(|cx| ComposeView::new(init, window, cx));
@@ -66,7 +66,7 @@ impl Shell {
             if let Err(e) = crate::compose::open_window_for(title, system_bar, cx, move |_, _| view)
             {
                 let _ = me.update(cx, |s, cx| {
-                    s.notice = Some(format!("Cannot open the window: {e}"));
+                    s.notice = Some(tr!("Cannot open the window: {e}", e = e));
                     cx.notify();
                 });
             }
@@ -80,7 +80,7 @@ impl Shell {
             return None;
         }
         // always the same name, the subject of the selected mail made it jump around
-        let list_title = String::from("Mail");
+        let list_title = String::from(tr!("Mail"));
         // a box per tab like outlook: light grey, a thin border, the open one lit up
         let tab = |id: (&'static str, usize), active: bool, p: &Palette| {
             let hover = p.selected;
@@ -124,7 +124,7 @@ impl Shell {
         }
         for (i, view) in self.compose_tabs.iter().enumerate() {
             let title = view.read(cx).tab_title(cx);
-            let title = if dragging { format!("Attach to {title}") } else { title };
+            let title = if dragging { tr!("Attach to {title}", title = title) } else { title };
             let close = view.clone();
             let target = view.downgrade();
             let accent = p.accent;
@@ -148,7 +148,7 @@ impl Shell {
                             .icon(IconName::Close)
                             .xsmall()
                             .ghost()
-                            .tooltip("Save to Drafts and close")
+                            .tooltip(tr!("Save to Drafts and close"))
                             // no tab stop: a Tab plus Space from the mail landed here and
                             // closed the draft by acident
                             .tab_stop(false)

@@ -129,7 +129,7 @@ impl Shell {
         let new = FolderTab { account: self.tab_account(&folder, account), folder };
         let now = self.folder_tab_now();
         if now.as_ref() == Some(&new) && !self.folder_tabs.shown() {
-            self.notice = Some("This folder is open already. Open an other one in a new tab.".into());
+            self.notice = Some(tr!("This folder is open already. Open an other one in a new tab.").into());
             return;
         }
         self.folder_tabs.open(now, new.clone());

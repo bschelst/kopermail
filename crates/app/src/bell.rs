@@ -5,6 +5,7 @@
 //! The bell at the top right, like outlook: new mail and meeting reminders of this
 //! session, newest first. Meetings get a reminder before they start, see Settings > Notifications.
 
+use lang::tr;
 use std::collections::{HashMap, VecDeque};
 
 use gpui::Context;
@@ -90,7 +91,7 @@ impl Shell {
                 text: if preview {
                     m.subject.clone()
                 } else {
-                    "New mail".into()
+                    tr!("New mail").into()
                 },
                 target: BellTarget::Mail(m.id.clone()),
                 mention: m.mentioned,
@@ -275,7 +276,7 @@ impl Shell {
             crate::note_icon::apply(&mut note);
             // locked: no subject on the desktop either
             let (summary, body) = if self.lock.locked {
-                ("Reminder".to_owned(), String::new())
+                (tr!("Reminder").to_owned(), String::new())
             } else {
                 (e.subject.clone(), text)
             };
@@ -456,8 +457,8 @@ impl Shell {
                         // "1 mail not sent", like the bell panel it is the Local outbox
                         .child(crate::views::avatar::avatar(
                             match item.target {
-                                BellTarget::Event(_) => "Meeting",
-                                BellTarget::Outbox(_) => "Local outbox",
+                                BellTarget::Event(_) => tr!("Meeting"),
+                                BellTarget::Outbox(_) => tr!("Local outbox"),
                                 BellTarget::Mail(_) => item.title.as_str(),
                             },
                             photo,
@@ -531,7 +532,7 @@ impl Shell {
         let snooze_id = eid.to_owned();
         let snooze = Button::new(("toast-snooze", toast as usize))
             .icon(IconName::AlarmClock)
-            .label("Snooze 5 min")
+            .label(tr!("Snooze 5 min"))
             .small()
             .outline()
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -544,7 +545,7 @@ impl Shell {
             let join_id = eid.to_owned();
             Button::new(("toast-join", toast as usize))
                 .icon(IconName::Video)
-                .label("Join")
+                .label(tr!("Join"))
                 .small()
                 .primary()
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -619,10 +620,10 @@ impl BellFilter {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "All",
-            Self::Mail => "New mail",
-            Self::Mentions => "Mentions me",
-            Self::Meetings => "Meetings",
+            Self::All => tr!("All"),
+            Self::Mail => tr!("New mail"),
+            Self::Mentions => tr!("Mentions me"),
+            Self::Meetings => tr!("Meetings"),
         }
     }
 
@@ -640,11 +641,11 @@ impl BellFilter {
 pub fn age(when: i64, now: i64) -> String {
     let s = (now - when).max(0);
     match s {
-        0..=59 => "just now".into(),
-        60..=3599 => format!("{} min ago", s / 60),
-        3600..=86_399 => format!("{} h ago", s / 3600),
-        86_400..=172_799 => "yesterday".into(),
-        _ => format!("{} days ago", s / 86_400),
+        0..=59 => tr!("just now").into(),
+        60..=3599 => tr!("{n} min ago", n = s / 60),
+        3600..=86_399 => tr!("{n} h ago", n = s / 3600),
+        86_400..=172_799 => tr!("yesterday").into(),
+        _ => tr!("{n} days ago", n = s / 86_400),
     }
 }
 

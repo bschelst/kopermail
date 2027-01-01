@@ -128,7 +128,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if hidden && !self.can_hide_folder(&account, &folder) {
-            self.notice = Some("This folder is always shown".into());
+            self.notice = Some(tr!("This folder is always shown").into());
             cx.notify();
             return;
         }
@@ -148,15 +148,13 @@ impl Shell {
                 crate::state::View::Settings(crate::settings::Section::Account)
             );
             self.notice = Some(if on_page {
-                "Folder hidden".into()
+                tr!("Folder hidden").into()
             } else {
-                format!(
-                    "\"{name}\" is hidden. Right-click the account > Hidden folders shows it again"
-                )
+                tr!("\"{name}\" is hidden. Right-click the account > Hidden folders shows it again", name = name)
             });
         } else {
             // else the "is hidden" line of before stayed standing
-            self.notice = Some(format!("\"{name}\" is shown again"));
+            self.notice = Some(tr!("\"{name}\" is shown again", name = name));
         }
         cx.notify();
     }
@@ -196,7 +194,7 @@ impl Shell {
             },
             cx,
         );
-        self.notice = Some("All folders are shown again".into());
+        self.notice = Some(tr!("All folders are shown again").into());
         cx.notify();
     }
 

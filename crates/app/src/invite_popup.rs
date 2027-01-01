@@ -6,6 +6,7 @@
 //! the subject, when, who invites, and Accept / Tentative / Decline / Open right on it.
 //! Every invite pops up once, the ids seen are kept in memory (bounded).
 
+use lang::tr;
 use std::collections::{HashSet, VecDeque};
 
 use chrono::{DateTime, Days, Local, NaiveDate, TimeZone};
@@ -141,11 +142,11 @@ where
 
 fn day_label(d: NaiveDate, today: NaiveDate) -> String {
     if d == today {
-        "Today".into()
+        tr!("Today").into()
     } else if today.checked_add_days(Days::new(1)) == Some(d) {
-        "Tomorrow".into()
+        tr!("Tomorrow").into()
     } else {
-        d.format("%a %-d %b").to_string()
+        d.format_localized(lang::date("%a %-d %b"), lang::locale()).to_string()
     }
 }
 
@@ -165,13 +166,9 @@ where
         // the end of an all day event is the next midnight
         let last = d2.pred_opt().filter(|l| *l > d1).unwrap_or(d1);
         return if last == d1 {
-            format!("{}, all day", day_label(d1, today))
+            tr!("{day}, all day", day = day_label(d1, today))
         } else {
-            format!(
-                "{} - {}, all day",
-                day_label(d1, today),
-                day_label(last, today)
-            )
+            tr!("{first} - {last}, all day", first = day_label(d1, today), last = day_label(last, today))
         };
     }
     if d1 == d2 {
@@ -288,7 +285,7 @@ impl Shell {
         {
             e.response = answer;
         }
-        self.notice = Some("Sending your answer".into());
+        self.notice = Some(tr!("Sending your answer").into());
         // acct: goes trough the session of that account, also when it is the open one
         let cal = format!("acct:{}", card.account);
         self.cal_respond(card.event.id, &cal, answer, cx);
@@ -339,7 +336,7 @@ impl Shell {
         let title = if preview && !e.subject.trim().is_empty() {
             e.subject.clone()
         } else {
-            "New meeting invite".to_owned()
+            tr!("New meeting invite").to_owned()
         };
         let when = when_local(e, self.settings.regional.time_format);
         let mut info = v_flex()
@@ -358,7 +355,7 @@ impl Shell {
                     .text_xs()
                     .text_color(p.muted)
                     .truncate()
-                    .child(format!("From {}", e.organizer)),
+                    .child(tr!("From {organizer}", organizer = e.organizer)),
             );
         }
         if self.others.iter().any(|o| o.id == card.account) {
@@ -372,9 +369,9 @@ impl Shell {
         }
         let mut buttons = h_flex().gap_1().pt_2().flex_wrap();
         for (i, (label, answer)) in [
-            ("Accept", Response::Accepted),
-            ("Tentative", Response::TentativelyAccepted),
-            ("Decline", Response::Declined),
+            (tr!("Accept"), Response::Accepted),
+            (tr!("Tentative"), Response::TentativelyAccepted),
+            (tr!("Decline"), Response::Declined),
         ]
         .into_iter()
         .enumerate()
@@ -393,7 +390,7 @@ impl Shell {
         }
         buttons = buttons.child(
             Button::new(("invite-pop-open", key as usize))
-                .label("Open")
+                .label(tr!("Open"))
                 .xsmall()
                 .outline()
                 .on_click(cx.listener(move |this, _, _, cx| this.invite_popup_open(key, cx))),
