@@ -37,21 +37,21 @@ pub enum AiTask {
 impl AiTask {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Summarize => "Summarize",
-            Self::DraftReply => "Draft a reply",
-            Self::Actions => "Action points",
-            Self::Agenda => "Prepare an agenda",
-            Self::Ask => "Ask",
-            Self::Translate(_) => "Translate",
-            Self::FreeSlot => "Find a free slot",
+            Self::Summarize => tr!("Summarize"),
+            Self::DraftReply => tr!("Draft a reply"),
+            Self::Actions => tr!("Action points"),
+            Self::Agenda => tr!("Prepare an agenda"),
+            Self::Ask => tr!("Ask"),
+            Self::Translate(_) => tr!("Translate"),
+            Self::FreeSlot => tr!("Find a free slot"),
         }
     }
 
     /// The label on the calendar, where the text is a meeting.
     pub fn event_label(self) -> &'static str {
         match self {
-            Self::Summarize => "Summarize meeting",
-            Self::DraftReply => "Reply to organizer",
+            Self::Summarize => tr!("Summarize meeting"),
+            Self::DraftReply => tr!("Reply to organizer"),
             other => other.label(),
         }
     }
@@ -186,15 +186,7 @@ pub fn event_prompt(e: &mail::calendar::Event) -> String {
         .collect();
     let text: String = e.preview.chars().take(MAX_MAIL_CHARS).collect();
     format!(
-        "Meeting: {}\nWhen: {} until {}\nOrganiser: {}\nLocation: {}\nAttendees: {}\n\n{}",
-        e.subject,
-        when(e.start),
-        when(e.end),
-        e.organizer,
-        e.location,
-        people.join(", "),
-        text
-    )
+        "Meeting: {subject}\nWhen: {start} until {end}\nOrganiser: {organizer}\nLocation: {location}\nAttendees: {people}\n\n{text}", subject = e.subject, start = when(e.start), end = when(e.end), organizer = e.organizer, location = e.location, people = people.join(", "), text = text)
 }
 
 impl AiState {
@@ -249,7 +241,7 @@ impl Shell {
         if self.ai.question.is_some() {
             return;
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Ask something about it"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Ask something about it")));
         // Enter asks too, before it did nothing at all
         cx.subscribe(&input, |this, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) && !this.ai.busy {
@@ -306,26 +298,26 @@ impl Shell {
             return;
         }
         let Some(profile) = self.chosen_ai() else {
-            self.ai.error = Some("Pick an assistant first in Settings > AI assistants".into());
+            self.ai.error = Some(tr!("Pick an assistant first in Settings > AI assistants").into());
             cx.notify();
             return;
         };
         if !self.ai.consent.contains(&profile.id) {
             let where_to = if profile.is_command() {
-                format!("the command line agent \"{}\"", profile.name)
+                tr!("the command line agent \"{name}\"", name = profile.name)
             } else {
                 format!("{} ({})", profile.name, profile.backend_label())
             };
             let id = profile.id.clone();
             let what = if task == AiTask::Ask && self.ai.results.is_some() {
-                "The found mails (date, sender, subject and a short preview) go"
+                tr!("The found mails (date, sender, subject and a short preview) go")
             } else {
-                "The text of the open mail or event goes"
+                tr!("The text of the open mail or event goes")
             };
             self.ask(
-                "Send this to the assistant?",
-                format!("{what} to {where_to}. It is asked once for this session.{}", profile.risk_text()),
-                "Send",
+                tr!("Send this to the assistant?"),
+                tr!("{what} to {where_to}. It is asked once for this session.{risk_text}", what = what, where_to = where_to, risk_text = profile.risk_text()),
+                tr!("Send"),
                 false,
                 move |s, cx| {
                     s.ai.consent.insert(id);
@@ -350,14 +342,14 @@ impl Shell {
             match self.cal.open_event() {
                 Some(e) => event_prompt(e),
                 None => {
-                    self.ai.error = Some("Open an event first".into());
+                    self.ai.error = Some(tr!("Open an event first").into());
                     cx.notify();
                     return;
                 }
             }
         } else {
             let Some(m) = self.selected().cloned() else {
-                self.ai.error = Some("Open a mail first".into());
+                self.ai.error = Some(tr!("Open a mail first").into());
                 cx.notify();
                 return;
             };
@@ -375,19 +367,17 @@ impl Shell {
             .map(|q| q.read(cx).value().trim().to_owned())
             .unwrap_or_default();
         if task == AiTask::Ask && question.is_empty() {
-            self.ai.error = Some("Type a question first".into());
+            self.ai.error = Some(tr!("Type a question first").into());
             cx.notify();
             return;
         }
         let instruction = if about_results {
             format!(
                 "Answer this question about the mails below, found with a search. Use only \
-                 what is in the list: {question}"
-            )
+                 what is in the list: {question}", question = question)
         } else if on_calendar && task == AiTask::Ask && calendar_wide {
             format!(
-                "Answer this question about my calendar (busy times and working hours below): {question}"
-            )
+                "Answer this question about my calendar (busy times and working hours below): {question}", question = question)
         } else if on_calendar {
             task.event_instruction(&question)
         } else {
@@ -458,9 +448,9 @@ pub(crate) fn thinking(
     use gpui_kit::component::{Sizable as _, h_flex};
     let secs = started.map(|t| t.elapsed().as_secs()).unwrap_or(0);
     let text = if secs < 2 {
-        "Thinking".to_owned()
+        tr!("Thinking").to_owned()
     } else {
-        format!("Thinking, {secs} s")
+        tr!("Thinking, {secs} s", secs = secs)
     };
     h_flex()
         .gap_2()
@@ -522,10 +512,10 @@ pub(crate) fn stop_button(id: &'static str) -> gpui_kit::component::button::Butt
     use gpui_kit::component::button::Button;
     Button::new(id)
         .icon(gpui_kit::assets::IconName::CircleStop)
-        .label("Stop")
+        .label(tr!("Stop"))
         .small()
         .outline()
-        .tooltip("Stop the assistant")
+        .tooltip(tr!("Stop the assistant"))
 }
 
 impl Shell {
@@ -550,7 +540,7 @@ impl Shell {
         };
         let text = area.read(cx).value().to_string();
         self.update_settings(move |s| s.agents.instructions = text, cx);
-        self.notice = Some("Instructions saved".into());
+        self.notice = Some(tr!("Instructions saved").into());
         cx.notify();
     }
 }

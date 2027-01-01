@@ -35,7 +35,7 @@ impl Shell {
         let full =
             self.settings.local_mail.rules_of(&self.active_id).len() >= settings::MAX_LOCAL_RULES;
         if full && rule.id.is_empty() {
-            self.notice = Some("That is the most rules one account can have".into());
+            self.notice = Some(tr!("That is the most rules one account can have").into());
             return;
         }
         self.change_local_rules(
@@ -48,7 +48,7 @@ impl Shell {
         if let Some(f) = self.forms.rules.as_mut() {
             f.edit = None;
         }
-        self.notice = Some("Rule saved, it runs on new mail in the Inbox".into());
+        self.notice = Some(tr!("Rule saved, it runs on new mail in the Inbox").into());
     }
 
     /// One place up in the order the rules run.

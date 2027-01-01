@@ -4,6 +4,7 @@
 
 //! One pass over new mail: which rule fits and what it changes.
 
+use lang::{tr, trn};
 use super::*;
 
 /// Can the rules run on a mail in this pass?
@@ -144,21 +145,18 @@ pub(super) fn plan_changes(s: &mut Store, m: &MessageSummary, p: &Plan) -> Vec<C
 /// The line in the bar after a pass. `later` mails wait for their text.
 pub(super) fn rules_notice(run: Run, hit: usize, later: usize) -> String {
     let main = match (run, hit) {
-        (Run::Auto, 0) => "Rules: no mail matched".to_owned(),
-        (Run::Auto, 1) => "Rules: 1 mail handled".to_owned(),
-        (Run::Auto, n) => format!("Rules: {n} mails handled"),
+        (Run::Auto, 0) => tr!("Rules: no mail matched").to_owned(),
+        (Run::Auto, n) => trn!(n, "Rules: {n} mail handled", "Rules: {n} mails handled"),
         // by hand an other text, the bar does not show the same line twice
-        (Run::ByHand { .. }, 0) => "Run rules: no mail matched".to_owned(),
-        (Run::ByHand { .. }, 1) => "Run rules: applied to 1 mail".to_owned(),
-        (Run::ByHand { .. }, n) => format!("Run rules: applied to {n} mails"),
+        (Run::ByHand { .. }, 0) => tr!("Run rules: no mail matched").to_owned(),
+        (Run::ByHand { .. }, n) => trn!(n, "Run rules: applied to {n} mail", "Run rules: applied to {n} mails"),
     };
     let main = match later {
         0 => main,
-        1 => format!("{main}, 1 waits for its text"),
-        n => format!("{main}, {n} wait for their text"),
+        n => trn!(n, "{main}, {n} waits for its text", "{main}, {n} wait for their text", main = main),
     };
     if matches!(run, Run::ByHand { capped: true, .. }) {
-        format!("{main} (only the newest {} looked at)", store::MAX_LIST)
+        tr!("{main} (only the newest {n} looked at)", main = main, n = store::MAX_LIST)
     } else {
         main
     }

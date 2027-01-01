@@ -47,7 +47,7 @@ pub(crate) fn thousands(n: u64) -> String {
         }
         out.push(c);
     }
-    out
+    lang::number(out)
 }
 
 /// The text of the "big folder" question.
@@ -97,7 +97,7 @@ impl Shell {
         let storage = &self.settings.storage;
         if storage.account_offline(&account) && !storage.folder_offline(&account, &folder) {
             self.notice = Some(
-                "The whole account is available offline, turn it off on the account".into(),
+                tr!("The whole account is available offline, turn it off on the account").into(),
             );
             cx.notify();
             return;
@@ -141,7 +141,7 @@ impl Shell {
     fn offline_on(&mut self, account: String, folder: String, cx: &mut Context<Self>) {
         let (a, f) = (account.clone(), folder.clone());
         self.update_settings(move |st| st.storage.set_offline(&a, &f, true), cx);
-        self.notice = Some("Available offline: the folder fills in the background".into());
+        self.notice = Some(tr!("Available offline: the folder fills in the background").into());
         self.start_offline_fill(&account, &folder, cx);
         cx.notify();
     }
@@ -150,7 +150,7 @@ impl Shell {
         let (a, f) = (account.clone(), folder.clone());
         self.update_settings(move |st| st.storage.set_offline(&a, &f, false), cx);
         // still offline through the whole account: its files stay
-        self.notice = Some("No longer available offline".into());
+        self.notice = Some(tr!("No longer available offline").into());
         if !self.is_offline(&account, &folder) {
             let fills = self.stop_offline(&account, &folder).into_iter().collect();
             self.clean_after_offline(&account, vec![folder], fills, cx);

@@ -6,7 +6,7 @@
 //! (themes/dates.sh makes it from git, sign.sh signs it). A separate file so older
 //! versions of the app, with a strict index reader, keep reading the index.
 
-use lang::tr;
+use lang::{tk, tr};
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -105,9 +105,9 @@ impl Dates {
     pub fn lines(&self, style: settings::DateStyle) -> Vec<(&'static str, String)> {
         let show = |d: &Option<String>| {
             let day = chrono::NaiveDate::parse_from_str(d.as_deref()?, "%Y-%m-%d").ok()?;
-            Some(day.format(style.pattern()).to_string())
+            Some(day.format_localized(lang::date(style.pattern()), lang::locale()).to_string())
         };
-        [("Created", show(&self.released)), ("Updated", show(&self.updated))]
+        [(tk!("Created"), show(&self.released)), (tk!("Updated"), show(&self.updated))]
             .into_iter()
             .filter_map(|(what, day)| Some((what, day?)))
             .collect()

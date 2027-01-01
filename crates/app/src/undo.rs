@@ -5,6 +5,7 @@
 //! "Archived. Undo": a small card for a few seconds after something that is easy to do
 //! by accident (Backspace archives, one click clears the notifications).
 
+use lang::tr;
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -129,14 +130,14 @@ impl Shell {
             } => {
                 if account != self.active_id {
                     self.notice =
-                        Some("Not moved back: open the account they were archived from".into());
+                        Some(tr!("Not moved back: open the account they were archived from").into());
                     cx.notify();
                     return;
                 }
                 let n = ids.len();
                 let to = MoveTarget::Folder(folder.clone());
                 self.server(
-                    "Moving back",
+                    tr!("Moving back"),
                     move |h| async move {
                         let (_, failed) = move_all(&h, &ids, &to).await;
                         if failed > 0 {
@@ -179,7 +180,7 @@ impl Shell {
             .when_some(t.action.as_ref(), |c, _| {
                 c.child(
                     Button::new("undo-run")
-                        .label("Undo")
+                        .label(tr!("Undo"))
                         .xsmall()
                         .primary()
                         .on_click(cx.listener(|this, _, _, cx| this.run_undo(cx))),

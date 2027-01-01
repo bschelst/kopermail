@@ -4,6 +4,7 @@
 
 //! The AI panel at the right of the open mail.
 
+use lang::tr;
 use gpui::{
     ClipboardItem, Context, InteractiveElement as _, IntoElement as _, ParentElement, SharedString,
     StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _, px,
@@ -48,9 +49,9 @@ pub(crate) enum AiDot {
 /// what the dot means, for the tooltip next to it
 pub(crate) fn dot_words(d: AiDot) -> &'static str {
     match d {
-        AiDot::Busy => "Working on an answer",
-        AiDot::Answer => "An answer is ready",
-        AiDot::Error => "The last question failed",
+        AiDot::Busy => tr!("Working on an answer"),
+        AiDot::Answer => tr!("An answer is ready"),
+        AiDot::Error => tr!("The last question failed"),
     }
 }
 
@@ -105,11 +106,11 @@ impl Shell {
             return Some(
                 Button::new("status-ai")
                     .icon(IconName::Sparkles)
-                    .label("AI")
+                    .label(tr!("AI"))
                     .xsmall()
                     .ghost()
                     .selected(open)
-                    .tooltip(if open { "Close the AI panel of this mail" } else { "Open the AI panel of this mail" })
+                    .tooltip(if open { tr!("Close the AI panel of this mail") } else { tr!("Open the AI panel of this mail") })
                     .on_click(move |_, _, cx| c.update(cx, |v, cx| v.toggle_ai_panel(cx))),
             );
         }
@@ -122,16 +123,16 @@ impl Shell {
             return Some(
                 Button::new("status-ai")
                     .icon(IconName::Sparkles)
-                    .label("AI")
+                    .label(tr!("AI"))
                     .xsmall()
                     .ghost()
                     .disabled(true)
-                    .tooltip("Open a mail or the calendar to use AI"),
+                    .tooltip(tr!("Open a mail or the calendar to use AI")),
             );
         }
         let big = self.ai_panel_big();
         // the dot alone says nothing, the tip says it in words
-        let what = if big { "Make the AI panel small" } else { "Open the AI panel" };
+        let what = if big { tr!("Make the AI panel small") } else { tr!("Open the AI panel") };
         let tip = match ai_dot(self.ai.busy, self.ai.answer.is_some(), self.ai.error.is_some()) {
             Some(d) => format!("{what}\n{}", dot_words(d)),
             None => what.to_owned(),
@@ -139,7 +140,7 @@ impl Shell {
         Some(
             Button::new("status-ai")
                 .icon(IconName::Sparkles)
-                .label("AI")
+                .label(tr!("AI"))
                 .xsmall()
                 .ghost()
                 .tooltip(tip)
@@ -314,7 +315,7 @@ impl Shell {
                     .text_xs()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child("AI"),
+                    .child(tr!("AI")),
             )
             // orange busy, green an answer, red an error, nothing when idle
             .children(self.ai_state_dot(p))
@@ -337,7 +338,7 @@ impl Shell {
         let setting = self.settings.agents.translate_into.clone();
         Button::new("ai-translate")
             .icon(IconName::Languages)
-            .label("Translate")
+            .label(tr!("Translate"))
             .small()
             .outline()
             .disabled(busy)
@@ -414,7 +415,7 @@ impl Shell {
         let who = self
             .chosen_ai()
             .map(|a| a.name)
-            .unwrap_or_else(|| "no assistant chosen".into());
+            .unwrap_or_else(|| tr!("no assistant chosen").into());
         let busy = self.ai.busy;
         let task_button = |id: &'static str, t: AiTask, icon: IconName, cx: &mut Context<Self>| {
             Button::new(id)
@@ -515,7 +516,7 @@ impl Shell {
                             )
                         })
                         .child(div().text_color(p.accent).child(IconName::Sparkles))
-                        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("AI"))
+                        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(tr!("AI")))
                         .child(div().flex_1())
                         // the assistant on the same line, right, saves a line
                         .child(div().text_xs().text_color(p.muted).child(who))
@@ -528,7 +529,7 @@ impl Shell {
                                 })
                                 .xsmall()
                                 .ghost()
-                                .tooltip("Make the AI panel small (the answer stays)")
+                                .tooltip(tr!("Make the AI panel small (the answer stays)"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.set_ai_small(true, cx);
                                     cx.notify();
@@ -539,7 +540,7 @@ impl Shell {
                                 .icon(IconName::Close)
                                 .xsmall()
                                 .ghost()
-                                .tooltip("Close the AI panel")
+                                .tooltip(tr!("Close the AI panel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.ai.open = false;
                                     this.ai.dismissed = true;
@@ -636,14 +637,14 @@ impl Shell {
                                 .flex_1()
                                 .min_w_0()
                                 .text_sm()
-                                .child(format!("Questions go about the {} found mails", r.count)),
+                                .child(tr!("Questions go about the {n} found mails", n = r.count)),
                         )
                         .child(
                             Button::new("ai-results-x")
                                 .icon(IconName::Close)
                                 .xsmall()
                                 .ghost()
-                                .tooltip("Ask about the open mail again")
+                                .tooltip(tr!("Ask about the open mail again"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.ai.results = None;
                                     cx.notify();
@@ -662,11 +663,11 @@ impl Shell {
                                 .primary()
                                 .disabled(busy)
                                 .tooltip(if on_calendar {
-                                    "Ask the question about this event"
+                                    tr!("Ask the question about this event")
                                 } else if self.ai.results.is_some() {
-                                    "Ask the question about the found mails"
+                                    tr!("Ask the question about the found mails")
                                 } else {
-                                    "Ask the question about this mail"
+                                    tr!("Ask the question about this mail")
                                 })
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.ai_run(AiTask::Ask, cx)),
@@ -720,7 +721,7 @@ impl Shell {
                                             gpui_kit::component::Icon::new(IconName::Info)
                                                 .size(px(12.)),
                                         )
-                                        .child(div().truncate().child("AI can be wrong, check it")),
+                                        .child(div().truncate().child(tr!("AI can be wrong, check it"))),
                                 )
                                 .child({
                                     // a short "Copied" with a check, else the click felt dead
@@ -730,10 +731,10 @@ impl Shell {
                                         .is_some_and(|t| t.elapsed() < COPIED_FOR);
                                     Button::new("ai-copy")
                                         .icon(if copied { IconName::Check } else { IconName::Copy })
-                                        .label(if copied { "Copied" } else { "Copy" })
+                                        .label(if copied { tr!("Copied") } else { tr!("Copy") })
                                         .small()
                                         .outline()
-                                        .tooltip("Copy the answer")
+                                        .tooltip(tr!("Copy the answer"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             cx.write_to_clipboard(ClipboardItem::new_string(
                                                 copy.clone(),
@@ -752,7 +753,7 @@ impl Shell {
                                     d.child(
                                         Button::new("ai-use-reply")
                                             .icon(IconName::Reply)
-                                            .label("Use as reply")
+                                            .label(tr!("Use as reply"))
                                             .small()
                                             .primary()
                                             .on_click(

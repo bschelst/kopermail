@@ -5,6 +5,7 @@
 //! Theme: gpui-kit light/dark as the base, our accent and high contrast on top.
 //! Views read a small Palette so they stay independent from the kit's color names.
 
+use lang::tk;
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
 use gpui_kit::{App, Hsla, WindowAppearance, hsla};
 use settings::{Appearance, Shade, ThemeArea, UserTheme};
@@ -157,61 +158,61 @@ pub struct Scheme {
 pub const SCHEMES: [Scheme; 10] = [
     Scheme {
         id: "rusty",
-        name: "Copper",
+        name: tk!("Copper"),
         hue: 20.0,
         sat: 0.62,
     },
     Scheme {
         id: "outlook",
-        name: "Blue",
+        name: tk!("Blue"),
         hue: 207.0,
         sat: 0.85,
     },
     Scheme {
         id: "teal",
-        name: "Teal",
+        name: tk!("Teal"),
         hue: 178.0,
         sat: 0.60,
     },
     Scheme {
         id: "forest",
-        name: "Forest",
+        name: tk!("Forest"),
         hue: 140.0,
         sat: 0.45,
     },
     Scheme {
         id: "plum",
-        name: "Plum",
+        name: tk!("Plum"),
         hue: 290.0,
         sat: 0.40,
     },
     Scheme {
         id: "rose",
-        name: "Rose",
+        name: tk!("Rose"),
         hue: 340.0,
         sat: 0.60,
     },
     Scheme {
         id: "indigo",
-        name: "Indigo",
+        name: tk!("Indigo"),
         hue: 235.0,
         sat: 0.55,
     },
     Scheme {
         id: "amber",
-        name: "Amber",
+        name: tk!("Amber"),
         hue: 40.0,
         sat: 0.85,
     },
     Scheme {
         id: "slate",
-        name: "Slate",
+        name: tk!("Slate"),
         hue: 215.0,
         sat: 0.18,
     },
     Scheme {
         id: "ocean",
-        name: "Ocean",
+        name: tk!("Ocean"),
         hue: 195.0,
         sat: 0.75,
     },

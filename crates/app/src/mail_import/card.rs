@@ -6,6 +6,7 @@
 //! by the bytes read, the counts, and Stop (Close when it is over). Not modal, the app
 //! can be used while it runs.
 
+use lang::tr;
 use std::sync::atomic::Ordering::Relaxed;
 
 use gpui::{
@@ -29,12 +30,12 @@ fn counts_line(job: &ImportJob) -> String {
         c.too_big.load(Relaxed),
         c.dupes.load(Relaxed),
     );
-    let mut line = format!("{done} mails in");
+    let mut line = tr!("{done} mails in", done = done);
     if skipped + big > 0 {
-        line.push_str(&format!(", {} skipped", skipped + big));
+        line.push_str(&tr!(", {n} skipped", n = skipped + big));
     }
     if dupes > 0 {
-        line.push_str(&format!(", {dupes} double"));
+        line.push_str(&tr!(", {n} double", n = dupes));
     }
     line
 }
@@ -110,7 +111,7 @@ impl Shell {
                     )
                     .child(
                         Button::new("mail-import-stop")
-                            .label(if running { "Stop" } else { "Close" })
+                            .label(if running { tr!("Stop") } else { tr!("Close") })
                             .small()
                             .outline()
                             .on_click(

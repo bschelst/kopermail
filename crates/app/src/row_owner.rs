@@ -7,6 +7,7 @@
 //! the id of a row says it itself: a plain id is a mail of the open account, a row of an
 //! other account has that account in its id. No list on the side that can get old.
 
+use lang::{tk, tr};
 use gpui::Context;
 use outlook_core::MessageSummary;
 use store::PendingOp;
@@ -81,7 +82,7 @@ pub(crate) fn changes_for(targets: &[Target], op: &PendingOp) -> Vec<(String, Ch
         .collect()
 }
 
-pub(crate) const ACCOUNT_GONE: &str = "The account of this mail is not in Kopermail anymore";
+pub(crate) const ACCOUNT_GONE: &str = tk!("The account of this mail is not in Kopermail anymore");
 
 impl Shell {
     /// The account of a row, the open one for a plain id.
@@ -118,7 +119,7 @@ impl Shell {
             let Some(store) = self.store_for(&t.account) else { continue };
             let Ok(mut s) = store.lock() else { continue };
             if let Err(e) = f(&mut s, &t.id) {
-                self.notice = Some(format!("Cache: {e}"));
+                self.notice = Some(tr!("Cache: {e}", e = e));
             }
         }
         // the number next to a account that is not open only followed with the next sync
@@ -150,7 +151,7 @@ impl Shell {
         let fits = !matches!(to, mail::MoveTarget::Folder(_))
             || rows.iter().all(|r| self.account_of_mail(r) == self.active_id);
         if !fits {
-            self.notice = Some("Not moved: a mail can only go to a folder of its own account".into());
+            self.notice = Some(tr!("Not moved: a mail can only go to a folder of its own account").into());
         }
         fits
     }
@@ -170,7 +171,7 @@ impl Shell {
         self.switch_account(account, cx);
         let there = self.active_id == account;
         if !there {
-            self.notice = Some(ACCOUNT_GONE.into());
+            self.notice = Some(lang::text(ACCOUNT_GONE).into());
         }
         there
     }

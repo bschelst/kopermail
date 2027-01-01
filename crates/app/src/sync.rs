@@ -4,6 +4,7 @@
 
 //! Mail sync from the ui side: run it on the tokio runtime, show the outcome.
 
+use lang::tr;
 use std::time::Duration;
 
 use gpui::Context;
@@ -44,7 +45,7 @@ impl Shell {
             return;
         }
         let Some(handle) = self.handle.clone() else {
-            self.sync = SyncStatus::Failed("Sign in first".into());
+            self.sync = SyncStatus::Failed(tr!("Sign in first").into());
             return;
         };
         self.sync = SyncStatus::Running;
@@ -105,17 +106,13 @@ impl Shell {
                     Ok(Ok(r)) if r.failed_folders == 0 => {
                         // the newest mails of the busiest folders are checked, a folder that is opened
                         // gets the rest; "messages" read like the whole mailbox
-                        SyncStatus::Done(format!(
-                            "{} folders, newest {} mails checked",
-                            r.folders, r.messages
-                        ))
+                        SyncStatus::Done(tr!(
+                            "{folders} folders, newest {messages} mails checked", folders = r.folders, messages = r.messages))
                     }
-                    Ok(Ok(r)) => SyncStatus::Done(format!(
-                        "{} folders, {} messages, {} folders failed",
-                        r.folders, r.messages, r.failed_folders
-                    )),
+                    Ok(Ok(r)) => SyncStatus::Done(tr!(
+                        "{folders} folders, {messages} messages, {failed_folders} folders failed", folders = r.folders, messages = r.messages, failed_folders = r.failed_folders)),
                     Ok(Err(e)) => SyncStatus::Failed(format!("{e:#}")),
-                    Err(e) => SyncStatus::Failed(format!("sync crashed: {e}")),
+                    Err(e) => SyncStatus::Failed(tr!("sync crashed: {e}", e = e)),
                 };
                 shell.reload_from_store();
                 if matches!(shell.sync, SyncStatus::Done(_)) {

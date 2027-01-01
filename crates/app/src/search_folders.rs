@@ -7,6 +7,7 @@
 //! is refused or the account is imap it runs on the cache. The definitions are kept in
 //! the settings either way, so a folder exchange threw away can be made again.
 
+use lang::tr;
 use std::collections::HashSet;
 
 use gpui::Context;
@@ -46,17 +47,17 @@ pub struct SearchFolderState {
 /// The name a new folder gets, like outlook names them.
 pub fn default_name(kind: SearchKind, terms: &[String], number: u32) -> String {
     let name = match kind {
-        SearchKind::Unread => "Unread mail".into(),
-        SearchKind::Flagged => "For follow up".into(),
-        SearchKind::UnreadOrFlagged => "Unread or for follow up".into(),
-        SearchKind::Important => "Important mail".into(),
-        SearchKind::FromPeople => format!("Mail from {}", terms.join(", ")),
-        SearchKind::ToMe => "Sent directly to me".into(),
-        SearchKind::Categorized => "Categorized mail".into(),
-        SearchKind::Large => format!("Larger than {number} KB"),
-        SearchKind::Old => format!("Older than {number} days"),
-        SearchKind::Attachments => "Mail with attachments".into(),
-        SearchKind::Words => format!("Containing {}", terms.join(", ")),
+        SearchKind::Unread => tr!("Unread mail").into(),
+        SearchKind::Flagged => tr!("For follow up").into(),
+        SearchKind::UnreadOrFlagged => tr!("Unread or for follow up").into(),
+        SearchKind::Important => tr!("Important mail").into(),
+        SearchKind::FromPeople => tr!("Mail from {terms}", terms = terms.join(", ")),
+        SearchKind::ToMe => tr!("Sent directly to me").into(),
+        SearchKind::Categorized => tr!("Categorized mail").into(),
+        SearchKind::Large => tr!("Larger than {number} KB", number = number),
+        SearchKind::Old => tr!("Older than {number} days", number = number),
+        SearchKind::Attachments => tr!("Mail with attachments").into(),
+        SearchKind::Words => tr!("Containing {terms}", terms = terms.join(", ")),
     };
     name.chars().take(settings::MAX_SEARCH_NAME).collect()
 }
@@ -207,7 +208,7 @@ impl Shell {
             return;
         };
         let Some(h) = self.handle.clone().filter(|_| !self.demo) else {
-            self.show_cache_instead("not signed in", cx);
+            self.show_cache_instead(tr!("not signed in"), cx);
             return;
         };
         self.search_folders.loading = true;
@@ -259,7 +260,7 @@ impl Shell {
         tracing::info!("search folder: server list failed, the cache is used: {why}");
         self.search_folders.local_view = true;
         self.notice =
-            Some("The server search folder could not be read, showing cached mail".into());
+            Some(tr!("The server search folder could not be read, showing cached mail").into());
         self.reload_from_store();
         cx.notify();
     }
@@ -326,7 +327,7 @@ impl Shell {
             cx,
         );
         self.notice =
-            Some("The search folder is gone on the server, it runs on the cached mail now".into());
+            Some(tr!("The search folder is gone on the server, it runs on the cached mail now").into());
         self.reload_from_store();
     }
 
@@ -337,7 +338,7 @@ impl Shell {
         def.id = new_id(&self.settings.search_folders);
         def.server_id = None;
         let Some(clean) = settings::clean_search_folder(def) else {
-            self.notice = Some("That search folder can not be saved".into());
+            self.notice = Some(tr!("That search folder can not be saved").into());
             return;
         };
         let on_server = !self.demo && server_account(&self.kind_of(&clean.account));
@@ -361,8 +362,8 @@ impl Shell {
                         tracing::info!("search folder not made on the server: {e:#}");
                         s.save_search_folder(clean, None, cx);
                         s.notice = Some(
-                            "The server did not take the search folder, it is saved here and \
-                             searches the cached mail"
+                            tr!("The server did not take the search folder, it is saved here and \
+                             searches the cached mail")
                                 .into(),
                         );
                     }
@@ -384,13 +385,13 @@ impl Shell {
         let def = SearchFolder { server_id, ..def };
         self.update_settings(|st| st.search_folders.push(def), cx);
         if !self.settings.search_folders.iter().any(|f| f.id == id) {
-            self.notice = Some("No room for more search folders on this account".into());
+            self.notice = Some(tr!("No room for more search folders on this account").into());
             return;
         }
         self.notice = Some(if local {
-            "Search folder saved, it searches the cached mail".into()
+            tr!("Search folder saved, it searches the cached mail").into()
         } else {
-            "Search folder made on the server".into()
+            tr!("Search folder made on the server").into()
         });
         self.search_folders.open.insert(account.clone());
         self.open_search_folder(&account, &id, cx);
@@ -401,19 +402,15 @@ impl Shell {
         let Some(def) = self.settings.search_folders.iter().find(|f| f.id == id) else {
             return;
         };
-        let text = format!(
-            "\"{}\" goes away{}. The mails in it stay in their own folders.",
-            def.name,
-            if def.server_id.is_some() {
-                ", also on the server"
-            } else {
-                ""
-            }
-        );
+        let text = if def.server_id.is_some() {
+            tr!("\"{name}\" goes away, also on the server. The mails in it stay in their own folders.", name = def.name)
+        } else {
+            tr!("\"{name}\" goes away. The mails in it stay in their own folders.", name = def.name)
+        };
         self.ask(
-            "Delete search folder",
+            tr!("Delete search folder"),
             text,
-            "Delete",
+            tr!("Delete"),
             true,
             move |s, cx| s.delete_search_folder(&id, cx),
             cx,
@@ -444,7 +441,7 @@ impl Shell {
         {
             self.server_via(
                 h,
-                "Deleting the search folder on the server",
+                tr!("Deleting the search folder on the server"),
                 move |h| async move { server::delete(&h, &sid).await },
                 |_, _, _| {},
                 cx,
@@ -460,13 +457,13 @@ impl Shell {
         }
         let def = self.shown_search_folder()?;
         Some(if self.search_folders.loading {
-            "Loading the search folder...".into()
+            tr!("Loading the search folder...").into()
         } else if let Some(e) = &self.search_folders.error {
             e.clone()
         } else if def.search_kind() == Some(SearchKind::ToMe) && self.my_address().is_empty() {
-            "The address of this account is not known yet, sign in first.".into()
+            tr!("The address of this account is not known yet, sign in first.").into()
         } else {
-            "No mail matches this search folder.".into()
+            tr!("No mail matches this search folder.").into()
         })
     }
 

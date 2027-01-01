@@ -58,23 +58,21 @@ impl Shell {
         what: &str,
     ) -> Result<Vec<u8>, String> {
         if draft.send_at.is_some() {
-            return Err(format!("A {what} mail can not be sent later, send it now"));
+            return Err(tr!("A {what} mail can not be sent later, send it now", what = what));
         }
         if !draft.links.is_empty() {
-            return Err(format!("Cloud links can not go in a {what} mail, attach the files themselves"));
+            return Err(tr!("Cloud links can not go in a {what} mail, attach the files themselves", what = what));
         }
         // this mail is made here from the local files, a file only on the server draft
         // would stay behind and the draft is removed after the send
         let on_server = dref.map(|r| mail::only_on_server(draft, r)).unwrap_or_default();
         if !on_server.is_empty() {
-            return Err(format!(
-                "These files are only in the draft on the server and can not go in a {what} mail: {}. Remove all files with that name and add the right ones again",
-                on_server.join(", ")
-            ));
+            return Err(tr!(
+                "These files are only in the draft on the server and can not go in a {what} mail: {on_server}. Remove all files with that name and add the right ones again", what = what, on_server = on_server.join(", ")));
         }
         let (name, address) = self.sender_identity(account);
         if address.is_empty() {
-            return Err("Sign in first".into());
+            return Err(tr!("Sign in first").into());
         }
         let empty = mail::DraftRef::default();
         let fields =
@@ -102,7 +100,7 @@ impl Shell {
         dref: Option<&mail::DraftRef>,
     ) -> Option<Result<Vec<u8>, String>> {
         if draft.pgp.is_some() && draft.smime.is_some() {
-            return Some(Err("A mail is PGP or S/MIME, not both".into()));
+            return Some(Err(tr!("A mail is PGP or S/MIME, not both").into()));
         }
         if draft.pgp.is_some() {
             return Some(self.pgp_mime(account, draft, dref));
@@ -198,18 +196,18 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(name) = secret_name(account) else {
-            self.notice = Some("That account can not have a certificate".into());
+            self.notice = Some(tr!("That account can not have a certificate").into());
             return;
         };
         let info = match id.info() {
             Ok(i) => i,
             Err(e) => {
-                self.notice = Some(format!("That certificate can not be used: {e:#}"));
+                self.notice = Some(tr!("That certificate can not be used: {e}", e = format!("{:#}", e)));
                 return;
             }
         };
         if !info.can_sign && !info.can_encrypt {
-            self.notice = Some("That certificate is not made for mail".into());
+            self.notice = Some(tr!("That certificate is not made for mail").into());
             return;
         }
         if self.demo {
@@ -218,17 +216,17 @@ impl Shell {
             let secret = match id.to_secret() {
                 Ok(s) => s,
                 Err(e) => {
-                    self.notice = Some(format!("The key could not be kept: {e:#}"));
+                    self.notice = Some(tr!("The key could not be kept: {e}", e = format!("{:#}", e)));
                     return;
                 }
             };
             if let Err(e) = vault::secret_set(&name, &secret) {
-                self.notice = Some(format!("The key could not go into the keyring: {e}"));
+                self.notice = Some(tr!("The key could not go into the keyring: {e}", e = e));
                 return;
             }
         }
         if let Err(e) = self.smime_save_cert(&id.cert) {
-            self.notice = Some(format!("The certificate could not be saved: {e}"));
+            self.notice = Some(tr!("The certificate could not be saved: {e}", e = e));
             return;
         }
         let (a, f) = (account.to_owned(), info.fingerprint.clone());
@@ -241,11 +239,10 @@ impl Shell {
         let (_, addr) = self.sender_identity(account);
         let fits = addr.is_empty() || info.has_email(&addr);
         self.notice = Some(if fits {
-            format!("Your S/MIME certificate for {} is ready", info.subject)
+            tr!("Your S/MIME certificate for {subject} is ready", subject = info.subject)
         } else {
-            format!(
-                "Certificate kept, but it is not made for {addr}: receivers may warn about that"
-            )
+            tr!(
+                "Certificate kept, but it is not made for {addr}: receivers may warn about that", addr = addr)
         });
     }
 
@@ -254,9 +251,9 @@ impl Shell {
         match smimemail::import_p12(&data, &password) {
             Ok(id) => self.smime_keep_identity(&account, id, cx),
             Err(smimemail::ImportError::WrongPassword) => {
-                self.notice = Some("Wrong password for that file, try again".into());
+                self.notice = Some(tr!("Wrong password for that file, try again").into());
             }
-            Err(e) => self.notice = Some(format!("That file can not be used: {e}")),
+            Err(e) => self.notice = Some(tr!("That file can not be used: {e}", e = e)),
         }
         cx.notify();
     }
@@ -279,7 +276,7 @@ impl Shell {
     ) -> Result<Vec<String>, String> {
         let info = smimemail::cert_info(der).map_err(|e| format!("{e:#}"))?;
         if !info.can_encrypt {
-            return Err("that certificate can not be used to encrypt mail (no RSA key for mail)".into());
+            return Err(tr!("that certificate can not be used to encrypt mail (no RSA key for mail)").into());
         }
         let now = now_secs();
         let addrs: Vec<String> = info
@@ -290,8 +287,8 @@ impl Shell {
             .collect();
         if addrs.is_empty() {
             return Err(match only {
-                Some(o) => format!("the certificate is not for {o}"),
-                None => "the certificate has no mail address in it".into(),
+                Some(o) => tr!("the certificate is not for {address}", address = o),
+                None => tr!("the certificate has no mail address in it").into(),
             });
         }
         let mut next = self.settings.smime.clone();
@@ -314,7 +311,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Import certificate".into()),
+            prompt: Some(tr!("Import certificate").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else {
@@ -329,14 +326,14 @@ impl Shell {
             };
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(match bytes.map(|b| smimemail::read_certs(&b)) {
-                    None => "That file is no certificate (too big or unreadable)".into(),
-                    Some(Err(e)) => format!("That is no certificate: {e:#}"),
+                    None => tr!("That file is no certificate (too big or unreadable)").into(),
+                    Some(Err(e)) => tr!("That is no certificate: {e}", e = format!("{:#}", e)),
                     // the first is the person, the rest is the chain above it
                     Some(Ok(certs)) => match certs.first().map(|d| s.smime_add_contact_cert(d, None, false, cx)) {
-                        Some(Ok(list)) if !list.is_empty() => format!("Certificate kept for {}", list.join(", ")),
-                        Some(Ok(_)) => "That certificate was kept already".into(),
-                        Some(Err(e)) => format!("Not kept: {e}"),
-                        None => "No certificate in the file".into(),
+                        Some(Ok(list)) if !list.is_empty() => tr!("Certificate kept for {list}", list = list.join(", ")),
+                        Some(Ok(_)) => tr!("That certificate was kept already").into(),
+                        Some(Err(e)) => tr!("Not kept: {e}", e = e),
+                        None => tr!("No certificate in the file").into(),
                     },
                 });
                 cx.notify();
@@ -351,7 +348,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Import my certificate".into()),
+            prompt: Some(tr!("Import my certificate").into()),
         });
         let window = self.main_window;
         cx.spawn(async move |this, cx| {
@@ -372,7 +369,7 @@ impl Shell {
             let _ = window.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| {
                     let Some(data) = data else {
-                        s.notice = Some("That file is no key file (too big or unreadable)".into());
+                        s.notice = Some(tr!("That file is no key file (too big or unreadable)").into());
                         cx.notify();
                         return;
                     };
@@ -405,7 +402,7 @@ impl Shell {
                 }
                 let a = account.clone();
                 s.update_settings(move |st| st.smime.remove_key(&a), cx);
-                s.notice = Some("The S/MIME certificate is removed".into());
+                s.notice = Some(tr!("The S/MIME certificate is removed").into());
             },
             cx,
         );
@@ -419,15 +416,15 @@ impl Shell {
         dref: Option<&mail::DraftRef>,
     ) -> Result<Vec<u8>, String> {
         let Some(mode) = draft.smime.and_then(|m| m.some()) else {
-            return Err("not an S/MIME mail".into());
+            return Err(tr!("not an S/MIME mail").into());
         };
         let (_, address) = self.sender_identity(account);
         let me = self
             .smime_key_account(account)
             .and_then(|a| self.smime_identity_own(&a))
             .ok_or_else(|| {
-                let who = if address.is_empty() { "this account".to_owned() } else { address.clone() };
-                format!("Import an S/MIME certificate (.p12) for {who} first (Settings > Encryption)")
+                let who = if address.is_empty() { tr!("this account").to_owned() } else { address.clone() };
+                tr!("Import an S/MIME certificate (.p12) for {who} first (Settings > Encryption)", who = who)
             })?;
         let raw = self.plain_mime(account, draft, dref, "S/MIME")?;
         let mut certs = Vec::new();
@@ -447,10 +444,8 @@ impl Shell {
                 }
             }
             if !missing.is_empty() {
-                return Err(format!(
-                    "No valid S/MIME certificate for {}: they need to send you a signed mail first, or send it without encryption",
-                    missing.join(", ")
-                ));
+                return Err(tr!(
+                    "No valid S/MIME certificate for {missing}: they need to send you a signed mail first, or send it without encryption", missing = missing.join(", ")));
             }
         }
         let how = match (mode.sign, mode.encrypt) {

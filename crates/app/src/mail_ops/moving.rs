@@ -4,6 +4,7 @@
 
 //! Archive, move and delete, one mail or many.
 
+use lang::{tr, trn};
 use gpui::AnyWindowHandle;
 
 use super::*;
@@ -23,14 +24,14 @@ pub(super) fn needs_delete_question(n: usize, permanent: bool) -> bool {
 pub(super) fn delete_question(n: usize, permanent: bool) -> (String, &'static str) {
     match (n, permanent) {
         (1, true) => (
-            "Delete this message for good?".into(),
-            "It does not go to Deleted Items and can not be brought back.",
+            tr!("Delete this message for good?").into(),
+            tr!("It does not go to Deleted Items and can not be brought back."),
         ),
         (_, true) => (
-            format!("Delete {n} messages for good?"),
-            "They do not go to Deleted Items and can not be brought back.",
+            trn!(n, "Delete {n} message for good?", "Delete {n} messages for good?"),
+            tr!("They do not go to Deleted Items and can not be brought back."),
         ),
-        (_, false) => (format!("Delete {n} messages?"), "They go to Deleted Items."),
+        (_, false) => (trn!(n, "Delete {n} message?", "Delete {n} messages?"), tr!("They go to Deleted Items.")),
     }
 }
 
@@ -74,13 +75,15 @@ impl Shell {
         } else if n > 1 {
             // the ones that were asked about: a sync can drop ticks while the question is open
             let on = self.picked();
-            let (what, yes) = match &target {
-                MoveTarget::Archive => ("Archive", "Archive"),
-                _ => ("Move", "Move"),
+            let (title, yes) = match &target {
+                MoveTarget::Archive => {
+                    (trn!(n, "Archive {n} message?", "Archive {n} messages?"), tr!("Archive"))
+                }
+                _ => (trn!(n, "Move {n} message?", "Move {n} messages?"), tr!("Move")),
             };
             self.ask(
-                format!("{what} {n} messages?"),
-                "All selected messages go, not only the one that is open.",
+                title,
+                tr!("All selected messages go, not only the one that is open."),
                 yes,
                 false,
                 move |s, cx| s.move_many(on, target, cx),
@@ -101,7 +104,7 @@ impl Shell {
         let account = self.active_id.clone();
         let since = self.undo.last();
         self.remove_selected(
-            "Archiving",
+            tr!("Archiving"),
             PendingOp::Move(Place::Archive),
             cx,
             move |s, new_ids, cx| s.archived(account, new_ids, folder, 1, since, cx),
@@ -124,9 +127,9 @@ impl Shell {
             return;
         }
         let text = if n == 1 {
-            "Archived".to_owned()
+            tr!("Archived").to_owned()
         } else {
-            format!("{n} messages archived")
+            trn!(n, "{n} message archived", "{n} messages archived")
         };
         let action = (!ids.is_empty()).then_some(crate::undo::UndoAction::Unarchive {
             account,
@@ -150,7 +153,7 @@ impl Shell {
             // two at a time in one job: all at once makes microsoft throttle (429)
             let place = crate::pending::place_of(&target);
             let changes = changes_for(&on, &PendingOp::Move(place));
-            self.send_changes("Moving", changes, |_, _, _| {}, cx);
+            self.send_changes(tr!("Moving"), changes, |_, _, _| {}, cx);
             // the count follows once the server is done with the last one
             if let Some(f) = self.selected_folder.clone() {
                 self.recount_later(f, cx);
@@ -184,9 +187,9 @@ impl Shell {
             title,
             text,
             if permanent {
-                "Delete permanently"
+                tr!("Delete permanently")
             } else {
-                "Delete"
+                tr!("Delete")
             },
             true,
             move |s, cx| {
@@ -222,7 +225,7 @@ impl Shell {
         let changes = changes_for(&on, &PendingOp::Move(Place::Archive));
         // the ones that did move can still come back, the undo takes those
         self.send_changes(
-            "Archiving",
+            tr!("Archiving"),
             changes,
             move |s, sent, cx| {
                 let n = n.saturating_sub(sent.refused.len());
@@ -244,7 +247,7 @@ impl Shell {
             self.refresh_lists(cx);
             // two at a time in one job: all at once makes microsoft throttle (429)
             let changes = changes_for(&on, &PendingOp::Delete { permanent });
-            self.send_changes("Deleting", changes, |_, _, _| {}, cx);
+            self.send_changes(tr!("Deleting"), changes, |_, _, _| {}, cx);
             // the count follows once the server is done with the last one
             if let Some(f) = self.selected_folder.clone() {
                 self.recount_later(f, cx);
@@ -275,14 +278,14 @@ impl Shell {
         self.ask(
             title,
             text,
-            "Delete permanently",
+            tr!("Delete permanently"),
             true,
             move |s, cx| {
                 let open = s.selected_message.as_ref().map(|id| s.target_of(id));
                 if open.as_ref() == Some(&on) {
                     s.delete_selected(true, cx)
                 } else {
-                    s.remove_one(on, "Deleting", PendingOp::Delete { permanent: true }, cx)
+                    s.remove_one(on, tr!("Deleting"), PendingOp::Delete { permanent: true }, cx)
                 }
                 if let Some(reader) = reader {
                     close_later(reader, cx);
@@ -341,8 +344,8 @@ impl Shell {
             return;
         }
         let (what, op) = match &target {
-            Some(t) => ("Moving", PendingOp::Move(crate::pending::place_of(t))),
-            None => ("Deleting", PendingOp::Delete { permanent: false }),
+            Some(t) => (tr!("Moving"), PendingOp::Move(crate::pending::place_of(t))),
+            None => (tr!("Deleting"), PendingOp::Delete { permanent: false }),
         };
         self.remove_one(on, what, op, cx);
     }

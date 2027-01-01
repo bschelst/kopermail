@@ -63,7 +63,7 @@ impl Shell {
                 self.local_each(&on, |s, id| s.set_flagged(id, true));
                 let changes = crate::row_owner::changes_for(&on, &store::PendingOp::Flag(true));
                 self.refresh_lists(cx);
-                self.send_changes("Flagging", changes, |_, _, _| {}, cx);
+                self.send_changes(tr!("Flagging"), changes, |_, _, _| {}, cx);
             }
             QuickStep::ReadDelete => self.delete_targets(false, cx),
         }

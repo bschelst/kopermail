@@ -6,6 +6,7 @@
 //! the local day, run on the cache, and the server search for it. Plain words keep the
 //! search they always had.
 
+use lang::tr;
 use chrono::Datelike as _;
 use gpui::{Context, Window};
 use outlook_core::MessageSummary;
@@ -99,7 +100,7 @@ impl Shell {
         let folder = self.server_scope_folder();
         let since = self.removals_so_far();
         self.server_or(
-            "Search",
+            tr!("Search"),
             move |h| async move { mail::kql::search(&h, &text, &ask, imap, 100, folder.as_deref()).await },
             move |shell, hits: Vec<MessageSummary>, cx| {
                 // a answer of a earlier Enter with the same text: the new one comes still
@@ -146,7 +147,7 @@ impl Shell {
                 let hits = shell.scoped_server_hits(hits);
                 let new = hits.iter().filter(|m| !before.contains(&m.id)).count();
                 shell.server_search_end(&asked, Ok((hits.len(), new)));
-                shell.notice = Some(format!("{} found on the server", hits.len()));
+                shell.notice = Some(tr!("{n} found on the server", n = hits.len()));
                 shell.show_results(Some(hits));
                 shell.server_search = true;
             },

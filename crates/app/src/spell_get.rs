@@ -6,6 +6,7 @@
 //! from its public dictionaries repository, into the own folder of the app. No root,
 //! no package manager, works the same on windows.
 
+use lang::tr;
 use gpui::Context;
 
 use crate::state::Shell;
@@ -17,18 +18,18 @@ use crate::spell_offers::{Offer, offer_for};
 async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
     let mut resp = client.get(url).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("the server said {}", resp.status()));
+        return Err(tr!("the server said {status}", status = resp.status()));
     }
     let max = crate::spell::MAX_DIC_BYTES as usize;
     let mut out = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
         if out.len() + chunk.len() > max {
-            return Err("the file is too big for a dictionary".into());
+            return Err(tr!("the file is too big for a dictionary").into());
         }
         out.extend_from_slice(&chunk);
     }
     if out.is_empty() {
-        return Err("the file came back empty".into());
+        return Err(tr!("the file came back empty").into());
     }
     Ok(out)
 }
@@ -49,7 +50,7 @@ async fn download(offer: &'static Offer, dir: std::path::PathBuf) -> Result<(), 
         &String::from_utf8_lossy(&dic),
     );
     if let Err(e) = check {
-        return Err(format!("the dictionary does not load: {e}"));
+        return Err(tr!("the dictionary does not load: {e}", e = e));
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for (ext, bytes) in [("aff", &aff), ("dic", &dic)] {
@@ -72,12 +73,12 @@ impl Shell {
         }
         // the demo fetches nothing from the internet
         if self.demo {
-            self.notice = Some("Demo mode: dictionaries are not downloaded".into());
+            self.notice = Some(tr!("Demo mode: dictionaries are not downloaded").into());
             cx.notify();
             return;
         }
         self.dict_busy = Some(code.to_owned());
-        self.notice = Some(format!("Getting the {} dictionary...", offer.name));
+        self.notice = Some(tr!("Getting the {name} dictionary...", name = offer.shown()));
         let job = self.rt.spawn(download(offer, dir));
         cx.spawn(async move |this, cx| {
             let out = job.await.map_err(|e| e.to_string()).and_then(|r| r);
@@ -86,7 +87,7 @@ impl Shell {
                 match out {
                     Ok(()) => {
                         tracing::info!("spelling: dictionary {} downloaded", offer.code);
-                        s.notice = Some(format!("{} dictionary added", offer.name));
+                        s.notice = Some(tr!("{name} dictionary added", name = offer.shown()));
                         let m = &s.settings.mail;
                         crate::spell::reload(
                             crate::spell::wanted(&m.spell_languages),
@@ -95,10 +96,8 @@ impl Shell {
                     }
                     Err(e) => {
                         tracing::warn!("spelling: dictionary {} not downloaded: {e}", offer.code);
-                        s.notice = Some(format!(
-                            "The {} dictionary could not be got: {e}",
-                            offer.name
-                        ));
+                        s.notice = Some(tr!(
+                            "The {name} dictionary could not be got: {e}", name = offer.shown(), e = e));
                     }
                 }
                 cx.notify();

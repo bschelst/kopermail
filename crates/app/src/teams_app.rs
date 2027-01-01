@@ -317,8 +317,8 @@ pub(crate) fn open(
         match how {
             TeamsOpen::RustyTeams if join_in_rusty_teams(link, program, teams_account) => {
                 return Some(match teams_account {
-                    Some(a) => format!("Meeting sent to Rusty Teams ({a})"),
-                    None => "Meeting sent to Rusty Teams".to_owned(),
+                    Some(a) => tr!("Meeting sent to Rusty Teams ({a})", a = a),
+                    None => tr!("Meeting sent to Rusty Teams").to_owned(),
                 });
             }
             TeamsOpen::TeamsApp => {

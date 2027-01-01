@@ -8,6 +8,7 @@
 //! png, only that png is ever shown. From github only the fixed address, https, no
 //! redirects, a size limit per file and the sha256 the index gives must match.
 
+use lang::tr;
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
@@ -175,7 +176,7 @@ fn gallery_entry(e: RawEntry) -> Option<GalleryTheme> {
 pub(crate) fn signed_by_us(index: &[u8], sig_text: &[u8]) -> Result<(), String> {
     use base64::Engine as _;
     use ed25519_dalek::{Signature, VerifyingKey};
-    let bad = || "the theme list is not signed by Kopermail, it is not used".to_owned();
+    let bad = || tr!("the theme list is not signed by Kopermail, it is not used").to_owned();
     let text = std::str::from_utf8(sig_text).map_err(|_| bad())?.trim();
     let raw = base64::engine::general_purpose::STANDARD.decode(text).map_err(|_| bad())?;
     let sig = Signature::try_from(raw.as_slice()).map_err(|_| bad())?;
@@ -196,7 +197,7 @@ async fn fetch_index() -> Result<Vec<GalleryTheme>, String> {
 
 /// The index of the gallery: the good entries, the rest is left out.
 pub(crate) fn parse_index(bytes: &[u8]) -> Result<Vec<GalleryTheme>, String> {
-    let raw: RawIndex = serde_json::from_slice(bytes).map_err(|e| format!("the theme list is not valid: {e}"))?;
+    let raw: RawIndex = serde_json::from_slice(bytes).map_err(|e| tr!("the theme list is not valid: {e}", e = e))?;
     let mut seen = std::collections::HashSet::new();
     // the same id two times: only the first, two cards for one theme confuse
     Ok(raw
@@ -223,12 +224,12 @@ pub(crate) async fn download(name: &str, max: usize) -> Result<Vec<u8>, String> 
         .await
         .map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("Kopermail said {}", resp.status()));
+        return Err(tr!("Kopermail said {status}", status = resp.status()));
     }
     let mut out = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
         if out.len() + chunk.len() > max {
-            return Err(format!("{name} is too big"));
+            return Err(tr!("{name} is too big", name = name));
         }
         out.extend_from_slice(&chunk);
     }
@@ -255,7 +256,7 @@ async fn download_theme(t: GalleryTheme) -> Result<Vec<(String, Vec<u8>)>, Strin
         };
         let bytes = download_of(&t.id, &f.name, max).await?;
         if hex(&Sha256::digest(&bytes)) != f.sha256 {
-            return Err(format!("{} is not the file the list names (checksum differs)", f.name));
+            return Err(tr!("{name} is not the file the list names (checksum differs)", name = f.name));
         }
         out.push((f.name.clone(), bytes));
     }
@@ -335,7 +336,7 @@ fn make_preview(bytes: &[u8], out: &Path) -> Result<(), String> {
     if let Some(d) = out.parent() {
         // the cache folder must be a real folder, a link could put the png anywhere
         if std::fs::symlink_metadata(d).is_ok_and(|m| !m.is_dir()) {
-            return Err("the preview folder is no folder".into());
+            return Err(tr!("the preview folder is no folder").into());
         }
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
@@ -395,7 +396,7 @@ fn prepare_picture(src: &Path, out: &Path) -> Result<(), String> {
 fn read_theme_text(src: &Path) -> Result<String, String> {
     let meta = std::fs::symlink_metadata(src).map_err(|e| e.to_string())?;
     if !meta.is_file() || meta.len() > settings::MAX_THEME_BYTES {
-        return Err("not a theme file (no plain file, or too big)".into());
+        return Err(tr!("not a theme file (no plain file, or too big)").into());
     }
     std::fs::read_to_string(src).map_err(|e| e.to_string())
 }
@@ -409,7 +410,7 @@ pub(crate) fn install_theme_file(src: &Path, dir: &Path) -> Result<UserTheme, St
     // read one time: the checked text is the text that is kept
     let text = read_theme_text(src)?;
     let theme = settings::parse_theme(&id, &text)?;
-    let from = src.parent().ok_or("the theme file has no folder")?;
+    let from = src.parent().ok_or(tr!("the theme file has no folder"))?;
     let fresh = settings::theme_folder(dir, &id).is_some_and(|f| std::fs::symlink_metadata(f).is_err());
     let folder = settings::make_theme_folder(dir, &id)?;
     // a new folder that ends up without a theme goes away again
@@ -426,7 +427,7 @@ pub(crate) fn install_theme_file(src: &Path, dir: &Path) -> Result<UserTheme, St
         match prepare_picture(&from.join(&name), &part) {
             Ok(()) => made.push((part, folder.join(theme.image_file(a)))),
             Err(e) => {
-                fail = Some(format!("the picture {name} can not be used: {e}"));
+                fail = Some(tr!("the picture {name} can not be used: {e}", name = name, e = e));
                 break;
             }
         }
@@ -494,7 +495,7 @@ pub(crate) fn install_theme_file(src: &Path, dir: &Path) -> Result<UserTheme, St
 /// The own folder of the theme away, with all in it. Only a real folder: a link
 /// with that name is taken away itself, never what it points to.
 fn remove_theme_files(dir: &Path, id: &str) -> Result<(), String> {
-    let folder = settings::theme_folder(dir, id).ok_or("not a theme name")?;
+    let folder = settings::theme_folder(dir, id).ok_or(tr!("not a theme name"))?;
     let meta = std::fs::symlink_metadata(&folder).map_err(|e| e.to_string())?;
     if meta.is_dir() {
         std::fs::remove_dir_all(&folder).map_err(|e| e.to_string())
@@ -592,14 +593,14 @@ impl Shell {
                 let _ = std::fs::create_dir_all(&dir);
                 cx.open_with_system(&dir);
             }
-            Err(e) => self.notice = Some(format!("No themes folder: {e}")),
+            Err(e) => self.notice = Some(tr!("No themes folder: {e}", e = e)),
         }
     }
 
     pub(crate) fn remove_theme(&mut self, id: String, cx: &mut Context<Self>) {
         let Ok(dir) = settings::themes_dir() else { return };
         if let Err(e) = remove_theme_files(&dir, &id) {
-            self.notice = Some(format!("The theme could not be removed: {e}"));
+            self.notice = Some(tr!("The theme could not be removed: {e}", e = e));
         }
         if self.settings.appearance.theme.as_deref() == Some(id.as_str()) {
             self.choose_theme(None, cx);
@@ -615,7 +616,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Add theme".into()),
+            prompt: Some(tr!("Add theme").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
@@ -625,7 +626,7 @@ impl Shell {
                 let free = !s.themes.busy;
                 if free {
                     s.themes.busy = true;
-                    s.themes.note = Some("Installing the theme...".into());
+                    s.themes.note = Some(tr!("Installing the theme...").into());
                     cx.notify();
                 }
                 free
@@ -651,12 +652,10 @@ impl Shell {
                 let before = self.themes.installed.iter().find(|i| i.id == t.id).map(|i| (i.name.clone(), i.author.clone()));
                 self.themes.note = Some(match before {
                     // an update that changes who it is: the user should see that
-                    Some((name, author)) if update && (name != t.name || author != t.author) => format!(
-                        "Theme {name} updated. It is now called {} by {}.",
-                        t.name,
-                        t.author.as_deref().unwrap_or("no one")
-                    ),
-                    _ => format!("Theme {} {}", t.name, if update { "updated" } else { "installed" }),
+                    Some((name, author)) if update && (name != t.name || author != t.author) => tr!(
+                        "Theme {name} updated. It is now called {new_name} by {author}.", name = name, new_name = t.name, author = t.author.as_deref().unwrap_or(tr!("no one"))),
+                    _ if update => tr!("Theme {name} updated", name = t.name),
+                    _ => tr!("Theme {name} installed", name = t.name),
                 });
                 self.reload_themes(cx);
                 // an update leaves the choice of theme alone, the one in use is drawn new
@@ -664,7 +663,7 @@ impl Shell {
                     self.choose_theme(Some(t.id), cx);
                 }
             }
-            Err(e) => self.themes.note = Some(format!("That theme can not be used: {e}")),
+            Err(e) => self.themes.note = Some(tr!("That theme can not be used: {e}", e = e)),
         }
         cx.notify();
     }
@@ -679,7 +678,7 @@ impl Shell {
             let list = parse_index(include_bytes!("../../../themes/index.json")).unwrap_or_default();
             let dates = crate::theme_dates::parse_dates(include_bytes!("../../../themes/dates.json"));
             self.themes.gallery = crate::theme_dates::with_dates(list, &dates);
-            self.themes.note = Some("Demo mode: the gallery of this build, not fetched from Kopermail.".into());
+            self.themes.note = Some(tr!("Demo mode: the gallery of this build, not fetched from Kopermail.").into());
             if let Ok(dir) = settings::themes_dir() {
                 self.load_previews(&dir, cx);
                 self.themes.updates = themes_to_update(&dir, &self.themes.installed, &self.themes.gallery);
@@ -687,7 +686,7 @@ impl Shell {
             return;
         }
         self.themes.busy = true;
-        self.themes.note = Some("Getting the themes from Kopermail...".into());
+        self.themes.note = Some(tr!("Getting the themes from Kopermail...").into());
         let job = self.rt.spawn(fetch_index());
         cx.spawn(async move |this, cx| {
             let out = job.await.map_err(|e| e.to_string()).and_then(|r| r);
@@ -695,14 +694,14 @@ impl Shell {
                 s.themes.busy = false;
                 match out {
                     Ok(list) => {
-                        s.themes.note = list.is_empty().then(|| "No themes from Kopermail yet".into());
+                        s.themes.note = list.is_empty().then(|| tr!("No themes from Kopermail yet").into());
                         s.themes.gallery = list.clone();
                         if let Ok(dir) = settings::themes_dir() {
                             s.themes.updates = themes_to_update(&dir, &s.themes.installed, &list);
                         }
                         s.fetch_theme_previews(list, cx);
                     }
-                    Err(e) => s.themes.note = Some(format!("The themes could not be fetched: {e}")),
+                    Err(e) => s.themes.note = Some(tr!("The themes could not be fetched: {e}", e = e)),
                 }
                 cx.notify();
             });
@@ -733,11 +732,11 @@ impl Shell {
             return;
         }
         if self.demo {
-            self.themes.note = Some("Demo mode does not install from Kopermail.".into());
+            self.themes.note = Some(tr!("Demo mode does not install from Kopermail.").into());
             return;
         }
         self.themes.busy = true;
-        self.themes.note = Some(format!("Getting {}...", t.name));
+        self.themes.note = Some(tr!("Getting {name}...", name = t.name));
         let id = t.id.clone();
         let job = self.rt.spawn(async move {
             let files = download_theme(t.clone()).await?;

@@ -9,6 +9,7 @@
 pub(crate) mod demo;
 mod jobs;
 
+use lang::tr;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -116,7 +117,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Open".into()),
+            prompt: Some(tr!("Open").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
@@ -128,17 +129,17 @@ impl Shell {
 
     pub(crate) fn open_pst_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.pst.files.iter().flatten().any(|f| f.path == path) {
-            self.notice = Some("That data file is open already".into());
+            self.notice = Some(tr!("That data file is open already").into());
             cx.notify();
             return;
         }
         if self.pst.files.iter().flatten().count() >= MAX_FILES {
-            self.notice = Some(format!("At most {MAX_FILES} data files can be open, close one first"));
+            self.notice = Some(tr!("At most {max} data files can be open, close one first", max = MAX_FILES));
             cx.notify();
             return;
         }
         self.pst.opening = true;
-        self.notice = Some(format!("Opening {}...", path.display()));
+        self.notice = Some(tr!("Opening {path}...", path = path.display()));
         let p = path.clone();
         self.pst_work(
             move || Ok((pstmail::open_info(&p)?, pstmail::folders(&p)?)),
@@ -148,7 +149,7 @@ impl Shell {
                     Ok((info, folders)) => {
                         let slot = s.pst.files.len();
                         tracing::info!("pst opened: {} folders", folders.len());
-                        s.notice = Some(format!("Opened {} ({} folders)", info.name, folders.len()));
+                        s.notice = Some(tr!("Opened {name} ({n} folders)", name = info.name, n = folders.len()));
                         s.pst.files.push(Some(PstFile {
                             path,
                             name: info.name,
@@ -163,7 +164,7 @@ impl Shell {
                             s.open_pst_folder(first, cx);
                         }
                     }
-                    Err(e) => s.notice = Some(format!("Cannot open the data file: {e:#}")),
+                    Err(e) => s.notice = Some(tr!("Cannot open the data file: {e}", e = format!("{:#}", e))),
                 }
             },
             cx,
@@ -246,7 +247,7 @@ impl Shell {
                     Ok((list, more)) => {
                         s.pst.list_more = more;
                         if more {
-                            s.notice = Some(format!("Only the newest {} mails of this folder are shown", pstmail::MAX_LIST));
+                            s.notice = Some(tr!("Only the newest {n} mails of this folder are shown", n = pstmail::MAX_LIST));
                         }
                         let first = list.first().map(|m| m.id.clone());
                         s.messages = list;
@@ -258,7 +259,7 @@ impl Shell {
                         }
                     }
                     Err(e) if pstmail::is_cancelled(&e) => {}
-                    Err(e) => s.pst.list_error = Some(format!("This folder could not be read: {e:#}")),
+                    Err(e) => s.pst.list_error = Some(tr!("This folder could not be read: {e}", e = format!("{:#}", e))),
                 }
             },
             cx,
@@ -308,7 +309,7 @@ impl Shell {
                         s.body = Some(opened.body);
                         s.render_mail(false, cx);
                     }
-                    Err(e) => s.notice = Some(format!("This mail could not be read: {e:#}")),
+                    Err(e) => s.notice = Some(tr!("This mail could not be read: {e}", e = format!("{:#}", e))),
                 }
             },
             cx,
@@ -324,14 +325,14 @@ impl Shell {
             match crate::open_files::dir() {
                 Ok(d) => d,
                 Err(e) => {
-                    self.notice = Some(format!("Cannot open: {e}"));
+                    self.notice = Some(tr!("Cannot open: {e}", e = e));
                     return;
                 }
             }
         } else {
             self.download_dir()
         };
-        self.notice = Some(if open { "Opening...".into() } else { "Saving...".into() });
+        self.notice = Some(if open { tr!("Opening...").into() } else { tr!("Saving...").into() });
         self.pst_work(
             move || {
                 let (name, bytes) = pstmail::attachment_bytes(&path, nid, &att)?;
@@ -351,8 +352,8 @@ impl Shell {
                         cx.open_with_system(&saved);
                     }
                 }
-                Ok(saved) => s.notice = Some(format!("Saved to {}", saved.display())),
-                Err(e) => s.notice = Some(format!("The attachment could not be saved: {e:#}")),
+                Ok(saved) => s.notice = Some(tr!("Saved to {saved}", saved = saved.display())),
+                Err(e) => s.notice = Some(tr!("The attachment could not be saved: {e}", e = format!("{:#}", e))),
             },
             cx,
         );
@@ -373,7 +374,7 @@ impl Shell {
                 }
                 match out {
                     Ok(hits) => s.show_results(Some(hits)),
-                    Err(e) => s.notice = Some(format!("Search in the data file failed: {e:#}")),
+                    Err(e) => s.notice = Some(tr!("Search in the data file failed: {e}", e = format!("{:#}", e))),
                 }
             },
             cx,
@@ -386,11 +387,11 @@ impl Shell {
             return None;
         }
         Some(if self.pst.list_loading {
-            "Reading the folder from the data file...".into()
+            tr!("Reading the folder from the data file...").into()
         } else if let Some(e) = &self.pst.list_error {
             e.clone()
         } else {
-            "This folder of the data file is empty.".into()
+            tr!("This folder of the data file is empty.").into()
         })
     }
 }

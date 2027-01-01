@@ -6,6 +6,7 @@
 //! setting that answers by itself, and the receipt (RFC 8098) sent for every account.
 //! What was answered is kept in the store, so a mail does not ask twice.
 
+use lang::tr;
 use gpui::{Context, Div, ParentElement as _, Styled as _, div};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -113,7 +114,7 @@ impl Shell {
 
     fn skip_receipt(&mut self, mail: &str, cx: &mut Context<Self>) {
         self.mark_receipt(mail, true);
-        self.notice = Some("No read receipt sent".into());
+        self.notice = Some(tr!("No read receipt sent").into());
         cx.notify();
     }
 
@@ -127,17 +128,15 @@ impl Shell {
         // asked once, also when the send fails: no loop of receipts
         self.mark_receipt(mail, true);
         if self.demo {
-            self.notice = Some(format!(
-                "Read receipt sent to {} (demo, nothing was sent)",
-                ask.to
-            ));
+            self.notice = Some(tr!(
+                "Read receipt sent to {to} (demo, nothing was sent)", to = ask.to));
             cx.notify();
             return;
         }
         // from the account that got the mail, also in All inboxes
         let owner = self.account_of_mail(mail);
         let Some(h) = self.handle_for(&owner) else {
-            self.notice = Some("Read receipt not sent: sign in first".into());
+            self.notice = Some(tr!("Read receipt not sent: sign in first").into());
             return;
         };
         let (name, addr) = self.identity_of(&owner);
@@ -157,9 +156,9 @@ impl Shell {
         });
         cx.spawn(async move |this, cx| {
             let text = match job.await {
-                Ok(Ok(())) => format!("Read receipt sent to {to}"),
-                Ok(Err(e)) => format!("Read receipt not sent: {e:#}"),
-                Err(_) => "Read receipt not sent".to_owned(),
+                Ok(Ok(())) => tr!("Read receipt sent to {to}", to = to),
+                Ok(Err(e)) => tr!("Read receipt not sent: {e}", e = format!("{:#}", e)),
+                Err(_) => tr!("Read receipt not sent").to_owned(),
             };
             let _ = this.update(cx, |s, cx| {
                 s.notice = Some(text);
@@ -194,12 +193,10 @@ impl Shell {
         let mut text = v_flex()
             .flex_1()
             .min_w(crate::theme::spx(200.))
-            .child(format!("{who} asked for a read receipt"));
+            .child(tr!("{who} asked for a read receipt", who = who));
         if !ask.matches_sender {
-            text = text.child(div().text_xs().text_color(p.muted).child(format!(
-                "It would go to {}, not to the address the mail came from.",
-                ask.to
-            )));
+            text = text.child(div().text_xs().text_color(p.muted).child(tr!(
+                "It would go to {to}, not to the address the mail came from.", to = ask.to)));
         }
         let (a, b) = (mail.to_owned(), mail.to_owned());
         Some(
@@ -221,7 +218,7 @@ impl Shell {
                         .child(
                             Button::new("receipt-send")
                                 .outline()
-                                .label("Send receipt")
+                                .label(tr!("Send receipt"))
                                 .small()
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.send_receipt(&a, false, cx)
@@ -230,7 +227,7 @@ impl Shell {
                         .child(
                             Button::new("receipt-skip")
                                 .ghost()
-                                .label("Don't send")
+                                .label(tr!("Don't send"))
                                 .small()
                                 .on_click(
                                     cx.listener(move |this, _, _, cx| this.skip_receipt(&b, cx)),

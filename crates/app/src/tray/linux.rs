@@ -4,6 +4,7 @@
 
 //! Tray on linux through the StatusNotifierItem d-bus protocol.
 
+use lang::tr;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -64,11 +65,11 @@ impl ksni::Tray for Item {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         vec![
-            Self::entry("Open", TrayCommand::Open),
-            Self::entry("New mail", TrayCommand::NewMail),
-            Self::entry("Sync now", TrayCommand::Sync),
+            Self::entry(tr!("Open"), TrayCommand::Open),
+            Self::entry(tr!("New mail"), TrayCommand::NewMail),
+            Self::entry(tr!("Sync now"), TrayCommand::Sync),
             MenuItem::Separator,
-            Self::entry("Quit", TrayCommand::Quit),
+            Self::entry(tr!("Quit"), TrayCommand::Quit),
         ]
     }
 }

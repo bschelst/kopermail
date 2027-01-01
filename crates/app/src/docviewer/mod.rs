@@ -9,6 +9,7 @@
 mod pages;
 mod view;
 
+use lang::tr;
 pub(crate) use view::mono_font;
 
 use std::cell::Cell;
@@ -137,7 +138,7 @@ impl DocViewer {
             }
             Some(Kind::Pdf) => self.open_pdf(bytes, cx),
             Some(Kind::Document) => self.open_document(bytes, cx),
-            None => self.content = Content::Failed("This file can't be shown here".into()),
+            None => self.content = Content::Failed(tr!("This file can't be shown here").into()),
         }
     }
 

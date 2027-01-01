@@ -5,6 +5,7 @@
 //! The speech model for Dictate: download it in the folder of the app, remove it, and
 //! which one is used. The same on linux, windows and mac.
 
+use lang::tr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -118,7 +119,7 @@ async fn download(model: &'static Model, dir: PathBuf, got: Arc<AtomicU64>) -> R
         .map_err(|e| e.to_string())?;
     let mut resp = client.get(model.url()).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("the server said {}", resp.status()));
+        return Err(tr!("the server said {status}", status = resp.status()));
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     sweep(&dir);
@@ -128,7 +129,7 @@ async fn download(model: &'static Model, dir: PathBuf, got: Arc<AtomicU64>) -> R
     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
         total += chunk.len() as u64;
         if total > model.bytes {
-            return Err("the file is bigger than it should be".into());
+            return Err(tr!("the file is bigger than it should be").into());
         }
         part.write(&chunk).map_err(|e| e.to_string())?;
         got.store(total, Ordering::Relaxed);
@@ -157,12 +158,12 @@ impl Shell {
         }
         // the demo fetches nothing from the internet
         if self.demo {
-            self.notice = Some("Demo mode: speech models are not downloaded".into());
+            self.notice = Some(tr!("Demo mode: speech models are not downloaded").into());
             cx.notify();
             return;
         }
         let Some(dir) = speech_dir() else {
-            self.notice = Some("There is no folder to keep the speech model in".into());
+            self.notice = Some(tr!("There is no folder to keep the speech model in").into());
             cx.notify();
             return;
         };
@@ -184,9 +185,9 @@ impl Shell {
                     Ok(Ok(())) => {
                         tracing::info!("dictate: model {} downloaded", model.id);
                         s.update_settings(|st| st.mail.speech_model = model.id.into(), cx);
-                        s.notice = Some("The speech model is in, you can dictate now".into());
+                        s.notice = Some(tr!("The speech model is in, you can dictate now").into());
                     }
-                    Err(e) if e.is_cancelled() => s.notice = Some("The download is stopped".into()),
+                    Err(e) if e.is_cancelled() => s.notice = Some(tr!("The download is stopped").into()),
                     Err(e) => s.speech_failed(&e.to_string()),
                     Ok(Err(e)) => s.speech_failed(&e),
                 }
@@ -199,7 +200,7 @@ impl Shell {
 
     fn speech_failed(&mut self, why: &str) {
         tracing::warn!("dictate: model not downloaded: {why}");
-        self.notice = Some(format!("The speech model could not be downloaded: {why}"));
+        self.notice = Some(tr!("The speech model could not be downloaded: {why}", why = why));
     }
 
     pub(crate) fn stop_speech_get(&mut self, cx: &mut Context<Self>) {
@@ -212,14 +213,14 @@ impl Shell {
 
     pub(crate) fn remove_speech_model(&mut self, model: &'static Model, cx: &mut Context<Self>) {
         if self.demo {
-            self.notice = Some("Demo mode: speech models stay where they are".into());
+            self.notice = Some(tr!("Demo mode: speech models stay where they are").into());
             cx.notify();
             return;
         }
         let Some(dir) = speech_dir() else { return };
         self.notice = Some(match model.remove(&dir) {
-            Ok(()) => format!("The speech model {} is removed", lang::text_in(model.name)),
-            Err(e) => format!("The speech model could not be removed: {e}"),
+            Ok(()) => tr!("The speech model {name} is removed", name = lang::text_in(model.name)),
+            Err(e) => tr!("The speech model could not be removed: {e}", e = e),
         });
         cx.notify();
     }

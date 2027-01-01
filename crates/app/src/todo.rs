@@ -7,6 +7,7 @@
 //! star. The state and the loading; how it looks is in todo_view.rs. Through graph, or
 //! the outlook task api when graph says no.
 
+use lang::tr;
 use std::collections::HashMap;
 
 use gpui::{AppContext as _, Context, Entity, Subscription, Window};
@@ -34,7 +35,7 @@ pub(crate) fn todo_error_text(raw: &str) -> String {
         .iter()
         .any(|m| raw.contains(m))
     {
-        return "Your tasks could not be loaded right now. Try Refresh in a minute.".into();
+        return tr!("Your tasks could not be loaded right now. Try Refresh in a minute.").into();
     }
     raw.chars().take(200).collect()
 }
@@ -140,7 +141,7 @@ impl Shell {
     pub fn open_todo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.view = crate::state::View::Todo;
         if self.todo.input.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Add a task"));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Add a task")));
             self.todo.input_sub =
                 Some(
                     cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
@@ -257,7 +258,7 @@ impl Shell {
                     Err(e) => Some(e.to_string()),
                 };
                 if let Some(e) = failed {
-                    s.notice = Some(format!("Flag not completed: {e}"));
+                    s.notice = Some(tr!("Flag not completed: {e}", e = e));
                 } else {
                     s.hits_follow(&acct, &[crate::pending::Change::new(&mail, store::PendingOp::Flag(false))]);
                 }
@@ -326,7 +327,7 @@ impl Shell {
             // an account that has To Do but is not signed in is no "needs a account"
             self.todo.error = Some(
                 match self.shown_account(Page::Todo, self.todo.account.as_deref()) {
-                    Some(a) => format!("Sign in to {} to see your tasks", self.account_name(&a)),
+                    Some(a) => tr!("Sign in to {a} to see your tasks", a = self.account_name(&a)),
                     None => Page::Todo.needs().into(),
                 },
             );
@@ -464,7 +465,7 @@ impl Shell {
         };
         let star = self.todo.sel == Some(TodoSel::Important);
         let (Some(list), Some((acct, h))) = (list, self.todo_shown_handle()) else {
-            self.notice = Some("Sign in to that account first".into());
+            self.notice = Some(tr!("Sign in to that account first").into());
             return;
         };
         input.update(cx, |s, cx| s.set_value("", window, cx));
@@ -499,11 +500,11 @@ impl Shell {
                     }
                     Ok(Err(e)) => {
                         tracing::warn!("to do: task not added: {e:#}");
-                        s.notice = Some(format!("Task not added: {e:#}"));
+                        s.notice = Some(tr!("Task not added: {e}", e = format!("{:#}", e)));
                     }
                     Err(e) => {
                         tracing::warn!("to do: task not added: {e}");
-                        s.notice = Some(format!("Task not added: {e}"));
+                        s.notice = Some(tr!("Task not added: {e}", e = e));
                     }
                 }
                 cx.notify();
@@ -579,7 +580,7 @@ impl Shell {
                         *t = before;
                     }
                     tracing::warn!("to do: task not changed: {e}");
-                    s.notice = Some(format!("Task not changed: {e}"));
+                    s.notice = Some(tr!("Task not changed: {e}", e = e));
                 }
                 cx.notify();
             });
@@ -602,9 +603,9 @@ impl Shell {
             .map(|t| t.title.chars().take(80).collect::<String>())
             .unwrap_or_default();
         self.ask(
-            "Delete task",
-            format!("\"{title}\" will be deleted for good."),
-            "Delete",
+            tr!("Delete task"),
+            tr!("\"{title}\" will be deleted for good.", title = title),
+            tr!("Delete"),
             true,
             move |s, cx| s.delete_todo(id, cx),
             cx,
@@ -637,7 +638,7 @@ impl Shell {
                 // not removed after all: everything again from the server
                 if let Some(e) = failed {
                     tracing::warn!("to do: task not deleted: {e}");
-                    s.notice = Some(format!("Task not deleted: {e}"));
+                    s.notice = Some(tr!("Task not deleted: {e}", e = e));
                     if s.todo_shows(&acct) {
                         s.load_todo(cx);
                     }
@@ -651,10 +652,10 @@ impl Shell {
     /// "New list": asks the name, makes it, opens it.
     pub(crate) fn new_todo_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ask_text(
-            "New list",
-            "The name of the list.",
-            "Name",
-            "Create",
+            tr!("New list"),
+            tr!("The name of the list."),
+            tr!("Name"),
+            tr!("Create"),
             |s, name, cx| {
                 let Some((acct, h)) = s.todo_shown_handle() else {
                     return;
@@ -674,8 +675,8 @@ impl Shell {
                                 s.todo.lists.push(l);
                                 s.save_todo_cache();
                             }
-                            Ok(Err(e)) => s.notice = Some(format!("List not made: {e:#}")),
-                            Err(e) => s.notice = Some(format!("List not made: {e}")),
+                            Ok(Err(e)) => s.notice = Some(tr!("List not made: {e}", e = format!("{:#}", e))),
+                            Err(e) => s.notice = Some(tr!("List not made: {e}", e = e)),
                         }
                         cx.notify();
                     });

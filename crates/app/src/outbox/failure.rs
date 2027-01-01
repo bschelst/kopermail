@@ -4,6 +4,7 @@
 
 //! Why a send failed and if it may be tried again.
 
+use lang::{tk, tr};
 use super::*;
 
 /// What a failed send means for the mail.
@@ -156,9 +157,9 @@ pub(crate) fn check_failure(e: &anyhow::Error, tries: u32) -> CheckFailure {
 /// self goes to the detail line (see refused_text)
 pub(crate) fn refused_title(why: &str) -> String {
     match plain_reason(why) {
-        _ if maybe_out(why) => "1 mail may have gone out, look before you send it again".to_owned(),
-        Some(plain) => format!("1 mail not sent: {plain}"),
-        None => format!("1 mail not sent: {}", short_why(why)),
+        _ if maybe_out(why) => tr!("1 mail may have gone out, look before you send it again").to_owned(),
+        Some(plain) => tr!("1 mail not sent: {why}", why = plain),
+        None => tr!("1 mail not sent: {why}", why = short_why(why)),
     }
 }
 
@@ -166,26 +167,40 @@ pub(crate) fn refused_title(why: &str) -> String {
 /// the server when the title shows the plain words in stead
 pub(crate) fn refused_text(from: &str, why: &str) -> String {
     match plain_reason(why) {
-        Some(_) => format!("From {from}, it waits in the Local outbox. Server: {}", short_why(why)),
-        None => format!("From {from}, it waits in the Local outbox"),
+        Some(_) => tr!("From {from}, it waits in the Local outbox. Server: {why}", from = from, why = short_why(why)),
+        None => tr!("From {from}, it waits in the Local outbox", from = from),
     }
 }
 
 /// The reason of a mail that waits because an earlier try went, or may have went, out.
 pub(crate) const WENT_BEFORE: &str =
-    "an earlier version of this mail went out already, it is in Sent. Send again only when this one has to go too";
+    tk!("an earlier version of this mail went out already, it is in Sent. Send again only when this one has to go too");
 
 /// The same, and the draft that went had something this mail does not have by itself.
 pub(crate) const WENT_BEFORE_FILES: &str =
-    "an earlier version of this mail went out already, it is in Sent. Files or the quoted mail of it are not in this one any more: open it and add them before you send it again";
+    tk!("an earlier version of this mail went out already, it is in Sent. Files or the quoted mail of it are not in this one any more: open it and add them before you send it again");
 
 pub(crate) fn maybe_out(why: &str) -> bool {
     why == imapmail::MAYBE_SENT || why == WENT_BEFORE || why == WENT_BEFORE_FILES || why == super::merge::STOPPED
 }
 
+/// The reasons we write our self. They stay english in the outbox row, so the checks above
+/// also work after a change of language, and only the screen shows them translated.
+const OURS: [&str; 5] = [
+    // the same text as imapmail::MAYBE_SENT, a test holds them equal
+    tk!("the mail server did not confirm this mail, it may have gone out already. Ask the receiver or look in the webmail before you send it again"),
+    WENT_BEFORE,
+    WENT_BEFORE_FILES,
+    super::merge::STOPPED,
+    tk!("it was open to change it when Kopermail stopped"),
+];
+
 /// Our own mail servers (imap, pop) answer in the json shape of outlook. The words in it
 /// are for the user, the path and the brackets are not
 pub(crate) fn said(why: &str) -> String {
+    if let Some(ours) = OURS.iter().find(|t| **t == why) {
+        return lang::text(ours).to_owned();
+    }
     why.find('{')
         .and_then(|i| serde_json::from_str::<serde_json::Value>(&why[i..]).ok())
         .and_then(|v| v["error"]["message"].as_str().map(str::to_owned))
@@ -202,14 +217,27 @@ fn plain_reason(why: &str) -> Option<&'static str> {
     let w = why.to_ascii_lowercase();
     let has = |k: &[&str]| k.iter().any(|k| w.contains(k));
     if has(&["http 403", "accessdenied", "access denied"]) {
-        Some("the server refused access")
+        Some(tr!("the server refused access"))
     } else if has(&["http 401", "unauthorized", "authentication failed"]) {
-        Some("sign in again")
+        Some(tr!("sign in again"))
     } else if has(&["quota", "mailbox full", "552 "]) {
-        Some("the mailbox is full")
+        Some(tr!("the mailbox is full"))
     } else if has(&["timed out", "timeout"]) {
-        Some("the server did not answer in time")
+        Some(tr!("the server did not answer in time"))
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn our_own_reasons_are_known_word_for_word() {
+        assert_eq!(OURS[0], imapmail::MAYBE_SENT);
+        assert!(OURS[..4].iter().all(|why| maybe_out(why)));
+        assert!(!maybe_out(OURS[4]));
+        assert_eq!(said("bad address"), "bad address");
     }
 }

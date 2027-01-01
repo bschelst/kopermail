@@ -6,6 +6,7 @@
 //! .eml files and mailto links. The choice itself is protected by Windows, so then the
 //! Default apps page opens and the user picks Kopermail there.
 
+use lang::{tk, tr};
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW};
 
@@ -31,7 +32,7 @@ fn set(key: &str, name: Option<&str>, data: &str) -> Result<(), String> {
     let rc = unsafe {
         RegSetKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), n_ptr, REG_SZ, d.as_ptr().cast(), (d.len() * 2) as u32)
     };
-    if rc == ERROR_SUCCESS { Ok(()) } else { Err(format!("cannot write {key} (error {rc})")) }
+    if rc == ERROR_SUCCESS { Ok(()) } else { Err(tr!("cannot write {key} (error {rc})", key = key, rc = rc)) }
 }
 
 /// a text value, None when it is not there
@@ -68,11 +69,11 @@ fn open_line(exe: &str) -> String {
 }
 
 fn exe() -> Result<String, String> {
-    let p = std::env::current_exe().map_err(|e| format!("where is kopermail.exe: {e}"))?;
-    let s = p.to_str().ok_or("the path of kopermail.exe is no text")?.to_owned();
+    let p = std::env::current_exe().map_err(|e| tr!("where is kopermail.exe: {e}", e = e))?;
+    let s = p.to_str().ok_or(tr!("the path of kopermail.exe is no text"))?.to_owned();
     // a quote in the path would break the open line
     if s.contains('"') {
-        return Err("the path of kopermail.exe has a quote".into());
+        return Err(tr!("the path of kopermail.exe has a quote").into());
     }
     Ok(s)
 }
@@ -80,7 +81,7 @@ fn exe() -> Result<String, String> {
 fn register(exe: &str) -> Result<(), String> {
     let line = open_line(exe);
     let eml = format!("{CLASSES}\\{EML_PROGID}");
-    set(&eml, None, "E-mail message")?;
+    set(&eml, None, tr!("E-mail message"))?;
     set(&format!("{eml}\\DefaultIcon"), None, &format!("\"{exe}\",0"))?;
     set(&format!("{eml}\\shell\\open\\command"), None, &line)?;
     // listed under Open with, without taking the choice of the user
@@ -91,7 +92,7 @@ fn register(exe: &str) -> Result<(), String> {
     set(&format!("{mailto}\\shell\\open\\command"), None, &line)?;
     // so Default apps shows Kopermail as a program with its types
     set(CAPABILITIES, Some("ApplicationName"), APP_NAME)?;
-    set(CAPABILITIES, Some("ApplicationDescription"), "Mail client")?;
+    set(CAPABILITIES, Some("ApplicationDescription"), tr!("Mail client"))?;
     set(&format!("{CAPABILITIES}\\FileAssociations"), Some(".eml"), EML_PROGID)?;
     set(&format!("{CAPABILITIES}\\URLAssociations"), Some("mailto"), MAILTO_PROGID)?;
     set("Software\\RegisteredApplications", Some(APP_NAME), CAPABILITIES)?;
@@ -150,7 +151,7 @@ pub(super) fn make_default() -> Result<Made, String> {
         )
     };
     // more than 32 is ok, else a error code
-    if r as isize > 32 { Ok(Made::UserPicks) } else { Err("Default apps did not open".into()) }
+    if r as isize > 32 { Ok(Made::UserPicks) } else { Err(tr!("Default apps did not open").into()) }
 }
 
 /// Only when we registered before: the lines point to this exe again.

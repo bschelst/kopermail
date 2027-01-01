@@ -10,6 +10,7 @@
 //! The store has no Message-ID header, so a twin is: the same sender, the same
 //! subject and almost the same time, in a other account.
 
+use lang::tr;
 use std::collections::HashMap;
 use std::hash::{Hash as _, Hasher as _};
 
@@ -146,7 +147,7 @@ impl crate::state::Shell {
         if twins.is_empty() {
             return None;
         }
-        Some(format!("Also in: {}", self.twin_names(&twins)).into())
+        Some(tr!("Also in: {twins}", twins = self.twin_names(&twins)).into())
     }
 
     fn twin_names(&self, twins: &[Twin]) -> String {
@@ -175,13 +176,11 @@ impl crate::state::Shell {
         let twins = self.twins_of(row);
         let first = twins.first()?;
         let here = self.account_name(&self.account_of_mail(row));
-        let text = format!(
-            "Also in {}. A reply here goes out as {here}.",
-            self.twin_names(&twins)
-        );
+        let text = tr!(
+            "Also in {twins}. A reply here goes out as {here}.", twins = self.twin_names(&twins), here = here);
         let to = first.row.clone();
         let open = Button::new("twin-open")
-            .label(format!("Open in {}", self.account_name_short(&first.account)))
+            .label(tr!("Open in {account}", account = self.account_name_short(&first.account)))
             .xsmall()
             .ghost()
             .on_click(cx.listener(move |this, _, _, cx| {

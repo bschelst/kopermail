@@ -6,6 +6,7 @@
 //! the folders under "Imported" and put each mail in with the same call the .pst copy
 //! uses. Counts go to the card through atomics, Stop is checked between mails.
 
+use lang::{tr, trn};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{BufReader, Read as _};
@@ -79,7 +80,7 @@ impl Run {
                 .prefix("zip-")
                 .tempdir_in(&self.tmp_base)
                 .context("no temp folder for the zip")?;
-            self.say("Unpacking the zip...".into());
+            self.say(tr!("Unpacking the zip...").into());
             let r =
                 super::zip::extract(&self.picked, tmp.path(), super::zip::LIMITS, &self.cancel)?;
             self.counts.skipped.fetch_add(r.refused, Relaxed);
@@ -103,7 +104,7 @@ impl Run {
             self.check()?;
             let folder = self.folder_for(&top, &src.names, &mut ids)?;
             let shown = format!("{TOP}/{}", src.names.join("/"));
-            self.say(format!("Importing into {shown}"));
+            self.say(tr!("Importing into {shown}", shown = shown));
             let n = self.one_source(src, &folder, &mut dedupe)?;
             match out.folders.iter_mut().find(|(f, _)| *f == shown) {
                 Some((_, c)) => *c += n,
@@ -145,7 +146,7 @@ impl Run {
                     &names[depth - 1],
                 ))
                 .with_context(|| {
-                    format!("the folder {} could not be made", names[..depth].join("/"))
+                    tr!("the folder {name} could not be made", name = names[..depth].join("/"))
                 })?;
             ids.insert(key, id.clone());
             parent = id;
@@ -192,7 +193,7 @@ impl Run {
         match src.kind {
             Kind::Mbox => {
                 let f = fs::File::open(&src.path)
-                    .with_context(|| format!("{} can not be read", src.path.display()))?;
+                    .with_context(|| tr!("{src} can not be read", src = src.path.display()))?;
                 let mut r = MboxReader::new(BufReader::with_capacity(256 * 1024, f), MAX_MAIL);
                 let mut last = 0u64;
                 while let Some(item) = r.next_mail()? {
@@ -254,27 +255,24 @@ pub(crate) fn summary(out: &Outcome, skipped: usize, too_big: usize, dupes: usiz
         .collect();
     let more = into.len().saturating_sub(3);
     into.truncate(3);
-    let mut text = format!(
-        "Imported {n} mail{} into {}",
-        if n == 1 { "" } else { "s" },
-        if into.is_empty() {
+    let mut text = trn!(
+        n, "Imported {n} mail into {folders}", "Imported {n} mails into {folders}", folders = if into.is_empty() {
             TOP.to_owned()
         } else {
             into.join(", ")
-        }
-    );
+        });
     if more > 0 {
-        text.push_str(&format!(" and {more} more folders"));
+        text.push_str(&trn!(more, " and {n} more folder", " and {n} more folders"));
     }
     let left = skipped + too_big;
     if left > 0 {
-        text.push_str(&format!(", {left} skipped"));
+        text.push_str(&tr!(", {left} skipped", left = left));
     }
     if too_big > 0 {
-        text.push_str(&format!(" ({too_big} over {} MB)", MAX_MAIL >> 20));
+        text.push_str(&tr!(" ({too_big} over {size} MB)", too_big = too_big, size = MAX_MAIL >> 20));
     }
     if dupes > 0 {
-        text.push_str(&format!(", {dupes} double"));
+        text.push_str(&tr!(", {dupes} double", dupes = dupes));
     }
     text
 }

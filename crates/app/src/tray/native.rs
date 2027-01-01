@@ -5,6 +5,7 @@
 //! Tray on windows and mac with the tray-icon crate. It needs the message loop of the
 //! main thread, gpui runs that one.
 
+use lang::tr;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
@@ -23,11 +24,11 @@ impl Tray {
         let icon = Icon::from_rgba(rgba.into_raw(), 32, 32).ok()?;
         let menu = Menu::new();
         menu.append_items(&[
-            &MenuItem::with_id("open", "Open", true, None),
-            &MenuItem::with_id("new", "New mail", true, None),
-            &MenuItem::with_id("sync", "Sync now", true, None),
+            &MenuItem::with_id("open", tr!("Open"), true, None),
+            &MenuItem::with_id("new", tr!("New mail"), true, None),
+            &MenuItem::with_id("sync", tr!("Sync now"), true, None),
             &PredefinedMenuItem::separator(),
-            &MenuItem::with_id("quit", "Quit", true, None),
+            &MenuItem::with_id("quit", tr!("Quit"), true, None),
         ])
         .ok()?;
         let icon = TrayIconBuilder::new()

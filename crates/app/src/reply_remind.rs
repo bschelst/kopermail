@@ -177,7 +177,7 @@ pub(crate) fn has_reply(
 pub(crate) fn bell_title(r: &Reminder) -> String {
     let s = r.subject.trim();
     let s = if s.is_empty() { tr!("(no subject)") } else { s };
-    tr!("No reply yet: {s}", s = s)
+    tr!("No reply yet: {status}", status = s)
 }
 
 fn decode(data: &[u8]) -> Vec<Reminder> {

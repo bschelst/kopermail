@@ -6,6 +6,7 @@
 //! is checked (only operators we know, short, one line) and goes in the box as text
 //! and chips, Enter runs it. Also the found mails as context for the AI panel.
 
+use lang::tr;
 use std::time::{Duration, Instant};
 
 use gpui::Context;
@@ -107,9 +108,9 @@ fn answer_line(answer: &str) -> Result<String, String> {
         .filter(|l| !l.is_empty() && !l.starts_with("```"))
         .collect();
     let line = match lines.as_slice() {
-        [] => return Err("The assistant gave an empty answer".into()),
+        [] => return Err(tr!("The assistant gave an empty answer").into()),
         [one] => *one,
-        _ => return Err("The assistant gave more than one line".into()),
+        _ => return Err(tr!("The assistant gave more than one line").into()),
     };
     let line = line
         .strip_prefix('`')
@@ -138,30 +139,30 @@ fn bad_char(token: &str) -> Option<char> {
 pub(crate) fn check_answer(answer: &str, today: Day) -> Result<String, String> {
     let line = answer_line(answer)?;
     if line.is_empty() {
-        return Err("The assistant gave an empty answer".into());
+        return Err(tr!("The assistant gave an empty answer").into());
     }
     if line.chars().count() > MAX_LINE {
-        return Err(format!("The answer is longer than {MAX_LINE} characters"));
+        return Err(tr!("The answer is longer than {max} characters", max = MAX_LINE));
     }
     let low = line.to_lowercase();
     if ORDERS.iter().any(|o| low.contains(o)) {
-        return Err("The answer does not look like a search".into());
+        return Err(tr!("The answer does not look like a search").into());
     }
     let tokens: Vec<&str> = line.split_whitespace().collect();
     if tokens.len() > MAX_TERMS {
-        return Err("The answer has too many terms".into());
+        return Err(tr!("The answer has too many terms").into());
     }
     for t in &tokens {
         if let Some(c) = bad_char(t) {
-            return Err(format!("The answer has a sign that a search cannot have: {c}"));
+            return Err(tr!("The answer has a sign that a search cannot have: {c}", c = c));
         }
         if t.trim_start_matches('-').ends_with(':') {
-            return Err(format!("An operator without a value: {t}"));
+            return Err(tr!("An operator without a value: {t}", t = t));
         }
     }
     let q = Query::parse(&line, today);
     if q.is_empty() {
-        return Err("The assistant gave an empty answer".into());
+        return Err(tr!("The assistant gave an empty answer").into());
     }
     let mut plain = 0;
     for term in &q.terms {
@@ -173,12 +174,12 @@ pub(crate) fn check_answer(answer: &str, today: Day) -> Result<String, String> {
         // a key: before any quote that did not parse is an operator we do not know
         let key_end = body.find(':').filter(|&i| i > 0 && !body[..i].contains('"'));
         if let Some(i) = key_end {
-            return Err(format!("Not an operator the search knows: {}", &body[..=i]));
+            return Err(tr!("Not an operator the search knows: {i}", i = &body[..=i]));
         }
         plain += body.split_whitespace().count();
     }
     if plain > MAX_PLAIN_WORDS {
-        return Err("The answer is a sentence, not a search".into());
+        return Err(tr!("The answer is a sentence, not a search").into());
     }
     Ok(line)
 }
@@ -232,31 +233,29 @@ impl Shell {
             return;
         }
         let Some(profile) = self.chosen_ai() else {
-            self.notice = Some("Pick an assistant first in Settings > AI assistants".into());
+            self.notice = Some(tr!("Pick an assistant first in Settings > AI assistants").into());
             cx.notify();
             return;
         };
         let wish = self.search.read(cx).value().trim().to_owned();
         if wish.is_empty() {
-            self.notice = Some("Type first what you look for, in your own words".into());
+            self.notice = Some(tr!("Type first what you look for, in your own words").into());
             cx.notify();
             return;
         }
         if wish.chars().count() > MAX_WISH {
-            self.notice = Some(format!("Keep it under {MAX_WISH} characters"));
+            self.notice = Some(tr!("Keep it under {max} characters", max = MAX_WISH));
             cx.notify();
             return;
         }
         if !self.demo && !self.ai.words_allowed(&profile.id) {
             let id = profile.id.clone();
             self.ask(
-                "Send this to the assistant?",
-                format!(
-                    "The words in the search box go to {}. No mail goes with them. It is \
-                     asked once for this session.",
-                    profile.name
-                ),
-                "Allow for this session",
+                tr!("Send this to the assistant?"),
+                tr!(
+                    "The words in the search box go to {name}. No mail goes with them. It is \
+                     asked once for this session.", name = profile.name),
+                tr!("Allow for this session"),
                 false,
                 move |s, cx| {
                     s.ai.allow_words(id);
@@ -316,12 +315,12 @@ impl Shell {
         match checked {
             Ok(line) => {
                 self.search_ai.to_apply = Some(line);
-                self.notice = Some("Check the search, Enter runs it".into());
+                self.notice = Some(tr!("Check the search, Enter runs it").into());
             }
-            Err(e) if e == "stopped" => self.notice = Some("Stopped".into()),
+            Err(e) if e == "stopped" => self.notice = Some(tr!("Stopped").into()),
             Err(e) => {
                 tracing::warn!("ai search line refused: {e}");
-                self.notice = Some(format!("AI search: {e}"));
+                self.notice = Some(tr!("AI search: {e}", e = e));
             }
         }
         cx.notify();

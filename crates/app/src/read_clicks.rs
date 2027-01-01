@@ -6,6 +6,7 @@
 //! can say no. With more clicks on the same mail the answers come in any order, so what the
 //! server has is only known when they are all there.
 
+use lang::tr;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gpui::Context;
@@ -101,7 +102,7 @@ impl Shell {
         for clicks in per_account.into_values() {
             let mails: Vec<Target> = clicks.iter().map(|(t, _)| t.clone()).collect();
             self.send_changes(
-                "Marking read",
+                tr!("Marking read"),
                 changes_for(&mails, &PendingOp::Read(read)),
                 move |shell, sent, cx| shell.read_answers(&clicks, read, &sent, cx),
                 cx,

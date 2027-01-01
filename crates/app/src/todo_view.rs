@@ -6,6 +6,7 @@
 //! with their count, "New list", then a card to add a task and the tasks as a table
 //! (title, due date, importance) with the done ones folded away.
 
+use lang::tr;
 use gpui::{
     Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
@@ -36,7 +37,7 @@ impl Shell {
             // a empty state, not an alarm: muted and in the middle like Org
             crate::ui::empty_state(IconName::SquareCheck, e.clone(), p)
         } else if self.todo.loading && self.todo.lists.is_empty() {
-            crate::ui::page_busy("Loading your tasks...", p)
+            crate::ui::page_busy(tr!("Loading your tasks..."), p)
         } else {
             self.todo_main(p, cx)
         };
@@ -80,9 +81,9 @@ impl Shell {
     fn todo_home(&self, _: &Palette, cx: &mut Context<Self>) -> Vec<PageGroup> {
         let web = self.todo_web();
         let can_add = self.todo_can_add() && self.todo.input.is_some();
-        let new_task = ribbon::sized("todo-new-task", IconName::Plus, "New task", true)
+        let new_task = ribbon::sized("todo-new-task", IconName::Plus, tr!("New task"), true)
             .disabled(!can_add)
-            .tooltip("Type a new task in the open list")
+            .tooltip(tr!("Type a new task in the open list"))
             .on_click(cx.listener(|this, _, window, cx| {
                 // the field on top of the list gets the cursor
                 if let Some(i) = this.todo.input.clone() {
@@ -90,27 +91,27 @@ impl Shell {
                 }
             }))
             .into_any_element();
-        let new_list = ribbon::sized("todo-new-list-rb", IconName::List, "New list", true)
+        let new_list = ribbon::sized("todo-new-list-rb", IconName::List, tr!("New list"), true)
             .on_click(cx.listener(|this, _, window, cx| this.new_todo_list(window, cx)))
             .into_any_element();
-        let refresh = ribbon::sized("todo-refresh", IconName::RefreshCw, "Refresh", true)
-            .tooltip("Load the lists and tasks from the server again")
+        let refresh = ribbon::sized("todo-refresh", IconName::RefreshCw, tr!("Refresh"), true)
+            .tooltip(tr!("Load the lists and tasks from the server again"))
             .on_click(cx.listener(|this, _, _, cx| this.load_todo(cx)))
             .into_any_element();
-        let open_web = ribbon::sized("todo-web", IconName::ExternalLink, "To Do on the web", true)
+        let open_web = ribbon::sized("todo-web", IconName::ExternalLink, tr!("To Do on the web"), true)
             .on_click(cx.listener(move |_, _, _, cx| cx.open_url(web)))
             .into_any_element();
         vec![
-            ("New", vec![new_task, new_list], vec![]),
-            ("Refresh", vec![refresh], vec![]),
-            ("Web", vec![open_web], vec![]),
+            (tr!("New"), vec![new_task, new_list], vec![]),
+            (tr!("Refresh"), vec![refresh], vec![]),
+            (tr!("Web"), vec![open_web], vec![]),
         ]
     }
 
     /// View of the to do ribbon: which lists show, the completed ones, its settings.
     fn todo_view(&self, _: &Palette, cx: &mut Context<Self>) -> Vec<PageGroup> {
         let t = &self.settings.todo;
-        let settings = ribbon::sized("todo-settings", IconName::Settings, "To Do settings", true)
+        let settings = ribbon::sized("todo-settings", IconName::Settings, tr!("To Do settings"), true)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.open_section(crate::settings::Section::Todo, window, cx)
             }))
@@ -128,18 +129,18 @@ impl Shell {
                 true,
             )
             .tooltip(if on {
-                "Shown in the list pane, click to hide it"
+                tr!("Shown in the list pane, click to hide it")
             } else {
-                "Hidden, click to show it in the list pane"
+                tr!("Hidden, click to show it in the list pane")
             })
         };
-        let important = list_toggle("todo-show-important", "Important", t.show_important)
+        let important = list_toggle("todo-show-important", tr!("Important"), t.show_important)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.update_settings(|s| s.todo.show_important = !s.todo.show_important, cx);
                 cx.notify();
             }))
             .into_any_element();
-        let planned = list_toggle("todo-show-planned", "Planned", t.show_planned)
+        let planned = list_toggle("todo-show-planned", tr!("Planned"), t.show_planned)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.update_settings(|s| s.todo.show_planned = !s.todo.show_planned, cx);
                 cx.notify();
@@ -149,14 +150,14 @@ impl Shell {
         let done = ribbon::sized(
             "todo-show-done",
             IconName::CircleCheckBig,
-            "Completed",
+            tr!("Completed"),
             true,
         )
         .when(show, |b| b.outline())
         .tooltip(if show {
-            "Fold the completed tasks away"
+            tr!("Fold the completed tasks away")
         } else {
-            "Show the completed tasks"
+            tr!("Show the completed tasks")
         })
         .on_click(cx.listener(|this, _, _, cx| {
             this.todo.show_done = !this.todo.show_done;
@@ -164,9 +165,9 @@ impl Shell {
         }))
         .into_any_element();
         vec![
-            ("Settings", vec![settings], vec![]),
-            ("Show lists", vec![important, planned], vec![]),
-            ("Show tasks", vec![done], vec![]),
+            (tr!("Settings"), vec![settings], vec![]),
+            (tr!("Show lists"), vec![important, planned], vec![]),
+            (tr!("Show tasks"), vec![done], vec![]),
         ]
     }
 
@@ -228,7 +229,7 @@ impl Shell {
                 0,
                 TodoSel::Important,
                 IconName::Star,
-                "Important".into(),
+                tr!("Important").into(),
                 p,
                 cx,
             ));
@@ -238,7 +239,7 @@ impl Shell {
                 1,
                 TodoSel::Planned,
                 IconName::CalendarDays,
-                "Planned".into(),
+                tr!("Planned").into(),
                 p,
                 cx,
             ));
@@ -250,7 +251,7 @@ impl Shell {
                 2,
                 TodoSel::Flagged,
                 IconName::Flag,
-                "Flagged mail".into(),
+                tr!("Flagged mail").into(),
                 p,
                 cx,
             ));
@@ -283,15 +284,15 @@ impl Shell {
                 .text_color(p.accent)
                 .on_click(cx.listener(|this, _, window, cx| this.new_todo_list(window, cx)))
                 .child(IconName::Plus)
-                .child("New list"),
+                .child(tr!("New list")),
         )
     }
 
     fn todo_head(&self, p: &Palette) -> gpui::Div {
         let (icon, name) = match &self.todo.sel {
-            Some(TodoSel::Important) => (IconName::Star, "Important".to_owned()),
-            Some(TodoSel::Planned) => (IconName::CalendarDays, "Planned".to_owned()),
-            Some(TodoSel::Flagged) => (IconName::Flag, "Flagged mail".to_owned()),
+            Some(TodoSel::Important) => (IconName::Star, tr!("Important").to_owned()),
+            Some(TodoSel::Planned) => (IconName::CalendarDays, tr!("Planned").to_owned()),
+            Some(TodoSel::Flagged) => (IconName::Flag, tr!("Flagged mail").to_owned()),
             _ => (
                 IconName::House,
                 self.todo
@@ -316,7 +317,7 @@ impl Shell {
                     .child(name),
             )
             .when(self.todo.loading && !self.todo.lists.is_empty(), |d| {
-                d.child(div().text_sm().text_color(p.muted).child("Loading..."))
+                d.child(div().text_sm().text_color(p.muted).child(tr!("Loading...")))
             })
     }
 
@@ -329,15 +330,15 @@ impl Shell {
             .child(
                 div()
                     .text_lg()
-                    .child("To Do can not be reached from this session"),
+                    .child(tr!("To Do can not be reached from this session")),
             )
             .child(div().text_sm().text_color(p.muted).max_w(crate::theme::spx(560.)).child(
-                "Microsoft did not give this session the right to read your tasks. \
-                         They are still there, on the web.",
+                tr!("Microsoft did not give this session the right to read your tasks. \
+                         They are still there, on the web."),
             ))
             .child(
                 Button::new("todo-web-big")
-                    .label("Open To Do in the browser")
+                    .label(tr!("Open To Do in the browser"))
                     .primary()
                     .on_click(cx.listener(move |_, _, _, cx| cx.open_url(web))),
             )
@@ -359,7 +360,7 @@ impl Shell {
                     .px_4()
                     .py_4()
                     .text_color(p.muted)
-                    .child("No flagged mail in this account"),
+                    .child(tr!("No flagged mail in this account")),
             );
         }
         for (i, m) in self.todo.flagged.iter().enumerate() {
@@ -386,7 +387,7 @@ impl Shell {
                             .xsmall()
                             .ghost()
                             .text_color(p.accent)
-                            .tooltip("Mark the flag as complete")
+                            .tooltip(tr!("Mark the flag as complete"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.complete_flagged(done_id.clone(), cx)
@@ -420,7 +421,7 @@ impl Shell {
                 div()
                     .text_xs()
                     .text_color(p.muted)
-                    .child("The flagged mails Kopermail has in its cache"),
+                    .child(tr!("The flagged mails Kopermail has in its cache")),
             )
             .child(table)
     }
@@ -447,12 +448,12 @@ impl Shell {
                     .child(div().flex_1().child(Input::new(input).appearance(false)))
                     .children(self.todo.due_new.as_ref().map(|d| {
                         div().w(crate::theme::spx(DUE_W)).child(
-                            DatePicker::new(d).placeholder("Due date").cleanable(true).small(),
+                            DatePicker::new(d).placeholder(tr!("Due date")).cleanable(true).small(),
                         )
                     }))
                     .child(
                         Button::new("todo-add")
-                            .label("Add")
+                            .label(tr!("Add"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, window, cx| this.add_todo(window, cx))),
@@ -475,9 +476,9 @@ impl Shell {
                     .border_b_1()
                     .border_color(p.border)
                     .child(div().w(px(28.)))
-                    .child(col("Title").flex_1())
-                    .child(col("Due date").w(crate::theme::spx(DUE_W)))
-                    .child(col("Importance").w(crate::theme::spx(STAR_W))),
+                    .child(col(tr!("Title")).flex_1())
+                    .child(col(tr!("Due date")).w(crate::theme::spx(DUE_W)))
+                    .child(col(tr!("Importance")).w(crate::theme::spx(STAR_W))),
             );
         if open.is_empty() && !self.todo.loading {
             table = table.child(
@@ -485,7 +486,7 @@ impl Shell {
                     .px_4()
                     .py_4()
                     .text_color(p.muted)
-                    .child("Nothing to do here"),
+                    .child(tr!("Nothing to do here")),
             );
         }
         let today = chrono::Local::now().date_naive();
@@ -513,7 +514,7 @@ impl Shell {
                     .child(
                         div()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("Completed"),
+                            .child(tr!("Completed")),
                     )
                     .child(div().text_color(p.muted).child(done.len().to_string())),
             );
@@ -548,13 +549,13 @@ impl Shell {
             return cell.child(
                 h_flex()
                     .gap_1()
-                    .child(div().flex_1().child(DatePicker::new(row).placeholder("Pick a date").small()))
+                    .child(div().flex_1().child(DatePicker::new(row).placeholder(tr!("Pick a date")).small()))
                     .child(
                         Button::new(("todo-due-cancel", i))
                             .icon(IconName::Close)
                             .xsmall()
                             .ghost()
-                            .tooltip("Cancel")
+                            .tooltip(tr!("Cancel"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.todo.due_task = None;
                                 cx.notify();
@@ -562,7 +563,7 @@ impl Shell {
                     ),
             );
         }
-        let (label, late) = due.unwrap_or_else(|| ("Add date".to_owned(), false));
+        let (label, late) = due.unwrap_or_else(|| (tr!("Add date").to_owned(), false));
         let has_due = t.due.is_some();
         let (id, current) = (t.id.clone(), t.due);
         let this = cx.entity().downgrade();
@@ -583,11 +584,11 @@ impl Shell {
                         })
                     };
                     let mut menu = menu
-                        .item(set("Today", Some(today)))
-                        .item(set("Tomorrow", today.succ_opt()))
-                        .item(set("Next week", Some(next_week)));
+                        .item(set(tr!("Today"), Some(today)))
+                        .item(set(tr!("Tomorrow"), today.succ_opt()))
+                        .item(set(tr!("Next week"), Some(next_week)));
                     let (t, id) = (this.clone(), id.clone());
-                    menu = menu.item(PopupMenuItem::new("Pick a date").on_click(move |_, window, cx| {
+                    menu = menu.item(PopupMenuItem::new(tr!("Pick a date")).on_click(move |_, window, cx| {
                         let id = id.clone();
                         let _ = t.update(cx, |s, cx| {
                             if let Some(row) = s.todo.due_row.clone() {
@@ -602,7 +603,7 @@ impl Shell {
                         });
                     }));
                     if has_due {
-                        menu = menu.separator().item(set("Remove due date", None));
+                        menu = menu.separator().item(set(tr!("Remove due date"), None));
                     }
                     menu
                 }),
@@ -622,10 +623,10 @@ impl Shell {
         let due = t.due.map(|d| {
             let late = !done && d < today;
             let label = match (d - today).num_days() {
-                0 => "Today".to_owned(),
-                1 => "Tomorrow".to_owned(),
-                -1 => "Yesterday".to_owned(),
-                _ => d.format("%a %-d %b").to_string(),
+                0 => tr!("Today").to_owned(),
+                1 => tr!("Tomorrow").to_owned(),
+                -1 => tr!("Yesterday").to_owned(),
+                _ => d.format_localized(lang::date("%a %-d %b"), lang::locale()).to_string(),
             };
             (label, late)
         });
@@ -651,9 +652,9 @@ impl Shell {
                     .ghost()
                     .text_color(p.accent)
                     .tooltip(if done {
-                        "Mark as not done"
+                        tr!("Mark as not done")
                     } else {
-                        "Mark as done"
+                        tr!("Mark as done")
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.change_todo(done_id.clone(), Some(!done), None, None, cx)
@@ -680,9 +681,9 @@ impl Shell {
                             .text_color(p.accent)
                             .when(important, |b| b.primary())
                             .tooltip(if important {
-                                "Not important"
+                                tr!("Not important")
                             } else {
-                                "Mark as important"
+                                tr!("Mark as important")
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.change_todo(star_id.clone(), None, Some(!important), None, cx)
@@ -693,7 +694,7 @@ impl Shell {
                             .icon(IconName::Trash)
                             .xsmall()
                             .ghost()
-                            .tooltip("Delete task")
+                            .tooltip(tr!("Delete task"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.ask_delete_todo(del_id.clone(), cx)
                             })),

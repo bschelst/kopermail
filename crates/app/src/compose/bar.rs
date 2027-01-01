@@ -70,7 +70,7 @@ pub(super) fn short_send_time(at: i64, now: i64) -> String {
     match days {
         0 => at.format("%H:%M").to_string(),
         1..=6 => at.format_localized("%a", lang::locale()).to_string(),
-        _ => at.format_localized("%-d %b", lang::locale()).to_string(),
+        _ => at.format_localized(lang::date("%-d %b"), lang::locale()).to_string(),
     }
 }
 

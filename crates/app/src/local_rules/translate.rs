@@ -4,6 +4,7 @@
 
 //! A saved rule to a rule of the server and back, and the checks on it.
 
+use lang::tr;
 use super::*;
 
 fn me_to_mail(m: RuleMe) -> SentMe {
@@ -84,15 +85,13 @@ pub(crate) fn from_rule(r: &Rule) -> LocalRule {
 pub(crate) fn check_local_fields(r: &Rule) -> Result<(), String> {
     let kb_ok = |n: Option<u32>| n.is_none_or(|n| (1..=settings::MAX_RULE_KB).contains(&n));
     if !kb_ok(r.size_over_kb) || !kb_ok(r.size_under_kb) {
-        return Err(format!(
-            "A size is between 1 and {} KB",
-            settings::MAX_RULE_KB
-        ));
+        return Err(tr!(
+            "A size is between 1 and {max} KB", max = settings::MAX_RULE_KB));
     }
     if let (Some(over), Some(under)) = (r.size_over_kb, r.size_under_kb)
         && under <= over
     {
-        return Err("Smaller than must be more than bigger than, else nothing matches".into());
+        return Err(tr!("Smaller than must be more than bigger than, else nothing matches").into());
     }
     if !r.regex {
         return Ok(());
@@ -115,10 +114,10 @@ pub(crate) fn check_local_fields(r: &Rule) -> Result<(), String> {
 /// Can this rule be kept? The reason when not.
 pub(crate) fn check_local(r: &Rule) -> Result<(), String> {
     if r.name.trim().is_empty() {
-        return Err("The rule needs a name".into());
+        return Err(tr!("The rule needs a name").into());
     }
     if !mail::local_rules::has_condition(r) {
-        return Err("The rule needs at least one condition".into());
+        return Err(tr!("The rule needs at least one condition").into());
     }
     check_local_fields(r)?;
     let acts = r.move_to.is_some()
@@ -128,14 +127,14 @@ pub(crate) fn check_local(r: &Rule) -> Result<(), String> {
         || !r.categories.is_empty()
         || r.focus.is_some();
     if !acts {
-        return Err("The rule needs at least one action".into());
+        return Err(tr!("The rule needs at least one action").into());
     }
     if r.from
         .iter()
         .chain(&r.sent_to)
         .any(|a| mail::bare_address(a).is_none())
     {
-        return Err("From and Sent to take mail addresses".into());
+        return Err(tr!("From and Sent to take mail addresses").into());
     }
     Ok(())
 }

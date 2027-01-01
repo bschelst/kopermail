@@ -22,7 +22,7 @@ use crate::theme::Palette;
 /// Flag and name of a dictionary, the code when we do not know it.
 fn dict_label(code: &str, p: &Palette) -> Div {
     let (flag, name) = match offer_for(code) {
-        Some(o) => (o.flag, o.name.to_owned()),
+        Some(o) => (o.flag, o.shown().to_owned()),
         None => (None, code.to_owned()),
     };
     h_flex()
@@ -67,20 +67,20 @@ impl Shell {
     pub(crate) fn remove_dictionary(&mut self, code: &str, cx: &mut Context<Self>) {
         let name = crate::spell_offers::name_of(code);
         if self.demo {
-            self.notice = Some("Demo mode: dictionaries stay where they are".into());
+            self.notice = Some(tr!("Demo mode: dictionaries stay where they are").into());
             cx.notify();
             return;
         }
         match crate::spell::remove_own(code) {
             Ok(()) => {
                 tracing::info!("spelling: dictionary {code} removed");
-                self.notice = Some(format!("{name} dictionary removed"));
+                self.notice = Some(tr!("{name} dictionary removed", name = name));
                 let m = &self.settings.mail;
                 crate::spell::reload(crate::spell::wanted(&m.spell_languages), m.own_words.clone());
             }
             Err(e) => {
                 tracing::warn!("spelling: dictionary {code} not removed: {e}");
-                self.notice = Some(format!("The {name} dictionary could not be removed: {e}"));
+                self.notice = Some(tr!("The {name} dictionary could not be removed: {e}", name = name, e = e));
             }
         }
         cx.notify();

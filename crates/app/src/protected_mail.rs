@@ -5,6 +5,7 @@
 //! A mail encrypted with Microsoft Purview: the open mail is only its wrapper, the
 //! text comes from owa (see mail::protected). Shown, never put in the cache.
 
+use lang::tr;
 use gpui::Context;
 
 use crate::state::Shell;
@@ -72,7 +73,7 @@ impl Shell {
         body.html = made.html;
         self.rich = made.rich;
         self.render_mail(false, cx);
-        self.notice = Some("Protected mail opened. Its text is not kept on this computer".into());
+        self.notice = Some(tr!("Protected mail opened. Its text is not kept on this computer").into());
         cx.notify();
     }
 }
