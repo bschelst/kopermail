@@ -5,6 +5,7 @@
 //! How emoji look: colour or black and white, and the skin tone for the ones that
 //! have one (hands, people).
 
+use lang::tr;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -21,8 +22,8 @@ impl EmojiStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Colour => "Color",
-            Self::Mono => "Black & white",
+            Self::Colour => tr!("Color"),
+            Self::Mono => tr!("Black & white"),
         }
     }
 

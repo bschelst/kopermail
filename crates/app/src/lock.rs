@@ -6,6 +6,7 @@
 //! by hand or after some minutes without mouse or keyboard. It guards the open screen,
 //! not the files: those are guarded by the cache key in the system keyring.
 
+use lang::tr;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -99,7 +100,7 @@ pub(crate) fn locked_window(p: &Palette) -> AnyElement {
         .bg(p.bg)
         .text_color(p.muted)
         .child(gpui::img(crate::ui::app_logo()).size(px(LOGO_SMALL)))
-        .child("Kopermail is locked")
+        .child(tr!("Kopermail is locked"))
         .into_any_element()
 }
 
@@ -109,14 +110,10 @@ impl Shell {
             let label = label.to_owned();
             cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(label))
         };
-        let current = field("Current PIN", window, cx);
-        let rule = format!(
-            "New PIN ({} to {} digits)",
-            vault::pin::MIN_PIN,
-            vault::pin::MAX_PIN
-        );
+        let current = field(tr!("Current PIN"), window, cx);
+        let rule = tr!("New PIN ({min} to {max} digits)", min = vault::pin::MIN_PIN, max = vault::pin::MAX_PIN);
         let new = field(&rule, window, cx);
-        let again = field("New PIN again", window, cx);
+        let again = field(tr!("New PIN again"), window, cx);
         if self.has_pin() {
             current.update(cx, |s, cx| s.focus(window, cx));
         } else {
@@ -149,15 +146,11 @@ impl Shell {
         let new = f.new.read(cx).value().to_string();
         let again = f.again.read(cx).value().to_string();
         let err = if !self.form_current_ok(cx) {
-            Some("The current PIN is not right".to_owned())
+            Some(tr!("The current PIN is not right").to_owned())
         } else if !vault::pin::valid_pin(&new) {
-            Some(format!(
-                "A PIN is {} to {} digits",
-                vault::pin::MIN_PIN,
-                vault::pin::MAX_PIN
-            ))
+            Some(tr!("A PIN is {min} to {max} digits", min = vault::pin::MIN_PIN, max = vault::pin::MAX_PIN))
         } else if new != again {
-            Some("The two new PINs are not the same".to_owned())
+            Some(tr!("The two new PINs are not the same").to_owned())
         } else {
             None
         };
@@ -186,7 +179,7 @@ impl Shell {
     fn remove_pin(&mut self, cx: &mut Context<Self>) {
         if !self.form_current_ok(cx) {
             if let Some(f) = self.lock.form.as_mut() {
-                f.error = Some("The current PIN is not right".into());
+                f.error = Some(tr!("The current PIN is not right").into());
             }
             cx.notify();
             return;
@@ -202,20 +195,19 @@ impl Shell {
         use crate::ui;
         let l = &self.settings.lock;
         let has = l.has_pin();
-        let mut page = v_flex().child(ui::heading("Lock", p)).child(ui::caption(
-            "A PIN hides Kopermail and its windows. It guards the screen, not the files \
-             (those are encrypted with the key in the system keyring).",
+        let mut page = v_flex().child(ui::heading(tr!("Lock"), p)).child(ui::caption(
+            tr!("A PIN hides Kopermail and its windows. It guards the screen, not the files (those are encrypted with the key in the system keyring)."),
             p,
         ));
         page = page.child(ui::row(
-            "PIN",
-            Some(if has { "A PIN is set" } else { "No PIN yet" }),
+            tr!("PIN"),
+            Some(if has { tr!("A PIN is set") } else { tr!("No PIN yet") }),
             h_flex().gap_2().child(
                 Button::new("pin-set")
                     .label(if has {
-                        "Change or remove PIN"
+                        tr!("Change or remove PIN")
                     } else {
-                        "Set a PIN"
+                        tr!("Set a PIN")
                     })
                     .small()
                     .outline()
@@ -231,11 +223,7 @@ impl Shell {
                 .border_1()
                 .border_color(p.border)
                 .child(ui::caption(
-                    format!(
-                        "A PIN is {} to {} digits, only numbers.",
-                        vault::pin::MIN_PIN,
-                        vault::pin::MAX_PIN
-                    ),
+                    tr!("A PIN is {min} to {max} digits, only numbers.", min = vault::pin::MIN_PIN, max = vault::pin::MAX_PIN),
                     p,
                 ));
             if has {
@@ -258,7 +246,7 @@ impl Shell {
                         .gap_2()
                         .child(
                             Button::new("pin-save")
-                                .label("Save PIN")
+                                .label(tr!("Save PIN"))
                                 .small()
                                 .primary()
                                 .on_click(cx.listener(|this, _, _, cx| this.save_pin(cx))),
@@ -266,7 +254,7 @@ impl Shell {
                         .when(has, |d| {
                             d.child(
                                 Button::new("pin-remove")
-                                    .label("Remove PIN")
+                                    .label(tr!("Remove PIN"))
                                     .small()
                                     .danger().outline()
                                     .on_click(cx.listener(|this, _, _, cx| this.remove_pin(cx))),
@@ -274,7 +262,7 @@ impl Shell {
                         })
                         .child(
                             Button::new("pin-cancel")
-                                .label("Cancel")
+                                .label(tr!("Cancel"))
                                 .small()
                                 .outline()
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -292,9 +280,9 @@ impl Shell {
         let mut chips = h_flex().gap_1();
         for (i, mins) in [0u32, 1, 5, 15, 30, 60].into_iter().enumerate() {
             let label = if mins == 0 {
-                "Never".to_owned()
+                tr!("Never").to_owned()
             } else {
-                format!("{mins} min")
+                tr!("{n} min", n = mins)
             };
             chips = chips.child(
                 ui::chip(("lock-after", i), label, p, l.auto_lock_mins == mins).on_click(
@@ -305,25 +293,25 @@ impl Shell {
             );
         }
         page.child(ui::row(
-            "Lock after",
-            Some("Without mouse or keyboard in Kopermail for this long"),
+            tr!("Lock after"),
+            Some(tr!("Without mouse or keyboard in Kopermail for this long")),
             chips,
             p,
         ))
         .child(self.toggle(
             "lock-start",
-            "Lock at start",
-            Some("Kopermail starts locked"),
+            tr!("Lock at start"),
+            Some(tr!("Kopermail starts locked")),
             l.lock_on_start,
             |s| s.lock.lock_on_start = !s.lock.lock_on_start,
             p,
             cx,
         ))
         .child(ui::row(
-            "Lock now",
+            tr!("Lock now"),
             None,
             Button::new("lock-now")
-                .label("Lock now")
+                .label(tr!("Lock now"))
                 .small()
                 .outline()
                 .on_click(cx.listener(|this, _, _, cx| this.lock_now(cx))),
@@ -391,7 +379,7 @@ impl Shell {
             return false;
         };
         let left = until.duration_since(Instant::now()).as_secs() + 1;
-        self.lock.error = Some(format!("Too many tries, wait {left} s"));
+        self.lock.error = Some(tr!("Too many tries, wait {left} s", left = left));
         cx.notify();
         true
     }
@@ -419,9 +407,11 @@ impl Shell {
         self.lock.fails += 1;
         self.lock.wait_until = wait_after(self.lock.fails).map(|d| Instant::now() + d);
         tracing::info!("wrong {what} ({} in a row)", self.lock.fails);
+        // the pin has the same name in every language
+        let shown = if what == "pattern" { tr!("pattern") } else { what };
         self.lock.error = Some(match wait_after(self.lock.fails) {
-            Some(d) => format!("Wrong {what}, wait {} s", d.as_secs()),
-            None => format!("Wrong {what}"),
+            Some(d) => tr!("Wrong {what}, wait {n} s", what = shown, n = d.as_secs()),
+            None => tr!("Wrong {what}", what = shown),
         });
         cx.notify();
     }
@@ -478,7 +468,7 @@ impl Shell {
                     .border_color(p.border)
                     .text_xs()
                     .text_color(p.muted)
-                    .child(concat!("Version ", env!("CARGO_PKG_VERSION"))),
+                    .child(tr!("Version {version}", version = env!("CARGO_PKG_VERSION"))),
             )
             .children(own_title.map(|t| div().text_sm().text_color(p.muted).child(t)))
     }
@@ -491,7 +481,7 @@ impl Shell {
     ) -> AnyElement {
         let p = crate::theme::palette(cx);
         if self.lock.input.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("PIN"));
+            let input = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr!("PIN")));
             self.lock._sub =
                 Some(
                     cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
@@ -542,9 +532,9 @@ impl Shell {
                     .text_sm()
                     .text_color(p.muted)
                     .child(if self.settings.lock.has_pattern() {
-                        "Locked. Draw your pattern, or enter your PIN."
+                        tr!("Locked. Draw your pattern, or enter your PIN.")
                     } else {
-                        "Locked. Enter your PIN."
+                        tr!("Locked. Enter your PIN.")
                     }),
             )
             .when(self.settings.lock.has_pattern(), |d| {
@@ -558,7 +548,7 @@ impl Shell {
                     .child(div().flex_1().child(Input::new(&input)))
                     .child(
                         Button::new("lock-unlock")
-                            .label("Unlock")
+                            .label(tr!("Unlock"))
                             .primary()
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.try_unlock(window, cx)),

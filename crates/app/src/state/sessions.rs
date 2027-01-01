@@ -4,6 +4,7 @@
 
 //! Start, stop and sign out a account, and what its session tells.
 
+use lang::tr;
 use super::*;
 
 /// What the bar says about the sign-in window that stays open.
@@ -142,11 +143,11 @@ impl Shell {
     /// the confirm of sign out, the yes button does the real work
     pub(super) fn ask_sign_out(&mut self, cx: &mut Context<Self>) {
         self.ask(
-            "Sign out?",
-            "This forgets the sign-in on this computer, and on the gateway when the account \
+            tr!("Sign out?"),
+            tr!("This forgets the sign-in on this computer, and on the gateway when the account \
              runs there. Signing in again can ask for your password and a second factor \
-             (code or app).",
-            "Sign out",
+             (code or app)."),
+            tr!("Sign out"),
             true,
             |s, cx| {
                 s.sign_out_now(cx);

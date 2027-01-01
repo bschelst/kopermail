@@ -5,6 +5,7 @@
 //! A whole account (or shared mailbox) "Available offline": every folder, also the
 //! ones that come later. Stored as the account id, not as a copied folder list.
 
+use lang::tr;
 use std::path::Path;
 
 use gpui::{Context, WeakEntity};
@@ -58,34 +59,37 @@ pub(crate) fn too_big(est: &Estimate, free: Option<u64>) -> bool {
 /// The text of the question before a whole account goes offline.
 pub(crate) fn confirm_text(name: &str, est: &Estimate, free: Option<u64>) -> String {
     let how = if est.from_server {
-        "the mailbox size the server gave".to_owned()
+        tr!("the mailbox size the server gave").to_owned()
     } else {
-        format!(
-            "{} mails times an average mail size",
-            thousands(est.mails)
+        tr!(
+            "{mails} mails times an average mail size",
+            mails = thousands(est.mails)
         )
     };
     let free_text = match free {
-        Some(f) => format!("Free on this disk: {}.", human_size(f)),
-        None => "The free space on this disk is not known.".to_owned(),
+        Some(f) => tr!("Free on this disk: {size}.", size = human_size(f)),
+        None => tr!("The free space on this disk is not known.").to_owned(),
     };
     // no counts yet (folders not synced): say so, "about 0 B" reads like it is free
     let size = if est.bytes == 0 {
-        "Estimate: not known yet, the folders have no counts.".to_owned()
+        tr!("Estimate: not known yet, the folders have no counts.").to_owned()
     } else {
-        format!("Estimate: about {} ({how}).", human_size(est.bytes))
+        tr!("Estimate: about {size} ({how}).", size = human_size(est.bytes), how = how)
     };
-    let mut text = format!(
+    let mut text = tr!(
         "Every folder of \"{name}\" is kept whole on this computer, also folders that \
-         come later. {size} {free_text}"
+         come later. {size} {free}",
+        name = name,
+        size = size,
+        free = free_text
     );
     if too_big(est, free) {
         text.push_str(
-            " Warning: that is more than the free space, the disk can run full. \
-             Make room first, or turn on single folders instead.",
+            tr!(" Warning: that is more than the free space, the disk can run full. \
+             Make room first, or turn on single folders instead."),
         );
     } else {
-        text.push_str(" It downloads in the background, reading and sending stay fast.");
+        text.push_str(tr!(" It downloads in the background, reading and sending stay fast."));
     }
     text
 }
@@ -138,7 +142,7 @@ pub(crate) fn account_offline_item(
     on: bool,
 ) -> PopupMenuItem {
     // like the folder item: the check only shows without an icon
-    let item = PopupMenuItem::new("Available offline");
+    let item = PopupMenuItem::new(tr!("Available offline"));
     let item = if on { item } else { item.icon(IconName::CloudDownload) };
     item.checked(on).on_click(move |_, _, cx| {
         let _ = this.update(cx, |s, cx| {
@@ -207,12 +211,12 @@ impl Shell {
     /// off asks too, the downloaded mail goes with it.
     pub(crate) fn toggle_account_offline(&mut self, account: String, cx: &mut Context<Self>) {
         if self.account_offline(&account) {
-            let title = format!("Stop keeping {} offline?", self.account_name(&account));
+            let title = tr!("Stop keeping {name} offline?", name = self.account_name(&account));
             let text = self.offline_off_text();
             self.ask(
                 title,
                 text,
-                "Turn off",
+                tr!("Turn off"),
                 false,
                 move |s, cx| s.account_offline_off(account, cx),
                 cx,
@@ -229,9 +233,9 @@ impl Shell {
         let text = confirm_text(&name, &est, free);
         let danger = too_big(&est, free);
         self.ask(
-            "Make this account available offline?",
+            tr!("Make this account available offline?"),
             text,
-            "Download all",
+            tr!("Download all"),
             danger,
             move |s, cx| s.account_offline_on(account, cx),
             cx,

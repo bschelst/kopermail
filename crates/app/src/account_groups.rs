@@ -6,6 +6,7 @@
 //! the edits from settings and the pane. The rules themselves are in
 //! settings::AccountGroups (pure, with tests).
 
+use lang::tr;
 use gpui::Context;
 use settings::{AccountGroups, PaneItem};
 
@@ -267,10 +268,10 @@ impl Shell {
     /// "New group": asks its name.
     pub(crate) fn ask_new_group(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         self.ask_text(
-            "New group",
-            "A name for the group, like Work or Home.",
-            "Name",
-            "Make",
+            tr!("New group"),
+            tr!("A name for the group, like Work or Home."),
+            tr!("Name"),
+            tr!("Make"),
             |s, name, cx| {
                 s.update_settings(
                     move |st| st.account_groups = st.account_groups.with_new_group(&name).0,
@@ -290,10 +291,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.ask_text(
-            "Rename group",
-            "A new name for the group.",
-            "Name",
-            "Rename",
+            tr!("Rename group"),
+            tr!("A new name for the group."),
+            tr!("Name"),
+            tr!("Rename"),
             move |s, name, cx| {
                 s.update_settings(
                     move |st| st.account_groups = st.account_groups.renamed(&id, &name),
@@ -314,9 +315,9 @@ impl Shell {
             .map(|g| g.name.clone())
             .unwrap_or_default();
         self.ask(
-            format!("Delete group {name}?"),
-            "Its accounts stay, they are in no group then.".to_owned(),
-            "Delete",
+            tr!("Delete group {name}?", name = name),
+            tr!("Its accounts stay, they are in no group then.").to_owned(),
+            tr!("Delete"),
             true,
             move |s, cx| {
                 s.update_settings(

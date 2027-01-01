@@ -5,6 +5,7 @@
 //! A confirmation dialog over the main window, for actions that are hard to undo
 //! (many mails at once, empty a folder, delete a rule).
 
+use lang::tr;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, InteractiveElement, IntoElement, ParentElement,
@@ -159,12 +160,12 @@ impl Shell {
         self.dialog = Some(Confirm {
             title: String::new(),
             text: String::new(),
-            yes: "Close".into(),
+            yes: tr!("Close").into(),
             danger: false,
             input: None,
             info: true,
             on_yes: Box::new(|_, _, _| {}),
-            alt: Some(("Open Statistics page".into(), Box::new(|s, _, cx| s.open_stats(cx)))),
+            alt: Some((tr!("Open Statistics page").into(), Box::new(|s, _, cx| s.open_stats(cx)))),
             secret: false,
             card: Some(Card::Stats(card)),
             check: None,
@@ -179,7 +180,7 @@ impl Shell {
         card: crate::views::folder_rights::RightsCard,
         cx: &mut Context<Self>,
     ) {
-        self.ask("", "", "Close", false, |_, _| {}, cx);
+        self.ask("", "", tr!("Close"), false, |_, _| {}, cx);
         if let Some(d) = &mut self.dialog {
             d.info = true;
             d.card = Some(Card::Rights(card));
@@ -239,7 +240,7 @@ impl Shell {
         let input = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
                 .masked(true)
-                .placeholder("Password")
+                .placeholder(tr!("Password"))
         });
         input.update(cx, |s, cx| s.focus(window, cx));
         self.dialog = Some(Confirm {
@@ -289,7 +290,7 @@ impl Shell {
                 if d.secret { v.is_empty() } else { v.trim().is_empty() }
             });
             if empty {
-                d.error = Some("Type something first".into());
+                d.error = Some(tr!("Type something first").into());
                 cx.notify();
                 return;
             }
@@ -353,7 +354,7 @@ impl Shell {
                 Button::new("confirm-x")
                     .ghost()
                     .icon(gpui_kit::assets::IconName::X)
-                    .tooltip("Close")
+                    .tooltip(tr!("Close"))
                     .on_click(cx.listener(|this, _, _, cx| this.answer(false, cx))),
             );
         let body = v_flex()
@@ -380,13 +381,13 @@ impl Shell {
             .justify_end()
             .when(d.danger && !d.info, |f| {
                 // the red one is never the default, tell it so Enter is no surprise
-                f.child(div().flex_1().text_xs().text_color(p.muted).child("Enter cancels"))
+                f.child(div().flex_1().text_xs().text_color(p.muted).child(tr!("Enter cancels")))
             })
             .when(!d.info, |f| {
                 f.child(
                     Button::new("confirm-no")
                         .outline()
-                        .label("Cancel")
+                        .label(tr!("Cancel"))
                         .min_w(crate::theme::spx(96.))
                         .on_click(cx.listener(|this, _, _, cx| this.answer(false, cx))),
                 )

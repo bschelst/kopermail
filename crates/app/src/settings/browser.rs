@@ -5,6 +5,7 @@
 //! The browser of the session on the General page: a list of the ones found, or a
 //! file of your own. A picked file must exist and be a program.
 
+use lang::tr;
 use std::path::{Path, PathBuf};
 
 use gpui::{Context, Div, ParentElement, Styled as _};
@@ -20,17 +21,17 @@ use crate::ui;
 /// Ok with the path when it is a file we can start, else what is wrong with it.
 pub(crate) fn check_browser(path: &Path) -> Result<PathBuf, String> {
     if !path.is_absolute() {
-        return Err("Pick the full path of the browser".into());
+        return Err(tr!("Pick the full path of the browser").into());
     }
     // a mac app is a folder: the program is inside it
     let program = app_bundle_program(path);
     let path = program.as_deref().unwrap_or(path);
-    let meta = std::fs::metadata(path).map_err(|_| format!("{} does not exist", path.display()))?;
+    let meta = std::fs::metadata(path).map_err(|_| tr!("{path} does not exist", path = path.display()))?;
     if !meta.is_file() {
-        return Err(format!("{} is not a file", path.display()));
+        return Err(tr!("{path} is not a file", path = path.display()));
     }
     if !is_program(path, &meta) {
-        return Err(format!("{} is not a program", path.display()));
+        return Err(tr!("{path} is not a program", path = path.display()));
     }
     Ok(path.to_path_buf())
 }
@@ -81,11 +82,11 @@ impl Shell {
         let full = match (&g.browser, found) {
             (Some(path), _) => path.display().to_string(),
             // only the name of the program, the whole path is in the tooltip
-            (None, Some(found)) => format!(
-                "Automatic ({})",
-                found.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            (None, Some(found)) => tr!(
+                "Automatic ({name})",
+                name = found.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
             ),
-            (None, None) => "Automatic (none found)".to_string(),
+            (None, None) => tr!("Automatic (none found)").to_string(),
         };
         // a long path made the row wider than the dialog, cut in the middle + tooltip
         let shown = crate::ui::middle_ellipsis(&full, 34);
@@ -98,7 +99,7 @@ impl Shell {
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 let t = this.clone();
-                let menu = menu.item(PopupMenuItem::new("Automatic").on_click(move |_, _, cx| {
+                let menu = menu.item(PopupMenuItem::new(tr!("Automatic")).on_click(move |_, _, cx| {
                     let _ = t.update(cx, |s, cx| {
                         s.update_settings(|st| st.general.browser = None, cx)
                     });
@@ -122,7 +123,7 @@ impl Shell {
             .child(pick)
             .child(
                 Button::new("browser-file")
-                    .label("Choose file...")
+                    .label(tr!("Choose file..."))
                     .small()
                     .outline()
                     .on_click(cx.listener(|this, _, _, cx| this.choose_browser_file(cx))),
@@ -142,7 +143,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Use this browser".into()),
+            prompt: Some(tr!("Use this browser").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(mut files))) = rx.await
@@ -157,8 +158,8 @@ impl Shell {
     /// the row on the General page
     pub(super) fn browser_row(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         ui::row(
-            "Session browser",
-            Some("Chromium, Chrome, Edge or Brave. Automatic takes the first one found"),
+            tr!("Session browser"),
+            Some(tr!("Chromium, Chrome, Edge or Brave. Automatic takes the first one found")),
             self.browser_picker(cx),
             p,
         )

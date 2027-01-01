@@ -5,6 +5,7 @@
 //! S/MIME on screen: an opened signed or encrypted mail (with the bar on top), and the
 //! Settings > Encryption (S/MIME) page.
 
+use lang::tr;
 use gpui::{Context, Div, InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
@@ -161,19 +162,19 @@ impl Shell {
 
 fn smime_bar_text(v: &SmimeView, p: &Palette) -> (IconName, gpui::Hsla, String) {
     if let Some(e) = &v.error {
-        return (IconName::TriangleAlert, p.danger, format!("This S/MIME mail could not be opened: {e}"));
+        return (IconName::TriangleAlert, p.danger, tr!("This S/MIME mail could not be opened: {e}", e = e));
     }
     if !v.done {
-        return (IconName::Info, p.muted, "Opening the S/MIME mail...".into());
+        return (IconName::Info, p.muted, tr!("Opening the S/MIME mail...").into());
     }
     let mut parts = Vec::new();
     if v.encrypted {
-        parts.push("Encrypted (S/MIME)".to_owned());
+        parts.push(tr!("Encrypted (S/MIME)").to_owned());
     }
     let Some(s) = &v.signature else {
         // anyone can encrypt to your certificate: the lock says nobody read it on the way,
         // not who sent it. So no "trusted" accent colour, that is for a checked signer
-        parts.push("not signed, the sender is not proven".into());
+        parts.push(tr!("not signed, the sender is not proven").into());
         let c = if v.encrypted { p.muted } else { p.warning };
         return (IconName::Lock, c, parts.join(", "));
     };
@@ -184,24 +185,24 @@ fn smime_bar_text(v: &SmimeView, p: &Palette) -> (IconName, gpui::Hsla, String) 
             Some(e) => format!("{} <{e}>", c.subject),
             None => c.subject.clone(),
         })
-        .unwrap_or_else(|| "an unknown signer".into());
+        .unwrap_or_else(|| tr!("an unknown signer").into());
     if !s.valid {
         let why = s.problem.clone().unwrap_or_default();
-        parts.push(format!("signed by {who}, but the signature does not fit: {why}"));
+        parts.push(tr!("signed by {who}, but the signature does not fit: {why}", who = who, why = why));
         return (IconName::TriangleAlert, p.danger, parts.join(", "));
     }
     let mut color = p.success;
     let mut icon = IconName::ShieldCheck;
     match &s.untrusted {
-        None => parts.push(format!("signed by {who} (checked, but not if the certificate was revoked)")),
+        None => parts.push(tr!("signed by {who} (checked, but not if the certificate was revoked)", who = who)),
         Some(why) => {
-            parts.push(format!("signed by {who}, certificate not verified against a trusted root ({why})"));
+            parts.push(tr!("signed by {who}, certificate not verified against a trusted root ({why})", who = who, why = why));
             color = p.warning;
             icon = IconName::ShieldAlert;
         }
     }
     if !v.from_matches {
-        parts.push("the certificate is not for the sender address".into());
+        parts.push(tr!("the certificate is not for the sender address").into());
         color = p.warning;
         icon = IconName::ShieldAlert;
     }
@@ -226,9 +227,9 @@ impl Shell {
             .gap_3()
             .child(crate::ui::section_title("S/MIME", p).pt_2())
             .child(div().text_sm().text_color(p.muted).child(
-                "Sign and encrypt mail with an S/MIME certificate, the way Outlook, Apple Mail and \
+                tr!("Sign and encrypt mail with an S/MIME certificate, the way Outlook, Apple Mail and \
                  Thunderbird do it. Your certificate comes as a .p12 or .pfx file from your company \
-                 or a certificate authority. Certificates of others are kept from their signed mail.",
+                 or a certificate authority. Certificates of others are kept from their signed mail."),
             ))
             .child(self.smime_own_section(p, cx))
             .child(self.smime_others_section(p, cx))
@@ -248,7 +249,7 @@ impl Shell {
             .gap_2()
             .children(self.account_menu("smime-account", &ids, &id, pick, p, cx).map(|b| div().flex().child(b)));
         if self.no_account() {
-            return out.child(crate::ui::caption("Add an account first, a certificate belongs to an account.", p));
+            return out.child(crate::ui::caption(tr!("Add an account first, a certificate belongs to an account."), p));
         }
         let mine = div().flex().flex_col().gap_1().pb_2().border_b_1().border_color(p.border);
         let now = now_secs();
@@ -256,9 +257,9 @@ impl Shell {
             Some(c) => {
                 let (r, a) = (id.clone(), id.clone());
                 let status = if c.valid_at(now) {
-                    format!("valid until {}", day(c.not_after))
+                    tr!("valid until {date}", date = day(c.not_after))
                 } else {
-                    format!("not valid now ({} to {})", day(c.not_before), day(c.not_after))
+                    tr!("not valid now ({from} to {until})", from = day(c.not_before), until = day(c.not_after))
                 };
                 let buttons = div()
                     .flex()
@@ -266,7 +267,7 @@ impl Shell {
                     .child(
                         Button::new("smime-replace")
                             .icon(IconName::Upload)
-                            .label("Replace...")
+                            .label(tr!("Replace..."))
                             .small()
                             .outline()
                             .on_click(cx.listener(move |this, _, _, cx| this.smime_pick_p12(a.clone(), cx))),
@@ -274,33 +275,33 @@ impl Shell {
                     .child(
                         Button::new("smime-remove")
                             .icon(IconName::Trash)
-                            .label("Remove")
+                            .label(tr!("Remove"))
                             .small()
                             .danger().outline()
                             .on_click(cx.listener(move |this, _, _, cx| this.smime_remove_mine(r.clone(), cx))),
                     );
-                mine.child(crate::ui::title_row("Your certificate", buttons))
-                    .child(info_line("Name", &c.subject, p))
-                    .child(info_line("Mail", &c.emails.join(", "), p))
-                    .child(info_line("Issued by", &c.issuer, p))
-                    .child(info_line("Validity", &status, p))
-                    .child(info_line("Fingerprint", &crate::pgp_mine::short_fp(&c.fingerprint), p))
+                mine.child(crate::ui::title_row(tr!("Your certificate"), buttons))
+                    .child(info_line(tr!("Name"), &c.subject, p))
+                    .child(info_line(tr!("Mail"), &c.emails.join(", "), p))
+                    .child(info_line(tr!("Issued by"), &c.issuer, p))
+                    .child(info_line(tr!("Validity"), &status, p))
+                    .child(info_line(tr!("Fingerprint"), &crate::pgp_mine::short_fp(&c.fingerprint), p))
             }
             None => {
                 let a = id.clone();
                 let title = match self.smime_key_account(&id).filter(|o| *o != id) {
-                    Some(o) => format!("This shared mailbox uses the certificate of {}", self.account_name(&o)),
-                    None => "This account has no S/MIME certificate yet".to_owned(),
+                    Some(o) => tr!("This shared mailbox uses the certificate of {account}", account = self.account_name(&o)),
+                    None => tr!("This account has no S/MIME certificate yet").to_owned(),
                 };
                 // the same button as "Import certificate" below: outline and small
                 mine.child(crate::ui::title_row(
                     title,
                     Button::new("smime-import-mine")
                         .icon(IconName::Upload)
-                        .label("Import my certificate (.p12, .pfx)...")
+                        .label(tr!("Import my certificate (.p12, .pfx)..."))
                         .small()
                         .outline()
-                        .tooltip("The file with your key and certificate, it asks its password")
+                        .tooltip(tr!("The file with your key and certificate, it asks its password"))
                         .on_click(cx.listener(move |this, _, _, cx| this.smime_pick_p12(a.clone(), cx))),
                 ))
             }
@@ -311,8 +312,8 @@ impl Shell {
             .child(
                 crate::ui::toggle_row(
                     "smime-sign-default",
-                    "Sign new mail",
-                    Some("Every new mail of this account is signed with S/MIME, turn it off per mail under Options"),
+                    tr!("Sign new mail"),
+                    Some(tr!("Every new mail of this account is signed with S/MIME, turn it off per mail under Options")),
                     signs,
                     p,
                 )
@@ -324,8 +325,8 @@ impl Shell {
             .child(
                 crate::ui::toggle_row(
                     "smime-encrypt-default",
-                    "Encrypt new mail",
-                    Some("New mail starts encrypted. Before sending you are told who has no certificate"),
+                    tr!("Encrypt new mail"),
+                    Some(tr!("New mail starts encrypted. Before sending you are told who has no certificate")),
                     encrypts,
                     p,
                 )
@@ -340,10 +341,10 @@ impl Shell {
         let list = &self.settings.smime.contacts;
         let now = now_secs();
         let head = crate::ui::title_row(
-            format!("Certificates of others ({})", list.len()),
+            tr!("Certificates of others ({n})", n = list.len()),
             Button::new("smime-import-other")
                 .icon(IconName::Upload)
-                .label("Import certificate (.cer, .pem)...")
+                .label(tr!("Import certificate (.cer, .pem)..."))
                 .small()
                 .outline()
                 .on_click(cx.listener(|this, _, _, cx| this.smime_pick_cert_file(cx))),
@@ -357,15 +358,15 @@ impl Shell {
             .overflow_y_scroll();
         if list.is_empty() {
             rows = rows.child(div().text_sm().text_color(p.muted).py_2().child(
-                "None yet. A signed mail from someone keeps their certificate here, then you can send them encrypted mail.",
+                tr!("None yet. A signed mail from someone keeps their certificate here, then you can send them encrypted mail."),
             ));
         }
         for (i, c) in list.iter().enumerate() {
             let addr = c.address.clone();
             let (state, color) = if c.not_after < now {
-                (format!("expired {}", day(c.not_after)), p.danger)
+                (tr!("expired {date}", date = day(c.not_after)), p.danger)
             } else {
-                (format!("until {}", day(c.not_after)), p.muted)
+                (tr!("until {date}", date = day(c.not_after)), p.muted)
             };
             rows = rows.child(
                 div()
@@ -376,7 +377,7 @@ impl Shell {
                     .border_b_1()
                     .border_color(p.border)
                     .child(div().flex_1().min_w_0().truncate().child(c.address.clone()))
-                    .child(div().text_xs().text_color(p.muted).child(if c.learned { "from a signed mail" } else { "imported" }))
+                    .child(div().text_xs().text_color(p.muted).child(if c.learned { tr!("from a signed mail") } else { tr!("imported") }))
                     .child(div().text_xs().text_color(color).child(state))
                     .child(
                         // a row in a list: a quiet bin like the colour rules, not a red button per row
@@ -384,7 +385,7 @@ impl Shell {
                             .icon(IconName::Trash)
                             .ghost()
                             .xsmall()
-                            .tooltip("Remove")
+                            .tooltip(tr!("Remove"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let a = addr.clone();
                                 this.update_settings(move |s| s.smime.forget(&a), cx);

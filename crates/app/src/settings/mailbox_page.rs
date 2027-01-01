@@ -5,6 +5,7 @@
 //! Settings > Mailbox on the server: the Storage page of outlook. The use against the
 //! quota with a bar per folder, and the biggest folders with Empty.
 
+use lang::tr;
 use gpui::{
     Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement as _, ParentElement, Styled,
     StatefulInteractiveElement as _, div, prelude::FluentBuilder as _, px, relative,
@@ -64,7 +65,7 @@ fn legend(u: &Usage, p: &Palette) -> Div {
                 .text_sm()
                 .text_color(p.text)
                 .child(div().w(px(5.)).h(px(12.)).rounded_sm().bg(part_colour(i, other, p)))
-                .child(name.unwrap_or_else(|| "Other".into()))
+                .child(name.unwrap_or_else(|| tr!("Other").into()))
         }))
 }
 
@@ -117,19 +118,19 @@ impl Shell {
     pub(super) fn page_mailbox_storage(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         if self.no_account() {
             return v_flex()
-                .child(ui::heading("Mailbox on the server", p))
-                .child(div().pt_4().text_sm().text_color(p.muted).child("No account yet. Add one in Settings > Accounts."));
+                .child(ui::heading(tr!("Mailbox on the server"), p))
+                .child(div().pt_4().text_sm().text_color(p.muted).child(tr!("No account yet. Add one in Settings > Accounts.")));
         }
         let account = self.storage_account();
         let refresh = Button::new("mailbox-storage-refresh")
-            .label("Refresh")
+            .label(tr!("Refresh"))
             .small()
             .outline()
             .on_click(cx.listener(move |s, _, _, cx| s.load_mailbox_storage(account.clone(), cx)));
         let head = h_flex()
             .items_center()
             .gap_2()
-            .child(div().flex_1().child(ui::heading("Mailbox on the server", p)))
+            .child(div().flex_1().child(ui::heading(tr!("Mailbox on the server"), p)))
             .child(self.storage_account_picker(cx))
             .child(refresh);
         let body = match &self.mailbox_storage.load {
@@ -140,7 +141,7 @@ impl Shell {
                 .text_color(p.danger)
                 .child(why.clone()),
             _ => div().pt_4().child(ui::busy(
-                "Counting the folders on the server, a big mailbox takes a minute...",
+                tr!("Counting the folders on the server, a big mailbox takes a minute..."),
                 p,
             )),
         };
@@ -149,18 +150,18 @@ impl Shell {
 
     fn mailbox_usage(&self, u: &Usage, p: &Palette, cx: &mut Context<Self>) -> Div {
         let intro = match u.limit {
-            Some(l) => format!(
-                "You have {} of mail storage with this account, which includes attachments and messages across all folders.",
-                human_size(l)
+            Some(l) => tr!(
+                "You have {size} of mail storage with this account, which includes attachments and messages across all folders.",
+                size = human_size(l)
             ),
-            None => "The server tells what this mailbox uses, but not its limit.".to_owned(),
+            None => tr!("The server tells what this mailbox uses, but not its limit.").to_owned(),
         };
         let used_line = match percent(u.used, u.limit) {
             Some(pc) => h_flex()
                 .gap_1()
-                .child(format!("{} used of {}", human_size(u.used), human_size(u.limit.unwrap_or(0))))
+                .child(tr!("{used} used of {total}", used = human_size(u.used), total = human_size(u.limit.unwrap_or(0))))
                 .child(div().font_weight(FontWeight::BOLD).child(format!("({pc}%)"))),
-            None => h_flex().child(format!("{} used", human_size(u.used))),
+            None => h_flex().child(tr!("{used} used", used = human_size(u.used))),
         };
         v_flex()
             .pt_4()
@@ -168,14 +169,14 @@ impl Shell {
             .child(div().pt_4().pb_2().text_sm().text_color(p.text).child(used_line))
             .child(bar(u, p))
             .child(legend(u, p))
-            .child(ui::section_title("Manage storage", p))
+            .child(ui::section_title(tr!("Manage storage"), p))
             .child(
                 div()
                     .pt_2()
                     .pb_3()
                     .text_sm()
                     .text_color(p.text)
-                    .child("Emptying a folder frees up space. The mails in it are deleted for good."),
+                    .child(tr!("Emptying a folder frees up space. The mails in it are deleted for good.")),
             )
             .child(self.folder_table(u, p, cx))
     }
@@ -213,7 +214,7 @@ impl Shell {
             return div()
                 .text_sm()
                 .text_color(p.muted)
-                .child("This server gives no size per folder.");
+                .child(tr!("This server gives no size per folder."));
         }
         let filter = self.storage_filter.read(cx).value().to_string();
         let view = self.mailbox_storage.view;
@@ -231,10 +232,10 @@ impl Shell {
             .border_b_1()
             .border_color(p.border)
             .text_sm()
-            .child(self.sort_head(SortBy::Name, "Folder", None, p, cx))
-            .child(self.sort_head(SortBy::Size, "Size", Some(SIZE_W), p, cx))
-            .child(self.sort_head(SortBy::Count, "Message count", Some(COUNT_W), p, cx))
-            .child(cell(MANAGE_W, p).text_color(p.muted).child("Manage"));
+            .child(self.sort_head(SortBy::Name, tr!("Folder"), None, p, cx))
+            .child(self.sort_head(SortBy::Size, tr!("Size"), Some(SIZE_W), p, cx))
+            .child(self.sort_head(SortBy::Count, tr!("Message count"), Some(COUNT_W), p, cx))
+            .child(cell(MANAGE_W, p).text_color(p.muted).child(tr!("Manage")));
         // Empty works on the open account, an other one is greyed with the why
         let mine = self.storage_account() == self.active_id;
         let lines = rows.iter().enumerate().map(|(i, f)| {
@@ -242,14 +243,14 @@ impl Shell {
             let id = f.id.clone();
             let empty = (f.count > 0).then(|| {
                 let b = Button::new(("mailbox-empty", i))
-                    .label("Empty")
+                    .label(tr!("Empty"))
                     .icon(IconName::Trash)
                     .small()
                     .ghost();
                 if mine {
                     b.on_click(cx.listener(move |s, _, _, cx| s.empty_folder(id.clone(), cx)))
                 } else {
-                    b.disabled(true).tooltip("Open this account in the folder pane to empty its folders")
+                    b.disabled(true).tooltip(tr!("Open this account in the folder pane to empty its folders"))
                 }
             });
             h_flex()
@@ -298,7 +299,7 @@ impl Shell {
         });
         let table = v_flex().child(filter_box).child(head).children(lines);
         if total == 0 {
-            return table.child(div().py_3().pl_2().text_sm().text_color(p.muted).child("No folder matches the filter."));
+            return table.child(div().py_3().pl_2().text_sm().text_color(p.muted).child(tr!("No folder matches the filter.")));
         }
         table.child(self.table_pager(total, view.page, p, cx))
     }
@@ -313,7 +314,7 @@ impl Shell {
             .pt_3()
             .gap_2()
             .items_center()
-            .child(div().flex_1().text_sm().text_color(p.muted).child(format!("{from}-{to} of {total} folders")));
+            .child(div().flex_1().text_sm().text_color(p.muted).child(tr!("{from}-{to} of {total} folders", from = from, to = to, total = total)));
         if pages < 2 {
             return line;
         }
@@ -327,16 +328,16 @@ impl Shell {
         line.child(
             Button::new("mailbox-page-back")
                 .icon(IconName::ChevronLeft)
-                .label("Previous")
+                .label(tr!("Previous"))
                 .small()
                 .ghost()
                 .disabled(page == 0)
                 .on_click(cx.listener(step(true))),
         )
-        .child(div().text_sm().text_color(p.text).child(format!("Page {} of {pages}", page + 1)))
+        .child(div().text_sm().text_color(p.text).child(tr!("Page {n} of {pages}", n = page + 1, pages = pages)))
         .child(
             Button::new("mailbox-page-next")
-                .label("Next")
+                .label(tr!("Next"))
                 .icon(IconName::ChevronRight)
                 .small()
                 .ghost()

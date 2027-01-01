@@ -4,6 +4,7 @@
 
 //! Settings > General: "Start Kopermail when you sign in" and the proxy.
 
+use lang::tr;
 use gpui::{Context, Div, ParentElement as _, Stateful, Styled as _, div, prelude::*};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
@@ -42,14 +43,14 @@ impl Shell {
         let on = crate::autostart::is_on();
         let flatpak = crate::autostart::in_flatpak();
         let help = if flatpak {
-            "Kopermail opens by itself when you sign in to this computer. Your desktop can \
-             ask to allow it first."
+            tr!("Kopermail opens by itself when you sign in to this computer. Your desktop can \
+             ask to allow it first.")
         } else {
-            "Kopermail opens by itself when you sign in to this computer"
+            tr!("Kopermail opens by itself when you sign in to this computer")
         };
         ui::toggle_row(
             "autostart",
-            "Start Kopermail when you sign in",
+            tr!("Start Kopermail when you sign in"),
             Some(help),
             on,
             p,
@@ -115,9 +116,9 @@ impl Shell {
         let g = &self.settings.general;
         let mode = g.proxy_mode;
         let choices = [
-            (ProxyMode::System, "System proxy"),
-            (ProxyMode::Off, "No proxy"),
-            (ProxyMode::Manual, "Manual"),
+            (ProxyMode::System, tr!("System proxy")),
+            (ProxyMode::Off, tr!("No proxy")),
+            (ProxyMode::Manual, tr!("Manual")),
         ];
         let segments = choices.into_iter().enumerate().fold(
             div().flex().flex_wrap().gap_1(),
@@ -133,23 +134,23 @@ impl Shell {
                 )
             },
         );
-        let desc = "For updates, dictionaries, calendars and contacts (CalDAV/CardDAV), \
+        let desc = tr!("For updates, dictionaries, calendars and contacts (CalDAV/CardDAV), \
                     Gmail sign in, key lookup, assistants and the sign-in browser. Remote \
                     pictures only use a manual proxy, with System proxy they load directly. Imap, pop3 and smtp only go over a socks5 proxy, with a http \
                     proxy they connect directly. Restart Kopermail to use the new proxy for \
-                    Microsoft 365 / Outlook.com accounts.";
+                    Microsoft 365 / Outlook.com accounts.");
         let col = div()
             .flex()
             .flex_col()
-            .child(ui::row("Proxy", Some(desc), segments, p));
+            .child(ui::row(tr!("Proxy"), Some(desc), segments, p));
         if mode != ProxyMode::Manual {
             return col;
         }
         col.child(ui::row(
-            "Proxy address",
+            tr!("Proxy address"),
             Some(g.proxy_url.as_str()),
             Button::new("proxy-url-edit")
-                .label("Change...")
+                .label(tr!("Change..."))
                 .small()
                 .outline()
                 .on_click(cx.listener(|this, _, window, cx| this.ask_proxy_url(window, cx))),
@@ -160,11 +161,10 @@ impl Shell {
     fn ask_proxy_url(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         let now = self.settings.general.proxy_url.clone();
         self.ask_text(
-            "Proxy",
-            "http://, https:// or socks5:// with host and port, like in the field. \
-             No user name or password.",
+            tr!("Proxy"),
+            tr!("http://, https:// or socks5:// with host and port, like in the field. No user name or password."),
             "socks5://127.0.0.1:1080",
-            "Use proxy",
+            tr!("Use proxy"),
             |s, text, cx| match netproxy::parse(&text) {
                 Ok(u) => {
                     let url = u.text();
@@ -190,7 +190,7 @@ impl Shell {
         self.check_dialog(|t| {
             netproxy::parse(t)
                 .map(|_| ())
-                .map_err(|why| format!("Not a proxy address: {why}"))
+                .map_err(|why| tr!("Not a proxy address: {why}", why = why))
         });
         if !now.is_empty() {
             self.prefill_dialog(now, window, cx);

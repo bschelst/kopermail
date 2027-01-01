@@ -4,6 +4,7 @@
 
 //! Settings > Rules: the inbox rules and the editor for one rule.
 
+use lang::tr;
 use gpui::{Context, Div, ParentElement, SharedString, Styled, div, prelude::*};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
@@ -19,30 +20,42 @@ use crate::ui;
 /// the text fields of a rule, at the right edge like every settings row
 const RULE_FIELD_W: f32 = 480.;
 
+/// Where my address is in the mail, for the screen.
+fn me_name(me: mail::mailbox::SentMe) -> &'static str {
+    use mail::mailbox::SentMe;
+    match me {
+        SentMe::Any => tr!("Anywhere"),
+        SentMe::To => tr!("To"),
+        SentMe::Cc => tr!("Cc"),
+        SentMe::ToOrCc => tr!("To or Cc"),
+        SentMe::OnlyMe => tr!("Only me"),
+    }
+}
+
 impl Shell {
     pub(super) fn page_rules(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let local = self.forms.rules.as_ref().is_some_and(|f| f.local);
         let mut page = v_flex()
             .gap_2()
-            .child(ui::heading("Rules", p))
+            .child(ui::heading(tr!("Rules"), p))
             .child(self.account_picker_row(super::Section::Rules, false, p, cx))
             .child(ui::caption(
                 if local {
-                    "These rules run in Kopermail, only while it is open. They sort new mail in the Inbox, in this order."
+                    tr!("These rules run in Kopermail, only while it is open. They sort new mail in the Inbox, in this order.")
                 } else {
-                    "Inbox rules run on the server. Rules with parts this app does not know are shown, but only Microsoft 365 on the web can change them."
+                    tr!("Inbox rules run on the server. Rules with parts this app does not know are shown, but only Microsoft 365 on the web can change them.")
                 },
                 p,
             ));
         let Some(form) = &self.forms.rules else {
-            return page.child(ui::caption("Loading...", p));
+            return page.child(ui::caption(tr!("Loading..."), p));
         };
         if !form.loaded && !self.demo && !local {
             page = page.child(ui::caption(
                 if matches!(self.session, outlook_core::SessionState::Ready { .. }) {
-                    "Loading..."
+                    tr!("Loading...")
                 } else {
-                    "Sign in to see and change these"
+                    tr!("Sign in to see and change these")
                 },
                 p,
             ));
@@ -56,7 +69,7 @@ impl Shell {
                     .when(!form.list.is_empty(), |d| {
                         d.child(
                             Button::new("rule-run")
-                                .label("Run rules now")
+                                .label(tr!("Run rules now"))
                                 .small()
                                 .outline()
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -68,7 +81,7 @@ impl Shell {
                     })
                     .child(
                         Button::new("rule-new")
-                            .label("New rule")
+                            .label(tr!("New rule"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -86,31 +99,31 @@ impl Shell {
             let enabled = r.enabled;
             let mut what = Vec::new();
             if !r.from.is_empty() {
-                what.push(format!("from {}", r.from.join(", ")));
+                what.push(tr!("from {who}", who = r.from.join(", ")));
             }
             if !r.sender_contains.is_empty() {
-                what.push(format!("sender has {}", r.sender_contains.join(", ")));
+                what.push(tr!("sender has {words}", words = r.sender_contains.join(", ")));
             }
             if !r.subject_contains.is_empty() {
-                what.push(format!("subject has {}", r.subject_contains.join(", ")));
+                what.push(tr!("subject has {words}", words = r.subject_contains.join(", ")));
             }
             if !r.body_contains.is_empty() {
-                what.push(format!("body has {}", r.body_contains.join(", ")));
+                what.push(tr!("body has {words}", words = r.body_contains.join(", ")));
             }
             if !r.sent_to.is_empty() {
-                what.push(format!("sent to {}", r.sent_to.join(", ")));
+                what.push(tr!("sent to {who}", who = r.sent_to.join(", ")));
             }
             if !r.recipient_contains.is_empty() {
-                what.push(format!("to or cc has {}", r.recipient_contains.join(", ")));
+                what.push(tr!("to or cc has {words}", words = r.recipient_contains.join(", ")));
             }
             if r.me != mail::mailbox::SentMe::Any {
-                what.push(format!("I'm in {}", r.me.label()));
+                what.push(tr!("I'm in {field}", field = me_name(r.me)));
             }
             if let Some(n) = r.size_over_kb {
-                what.push(format!("bigger than {n} KB"));
+                what.push(tr!("bigger than {n} KB", n = n));
             }
             if let Some(n) = r.size_under_kb {
-                what.push(format!("smaller than {n} KB"));
+                what.push(tr!("smaller than {n} KB", n = n));
             }
             if r.regex {
                 what.push("(regex)".into());
@@ -119,34 +132,34 @@ impl Shell {
                 self.folders
                     .iter()
                     .find(|x| &x.id == f)
-                    .map_or("a folder".to_string(), |x| x.name.clone())
+                    .map_or(tr!("a folder").to_string(), |x| x.name.clone())
             });
             let mut does = Vec::new();
             if let Some(t) = target {
-                does.push(format!("move to {t}"));
+                does.push(tr!("move to {folder}", folder = t));
             }
             if r.delete {
-                does.push("delete".into());
+                does.push(tr!("delete").into());
             }
             if r.mark_read {
-                does.push("mark read".into());
+                does.push(tr!("mark read").into());
             }
             if r.flag {
-                does.push(if local { "flag" } else { "high importance" }.into());
+                does.push(if local { tr!("flag") } else { tr!("high importance") }.into());
             }
             if !r.categories.is_empty() {
-                does.push(format!("category {}", r.categories.join(", ")));
+                does.push(tr!("category {names}", names = r.categories.join(", ")));
             }
             match r.focus {
-                Some(true) => does.push("to Focused".into()),
-                Some(false) => does.push("to Other".into()),
+                Some(true) => does.push(tr!("to Focused").into()),
+                Some(false) => does.push(tr!("to Other").into()),
                 None => {}
             }
             if r.stop && local {
-                does.push("stop".into());
+                does.push(tr!("stop").into());
             }
             if !r.forward_to.is_empty() {
-                does.push(format!("forward to {}", r.forward_to.join(", ")));
+                does.push(tr!("forward to {who}", who = r.forward_to.join(", ")));
             }
             page =
                 page.child(
@@ -175,12 +188,12 @@ impl Shell {
                                         .child(SharedString::from(r.name.clone())),
                                 )
                                 .child(ui::caption(
-                                    format!("When {}: {}", what.join(" and "), does.join(", ")),
+                                    tr!("When {what}: {does}", what = what.join(tr!(" and ")), does = does.join(", ")),
                                     p,
                                 ))
                                 .when(r.complex, |d| {
                                     d.child(ui::caption(
-                                        "Has more conditions, edit it in Microsoft 365 on the web",
+                                        tr!("Has more conditions, edit it in Microsoft 365 on the web"),
                                         p,
                                     ))
                                 }),
@@ -189,7 +202,7 @@ impl Shell {
                         // does not know
                         .when(enabled && (local || !r.complex), |d| {
                             let id = r.id.clone();
-                            d.child(ui::button(("rule-run-one", i), "Run now", false).on_click(
+                            d.child(ui::button(("rule-run-one", i), tr!("Run now"), false).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     this.ask_run_rules_in(None, Some(id.clone()), cx);
                                     cx.notify();
@@ -200,7 +213,7 @@ impl Shell {
                         .when(local, |d| {
                             let id = r.id.clone();
                             d.child(
-                                ui::button(("rule-up", i), "Up", false)
+                                ui::button(("rule-up", i), tr!("Up"), false)
                                     .disabled(i == 0)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.move_local_rule_up(id.clone(), cx);
@@ -209,14 +222,14 @@ impl Shell {
                             )
                         })
                         .when(!r.complex, |d| {
-                            d.child(ui::button(("rule-edit", i), "Edit", false).on_click(
+                            d.child(ui::button(("rule-edit", i), tr!("Edit"), false).on_click(
                                 cx.listener(move |this, _, window, cx| {
                                     this.edit_rule(Some(rule.clone()), window, cx);
                                     cx.notify();
                                 }),
                             ))
                         })
-                        .child(ui::danger_button(("rule-del", i), "Delete").on_click(
+                        .child(ui::danger_button(("rule-del", i), tr!("Delete")).on_click(
                             cx.listener(move |this, _, _, cx| {
                                 this.delete_rule(id2.clone(), cx);
                                 cx.notify();
@@ -287,9 +300,9 @@ impl Shell {
         let local = self.forms.rules.as_ref().is_some_and(|f| f.local);
         let focus = e.focus;
         let focus_label = |f: Option<bool>| match f {
-            None => "Leave Focused or Other",
-            Some(true) => "Move to Focused",
-            Some(false) => "Move to Other",
+            None => tr!("Leave Focused or Other"),
+            Some(true) => tr!("Move to Focused"),
+            Some(false) => tr!("Move to Other"),
         };
         let this = cx.entity().downgrade();
         let focus_menu = Button::new("rule-focus")
@@ -332,27 +345,27 @@ impl Shell {
         let rx = local && e.regex;
         // with regex a comma is part of the pattern, not a split
         let comma_hint = (rx && texts.iter().any(|t| t.contains(',')))
-            .then_some("With regex the whole field is one pattern, use | for or");
+            .then_some(tr!("With regex the whole field is one pattern, use | for or"));
         let regex_error = rx.then(|| e.pattern_check.error(texts)).flatten();
         // a refused save, not shown twice when the live check says the same
         let save_error = e.inline_error(cx).filter(|why| Some(why) != regex_error.as_ref());
         // with regex there is no comma split, so the top line should not tell it
         let how = if rx {
-            "When all filled in fields match (AND). Each contains field is one regex pattern."
+            tr!("When all filled in fields match (AND). Each contains field is one regex pattern.")
         } else {
-            "When all filled in fields match (AND). Inside one field, any of the comma separated values is enough (OR)."
+            tr!("When all filled in fields match (AND). Inside one field, any of the comma separated values is enough (OR).")
         };
         let this = cx.entity().downgrade();
         let me = e.me;
         let me_menu = Button::new("rule-me")
-            .label(me.label())
+            .label(me_name(me))
             .small()
             .outline()
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 SentMe::ALL.into_iter().fold(menu, |menu, m| {
                     let t = this.clone();
-                    menu.item(PopupMenuItem::new(m.label()).checked(m == me).on_click(
+                    menu.item(PopupMenuItem::new(me_name(m)).checked(m == me).on_click(
                         move |_, _, cx| {
                             let _ = t.update(cx, |s, cx| {
                                 if let Some(e) =
@@ -375,26 +388,26 @@ impl Shell {
                 div()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(if e.id.is_empty() {
-                        "New rule"
+                        tr!("New rule")
                     } else {
-                        "Edit rule"
+                        tr!("Edit rule")
                     }),
             )
-            .child(field("Name", &e.name))
+            .child(field(tr!("Name"), &e.name))
             .child(ui::caption(how, p))
-            .child(address("From", RuleAddress::From, cx))
-            .child(field("Sender contains", &e.sender_contains))
-            .child(address("Sent to", RuleAddress::SentTo, cx))
-            .child(field("To or Cc contains", &e.recipient_contains))
-            .child(pick("I'm in", me_menu.into_any_element()))
-            .child(field("Subject contains", &e.subject_contains))
-            .child(field("Body contains", &e.body_contains))
+            .child(address(tr!("From"), RuleAddress::From, cx))
+            .child(field(tr!("Sender contains"), &e.sender_contains))
+            .child(address(tr!("Sent to"), RuleAddress::SentTo, cx))
+            .child(field(tr!("To or Cc contains"), &e.recipient_contains))
+            .child(pick(tr!("I'm in"), me_menu.into_any_element()))
+            .child(field(tr!("Subject contains"), &e.subject_contains))
+            .child(field(tr!("Body contains"), &e.body_contains))
             .when(local, |d| {
-                d.child(field("Bigger than (KB)", &e.size_over))
-                    .child(field("Smaller than (KB)", &e.size_under))
+                d.child(field(tr!("Bigger than (KB)"), &e.size_over))
+                    .child(field(tr!("Smaller than (KB)"), &e.size_under))
                     .child(flag(
                         "rule-regex",
-                        "Treat the 'contains' fields as regex (one pattern per field, use | for or)",
+                        tr!("Treat the 'contains' fields as regex (one pattern per field, use | for or)"),
                         e.regex,
                         |e| e.regex = !e.regex,
                         cx,
@@ -403,52 +416,52 @@ impl Shell {
                     .children(regex_error.map(|why| ui::caption(why, p).text_color(p.danger)))
                     .children(save_error.map(|why| ui::caption(why, p).text_color(p.danger)))
             })
-            .child(pick("Then", move_menu))
+            .child(pick(tr!("Then"), move_menu))
             .when(e.naming_folder, |d| d.child(self.rule_new_folder_row(e, p, cx)))
             .child(
                 v_flex()
                     .gap_1()
                     .child(flag(
                         "rule-read",
-                        "Mark as read",
+                        tr!("Mark as read"),
                         e.mark_read,
                         |e| e.mark_read = !e.mark_read,
                         cx,
                     ))
                     .child(flag(
                         "rule-imp",
-                        if local { "Flag it" } else { "Set high importance" },
+                        if local { tr!("Flag it") } else { tr!("Set high importance") },
                         e.flag,
                         |e| e.flag = !e.flag,
                         cx,
                     ))
                     .child(flag(
                         "rule-delete",
-                        if local { "Delete it (to Deleted Items)" } else { "Delete it" },
+                        if local { tr!("Delete it (to Deleted Items)") } else { tr!("Delete it") },
                         e.delete,
                         |e| e.delete = !e.delete,
                         cx,
                     ))
                     .child(flag(
                         "rule-stop",
-                        "Stop processing more rules",
+                        tr!("Stop processing more rules"),
                         e.stop,
                         |e| e.stop = !e.stop,
                         cx,
                     )),
             )
             .when(local, |d| {
-                d.child(field("Categories", &e.categories))
-                    .child(pick("Focused Inbox", focus_menu.into_any_element()))
+                d.child(field(tr!("Categories"), &e.categories))
+                    .child(pick(tr!("Focused Inbox"), focus_menu.into_any_element()))
             })
             // forwarding needs the server, a local rule does not send mail
-            .when(!local, |d| d.child(address("Forward to", RuleAddress::ForwardTo, cx)))
+            .when(!local, |d| d.child(address(tr!("Forward to"), RuleAddress::ForwardTo, cx)))
             // on or off is about the whole rule, not one of the actions
             .child(
                 ui::toggle_row(
                     "rule-on",
-                    "Enabled",
-                    Some("Off keeps the rule but it does not run"),
+                    tr!("Enabled"),
+                    Some(tr!("Off keeps the rule but it does not run")),
                     e.enabled,
                     p,
                 )
@@ -466,7 +479,7 @@ impl Shell {
                     .pt_2()
                     .child(
                         Button::new("rule-save")
-                            .label("Save rule")
+                            .label(tr!("Save rule"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -476,7 +489,7 @@ impl Shell {
                     )
                     .child(
                         Button::new("rule-cancel")
-                            .label("Cancel")
+                            .label(tr!("Cancel"))
                             .small()
                             .outline()
                             .on_click(cx.listener(|this, _, _, cx| {

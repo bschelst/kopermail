@@ -4,6 +4,7 @@
 
 //! Add, switch, remove and sign out a account.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -317,13 +318,13 @@ impl Shell {
         let id = self.active_id.clone();
         let who = Some(self.active_address())
             .filter(|a| !a.is_empty())
-            .unwrap_or_else(|| "this account".into());
+            .unwrap_or_else(|| tr!("this account").into());
         tracing::info!("asking to remove account {id}");
         let text = self.remove_account_question(&id, cx);
         self.ask(
-            format!("Remove {who}?"),
+            tr!("Remove {who}?", who = who),
             text,
-            "Remove",
+            tr!("Remove"),
             true,
             move |s, cx| s.remove_account(id, cx),
             cx,
@@ -344,10 +345,10 @@ impl Shell {
         let never_synced = self.folders.is_empty();
         (self.active_is_extra() && waiting && never_synced && !self.demo).then(|| {
             Button::new("cancel-account")
-                .label("Remove this account")
+                .label(tr!("Remove this account"))
                 .small()
                 .danger().outline()
-                .tooltip("Stop the sign-in and remove this account again")
+                .tooltip(tr!("Stop the sign-in and remove this account again"))
                 .on_click(cx.listener(|this, _, _, cx| this.ask_remove_active(cx)))
         })
     }
@@ -359,11 +360,11 @@ impl Shell {
         let id = id.to_owned();
         let who = self.account_name(&id);
         self.ask(
-            format!("Sign out of {who}?"),
-            "This forgets the sign-in of this account on this computer, and on the gateway \
+            tr!("Sign out of {who}?", who = who),
+            tr!("This forgets the sign-in of this account on this computer, and on the gateway \
              when it runs there. Signing in again can ask for your password and a second \
-             factor (code or app).",
-            "Sign out",
+             factor (code or app)."),
+            tr!("Sign out"),
             true,
             move |s, cx| s.sign_out_other_now(&id, cx),
             cx,

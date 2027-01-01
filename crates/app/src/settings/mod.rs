@@ -54,6 +54,7 @@ mod work_hours;
 mod section;
 pub use section::Section;
 
+use lang::{tk, tr};
 use gpui::{Context, Div, ParentElement, Styled, div, prelude::*, px};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
@@ -80,11 +81,11 @@ fn nav_row_to_show(i: usize, rows: usize, above: bool) -> usize {
 /// The settings menu in groups, in this order.
 const GROUPS: [(&str, &[Section]); 8] = [
     (
-        "Accounts",
+        tk!("Accounts"),
         &[Section::Account, Section::DavAccounts, Section::Gateway],
     ),
     (
-        "General",
+        tk!("General"),
         &[
             Section::General,
             Section::Appearance,
@@ -95,7 +96,7 @@ const GROUPS: [(&str, &[Section]); 8] = [
         ],
     ),
     (
-        "Storage",
+        tk!("Storage"),
         &[
             Section::MailboxStorage,
             Section::Storage,
@@ -104,7 +105,7 @@ const GROUPS: [(&str, &[Section]); 8] = [
         ],
     ),
     (
-        "Mail",
+        tk!("Mail"),
         &[
             Section::Mail,
             Section::Compose,
@@ -116,13 +117,13 @@ const GROUPS: [(&str, &[Section]); 8] = [
             Section::ColourRules,
         ],
     ),
-    ("Calendar & tasks", &[Section::Calendar, Section::Todo]),
+    (tk!("Calendar & tasks"), &[Section::Calendar, Section::Todo]),
     (
-        "Privacy & security",
+        tk!("Privacy & security"),
         &[Section::Privacy, Section::Lock, Section::Encryption],
     ),
-    ("AI and tools", &[Section::Agents, Section::Mcp]),
-    ("Help", &[Section::Help, Section::Developer, Section::About]),
+    (tk!("AI and tools"), &[Section::Agents, Section::Mcp]),
+    (tk!("Help"), &[Section::Help, Section::Developer, Section::About]),
 ];
 
 /// height of the strip at the top of the settings popup you drag it with
@@ -159,7 +160,7 @@ impl Shell {
                     .text_xl()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child("Settings"),
+                    .child(tr!("Settings")),
             )
             .children(self.settings_search.as_ref().map(|s| {
                 div().px_3().pb_1().child(
@@ -202,7 +203,7 @@ impl Shell {
                         .py_2()
                         .text_sm()
                         .text_color(p.muted)
-                        .child("Nothing found"),
+                        .child(tr!("Nothing found")),
                 );
             }
             for s in found.into_iter().filter(|s| self.section_applies(*s)) {
@@ -243,7 +244,7 @@ impl Shell {
         }
         // groups like the settings of outlook, small groups so no folding, always open
         for (g, (title, items)) in GROUPS.iter().enumerate().filter(|_| q.trim().is_empty()) {
-            let title_s: &'static str = title;
+            let title_s = lang::text(title);
             ix += 1;
             nav = nav.child(
                 div()
@@ -312,7 +313,7 @@ impl Shell {
             Section::Encryption => div()
                 .flex()
                 .flex_col()
-                .child(ui::heading("Encryption", p))
+                .child(ui::heading(tr!("Encryption"), p))
                 .child(self.page_smime(p, cx))
                 .child(self.page_pgp(p, cx)),
             Section::Regional => self.page_regional(p, cx),
@@ -565,7 +566,7 @@ impl Shell {
                                 .cursor(gpui::CursorStyle::OpenHand)
                                 .tooltip(|window, cx| {
                                     gpui_kit::component::tooltip::Tooltip::new(
-                                        "Drag to move, double click to center",
+                                        tr!("Drag to move, double click to center"),
                                     )
                                     .build(window, cx)
                                 })
@@ -607,7 +608,7 @@ impl Shell {
                                     .icon(gpui_kit::assets::IconName::Close)
                                     .small()
                                     .ghost()
-                                    .tooltip("Close the settings (Esc)")
+                                    .tooltip(tr!("Close the settings (Esc)"))
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.close_settings(cx)),
                                     ),
@@ -638,7 +639,7 @@ impl Shell {
         if self.settings_search.is_none() {
             let input = cx.new(|cx| {
                 gpui_kit::component::input::InputState::new(window, cx)
-                    .placeholder("Search settings")
+                    .placeholder(tr!("Search settings"))
             });
             // the menu filters while typing
             self.settings_search_sub = Some(cx.subscribe(
@@ -743,11 +744,11 @@ impl Shell {
             .flex()
             .gap_2()
             .child(
-                ui::button("open-settings-file", "Open settings.json", false)
+                ui::button("open-settings-file", tr!("Open settings.json"), false)
                     .on_click(cx.listener(|this, _, _, cx| this.open_settings_file(cx))),
             )
             .child(
-                ui::button("reload-settings-file", "Reload", false)
+                ui::button("reload-settings-file", tr!("Reload"), false)
                     .on_click(cx.listener(|this, _, _, cx| this.reload_settings_file(cx))),
             )
     }
@@ -790,6 +791,9 @@ mod search_tests {
         assert!(Section::Translate.matches("deepl") && !Section::Sync.matches("deepl"));
         assert!(Section::Calendar.matches("teams meetings"));
         assert!(!Section::Calendar.matches("teams pizza"));
+        // "search words|" is for the translators, it finds nothing
+        assert!(!Section::Calendar.matches("search words"));
+        assert!(!Section::Calendar.matches("|"));
         assert!(!Section::Account.matches("caldav"));
         assert!(Section::Encryption.matches(""), "an empty search finds all");
     }

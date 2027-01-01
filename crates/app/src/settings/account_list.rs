@@ -5,6 +5,7 @@
 //! The account lines of Settings > Account: who, its state, edit, sign in or out,
 //! remove, up and down, and the add buttons under them.
 
+use lang::tr;
 use gpui::{Context, Div, ParentElement, Styled, div, prelude::*, px};
 
 use crate::state::Shell;
@@ -12,9 +13,9 @@ use crate::theme::Palette;
 
 /// the columns of an account line, so the buttons stand under each other
 const SIGN_W: f32 = 96.;
-const REMOVE_W: f32 = 88.;
+const REMOVE_W: f32 = 112.;
 const ARROW_W: f32 = 28.;
-const EDIT_W: f32 = 64.;
+const EDIT_W: f32 = 96.;
 
 impl Shell {
     /// "Add shared mailbox": with more microsoft 365 accounts a list "Through ..." to
@@ -33,10 +34,10 @@ impl Shell {
             .collect();
         let button = Button::new("acct-add-shared")
             .icon(gpui_kit::assets::IconName::Users)
-            .label("Add shared mailbox")
+            .label(tr!("Add shared mailbox"))
             .small()
             .outline()
-            .tooltip("A mailbox you have full access to, opened through one of your Microsoft 365 accounts");
+            .tooltip(tr!("A mailbox you have full access to, opened through one of your Microsoft 365 accounts"));
         if owners.len() < 2 {
             return button
                 .on_click(
@@ -51,7 +52,7 @@ impl Shell {
                 let mut menu = crate::ui::long_menu(menu);
                 for (id, name) in &owners {
                     let (t, id) = (this.clone(), id.clone());
-                    menu = menu.item(PopupMenuItem::new(format!("Through {name}")).on_click(
+                    menu = menu.item(PopupMenuItem::new(tr!("Through {name}", name = name)).on_click(
                         move |_, window, cx| {
                             let id = id.clone();
                             let _ =
@@ -68,16 +69,16 @@ impl Shell {
     fn sign_in_state(&self, id: &str, session: &outlook_core::SessionState) -> String {
         use outlook_core::SessionState as S;
         match session {
-            S::Ready { .. } => "Signed in".to_owned(),
+            S::Ready { .. } => tr!("Signed in").to_owned(),
             S::NeedsSignIn => match self.gateway_name(id) {
                 Some(gw) => crate::views::status_accounts::waiting_on_gateway(&gw),
-                None => "Waiting for sign-in in the browser window".to_owned(),
+                None => tr!("Waiting for sign-in in the browser window").to_owned(),
             },
-            S::Starting => "Starting".to_owned(),
-            S::OpeningSignIn => "Opening the sign-in window".to_owned(),
-            S::Failed(_) => "Stopped, see the log".to_owned(),
-            _ if self.kind_of(id).is_mail_server() => "Not connected".to_owned(),
-            _ => "Not signed in".to_owned(),
+            S::Starting => tr!("Starting").to_owned(),
+            S::OpeningSignIn => tr!("Opening the sign-in window").to_owned(),
+            S::Failed(_) => tr!("Stopped, see the log").to_owned(),
+            _ if self.kind_of(id).is_mail_server() => tr!("Not connected").to_owned(),
+            _ => tr!("Not signed in").to_owned(),
         }
     }
 
@@ -130,12 +131,12 @@ impl Shell {
         };
         // a new account has no name or address until its sign-in is done
         let who = match (name.is_empty(), addr.is_empty()) {
-            (true, true) => "New account".to_owned(),
+            (true, true) => tr!("New account").to_owned(),
             // the inside address of a personal account says nothing
             _ if mail::is_internal_alias(&addr) => {
                 format!(
                     "{} (Outlook.com)",
-                    if name.is_empty() { "Account" } else { &name }
+                    if name.is_empty() { tr!("Account") } else { &name }
                 )
             }
             (true, false) => addr.clone(),
@@ -152,11 +153,11 @@ impl Shell {
         // the open one has no sign in or out: an empty place keeps the columns in line
         let edit = |bid: gpui::ElementId, id: String, cx: &mut Context<Self>| {
             Button::new(bid)
-                .label("Edit")
+                .label(tr!("Edit"))
                 .small()
                 .outline()
                 .w(crate::theme::spx(EDIT_W))
-                .tooltip("Change the name, the colour or the server settings")
+                .tooltip(tr!("Change the name, the colour or the server settings"))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_account_edit(id.clone(), window, cx)
                 }))
@@ -168,12 +169,13 @@ impl Shell {
         let open_group = self.group_pick(&self.active_id, cx);
         // "Open now" stood here, it read like a button that did nothing
         let mut state = if self.demo {
-            "Signed in".to_owned()
+            tr!("Signed in").to_owned()
         } else {
             self.sign_in_state(&self.active_id, &self.session)
         };
         if self.others.iter().any(|o| !self.hidden_account(&o.id)) {
-            state.push_str(" · selected in the folder list");
+            state.push_str(" · ");
+            state.push_str(tr!("selected in the folder list"));
         }
         let signed_out = !self.demo && needs_sign_in(&self.session);
         let open_line = line(&open_kind, who, state, open_group).child(edit(
@@ -190,11 +192,11 @@ impl Shell {
             div().w(crate::theme::spx(SIGN_W)).flex_none().into_any_element()
         } else if signed_out {
             Button::new("acct-sign-in-open")
-                .label("Sign in")
+                .label(tr!("Sign in"))
                 .small()
                 .primary()
                 .w(crate::theme::spx(SIGN_W))
-                .tooltip("Opens a browser window to sign in with this account")
+                .tooltip(tr!("Opens a browser window to sign in with this account"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     let id = this.active_id.clone();
                     this.sign_in_now(&id, cx);
@@ -203,11 +205,11 @@ impl Shell {
                 .into_any_element()
         } else {
             Button::new("acct-sign-out-open")
-                .label("Sign out")
+                .label(tr!("Sign out"))
                 .small()
                 .danger().outline()
                 .w(crate::theme::spx(SIGN_W))
-                .tooltip("Sign out: the sign-in of this account goes from this computer")
+                .tooltip(tr!("Sign out: the sign-in of this account goes from this computer"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.sign_out();
                     cx.notify();
@@ -216,11 +218,11 @@ impl Shell {
         };
         let open_line = open_line.child(sign).child(
             Button::new("acct-remove-open")
-                .label("Remove")
+                .label(tr!("Remove"))
                 .small()
                 .danger().outline()
                 .w(crate::theme::spx(REMOVE_W))
-                .tooltip("Remove this account and its cache from this computer")
+                .tooltip(tr!("Remove this account and its cache from this computer"))
                 .on_click(cx.listener(|this, _, _, cx| this.ask_remove_active(cx))),
         );
         // the empty first account (new install, or just removed) is no account to show
@@ -236,7 +238,7 @@ impl Shell {
             // a shared mailbox opens with the session of an other account: say which
             let state = match &o.kind {
                 settings::AccountKind::Shared { owner, .. } => {
-                    format!("{state} · via {}", self.account_name(owner))
+                    format!("{state} · {}", tr!("via {account}", account = self.account_name(owner)))
                 }
                 _ => state,
             };
@@ -268,7 +270,7 @@ impl Shell {
                             row.child(
                                 Button::new(("acct-sign", i))
                                     .w(crate::theme::spx(SIGN_W))
-                                    .label(if signed_in { "Sign out" } else { "Sign in" })
+                                    .label(if signed_in { tr!("Sign out") } else { tr!("Sign in") })
                                     .small()
                                     .when(signed_in, |b| b.danger().outline())
                                     .when(needs_sign_in(&o.session), |b| b.primary())
@@ -286,7 +288,7 @@ impl Shell {
                     )
                     .child(
                         Button::new(("acct-remove", i))
-                            .label("Remove")
+                            .label(tr!("Remove"))
                             .small()
                             .w(crate::theme::spx(REMOVE_W))
                             .danger().outline()
@@ -295,9 +297,9 @@ impl Shell {
                                 // waiting mail goes with its cache, the question says so
                                 let text = this.remove_account_question(&id, cx);
                                 this.ask(
-                                    format!("Remove {label}?"),
+                                    tr!("Remove {label}?", label = label),
                                     text,
-                                    "Remove",
+                                    tr!("Remove"),
                                     true,
                                     move |s, cx| s.remove_account(id, cx),
                                     cx,
@@ -313,7 +315,7 @@ impl Shell {
         let last = rows.len().saturating_sub(1);
         let mut list = div().flex().flex_col().pb_4();
         if rows.is_empty() {
-            list = list.child(div().py_2().text_color(p.muted).child("No account yet, add one here."));
+            list = list.child(div().py_2().text_color(p.muted).child(tr!("No account yet, add one here.")));
         }
         let editing = self.account_edit.as_ref().map(|f| f.id.clone());
         for (k, (id, row)) in rows.into_iter().enumerate() {
@@ -327,7 +329,7 @@ impl Shell {
                             .xsmall()
                             .ghost()
                             .w(px(ARROW_W))
-                            .tooltip("Move up")
+                            .tooltip(tr!("Move up"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.move_account(&up_id, true, cx)
                             }))
@@ -342,7 +344,7 @@ impl Shell {
                             .xsmall()
                             .ghost()
                             .w(px(ARROW_W))
-                            .tooltip("Move down")
+                            .tooltip(tr!("Move down"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.move_account(&down_id, false, cx)
                             }))
@@ -365,11 +367,11 @@ impl Shell {
                 .gap_2()
                 .child(
                     Button::new("acct-add")
-                        .child(logo_label("Add Microsoft 365 account"))
+                        .child(logo_label(tr!("Add Microsoft 365 account")))
                         .small()
                         .outline()
                         .tooltip(
-                            "Sign in with another Microsoft 365 account, in a window of its own",
+                            tr!("Sign in with another Microsoft 365 account, in a window of its own"),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.add_account_asking(cx);
@@ -378,11 +380,11 @@ impl Shell {
                 )
                 .child(
                     Button::new("acct-add-personal")
-                        .child(logo_label("Add Outlook.com account"))
+                        .child(logo_label(tr!("Add Outlook.com account")))
                         .small()
                         .outline()
                         .tooltip(
-                            "A personal Microsoft account: outlook.com, hotmail, live (try out)",
+                            tr!("A personal Microsoft account: outlook.com, hotmail, live (try out)"),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.add_personal_account(cx);
@@ -400,11 +402,11 @@ impl Shell {
                                 .items_center()
                                 .gap_2()
                                 .child(gmail_logo())
-                                .child("Add Gmail account"),
+                                .child(tr!("Add Gmail account")),
                         )
                         .small()
                         .outline()
-                        .tooltip("Gmail over IMAP, the servers of Google filled in. Sign in with Google or an app password")
+                        .tooltip(tr!("Gmail over IMAP, the servers of Google filled in. Sign in with Google or an app password"))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.open_gmail_form(window, cx)),
                         ),
@@ -417,11 +419,11 @@ impl Shell {
                                 .items_center()
                                 .gap_2()
                                 .child(yahoo_logo())
-                                .child("Add Yahoo account"),
+                                .child(tr!("Add Yahoo account")),
                         )
                         .small()
                         .outline()
-                        .tooltip("Yahoo over IMAP, the servers filled in. Needs a app password of your Yahoo account")
+                        .tooltip(tr!("Yahoo over IMAP, the servers filled in. Needs a app password of your Yahoo account"))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.open_yahoo_form(window, cx)),
                         ),
@@ -429,10 +431,10 @@ impl Shell {
                 .child(
                     Button::new("acct-add-imap")
                         .icon(gpui_kit::assets::IconName::Mail)
-                        .label("Add other account (iCloud, IMAP, POP3)")
+                        .label(tr!("Add other account (iCloud, IMAP, POP3)"))
                         .small()
                         .outline()
-                        .tooltip("An account on any IMAP or POP3 server")
+                        .tooltip(tr!("An account on any IMAP or POP3 server"))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.open_imap_form(window, cx)),
                         ),
@@ -448,24 +450,24 @@ impl Shell {
 /// provider for an imap account (from its server).
 fn kind_badge(kind: &settings::AccountKind, p: &Palette) -> Div {
     let (label, squares) = match kind {
-        settings::AccountKind::Microsoft => ("Microsoft 365".to_owned(), true),
-        settings::AccountKind::Personal => ("Outlook.com".to_owned(), true),
-        settings::AccountKind::Shared { .. } => ("Shared mailbox".to_owned(), true),
+        settings::AccountKind::Microsoft => (tr!("Microsoft 365").to_owned(), true),
+        settings::AccountKind::Personal => (tr!("Outlook.com").to_owned(), true),
+        settings::AccountKind::Shared { .. } => (tr!("Shared mailbox").to_owned(), true),
         settings::AccountKind::Pop { pop_host, .. } => {
             (format!("POP3 · {}", pop_host.to_ascii_lowercase()), false)
         }
         settings::AccountKind::Imap { imap_host, .. } => {
             let h = imap_host.to_ascii_lowercase();
             let name = if h.ends_with("gmail.com") {
-                "Gmail".to_owned()
+                tr!("Gmail").to_owned()
             } else if h.ends_with("me.com") {
                 "iCloud".to_owned()
             } else if h.contains("yahoo") {
-                "Yahoo".to_owned()
+                tr!("Yahoo").to_owned()
             } else if h.ends_with("aol.com") {
                 "AOL".to_owned()
             } else if h.ends_with("fastmail.com") {
-                "Fastmail".to_owned()
+                tr!("Fastmail").to_owned()
             } else {
                 format!("IMAP · {h}")
             };

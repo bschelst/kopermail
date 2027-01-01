@@ -6,6 +6,7 @@
 //! Google") or pop3. The engine answers the same requests the browser session does, so
 //! the rest of the app works the same. Secrets come from the keyring.
 
+use lang::tr;
 use std::sync::Arc;
 
 use gpui::Context;
@@ -38,22 +39,25 @@ impl Shell {
             .filter(|v| v.read(cx).account == id)
             .count();
         if writing > 0 {
-            text.push_str(&format!(
-                " {writing} mail(s) you are writing from this account can not be sent from it any more."
+            text.push_str(&tr!(
+                " {n} mail(s) you are writing from this account can not be sent from it any more.",
+                n = writing
             ));
         }
         if id == crate::accounts::PRIMARY {
             let shared = self.shared_of_first().len();
             if shared > 0 {
-                text.push_str(&format!(
-                    " {shared} shared mailbox(es) that open with this account go from Kopermail too."
+                text.push_str(&tr!(
+                    " {n} shared mailbox(es) that open with this account go from Kopermail too.",
+                    n = shared
                 ));
             }
         }
         if matches!(self.kind_of(id), AccountKind::Pop { .. }) {
-            format!(
+            tr!(
                 "This is a POP3 account: its mails exist only on this computer and are \
-                 deleted for good. {text}"
+                 deleted for good. {text}",
+                text = text
             )
         } else {
             text

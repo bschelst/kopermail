@@ -4,6 +4,7 @@
 
 //! Change the rules and the Focused choices in the settings.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -84,12 +85,12 @@ impl Shell {
             .enumerate()
             .map(|(i, (id, address))| {
                 let on = self.settings.local_mail.focus_on(&id);
-                let label = format!("Focused Inbox for {address}");
+                let label = tr!("Focused Inbox for {address}", address = address);
                 crate::ui::toggle_row(
                     ("local-focus", i),
                     &label,
                     // the why once, under the first one
-                    (i == 0).then_some("Decided on this computer: lists, newsletters and no-reply senders go to Other, people you know stay in Focused"),
+                    (i == 0).then_some(tr!("Decided on this computer: lists, newsletters and no-reply senders go to Other, people you know stay in Focused")),
                     on,
                     p,
                 )

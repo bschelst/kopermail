@@ -6,6 +6,7 @@
 //! a command has now, and who else has a key already. The page and the binding both
 //! go through here, so the tests cover what the app does.
 
+use lang::{tr, trc};
 use gpui::Keystroke;
 use settings::Shortcuts;
 
@@ -31,14 +32,14 @@ pub enum KeyError {
 impl KeyError {
     pub fn text(&self) -> &'static str {
         match self {
-            KeyError::Unreadable => "That key is not known",
-            KeyError::TooLong => "At most two keys after each other",
+            KeyError::Unreadable => tr!("That key is not known"),
+            KeyError::TooLong => tr!("At most two keys after each other"),
             KeyError::TypingKey => {
-                "A letter, digit or space needs Ctrl or Alt, else typing in the text fields breaks"
+                tr!("A letter, digit or space needs Ctrl or Alt, else typing in the text fields breaks")
             }
-            KeyError::NeedsModifier => "This command can not be undone, it needs Ctrl, Alt or Shift",
-            KeyError::ModifierOnly => "Press a key with the modifier",
-            KeyError::Reserved => "macOS uses this key itself",
+            KeyError::NeedsModifier => tr!("This command can not be undone, it needs Ctrl, Alt or Shift"),
+            KeyError::ModifierOnly => tr!("Press a key with the modifier"),
+            KeyError::Reserved => tr!("macOS uses this key itself"),
         }
     }
 }
@@ -243,7 +244,7 @@ pub fn caps(key: &str) -> Vec<String> {
     let mut out = Vec::new();
     for (i, stroke) in key.split_whitespace().enumerate() {
         if i > 0 {
-            out.push("then".to_owned());
+            out.push(tr!("then").to_owned());
         }
         let Ok(k) = Keystroke::parse(stroke) else {
             out.push(stroke.to_owned());
@@ -251,7 +252,7 @@ pub fn caps(key: &str) -> Vec<String> {
         };
         let m = k.modifiers;
         if m.control {
-            out.push("Ctrl".into());
+            out.push(trc!("key|Ctrl").into());
         }
         if m.alt {
             out.push("Alt".into());
@@ -263,7 +264,7 @@ pub fn caps(key: &str) -> Vec<String> {
             out.push("Fn".into());
         }
         if m.shift {
-            out.push("Shift".into());
+            out.push(trc!("key|Shift").into());
         }
         out.push(key_name(&k.key));
     }
@@ -272,26 +273,43 @@ pub fn caps(key: &str) -> Vec<String> {
 
 /// the readable text, "Ctrl+Shift+R", for tooltips
 pub fn label(key: &str) -> String {
-    caps(key).join("+").replace("+then+", " then ")
+    caps(key).join("+").replace(&format!("+{}+", tr!("then")), &format!(" {} ", tr!("then")))
+}
+
+/// the english text in small letters, "ctrl+shift+r", so a search finds that in every langauge
+pub fn plain_label(key: &str) -> String {
+    // a - at the end is the minus key itself
+    let plus = |s: &str| match s.strip_suffix('-') {
+        Some(rest) => rest.replace('-', "+") + "-",
+        None => s.replace('-', "+"),
+    };
+    let strokes: Vec<String> = key.split_whitespace().map(plus).collect();
+    let main = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+    strokes
+        .join(" then ")
+        .to_lowercase()
+        .replace("secondary", main)
+        .replace("pageup", "pgup")
+        .replace("pagedown", "pgdn")
 }
 
 fn key_name(key: &str) -> String {
     let named = match key {
-        "delete" => "Del",
-        "backspace" => "Backspace",
-        "insert" => "Ins",
-        "enter" => "Enter",
-        "escape" => "Esc",
-        "tab" => "Tab",
-        "space" => "Space",
-        "left" => "Left",
-        "right" => "Right",
-        "up" => "Up",
-        "down" => "Down",
-        "home" => "Home",
-        "end" => "End",
-        "pageup" => "PgUp",
-        "pagedown" => "PgDn",
+        "delete" => trc!("key|Del"),
+        "backspace" => trc!("key|Backspace"),
+        "insert" => trc!("key|Ins"),
+        "enter" => trc!("key|Enter"),
+        "escape" => trc!("key|Esc"),
+        "tab" => trc!("key|Tab"),
+        "space" => trc!("key|Space"),
+        "left" => trc!("key|Left"),
+        "right" => trc!("key|Right"),
+        "up" => trc!("key|Up"),
+        "down" => trc!("key|Down"),
+        "home" => trc!("key|Home"),
+        "end" => trc!("key|End"),
+        "pageup" => trc!("key|PgUp"),
+        "pagedown" => trc!("key|PgDn"),
         _ => "",
     };
     if !named.is_empty() {

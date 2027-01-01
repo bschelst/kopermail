@@ -6,6 +6,7 @@
 //! keys as keycaps, Change (press the new keys), Reset, and Reset all. A key that an
 //! other command has already gives a warning with the choice to take it over.
 
+use lang::tr;
 use std::time::Duration;
 
 use gpui::{
@@ -30,7 +31,7 @@ const LIST_MAX_H: f32 = 440.;
 
 #[derive(Default)]
 pub struct PageState {
-    search: Option<Entity<InputState>>,
+    pub(crate) search: Option<Entity<InputState>>,
     search_sub: Option<Subscription>,
     /// only this group, None: all
     group: Option<Group>,
@@ -61,7 +62,7 @@ impl Shell {
     /// make the search field of the page, once
     pub(crate) fn open_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.shortcuts_ui.search.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search commands or keys"));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Search commands or keys")));
             self.shortcuts_ui.search_sub =
                 Some(cx.subscribe(&input, |_, _, _: &InputEvent, cx| cx.notify()));
             self.shortcuts_ui.search = Some(input);
@@ -179,7 +180,7 @@ impl Shell {
             .unwrap_or_default();
         let any_changed = COMMANDS.iter().any(|c| keys::is_changed(&self.settings.shortcuts, c));
         let mut chips = gpui_kit::component::h_flex().gap_1().flex_wrap().child(
-            ui::chip("sc-group-all", "All", p, ui_state.group.is_none()).on_click(cx.listener(
+            ui::chip("sc-group-all", tr!("All"), p, ui_state.group.is_none()).on_click(cx.listener(
                 |s, _, _, cx| {
                     s.shortcuts_ui.group = None;
                     cx.notify();
@@ -196,7 +197,7 @@ impl Shell {
                 ),
             );
         }
-        let reset_all = ui::button("sc-reset-all", "Reset all", false)
+        let reset_all = ui::button("sc-reset-all", tr!("Reset all"), false)
             .disabled(!any_changed)
             .when(any_changed, |b| {
                 b.on_click(cx.listener(|s, _, _, cx| {
@@ -223,10 +224,10 @@ impl Shell {
             .flex()
             .flex_col()
             .when_some(ui_state.focus.as_ref(), |d, f| d.track_focus(f))
-            .child(ui::heading("Keyboard shortcuts", p))
+            .child(ui::heading(tr!("Keyboard shortcuts"), p))
             .child(ui::caption(
-                "Click Change and press the new keys. Esc cancels, Backspace removes the key. \
-                 Ctrl+K then D makes a key after a key.",
+                tr!("Click Change and press the new keys. Esc cancels, Backspace removes the key. \
+                 Ctrl+K then D makes a key after a key."),
                 p,
             ))
             .child(div().pt_4().child(top))
@@ -240,8 +241,8 @@ impl Shell {
 
     fn clash_panel(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
         let c = self.shortcuts_ui.clash.as_ref()?;
-        let names: Vec<&str> = c.others.iter().filter_map(|o| find(o)).map(|o| o.label).collect();
-        let me = find(c.id)?.label;
+        let names: Vec<&str> = c.others.iter().filter_map(|o| find(o)).map(|o| lang::text(o.label)).collect();
+        let me = lang::text(find(c.id)?.label);
         Some(
             div()
                 .mt_3()
@@ -251,19 +252,15 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(div().text_color(p.text).child(format!(
-                    "{} is already used by {}.",
-                    keys::label(&c.key),
-                    names.join(", ")
-                )))
+                .child(div().text_color(p.text).child(tr!("{key} is already used by {command}.", key = keys::label(&c.key), command = names.join(", "))))
                 .child(
                     gpui_kit::component::h_flex()
                         .gap_2()
                         .child(
-                            ui::button("sc-take", format!("Use it for {me}"), true)
+                            ui::button("sc-take", tr!("Use it for {me}", me = me), true)
                                 .on_click(cx.listener(|s, _, _, cx| s.take_over(cx))),
                         )
-                        .child(ui::button("sc-keep", "Cancel", false).on_click(cx.listener(
+                        .child(ui::button("sc-keep", tr!("Cancel"), false).on_click(cx.listener(
                             |s, _, _, cx| {
                                 s.shortcuts_ui.clash = None;
                                 cx.notify();
@@ -302,7 +299,7 @@ impl Shell {
             }
         }
         if shown == 0 {
-            list = list.child(div().py_4().text_color(p.muted).child("No command found"));
+            list = list.child(div().py_4().text_color(p.muted).child(tr!("No command found")));
         }
         div()
             .id("sc-list")
@@ -317,11 +314,12 @@ impl Shell {
     fn matches(&self, c: &Command, q: &str) -> bool {
         q.is_empty()
             || c.label.to_lowercase().contains(q)
+            || lang::text(c.label).to_lowercase().contains(q)
             || c.id.contains(q)
             || c.group.label().to_lowercase().contains(q)
             || keys::keys_of(&self.settings.shortcuts, c)
                 .iter()
-                .any(|k| keys::label(k).to_lowercase().contains(q))
+                .any(|k| keys::label(k).to_lowercase().contains(q) || keys::plain_label(k).contains(q))
     }
 
     fn shortcut_row(&self, c: &'static Command, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -340,13 +338,13 @@ impl Shell {
                     .text_sm()
                     .text_color(p.accent)
                     .child(if typed.is_empty() {
-                        "Press the new keys...".to_owned()
+                        tr!("Press the new keys...").to_owned()
                     } else {
                         format!("{} ...", keys::label(&typed))
                     }),
             );
         } else if keys_now.is_empty() {
-            caps = caps.child(div().text_sm().text_color(p.muted).child("No key"));
+            caps = caps.child(div().text_sm().text_color(p.muted).child(tr!("No key")));
         } else {
             for k in &keys_now {
                 caps = caps.child(keycaps(k, p));
@@ -354,16 +352,16 @@ impl Shell {
         }
         let id = c.id;
         let change = if capturing.is_some() {
-            ui::button(("sc-cancel", idx(id)), "Cancel", false)
+            ui::button(("sc-cancel", idx(id)), tr!("Cancel"), false)
                 .on_click(cx.listener(|s, _, _, cx| s.stop_capture(cx)))
         } else {
-            ui::button(("sc-change", idx(id)), "Change", false).on_click(cx.listener(
+            ui::button(("sc-change", idx(id)), tr!("Change"), false).on_click(cx.listener(
                 move |s, _, window, cx| s.start_capture(id, window, cx),
             ))
         };
         // no reset on a row with its defaults, the place stays so the buttons line up
         let reset = if changed {
-            ui::button(("sc-reset", idx(id)), "Reset", false)
+            ui::button(("sc-reset", idx(id)), tr!("Reset"), false)
                 .on_click(cx.listener(move |s, _, _, cx| {
                     let defaults = find(id)
                         .map(|c| keys::keys_of(&Default::default(), c))
@@ -390,8 +388,8 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().text_color(p.text).child(c.label))
-                    .when(changed, |d| d.child(div().text_xs().text_color(p.accent).child("changed"))),
+                    .child(div().text_color(p.text).child(lang::text(c.label)))
+                    .when(changed, |d| d.child(div().text_xs().text_color(p.accent).child(tr!("changed")))),
             )
             .child(div().w(crate::theme::spx(230.)).child(caps))
             // a fixed place for the buttons, a Reset that comes may not move Change.
@@ -416,8 +414,8 @@ fn idx(id: &str) -> usize {
 pub(super) fn keycaps(key: &str, p: &Palette) -> Div {
     let mut row = gpui_kit::component::h_flex().gap_0p5().items_center();
     for cap in keys::caps(key) {
-        if cap == "then" {
-            row = row.child(div().px_1().text_xs().text_color(p.muted).child("then"));
+        if cap == tr!("then") {
+            row = row.child(div().px_1().text_xs().text_color(p.muted).child(tr!("then")));
             continue;
         }
         row = row.child(

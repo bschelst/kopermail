@@ -6,6 +6,7 @@
 //! mail, reply, forward), the default ones per account, and the kind and signature
 //! pickers of the template editor.
 
+use lang::{tk, tr};
 use gpui::{Context, Div, ParentElement, SharedString, Styled, div, prelude::*};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -45,8 +46,8 @@ fn tidy_quotes(text: &str) -> String {
 }
 
 /// shown for None in the dropdowns
-const NO_TEMPLATE: &str = "No template";
-const LIKE_ALL: &str = "Same as all";
+const NO_TEMPLATE: &str = tk!("No template");
+const LIKE_ALL: &str = tk!("Same as all");
 /// the columns of the default templates table
 const ACCOUNT_COL_W: f32 = 170.;
 const PICK_COL_W: f32 = 158.;
@@ -55,18 +56,18 @@ const MENU_MAX_H: f32 = 320.;
 
 fn kind_title(k: TemplateKind) -> &'static str {
     match k {
-        TemplateKind::New => "Templates for new mail",
-        TemplateKind::Reply => "Templates for replies (and reply all)",
-        TemplateKind::Forward => "Templates for forwards",
+        TemplateKind::New => tr!("Templates for new mail"),
+        TemplateKind::Reply => tr!("Templates for replies (and reply all)"),
+        TemplateKind::Forward => tr!("Templates for forwards"),
     }
 }
 
 /// The text of the default box in the editor, after the kind.
 pub(super) fn start_every(k: TemplateKind) -> &'static str {
     match k {
-        TemplateKind::New => "Start every new mail with it",
-        TemplateKind::Reply => "Start every reply with it",
-        TemplateKind::Forward => "Start every forward with it",
+        TemplateKind::New => tr!("Start every new mail with it"),
+        TemplateKind::Reply => tr!("Start every reply with it"),
+        TemplateKind::Forward => tr!("Start every forward with it"),
     }
 }
 
@@ -87,7 +88,7 @@ impl Shell {
         let area = cx.new(|cx| {
             gpui_kit::component::input::TextareaState::new(window, cx)
                 .auto_grow(3, 10)
-                .placeholder("One quote per line, {{KM_Cookie}} picks one at random")
+                .placeholder(tr!("One quote per line, {{KM_Cookie}} picks one at random"))
         });
         area.update(cx, |st, cx| st.set_value(saved, window, cx));
         self.quotes_area = Some(area);
@@ -116,10 +117,10 @@ impl Shell {
         };
         v_flex()
             .gap_2()
-            .child(ui::section_title("Your quotes", p))
+            .child(ui::section_title(tr!("Your quotes"), p))
             .child(ui::caption(
-                "One quote per line, up to 200. {{KM_Cookie}} in a template or signature \
-                 puts a random one of them in.",
+                tr!("One quote per line, up to 200. {{KM_Cookie}} in a template or signature \
+                 puts a random one of them in."),
                 p,
             ))
             .child(gpui_kit::component::input::Textarea::new(area))
@@ -143,7 +144,7 @@ impl Shell {
                     )
                     .child(
                         Button::new("quotes-save")
-                            .label("Save quotes")
+                            .label(tr!("Save quotes"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| this.save_quotes(cx))),
@@ -155,9 +156,9 @@ impl Shell {
         let m = &self.settings.mail;
         let mut out = v_flex()
             .gap_2()
-            .child(ui::section_title("Templates", p));
+            .child(ui::section_title(tr!("Templates"), p));
         if m.templates.is_empty() {
-            return out.child(ui::caption("None yet.", p));
+            return out.child(ui::caption(tr!("None yet."), p));
         }
         for kind in TemplateKind::ALL {
             out = out.child(
@@ -179,7 +180,7 @@ impl Shell {
                 out = out.child(self.template_row(i, t, p, cx));
             }
             if !any {
-                out = out.child(ui::caption("None of this kind.", p));
+                out = out.child(ui::caption(tr!("None of this kind."), p));
             }
         }
         out.child(self.template_defaults(p, cx))
@@ -194,8 +195,8 @@ impl Shell {
     ) -> Div {
         let name = t.name.clone();
         let sig = match &t.signature {
-            Some(s) => format!("Signature: {s}"),
-            None => "Signature of the account".to_owned(),
+            Some(s) => tr!("Signature: {s}", s = s),
+            None => tr!("Signature of the account").to_owned(),
         };
         h_flex()
             .gap_3()
@@ -219,14 +220,14 @@ impl Shell {
             )
             .child({
                 let n = name.clone();
-                ui::button(("tpl-edit", i), "Edit", false).on_click(cx.listener(
+                ui::button(("tpl-edit", i), tr!("Edit"), false).on_click(cx.listener(
                     move |this, _, window, cx| {
                         this.edit_snippet(super::SnippetKind::Template, Some(n.clone()), window, cx)
                     },
                 ))
             })
             .child(
-                ui::danger_button(("tpl-del", i), "Delete").on_click(cx.listener(
+                ui::danger_button(("tpl-del", i), tr!("Delete")).on_click(cx.listener(
                     move |this, _, _, cx| {
                         let n = name.clone();
                         this.update_settings(
@@ -262,7 +263,7 @@ impl Shell {
             .py_1()
             .border_b_1()
             .border_color(p.border)
-            .child(head("Account", ACCOUNT_COL_W));
+            .child(head(tr!("Account"), ACCOUNT_COL_W));
         for kind in TemplateKind::ALL {
             head_row = head_row.child(head(kind.label(), PICK_COL_W));
         }
@@ -274,7 +275,7 @@ impl Shell {
         for (i, id) in ids.into_iter().enumerate() {
             let all = id.is_empty();
             let shown = if all {
-                "All accounts".to_owned()
+                tr!("All accounts").to_owned()
             } else {
                 self.account_name(&id)
             };
@@ -309,13 +310,13 @@ impl Shell {
                     .pt_4()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("Default templates"),
+                    .child(tr!("Default templates")),
             )
             .child(table)
             .child(ui::caption(
-                "A new mail, reply or forward starts with it, filled in. In the mail window the \
+                tr!("A new mail, reply or forward starts with it, filled in. In the mail window the \
              Templates menu swaps it for another one. An account without its own choice \
-             uses the one of all accounts.",
+             uses the one of all accounts."),
                 p,
             ))
     }
@@ -335,9 +336,9 @@ impl Shell {
             .find(|d| d.account == account)
             .and_then(|d| d.get(kind).cloned());
         let shown = match current.as_deref() {
-            None if all => NO_TEMPLATE,
-            None => LIKE_ALL,
-            Some("") => NO_TEMPLATE,
+            None if all => lang::text(NO_TEMPLATE),
+            None => lang::text(LIKE_ALL),
+            Some("") => lang::text(NO_TEMPLATE),
             Some(n) => n,
         };
         let names: Vec<String> = m
@@ -349,10 +350,10 @@ impl Shell {
         // all accounts: None is "no template". One account: None follows all accounts
         let mut options: Vec<(String, Option<String>)> = Vec::new();
         if all {
-            options.push((NO_TEMPLATE.into(), None));
+            options.push((lang::text(NO_TEMPLATE).into(), None));
         } else {
-            options.push((LIKE_ALL.into(), None));
-            options.push((NO_TEMPLATE.into(), Some(String::new())));
+            options.push((lang::text(LIKE_ALL).into(), None));
+            options.push((lang::text(NO_TEMPLATE).into(), Some(String::new())));
         }
         options.extend(names.into_iter().map(|n| (n.clone(), Some(n))));
         let this = cx.entity().downgrade();
@@ -399,7 +400,7 @@ impl Shell {
             Button::new("tpl-kind")
                 .outline()
                 .small()
-                .label(format!("Used for: {}", kind_now.label()))
+                .label(tr!("Used for: {what}", what = kind_now.label()))
                 .dropdown_caret(true)
                 .dropdown_menu(move |mut menu, _, _| {
                     for k in TemplateKind::ALL {
@@ -433,16 +434,16 @@ impl Shell {
             .iter()
             .map(|s| s.name.clone())
             .collect();
-        let sig_label = format!(
-            "Signature: {}",
-            sig_now.as_deref().unwrap_or("of the account")
+        let sig_label = tr!(
+            "Signature: {name}",
+            name = sig_now.as_deref().unwrap_or(tr!("of the account"))
         );
         let sig_pick = Button::new("tpl-sig")
             .outline()
             .small()
             .max_w(crate::theme::spx(260.))
             .label(sig_label)
-            .tooltip("Its signature goes in place of the one of the account")
+            .tooltip(tr!("Its signature goes in place of the one of the account"))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 let mut menu = menu.max_h(gpui::px(MENU_MAX_H)).scrollable(true);
@@ -451,7 +452,7 @@ impl Shell {
                     let t = this.clone();
                     let label = name
                         .clone()
-                        .unwrap_or_else(|| "The one of the account".into());
+                        .unwrap_or_else(|| tr!("The one of the account").into());
                     let on = name == sig_now;
                     menu = menu.item(PopupMenuItem::new(label).checked(on).on_click(
                         move |_, _, cx| {
@@ -470,7 +471,7 @@ impl Shell {
         let default_box = gpui_kit::component::checkbox::Checkbox::new("tpl-default-box")
             .label(start_every(kind_now))
             .checked(e.tdefault)
-            .tooltip("Then it is the default in the table below, for the accounts it is for")
+            .tooltip(tr!("Then it is the default in the table below, for the accounts it is for"))
             .on_click(cx.listener(|this, on: &bool, _, cx| {
                 if let Some(e) = this.snippet_edit.as_mut() {
                     e.tdefault = *on;

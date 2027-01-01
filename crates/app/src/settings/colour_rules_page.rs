@@ -5,6 +5,7 @@
 //! Settings > Colour rules: mails that fit get their sender and subject in a colour
 //! in the message list, like the conditional formatting of outlook.
 
+use lang::tr;
 use gpui::{
     AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
@@ -63,24 +64,24 @@ fn summary(r: &ColourRule, account: Option<String>) -> String {
     let mut parts: Vec<String> = Vec::new();
     let list = |l: &[String]| l.join(", ");
     if !r.from.is_empty() {
-        parts.push(format!("From {}", list(&r.from)));
+        parts.push(tr!("From {words}", words = list(&r.from)));
     }
     if !r.sender_contains.is_empty() {
-        parts.push(format!("Sender has {}", list(&r.sender_contains)));
+        parts.push(tr!("Sender has {words}", words = list(&r.sender_contains)));
     }
     if !r.subject_contains.is_empty() {
-        parts.push(format!("Subject has {}", list(&r.subject_contains)));
+        parts.push(tr!("Subject has {words}", words = list(&r.subject_contains)));
     }
     if !r.recipient_contains.is_empty() {
-        parts.push(format!("To has {}", list(&r.recipient_contains)));
+        parts.push(tr!("To has {words}", words = list(&r.recipient_contains)));
     }
     if r.unread_only {
-        parts.push("only unread".into());
+        parts.push(tr!("only unread").into());
     }
     if r.important_only {
-        parts.push("only high importance".into());
+        parts.push(tr!("only high importance").into());
     }
-    parts.push(account.unwrap_or_else(|| "all accounts".into()));
+    parts.push(account.unwrap_or_else(|| tr!("all accounts").into()));
     ui::middle_ellipsis(&parts.join(" · "), 160)
 }
 
@@ -116,11 +117,11 @@ impl Shell {
         let join = |l: &[String]| l.join(", ");
         self.colour_edit = Some(ColourEdit {
             id: r.id.clone(),
-            name: field(window, cx, "Name, like Boss or Invoices", &r.name),
+            name: field(window, cx, tr!("Name, like Boss or Invoices"), &r.name),
             from: field(window, cx, "ana@example.com, bob@example.com", &join(&r.from)),
-            sender: field(window, cx, "Words in the sender name or address", &join(&r.sender_contains)),
-            subject: field(window, cx, "Words in the subject", &join(&r.subject_contains)),
-            to: field(window, cx, "Words in the To names or addresses", &join(&r.recipient_contains)),
+            sender: field(window, cx, tr!("Words in the sender name or address"), &join(&r.sender_contains)),
+            subject: field(window, cx, tr!("Words in the subject"), &join(&r.subject_contains)),
+            to: field(window, cx, tr!("Words in the To names or addresses"), &join(&r.recipient_contains)),
             colour: r.colour,
             account: r.account.clone(),
             unread_only: r.unread_only,
@@ -156,7 +157,7 @@ impl Shell {
         let name = e.name.read(cx).value().trim().to_owned();
         let rule = ColourRule {
             id: e.id.clone(),
-            name: if name.is_empty() { "Colour rule".into() } else { name },
+            name: if name.is_empty() { tr!("Colour rule").into() } else { name },
             enabled: true,
             account: e.account.clone(),
             colour: e.colour,
@@ -169,14 +170,14 @@ impl Shell {
         };
         if !rule.has_condition() {
             if let Some(e) = self.colour_edit.as_mut() {
-                e.error = Some("Fill in at least one condition, else every mail gets the colour.");
+                e.error = Some(tr!("Fill in at least one condition, else every mail gets the colour."));
             }
             cx.notify();
             return;
         }
         if !rule.from.is_empty() && rule.from.iter().any(|a| !a.contains('@')) {
             if let Some(e) = self.colour_edit.as_mut() {
-                e.error = Some("From takes whole addresses, use Sender has for a part of it.");
+                e.error = Some(tr!("From takes whole addresses, use Sender has for a part of it."));
             }
             cx.notify();
             return;
@@ -218,19 +219,19 @@ impl Shell {
                             .min_w_0()
                             .max_w(crate::theme::spx(680.))
                             .gap_1()
-                            .child(ui::heading("Colour rules", p).pb_0())
+                            .child(ui::heading(tr!("Colour rules"), p).pb_0())
                             .child(ui::caption(
-                                "Mails that fit a rule get their sender and subject in its \
+                                tr!("Mails that fit a rule get their sender and subject in its \
                                  colour in the message list, also in All inboxes. The first \
                                  rule that fits wins. Only the look changes, the mail stays \
-                                 where it is.",
+                                 where it is."),
                                 p,
                             )),
                     )
                     .when(self.colour_edit.is_none(), |d| {
                         d.child(div().flex_none().child(
                             Button::new("colour-new")
-                                .label("New rule")
+                                .label(tr!("New rule"))
                                 .icon(IconName::Plus)
                                 .small()
                                 .primary()
@@ -246,8 +247,8 @@ impl Shell {
         if rules.is_empty() && self.colour_edit.is_none() {
             return page.child(ui::empty_state(
                 IconName::Palette,
-                "No colour rules yet. Make one for your manager, a customer or invoices, \
-                 or right-click a mail and pick Colour mails from this sender.",
+                tr!("No colour rules yet. Make one for your manager, a customer or invoices, \
+                 or right-click a mail and pick Colour mails from this sender."),
                 p,
             ));
         }
@@ -314,7 +315,7 @@ impl Shell {
                     .cursor_pointer()
                     .child(ui::switch(on, p))
                     .tooltip(move |w, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(if on { "On" } else { "Off" })
+                        gpui_kit::component::tooltip::Tooltip::new(if on { tr!("On") } else { tr!("Off") })
                             .build(w, cx)
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -335,7 +336,7 @@ impl Shell {
                             .icon(IconName::ChevronUp)
                             .ghost()
                             .xsmall()
-                            .tooltip("Higher, it wins over the ones below")
+                            .tooltip(tr!("Higher, it wins over the ones below"))
                             .when(ix == 0, |b| b.invisible())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = id_up.clone();
@@ -353,7 +354,7 @@ impl Shell {
                             .icon(IconName::ChevronDown)
                             .ghost()
                             .xsmall()
-                            .tooltip("Lower")
+                            .tooltip(tr!("Lower"))
                             .when(ix + 1 >= n, |b| b.invisible())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = id_down.clone();
@@ -371,7 +372,7 @@ impl Shell {
                             .icon(IconName::Pencil)
                             .ghost()
                             .xsmall()
-                            .tooltip("Edit")
+                            .tooltip(tr!("Edit"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.edit_colour_rule(Some(&id_edit), None, window, cx)
                             })),
@@ -381,7 +382,7 @@ impl Shell {
                             .icon(IconName::Trash)
                             .ghost()
                             .xsmall()
-                            .tooltip("Remove")
+                            .tooltip(tr!("Remove"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = id_del.clone();
                                 if this.colour_edit.as_ref().is_some_and(|e| *e.id == *id) {
@@ -440,7 +441,7 @@ impl Shell {
         }
         // all accounts, or one of them
         let mut accounts = h_flex().gap_1().flex_wrap().child(
-            ui::segment("colour-acct-all", "All accounts", p, e.account.is_none()).on_click(
+            ui::segment("colour-acct-all", tr!("All accounts"), p, e.account.is_none()).on_click(
                 cx.listener(|this, _, _, cx| {
                     if let Some(e) = this.colour_edit.as_mut() {
                         e.account = None;
@@ -475,14 +476,14 @@ impl Shell {
                 div()
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(ink)
-                    .child("Dana Smit"),
+                    .child(tr!("Dana Smit")),
             )
-            .child(div().text_sm().text_color(ink).child("Quarterly numbers, please check"))
+            .child(div().text_sm().text_color(ink).child(tr!("Quarterly numbers, please check")))
             .child(
                 div()
                     .text_xs()
                     .text_color(p.muted)
-                    .child("Hi, the numbers for this quarter are in the sheet..."),
+                    .child(tr!("Hi, the numbers for this quarter are in the sheet...")),
             );
         v_flex()
             .gap_3()
@@ -494,17 +495,17 @@ impl Shell {
                 div()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(if self.settings.mail.colour_rules.iter().any(|r| r.id == e.id) {
-                        "Edit colour rule"
+                        tr!("Edit colour rule")
                     } else {
-                        "New colour rule"
+                        tr!("New colour rule")
                     }),
             )
-            .child(line("Name", &e.name))
+            .child(line(tr!("Name"), &e.name))
             .child(
                 h_flex()
                     .items_start()
                     .gap_3()
-                    .child(label("Colour"))
+                    .child(label(tr!("Colour")))
                     .child(
                         h_flex()
                             .flex_1()
@@ -519,20 +520,20 @@ impl Shell {
                 h_flex()
                     .items_start()
                     .gap_3()
-                    .child(label("Account"))
+                    .child(label(tr!("Account")))
                     .child(div().flex_1().child(accounts)),
             )
-            .child(ui::section_title("When the mail", p).pt_2())
-            .child(line("Is from", &e.from))
-            .child(line("Sender has", &e.sender))
-            .child(line("Subject has", &e.subject))
-            .child(line("To has", &e.to))
+            .child(ui::section_title(tr!("When the mail"), p).pt_2())
+            .child(line(tr!("Is from"), &e.from))
+            .child(line(tr!("Sender has"), &e.sender))
+            .child(line(tr!("Subject has"), &e.subject))
+            .child(line(tr!("To has"), &e.to))
             .child(
                 h_flex()
                     .gap_3()
                     .child(label(""))
                     .child(
-                        ui::checkbox("colour-unread", "Only while unread", e.unread_only, p)
+                        ui::checkbox("colour-unread", tr!("Only while unread"), e.unread_only, p)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(e) = this.colour_edit.as_mut() {
                                     e.unread_only = !e.unread_only;
@@ -541,7 +542,7 @@ impl Shell {
                             })),
                     )
                     .child(
-                        ui::checkbox("colour-important", "Only high importance", e.important_only, p)
+                        ui::checkbox("colour-important", tr!("Only high importance"), e.important_only, p)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(e) = this.colour_edit.as_mut() {
                                     e.important_only = !e.important_only;
@@ -551,8 +552,8 @@ impl Shell {
                     ),
             )
             .child(ui::caption(
-                "Words and addresses split by commas, one of them is enough. All filled in \
-                 lines must fit.",
+                tr!("Words and addresses split by commas, one of them is enough. All filled in \
+                 lines must fit."),
                 p,
             ))
             .child(
@@ -565,7 +566,7 @@ impl Shell {
                     })
                     .child(
                         Button::new("colour-cancel")
-                            .label("Cancel")
+                            .label(tr!("Cancel"))
                             .small()
                             .ghost()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -575,7 +576,7 @@ impl Shell {
                     )
                     .child(
                         Button::new("colour-save")
-                            .label("Save rule")
+                            .label(tr!("Save rule"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| this.save_colour_rule(cx))),

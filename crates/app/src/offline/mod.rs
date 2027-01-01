@@ -10,6 +10,7 @@ mod view;
 
 pub(crate) use account::account_offline_item;
 
+use lang::tr;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
 
@@ -51,12 +52,13 @@ pub(crate) fn thousands(n: u64) -> String {
 
 /// The text of the "big folder" question.
 pub(crate) fn big_folder_text(name: &str, total: u64, bytes: u64) -> String {
-    format!(
-        "\"{name}\" has {} mails on the server. Keeping all of them with their texts, \
-         pictures and attachments takes about {} on this computer and a while to \
+    tr!(
+        "\"{name}\" has {mails} mails on the server. Keeping all of them with their texts, \
+         pictures and attachments takes about {size} on this computer and a while to \
          download. It runs in the background, reading and sending stay fast.",
-        thousands(total),
-        crate::settings::human_size(bytes)
+        name = name,
+        mails = thousands(total),
+        size = crate::settings::human_size(bytes)
     )
 }
 
@@ -103,12 +105,12 @@ impl Shell {
         if self.is_offline(&account, &folder) {
             let name = self
                 .folder_of(&account, &folder)
-                .map_or_else(|| "this folder".into(), |f| f.name);
+                .map_or_else(|| tr!("this folder").into(), |f| f.name);
             let text = self.offline_off_text();
             self.ask(
-                format!("Stop keeping {name} offline?"),
+                tr!("Stop keeping {name} offline?", name = name),
                 text,
-                "Turn off",
+                tr!("Turn off"),
                 false,
                 move |s, cx| s.offline_off(account, folder, cx),
                 cx,
@@ -121,15 +123,15 @@ impl Shell {
             self.offline_on(account, folder, cx);
             return;
         }
-        let name = f.map(|f| f.name).unwrap_or_else(|| "This folder".into());
+        let name = f.map(|f| f.name).unwrap_or_else(|| tr!("This folder").into());
         let average = self
             .account_parts(&account)
             .and_then(|(st, _)| st.lock().ok()?.average_size(&folder).ok().flatten());
         let text = big_folder_text(&name, total, size_guess(total, average));
         self.ask(
-            "Make this folder available offline?",
+            tr!("Make this folder available offline?"),
             text,
-            "Download all",
+            tr!("Download all"),
             false,
             move |s, cx| s.offline_on(account, folder, cx),
             cx,
@@ -158,9 +160,9 @@ impl Shell {
 
     /// What the question says when offline goes off.
     pub(crate) fn offline_off_text(&self) -> String {
-        format!(
-            "Mail older than {} days and the downloaded files are removed from this computer, and the disk space is freed. Nothing on the server is touched.",
-            self.settings.mail.sync_days
+        tr!(
+            "Mail older than {days} days and the downloaded files are removed from this computer, and the disk space is freed. Nothing on the server is touched.",
+            days = self.settings.mail.sync_days
         )
     }
 

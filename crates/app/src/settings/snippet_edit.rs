@@ -5,6 +5,7 @@
 //! Signatures and templates made and changed in Settings, with the same rich editor
 //! as the mail window (bold, lists, links, pictures...).
 
+use lang::tr;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement as _,
@@ -116,12 +117,12 @@ impl Shell {
         let existing = original.is_some();
         let name_in = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Name")
+                .placeholder(tr!("Name"))
                 .default_value(name)
         });
         let subject_in = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Subject (optional)")
+                .placeholder(tr!("Subject (optional)"))
                 .default_value(subject)
         });
         let doc = crate::compose::snippet_doc(&body);
@@ -184,7 +185,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Import signature".into()),
+            prompt: Some(tr!("Import signature").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = pick.await else {
@@ -262,14 +263,14 @@ impl Shell {
             SnippetKind::Template => html.len() <= settings::MAX_SNIPPET_BYTES,
         };
         let err = if name.is_empty() {
-            Some("Give it a name")
+            Some(tr!("Give it a name"))
         } else if left > 0 {
-            Some("A picture is too big to keep in it (2 MB at most)")
+            Some(tr!("A picture is too big to keep in it (2 MB at most)"))
         } else if !fits {
             Some(if kept.is_some() {
-                "That signature is too big (1 MB at most)"
+                tr!("That signature is too big (1 MB at most)")
             } else {
-                "That text is too long (64 KB at most, 1 MB with pictures)"
+                tr!("That text is too long (64 KB at most, 1 MB with pictures)")
             })
         } else {
             let taken = match e.kind {
@@ -281,7 +282,7 @@ impl Shell {
                 }
             };
             (taken && e.original.as_deref() != Some(name.as_str()))
-                .then_some("That name is used already")
+                .then_some(tr!("That name is used already"))
         };
         if let Some(msg) = err {
             if let Some(e) = self.snippet_edit.as_mut() {
@@ -363,10 +364,10 @@ impl Shell {
             ed.set_dark(dark, cx);
         });
         let title = match (e.kind, e.original.is_some()) {
-            (SnippetKind::Signature, false) => "New signature",
-            (SnippetKind::Signature, true) => "Edit signature",
-            (SnippetKind::Template, false) => "New template",
-            (SnippetKind::Template, true) => "Edit template",
+            (SnippetKind::Signature, false) => tr!("New signature"),
+            (SnippetKind::Signature, true) => tr!("Edit signature"),
+            (SnippetKind::Template, false) => tr!("New template"),
+            (SnippetKind::Template, true) => tr!("Edit template"),
         };
         Some(
             v_flex()
@@ -421,7 +422,7 @@ impl Shell {
                     div()
                         .text_xs()
                         .text_color(p.muted)
-                        .child("Saved as HTML, it goes into the mail like this."),
+                        .child(tr!("Saved as HTML, it goes into the mail like this.")),
                 )
                 .children(
                     e.error
@@ -434,11 +435,11 @@ impl Shell {
                         .justify_end()
                         .children((e.kind == SnippetKind::Template).then(|| {
                             Button::new("snip-preview")
-                                .label("Preview")
+                                .label(tr!("Preview"))
                                 .icon(gpui_kit::assets::IconName::Eye)
                                 .small()
                                 .outline()
-                                .tooltip("The template filled in, as the mail would look")
+                                .tooltip(tr!("The template filled in, as the mail would look"))
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.open_template_preview(cx)),
                                 )
@@ -446,7 +447,7 @@ impl Shell {
                         .child(div().flex_1())
                         .child(
                             Button::new("snip-cancel")
-                                .label("Cancel")
+                                .label(tr!("Cancel"))
                                 .small()
                                 .outline()
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -456,7 +457,7 @@ impl Shell {
                         )
                         .child(
                             Button::new("snip-save")
-                                .label("Save")
+                                .label(tr!("Save"))
                                 .small()
                                 .primary()
                                 .on_click(cx.listener(|this, _, _, cx| this.save_snippet(cx))),
@@ -555,7 +556,7 @@ impl Shell {
             })
             .collect();
         let label = if picked.is_empty() {
-            "All accounts".to_owned()
+            tr!("All accounts").to_owned()
         } else {
             let chosen: Vec<&str> = names
                 .iter()
@@ -563,9 +564,9 @@ impl Shell {
                 .map(|(_, n)| n.as_str())
                 .collect();
             match chosen.len() {
-                0 => "All accounts".to_owned(),
+                0 => tr!("All accounts").to_owned(),
                 1..=2 => chosen.join(", "),
-                n => format!("{} and {} more", chosen[..2].join(", "), n - 2),
+                n => tr!("{names} and {n} more", names = chosen[..2].join(", "), n = n - 2),
             }
         };
         let this = cx.entity().downgrade();
@@ -581,7 +582,7 @@ impl Shell {
                 let t = this.clone();
                 menu = menu
                     .item(
-                        PopupMenuItem::new("All accounts")
+                        PopupMenuItem::new(tr!("All accounts"))
                             .checked(picked.is_empty())
                             .on_click(move |_, _, cx| {
                                 let _ = t.update(cx, |s, cx| {
@@ -618,7 +619,7 @@ impl Shell {
         h_flex()
             .gap_2()
             .items_center()
-            .child(div().text_sm().text_color(p.muted).child("Accounts"))
+            .child(div().text_sm().text_color(p.muted).child(tr!("Accounts")))
             .child(pick)
     }
 }

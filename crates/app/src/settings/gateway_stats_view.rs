@@ -6,6 +6,7 @@
 //! its range switch, and the table of open connections. Plain gpui divs, as the
 //! graphs of the statistics page.
 
+use lang::tr;
 use gpui::{
     Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement as _,
     ParentElement, SharedString, StatefulInteractiveElement as _, Styled, div,
@@ -164,7 +165,7 @@ fn graph(c: &Chart, p: &Palette) -> Div {
                     .justify_center()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("No traffic in this time"),
+                    .child(tr!("No traffic in this time")),
             )
         });
     let label = |t: &str| {
@@ -174,7 +175,7 @@ fn graph(c: &Chart, p: &Palette) -> Div {
             .whitespace_nowrap()
             .child(t.to_owned())
     };
-    let what = if c.is_rate { "Throughput" } else { "Per day" };
+    let what = if c.is_rate { tr!("Throughput") } else { tr!("Per day") };
     v_flex()
         .w_full()
         .gap_2()
@@ -186,10 +187,10 @@ fn graph(c: &Chart, p: &Palette) -> Div {
                     div()
                         .text_sm()
                         .text_color(p.text)
-                        .child(format!("{what}, peak {}", fmt(peak))),
+                        .child(tr!("{what}, peak {amount}", what = what, amount = fmt(peak))),
                 )
-                .child(swatch(inn, "in", p))
-                .child(swatch(out, "out", p)),
+                .child(swatch(inn, tr!("in"), p))
+                .child(swatch(out, tr!("out"), p)),
         )
         .child(
             v_flex()
@@ -214,7 +215,7 @@ fn graph(c: &Chart, p: &Palette) -> Div {
 fn table(s: &GatewayStats, p: &Palette) -> Div {
     if s.conns.is_empty() {
         return div().text_sm().text_color(p.muted).child(
-            "No open connections right now. They show here while an account uses the gateway.",
+            tr!("No open connections right now. They show here while an account uses the gateway."),
         );
     }
     let rows: Vec<[String; 6]> = s.conns.iter().map(|c| row(c, s.now)).collect();
@@ -243,7 +244,7 @@ fn table(s: &GatewayStats, p: &Palette) -> Div {
     let mut cols = h_flex().w_full().items_start();
     for (ci, name) in COLUMNS.iter().enumerate() {
         let gives = SHRINKS.contains(&ci);
-        let mut col = v_flex().child(cell((*name).to_owned(), true, false));
+        let mut col = v_flex().child(cell(lang::text(name).to_owned(), true, false));
         for (ri, r) in rows.iter().enumerate() {
             let text = r[ci].clone();
             // a giving cell gets its text in a truncating div, not twice
@@ -311,35 +312,35 @@ impl Shell {
         // with more gateways: say which one the numbers are of
         let title = match self.stats_gateway() {
             Some(g) if self.settings.general.gateways.len() > 1 => {
-                format!("Connections of {}", g.shown_name())
+                tr!("Connections of {name}", name = g.shown_name())
             }
-            _ => "Connections".to_owned(),
+            _ => tr!("Connections").to_owned(),
         };
         let mut out = v_flex().gap_3().pb_4().child(ui::section_title(title, p));
-        let retry = "Kopermail asks again every 5 seconds while this page is open.";
+        let retry = tr!("Kopermail asks again every 5 seconds while this page is open.");
         let body = match &st.view {
             StatsView::Loading => state_box(
-                "Asking the gateway…",
-                "The open connections and the throughput come in a moment.",
+                tr!("Asking the gateway…"),
+                tr!("The open connections and the throughput come in a moment."),
                 p.muted,
                 p,
             ),
             StatsView::NotSetUp => state_box(
-                "No gateway yet",
-                "Save a gateway above. Its open connections and throughput then show here.",
+                tr!("No gateway yet"),
+                tr!("Save a gateway above. Its open connections and throughput then show here."),
                 p.muted,
                 p,
             ),
             StatsView::Offline(e) => {
-                state_box("Gateway offline", &format!("{e}\n{retry}"), p.danger, p)
+                state_box(tr!("Gateway offline"), &format!("{e}\n{retry}"), p.danger, p)
             }
             StatsView::AuthFailed(e) => state_box(
-                "Sign-in refused",
-                &format!("{e}. Check the user and password above, then Save."),
+                tr!("Sign-in refused"),
+                &tr!("{error}. Check the user and password above, then Save.", error = e),
                 p.danger,
                 p,
             ),
-            StatsView::Refused(e) => state_box("No statistics", e, p.warning, p),
+            StatsView::Refused(e) => state_box(tr!("No statistics"), e, p.warning, p),
             StatsView::Ready(s) => {
                 let addr = self
                     .stats_gateway()
@@ -347,17 +348,17 @@ impl Shell {
                     .unwrap_or_default();
                 let ago = st.fetched.map_or(0, |t| t.elapsed().as_secs());
                 let when = if ago < 2 {
-                    "just now".to_owned()
+                    tr!("just now").to_owned()
                 } else {
-                    format!("{ago} s ago")
+                    tr!("{n} s ago", n = ago)
                 };
                 v_flex()
                     .gap_4()
                     .child(ui::caption(
                         if self.demo {
-                            "Demo: made-up numbers. Only your own connections, and only how much goes through, never what.".to_owned()
+                            tr!("Demo: made-up numbers. Only your own connections, and only how much goes through, never what.").to_owned()
                         } else {
-                            format!("Live from {addr}, updated {when}. Only your own connections, and only how much goes through, never what.")
+                            tr!("Live from {addr}, updated {when}. Only your own connections, and only how much goes through, never what.", addr = addr, when = when)
                         },
                         p,
                     ))

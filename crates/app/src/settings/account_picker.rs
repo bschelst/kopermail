@@ -4,6 +4,7 @@
 //! one "Account" button on top of pages that work per account, so you dont
 //! have to leave settings to change the account first
 
+use lang::tr;
 use gpui::{Context, IntoElement as _, ParentElement as _, Styled as _};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -71,7 +72,7 @@ impl Shell {
         h_flex()
             .items_center()
             .gap_2()
-            .child(ui::caption("Account", p))
+            .child(ui::caption(tr!("Account"), p))
             .child(button)
             .into_any_element()
     }

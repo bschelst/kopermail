@@ -4,13 +4,14 @@
 
 //! Save, test, remove and use a gateway.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
     pub(super) fn add_gateway(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(g) = settings::new_gateway(&self.settings.general.gateways) else {
             if let Some(f) = self.gateway_form.as_mut() {
-                f.error = Some(format!("That is the most, {MAX_GATEWAYS} gateways"));
+                f.error = Some(tr!("That is the most, {n} gateways", n = MAX_GATEWAYS));
             }
             cx.notify();
             return;
@@ -44,12 +45,12 @@ impl Shell {
                 && !saved.address.is_empty()
                 && !same_server(&new, &saved)
             {
-                return Err(PASSWORD_AGAIN.into());
+                return Err(lang::text(PASSWORD_AGAIN).into());
             } else if !t.password.is_empty() {
                 crate::gateway::set_password(id, &t.password)
-                    .map_err(|e| format!("The password could not go in the keyring: {e}"))?;
+                    .map_err(|e| tr!("The password could not go in the keyring: {e}", e = e))?;
             } else if !new.address.is_empty() && crate::gateway::password_of(id).is_none() {
-                return Err("Fill in the password of the gateway user".into());
+                return Err(tr!("Fill in the password of the gateway user").into());
             }
             Ok(new)
         });
@@ -63,9 +64,9 @@ impl Shell {
                 let moved =
                     self.apply_gateways(&list, new_list, password_changed.then_some(id), cx);
                 let text = match moved {
-                    0 => "Saved".to_owned(),
-                    1 => "Saved, 1 account connects again".to_owned(),
-                    n => format!("Saved, {n} accounts connect again"),
+                    0 => tr!("Saved").to_owned(),
+                    1 => tr!("Saved, 1 account connects again").to_owned(),
+                    n => tr!("Saved, {n} accounts connect again", n = n),
                 };
                 if let Some(s) = self.gateway_section_mut(id) {
                     s.error = None;
@@ -74,7 +75,7 @@ impl Shell {
                     if password_changed {
                         s.password.update(cx, |st, cx| {
                             st.set_value("", window, cx);
-                            st.set_placeholder(PASSWORD_SAVED, window, cx);
+                            st.set_placeholder(lang::text(PASSWORD_SAVED), window, cx);
                         });
                     }
                 }
@@ -98,10 +99,10 @@ impl Shell {
         id: &str,
         cx: &Context<Self>,
     ) -> Result<GatewayTarget, String> {
-        let sec = self.gateway_section(id).ok_or("No form")?;
+        let sec = self.gateway_section(id).ok_or(tr!("No form"))?;
         let t = typed(sec, cx);
         if t.address.is_empty() {
-            return Err("Fill in the address of the gateway first".into());
+            return Err(tr!("Fill in the address of the gateway first").into());
         }
         let all = &self.settings.general.gateways;
         let saved = all
@@ -116,9 +117,9 @@ impl Shell {
         let password = if t.password.is_empty() {
             // Test sends it too, so the same rule as Save
             if !saved.address.is_empty() && !same_server(&g, &saved) {
-                return Err(PASSWORD_AGAIN.into());
+                return Err(lang::text(PASSWORD_AGAIN).into());
             }
-            crate::gateway::password_of(id).ok_or("Fill in the password of the gateway user")?
+            crate::gateway::password_of(id).ok_or(tr!("Fill in the password of the gateway user"))?
         } else {
             t.password
         };
@@ -164,10 +165,10 @@ impl Shell {
                 s.testing = false;
                 match outcome {
                     Ok(Ok(())) => {
-                        s.ok = Some("The gateway answers and the sign-in works".into());
+                        s.ok = Some(tr!("The gateway answers and the sign-in works").into());
                     }
                     Ok(Err(e)) => s.error = Some(e.to_string()),
-                    Err(e) => s.error = Some(format!("The test stopped: {e}")),
+                    Err(e) => s.error = Some(tr!("The test stopped: {e}", e = e)),
                 }
                 cx.notify();
             });
@@ -192,13 +193,13 @@ impl Shell {
         }
         self.start_gateway_stats(cx);
         let mut text = match moved {
-            0 => "Gateway removed".to_owned(),
-            n => format!("Gateway removed, {n} account(s) connect from here again"),
+            0 => tr!("Gateway removed").to_owned(),
+            n => tr!("Gateway removed, {n} account(s) connect from here again", n = n),
         };
         if was_default {
             text.push_str(match self.settings.general.default_gateway.as_deref() {
-                Some(_) => ". Pick the default gateway for new accounts again",
-                None => ". New accounts connect from here",
+                Some(_) => tr!(". Pick the default gateway for new accounts again"),
+                None => tr!(". New accounts connect from here"),
             });
         }
         self.notice = Some(text);
@@ -237,14 +238,14 @@ impl Shell {
             format!("{name}, {host}")
         };
         self.ask_choice(
-            "Where should this account sign in?",
-            format!(
+            tr!("Where should this account sign in?"),
+            tr!(
                 "Through the gateway ({which}): its sign-in window and connection run on the gateway machine. \
                  For a tenant that only lets in a managed device or the company network.\n\n\
-                 On this computer: the connection runs here, like your other accounts."
+                 On this computer: the connection runs here, like your other accounts.", which = which
             ),
-            "On this computer",
-            "Through the gateway",
+            tr!("On this computer"),
+            tr!("Through the gateway"),
             false,
             |s, via_gateway, cx| {
                 s.new_via_gateway = via_gateway;

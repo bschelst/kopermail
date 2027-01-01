@@ -63,8 +63,19 @@ impl Shell {
             (&self.search, tr!("Search")),
             (&self.account_menu_search, tr!("Search an account")),
             (&self.folder_filter, tr!("Filter folders")),
+            (&self.storage_filter, tr!("Filter folders")),
+            (&self.addon_filter, tr!("Search add-ons")),
         ] {
             field.update(cx, |s, cx| s.set_placeholder(hint, window, cx));
+        }
+        // these are only there after their page was open
+        for (field, hint) in [
+            (&self.settings_search, tr!("Search settings")),
+            (&self.shortcuts_ui.search, tr!("Search commands or keys")),
+        ] {
+            if let Some(field) = field {
+                field.update(cx, |s, cx| s.set_placeholder(hint, window, cx));
+            }
         }
         if let Some(field) = &self.find.input {
             field.update(cx, |s, cx| s.set_placeholder(tr!("Find in this mail"), window, cx));

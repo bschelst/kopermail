@@ -218,7 +218,7 @@ impl Shell {
         }
         let Some(dir) = speech_dir() else { return };
         self.notice = Some(match model.remove(&dir) {
-            Ok(()) => format!("The speech model {} is removed", model.name),
+            Ok(()) => format!("The speech model {} is removed", lang::text_in(model.name)),
             Err(e) => format!("The speech model could not be removed: {e}"),
         });
         cx.notify();

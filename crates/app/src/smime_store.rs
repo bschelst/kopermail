@@ -6,6 +6,7 @@
 //! certs of others (.pem files in the data folder, the settings say which address uses
 //! which), and building the protected mail for sending. Next to PGP, they never mix.
 
+use lang::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -376,9 +377,9 @@ impl Shell {
                         return;
                     };
                     s.ask_secret(
-                        "Password of the certificate file",
-                        format!("{file} is locked with a password. It is only used to open the file, the key then goes into the system keyring."),
-                        "Import",
+                        tr!("Password of the certificate file"),
+                        tr!("{file} is locked with a password. It is only used to open the file, the key then goes into the system keyring.", file = file),
+                        tr!("Import"),
                         move |s, pw, cx| s.smime_import_p12(account, data, pw, cx),
                         window,
                         cx,
@@ -392,9 +393,9 @@ impl Shell {
     pub(crate) fn smime_remove_mine(&mut self, account: String, cx: &mut Context<Self>) {
         let who = self.account_name(&account);
         self.ask(
-            format!("Remove the S/MIME certificate of {who}?"),
-            "The private key goes out of the keyring. Mail encrypted to it can not be read anymore, unless you import the .p12 file again.",
-            "Remove",
+            tr!("Remove the S/MIME certificate of {who}?", who = who),
+            tr!("The private key goes out of the keyring. Mail encrypted to it can not be read anymore, unless you import the .p12 file again."),
+            tr!("Remove"),
             true,
             move |s, cx| {
                 if s.demo {

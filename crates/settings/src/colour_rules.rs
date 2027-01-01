@@ -6,6 +6,7 @@
 //! a mail that fits gets its sender and subject in a own colour. Only the look, the
 //! mail itself is not touched, so it works the same for every kind of account.
 
+use lang::tr;
 use serde::{Deserialize, Serialize};
 
 pub const MAX_COLOUR_RULES: usize = 50;
@@ -45,14 +46,14 @@ impl RuleColour {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Red => "Red",
-            Self::Orange => "Orange",
-            Self::Gold => "Gold",
-            Self::Green => "Green",
-            Self::Teal => "Teal",
-            Self::Blue => "Blue",
-            Self::Purple => "Purple",
-            Self::Pink => "Pink",
+            Self::Red => tr!("Red"),
+            Self::Orange => tr!("Orange"),
+            Self::Gold => tr!("Gold"),
+            Self::Green => tr!("Green"),
+            Self::Teal => tr!("Teal"),
+            Self::Blue => tr!("Blue"),
+            Self::Purple => tr!("Purple"),
+            Self::Pink => tr!("Pink"),
         }
     }
 

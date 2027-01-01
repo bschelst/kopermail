@@ -4,6 +4,7 @@
 
 //! Shared mailboxes and the account that opens them.
 
+use lang::tr;
 use super::*;
 
 impl Shell {
@@ -190,10 +191,10 @@ impl Shell {
         };
         let through = self.account_name(&owner);
         self.ask_text(
-            "Open shared mailbox",
-            format!("The address of a mailbox you have full access to, opened through {through}."),
+            tr!("Open shared mailbox"),
+            tr!("The address of a mailbox you have full access to, opened through {through}.", through = through),
             "shared@contoso.com",
-            "Open",
+            tr!("Open"),
             move |s, address, cx| s.add_shared_mailbox(address, owner, cx),
             window,
             cx,

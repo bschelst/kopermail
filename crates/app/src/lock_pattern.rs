@@ -6,6 +6,7 @@
 //! back in). Press on a dot, move over the others, let go: like on a phone. The pattern is
 //! kept as an argon2 hash, the same as the pin.
 
+use lang::tr;
 use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, MouseButton, ParentElement as _,
     Styled as _, Window, div, prelude::FluentBuilder as _, px,
@@ -93,9 +94,9 @@ impl Shell {
         };
         form.error = None;
         if !vault::pin::valid_pattern(&dots) {
-            form.error = Some(format!(
-                "Link at least {} dots, each once",
-                vault::pin::MIN_PATTERN
+            form.error = Some(tr!(
+                "Link at least {n} dots, each once",
+                n = vault::pin::MIN_PATTERN
             ));
             return;
         }
@@ -103,15 +104,15 @@ impl Shell {
         match form.first.take() {
             None => {
                 form.first = Some(dots);
-                form.note = Some("Draw it once more".into());
+                form.note = Some(tr!("Draw it once more").into());
             }
             Some(first) if first != dots => {
                 form.note = None;
-                form.error = Some("Not the same pattern, draw it again from the start".into());
+                form.error = Some(tr!("Not the same pattern, draw it again from the start").into());
             }
             Some(_) => {
                 form.confirmed = Some(dots);
-                form.note = Some("The same pattern twice. Press Save pattern to keep it.".into());
+                form.note = Some(tr!("The same pattern twice. Press Save pattern to keep it.").into());
             }
         }
     }
@@ -135,7 +136,7 @@ impl Shell {
             .and_then(|f| f.confirmed.clone())
         else {
             if let Some(f) = self.lock.pattern_form.as_mut() {
-                f.error = Some("Draw the pattern twice first".into());
+                f.error = Some(tr!("Draw the pattern twice first").into());
             }
             cx.notify();
             return;
@@ -143,7 +144,7 @@ impl Shell {
         if !self.form_pin_ok(cx) {
             if let Some(f) = self.lock.pattern_form.as_mut() {
                 f.note = None;
-                f.error = Some("The PIN is not right".into());
+                f.error = Some(tr!("The PIN is not right").into());
             }
             return;
         }
@@ -164,7 +165,7 @@ impl Shell {
     fn remove_pattern(&mut self, cx: &mut Context<Self>) {
         if !self.form_pin_ok(cx) {
             if let Some(f) = self.lock.pattern_form.as_mut() {
-                f.error = Some("The PIN is not right".into());
+                f.error = Some(tr!("The PIN is not right").into());
             }
             cx.notify();
             return;
@@ -179,14 +180,14 @@ impl Shell {
         let pin = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("Your PIN")
+                .placeholder(tr!("Your PIN"))
         });
         pin.update(cx, |s, cx| s.focus(window, cx));
         self.lock.pattern_form = Some(PatternForm {
             pin,
             first: None,
             confirmed: None,
-            note: Some("Enter your PIN, then draw the pattern twice".into()),
+            note: Some(tr!("Enter your PIN, then draw the pattern twice").into()),
             error: None,
         });
         cx.notify();
@@ -265,17 +266,17 @@ impl Shell {
         use crate::ui;
         let has = self.settings.lock.has_pattern();
         let mut out = v_flex().child(ui::row(
-            "Pattern",
+            tr!("Pattern"),
             Some(if has {
-                "Unlock by drawing a pattern; the PIN still works"
+                tr!("Unlock by drawing a pattern; the PIN still works")
             } else {
-                "Draw a pattern on 9 dots to unlock, next to the PIN"
+                tr!("Draw a pattern on 9 dots to unlock, next to the PIN")
             }),
             Button::new("pattern-set")
                 .label(if has {
-                    "Change or remove pattern"
+                    tr!("Change or remove pattern")
                 } else {
-                    "Set a pattern"
+                    tr!("Set a pattern")
                 })
                 .small()
                 .outline()
@@ -292,9 +293,9 @@ impl Shell {
             .border_1()
             .border_color(p.border)
             .child(ui::caption(
-                format!(
-                    "Link at least {} of the 9 dots, each once. A longer pattern is harder to guess.",
-                    vault::pin::MIN_PATTERN
+                tr!(
+                    "Link at least {n} of the 9 dots, each once. A longer pattern is harder to guess.",
+                    n = vault::pin::MIN_PATTERN
                 ),
                 p,
             ))
@@ -309,7 +310,7 @@ impl Shell {
                     .gap_2()
                     .child(
                         Button::new("pattern-save")
-                            .label("Save pattern")
+                            .label(tr!("Save pattern"))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| this.save_pattern(cx))),
@@ -317,7 +318,7 @@ impl Shell {
                     .when(has, |d| {
                         d.child(
                             Button::new("pattern-remove")
-                                .label("Remove pattern")
+                                .label(tr!("Remove pattern"))
                                 .small()
                                 .danger().outline()
                                 .on_click(cx.listener(|this, _, _, cx| this.remove_pattern(cx))),
@@ -325,7 +326,7 @@ impl Shell {
                     })
                     .child(
                         Button::new("pattern-cancel")
-                            .label("Cancel")
+                            .label(tr!("Cancel"))
                             .small()
                             .outline()
                             .on_click(cx.listener(|this, _, _, cx| {

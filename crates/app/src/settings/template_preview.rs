@@ -5,6 +5,7 @@
 //! The big preview of a template in Settings: subject and body filled in with the open
 //! mail (or the example one), with its signature, drawn like the mail window draws it.
 
+use lang::tr;
 use std::sync::Arc;
 
 use gpui::{
@@ -115,11 +116,11 @@ impl Shell {
                     }
                     Ok(Err(e)) => {
                         tracing::warn!("template preview not drawn: {e:#}");
-                        big.error = Some("The preview could not be drawn.".into());
+                        big.error = Some(tr!("The preview could not be drawn.").into());
                     }
                     Err(e) => {
                         tracing::warn!("template preview task: {e}");
-                        big.error = Some("The preview could not be drawn.".into());
+                        big.error = Some(tr!("The preview could not be drawn.").into());
                     }
                 }
                 cx.notify();
@@ -174,13 +175,13 @@ impl Shell {
                     .pb_1()
                     .text_lg()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("Preview"),
+                    .child(tr!("Preview")),
             )
-            .child(line("To", big.to.clone()))
+            .child(line(tr!("To"), big.to.clone()))
             .child(line(
-                "Subject",
+                tr!("Subject"),
                 if big.subject.is_empty() {
-                    "(no subject)".to_owned()
+                    tr!("(no subject)").to_owned()
                 } else {
                     big.subject.clone()
                 },
@@ -193,7 +194,7 @@ impl Shell {
                 .bg(gpui::white())
                 .child(gpui::img(img.clone()).size_full()),
             (None, Some(err)) => div().p_4().text_color(p.danger).child(err.clone()),
-            (None, None) => div().p_4().text_color(p.muted).child("Loading..."),
+            (None, None) => div().p_4().text_color(p.muted).child(tr!("Loading...")),
         };
         let scroll = div()
             .id("tpl-preview-body")
@@ -214,11 +215,11 @@ impl Shell {
                 div()
                     .text_xs()
                     .text_color(p.muted)
-                    .child("Filled in with the open mail, or an example when none is open."),
+                    .child(tr!("Filled in with the open mail, or an example when none is open.")),
             )
             .child(
                 Button::new("tpl-preview-close")
-                    .label("Close")
+                    .label(tr!("Close"))
                     .small()
                     .outline()
                     .on_click(cx.listener(|this, _, _, cx| {

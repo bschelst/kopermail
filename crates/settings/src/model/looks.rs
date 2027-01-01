@@ -4,6 +4,7 @@
 
 //! Notifications and the look of the window.
 
+use lang::tr;
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -146,10 +147,10 @@ impl Shade {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::System => "System",
-            Self::Light => "Light",
-            Self::Dark => "Dark",
-            Self::HighContrast => "High contrast",
+            Self::System => tr!("System"),
+            Self::Light => tr!("Light"),
+            Self::Dark => tr!("Dark"),
+            Self::HighContrast => tr!("High contrast"),
         }
     }
 }

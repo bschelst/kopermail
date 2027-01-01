@@ -51,7 +51,8 @@ fn collect(tokens: TokenStream, texts: &mut Texts) {
         }
         let args: Vec<TokenTree> = g.stream().into_iter().collect();
         if name == "tr" || name == "tk" {
-            texts.extend(literal(&args, 0).map(|k| (k.clone(), k)));
+            // a const can have a "context|text" too, for text_in
+            texts.extend(literal(&args, 0).map(|k| (k.clone(), if name == "tk" { k.split_once('|').map_or(k.clone(), |(_, t)| t.to_owned()) } else { k.clone() })));
         } else if name == "trc" {
             let key = literal(&args, 0).expect("trc! with a text");
             let shown = key.split_once('|').expect("trc!(\"context|text\")").1.to_owned();

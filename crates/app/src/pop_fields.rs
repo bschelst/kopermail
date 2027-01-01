@@ -5,6 +5,7 @@
 //! The leave-on-server options of a pop3 account, the same in the add and the edit
 //! form: keep a copy, remove after some days, remove when deleted here.
 
+use lang::tr;
 use gpui::{AppContext as _, Context, Div, Entity, ParentElement as _, Styled as _, Window, div};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::checkbox::Checkbox;
@@ -44,7 +45,7 @@ impl LeaveFields {
             keep: from.keep,
             days: cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder("never")
+                    .placeholder(tr!("never"))
                     .default_value(days)
             }),
             when_deleted: from.remove_when_deleted,
@@ -54,7 +55,7 @@ impl LeaveFields {
     /// What the fields say, checked.
     pub fn read(&self, cx: &Context<Shell>) -> Result<PopLeave, &'static str> {
         let days = parse_days(&self.days.read(cx).value())
-            .ok_or("The days are a number from 0 (never) to 3650")?;
+            .ok_or(tr!("The days are a number from 0 (never) to 3650"))?;
         Ok(PopLeave {
             keep: self.keep,
             remove_after_days: if self.keep { days } else { 0 },
@@ -73,7 +74,7 @@ pub(crate) fn leave_view(
 ) -> Div {
     let mut col = div().flex().flex_col().gap_2().child(
         Checkbox::new(ids[0])
-            .label("Leave a copy of the mails on the server")
+            .label(tr!("Leave a copy of the mails on the server"))
             .checked(f.keep)
             .on_click(cx.listener(move |this, on: &bool, _, cx| {
                 if let Some(l) = find(this) {
@@ -91,14 +92,14 @@ pub(crate) fn leave_view(
                     .gap_2()
                     .pl_6()
                     .text_sm()
-                    .child("Remove from the server after")
+                    .child(tr!("Remove from the server after"))
                     .child(div().w(crate::theme::spx(70.)).child(Input::new(&f.days).small()))
-                    .child("days"),
+                    .child(tr!("days")),
             )
             .child(
                 div().pl_6().child(
                     Checkbox::new(ids[1])
-                        .label("Remove from the server when deleted from Deleted Items")
+                        .label(tr!("Remove from the server when deleted from Deleted Items"))
                         .checked(f.when_deleted)
                         .on_click(cx.listener(move |this, on: &bool, _, cx| {
                             if let Some(l) = find(this) {
@@ -110,8 +111,8 @@ pub(crate) fn leave_view(
             );
     }
     col.child(div().text_xs().text_color(p.muted).child(
-        "POP3 keeps the mails only on this computer, in the encrypted local mailbox. \
-         Folders other than the Inbox exist only here.",
+        tr!("POP3 keeps the mails only on this computer, in the encrypted local mailbox. \
+         Folders other than the Inbox exist only here."),
     ))
 }
 

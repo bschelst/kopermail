@@ -5,6 +5,7 @@
 //! Template variables in the template editor of Settings: the "Insert variable"
 //! button, the autocomplete on {{, the tokens in the text and the preview.
 
+use lang::tr;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -46,12 +47,12 @@ impl Shell {
         if ctx.orig.is_none() {
             ctx.orig = Some(Orig {
                 from: Person {
-                    name: "Smith, Ann".into(),
+                    name: tr!("Smith, Ann").into(),
                     addr: "ann.smith@example.com".into(),
                 },
                 subject: "RE: Project plan".into(),
                 received: Some(ctx.now - chrono::Duration::hours(26)),
-                text: "Hi,\nThe plan is attached.\nAnn".into(),
+                text: tr!("Hi,\nThe plan is attached.\nAnn").into(),
                 attach_names: vec!["plan.pdf".into()],
                 size: 48 * 1024,
             });
@@ -120,10 +121,10 @@ impl Shell {
     pub(crate) fn snippet_var_button(&self, labeled: bool, cx: &mut Context<Self>) -> Button {
         Button::new("snip-vars")
             .icon(IconName::Braces)
-            .when(labeled, |b| b.label("Insert variable"))
+            .when(labeled, |b| b.label(tr!("Insert variable")))
             .small()
             .ghost()
-            .tooltip("Date, names, the quote... filled in when the template is used. Or type {{")
+            .tooltip(tr!("Date, names, the quote... filled in when the template is used. Or type {{"))
             .on_click(cx.listener(|this, _, window, cx| this.open_snippet_vars(window, cx)))
     }
 
@@ -144,7 +145,7 @@ impl Shell {
             v_flex()
                 .gap_1()
                 .child(div().text_xs().text_color(p.muted).child(
-                    "Preview, with the open mail or an example (| is where the cursor goes)",
+                    tr!("Preview, with the open mail or an example (| is where the cursor goes)"),
                 ))
                 .child(
                     div()

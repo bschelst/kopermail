@@ -7,6 +7,7 @@
 //! through the same path as "Improve layout" of the mail window, the answer goes in
 //! place of the selection or all text as one undo step.
 
+use lang::tr;
 use gpui::{
     AppContext as _, Context, Div, Entity, ParentElement, SharedString, Styled, Window, div,
     prelude::*,
@@ -63,7 +64,7 @@ impl Shell {
         if e.ai.input.is_none() {
             let input = cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder("What do you want? e.g. a friendly reply that thanks them")
+                    .placeholder(tr!("What do you want? e.g. a friendly reply that thanks them"))
             });
             // Enter writes it
             let sub = cx.subscribe(&input, |this, _, ev: &InputEvent, cx| {
@@ -119,10 +120,10 @@ impl Shell {
         let doc = ed.doc();
         let before = doc.flat_text();
         if ask == Ask::Write && wish.is_empty() {
-            return self.snippet_ai_fail("Say first what you want, in the field", cx);
+            return self.snippet_ai_fail(tr!("Say first what you want, in the field"), cx);
         }
         if ask != Ask::Write && before.trim().is_empty() {
-            return self.snippet_ai_fail("Write something first, or use Write it", cx);
+            return self.snippet_ai_fail(tr!("Write something first, or use Write it"), cx);
         }
         let target = ed.selected().filter(|(_, _, t)| !t.trim().is_empty());
         let part = match &target {
@@ -132,7 +133,7 @@ impl Shell {
         let sent = layout::outgoing(&part, &|cid| ed.picture_pixels(cid));
         if sent.html.len() > layout::MAX_HTML {
             return self
-                .snippet_ai_fail("This text is too long for one go, select a part of it", cx);
+                .snippet_ai_fail(tr!("This text is too long for one go, select a part of it"), cx);
         }
         let prompt = assist::prompt(ask, &wish, kind, target.is_some(), &sent.html);
         let started = std::time::Instant::now();
@@ -193,7 +194,7 @@ impl Shell {
         let answer = match out {
             Ok(a) if !a.trim().is_empty() => a,
             Ok(_) => {
-                e.ai.error = Some("The assistant gave an empty answer".into());
+                e.ai.error = Some(tr!("The assistant gave an empty answer").into());
                 cx.notify();
                 return;
             }
@@ -217,16 +218,16 @@ impl Shell {
             }
         });
         if !done {
-            e.ai.error = Some("The text changed meanwhile, ask again".into());
+            e.ai.error = Some(tr!("The text changed meanwhile, ask again").into());
             cx.notify();
             return;
         }
         // a made up variable stays as text in the mail: say so, do not hide it
         let unknown = assist::unknown_vars(&got.doc.flat_text(), job.kind);
         if !unknown.is_empty() {
-            e.ai.warning = Some(format!(
-                "Not a known variable, it stays as plain text: {}. Change or remove it.",
-                unknown.join(", ")
+            e.ai.warning = Some(tr!(
+                "Not a known variable, it stays as plain text: {names}. Change or remove it.",
+                names = unknown.join(", ")
             ));
         }
         cx.notify();
@@ -248,9 +249,9 @@ impl Shell {
     pub(super) fn snippet_ai_button(&self, labeled: bool, cx: &mut Context<Self>) -> Button {
         let open = self.snippet_edit.as_ref().is_some_and(|e| e.ai.open);
         let why = if !self.ai_on() {
-            Some("AI is off, turn it on in Settings > AI assistants")
+            Some(tr!("AI is off, turn it on in Settings > AI assistants"))
         } else if self.chosen_ai().is_none() {
-            Some("Pick an assistant first in Settings > AI assistants")
+            Some(tr!("Pick an assistant first in Settings > AI assistants"))
         } else {
             None
         };
@@ -261,7 +262,7 @@ impl Shell {
             .ghost()
             .selected(open)
             .disabled(why.is_some())
-            .tooltip(why.unwrap_or("Let the assistant write or improve this text"))
+            .tooltip(why.unwrap_or(tr!("Let the assistant write or improve this text")))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_snippet_ai(window, cx)))
     }
 
@@ -307,21 +308,21 @@ impl Shell {
                     div()
                         .text_sm()
                         .text_color(p.muted)
-                        .child("Pick an assistant first in Settings > AI assistants."),
+                        .child(tr!("Pick an assistant first in Settings > AI assistants.")),
                 ),
             );
         };
         if !self.demo && !self.ai.allowed(&prof.id) {
             let id = prof.id.clone();
             return Some(
-                col.child(div().text_sm().child(format!(
-                    "This text goes to {}. That is asked once for this session.",
-                    prof.name
+                col.child(div().text_sm().child(tr!(
+                    "This text goes to {assistant}. That is asked once for this session.",
+                    assistant = prof.name
                 )))
                 .child(
                     h_flex().child(
                         Button::new("snip-ai-allow")
-                            .label("Allow for this session")
+                            .label(tr!("Allow for this session"))
                             .small()
                             .primary()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -376,11 +377,11 @@ impl Shell {
             .children(e.ai.error.as_ref().map(msg))
             .children(e.ai.warning.as_ref().map(msg))
             .child(div().text_xs().text_color(p.muted).child(
-                "It replaces the selection, or all text when nothing is selected. Ctrl+Z takes it back.",
+                tr!("It replaces the selection, or all text when nothing is selected. Ctrl+Z takes it back."),
             ))
             .when(e.kind == SnippetKind::Template, |c| {
                 c.child(div().text_xs().text_color(p.muted).child(
-                    "It knows the variables of Insert variable and uses them where they fit.",
+                    tr!("It knows the variables of Insert variable and uses them where they fit."),
                 ))
             });
         Some(col)

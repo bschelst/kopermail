@@ -5,6 +5,7 @@
 //! Emoji style and skin tone: which emoji font the whole app uses (picker, compose,
 //! reader), and the tone put on hands and people from the picker.
 
+use lang::tr;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use gpui::{Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div};
@@ -104,7 +105,7 @@ impl Shell {
         {
             let busy = crate::emoji_font_get::busy();
             // the same box look as the Colour / Black & white segments next to it
-            let label = if busy { "Installing..." } else { "Install Noto Emoji (2 MB)" };
+            let label = if busy { tr!("Installing...") } else { tr!("Install Noto Emoji (2 MB)") };
             let mut get = ui::segment("emoji-font-get", label, p, false);
             if !busy {
                 get = get.on_click(cx.listener(|this, _, _, cx| this.install_emoji_font(cx)));
@@ -112,33 +113,33 @@ impl Shell {
             styles = styles.child(get);
         }
         let note = match (font, fell_back) {
-            (Some(f), false) => format!("Drawn with {f}. A change shows after a restart of Kopermail."),
+            (Some(f), false) => tr!("Drawn with {f}. A change shows after a restart of Kopermail.", f = f),
             _ if crate::emoji_font_get::done() => {
-                "Noto Emoji is installed. Restart Kopermail to use it.".to_owned()
+                tr!("Noto Emoji is installed. Restart Kopermail to use it.").to_owned()
             }
-            (Some(_), true) if look.style == EmojiStyle::Mono => format!(
-                "The black and white font is not installed ({}): emoji the text font has are \
-                 black and white, the others in colour.",
-                look.style.fonts()[0]
+            (Some(_), true) if look.style == EmojiStyle::Mono => tr!(
+                "The black and white font is not installed ({font}): emoji the text font has are black and white, the others in colour.",
+                font = look.style.fonts()[0]
             ),
-            (Some(f), true) => format!(
-                "The font for this style is not installed ({}), {f} is used instead.",
-                look.style.fonts()[0]
+            (Some(f), true) => tr!(
+                "The font for this style is not installed ({font}), {other} is used instead.",
+                font = look.style.fonts()[0],
+                other = f
             ),
-            (None, _) => "No emoji font is installed, the system picks one per emoji.".to_owned(),
+            (None, _) => tr!("No emoji font is installed, the system picks one per emoji.").to_owned(),
         };
         // the hands in the mail text family: its fallback finds the colour emoji font.
         // The ui font drew boxes, and naming the emoji font itself does too
         let mut out = div()
             .flex()
             .flex_col()
-            .child(ui::row("Emoji", Some(&note), styles, p));
+            .child(ui::row(tr!("Emoji"), Some(&note), styles, p));
         // said loud: the grey line above was missed, and the hands looked broken
         if STARTED.get().is_some_and(|s| *s != look.style) {
             out = out.child(
                 div().pt_2().text_sm().text_color(p.warning).child(match look.style {
-                    EmojiStyle::Colour => "Restart Kopermail to see the emoji in color.",
-                    EmojiStyle::Mono => "Restart Kopermail to see the emoji in black & white.",
+                    EmojiStyle::Colour => tr!("Restart Kopermail to see the emoji in color."),
+                    EmojiStyle::Mono => tr!("Restart Kopermail to see the emoji in black & white."),
                 }),
             );
         }
@@ -158,8 +159,8 @@ impl Shell {
                 );
             }
             out = out.child(ui::row(
-                "Skin tone",
-                Some("For hands and people put in from the emoji picker"),
+                tr!("Skin tone"),
+                Some(tr!("For hands and people put in from the emoji picker")),
                 tones,
                 p,
             ));

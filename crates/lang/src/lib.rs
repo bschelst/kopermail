@@ -135,6 +135,11 @@ pub fn text_in(key: &'static str) -> &'static str {
     now().texts.get(key).copied().unwrap_or_else(|| key.split_once(CONTEXT).map_or(key, |(_, t)| t))
 }
 
+/// A label in the middle of a sentence ("By date"). German nouns keep their capital.
+pub fn inside(label: &str) -> String {
+    if current() == "de" { label.to_owned() } else { label.to_lowercase() }
+}
+
 /// For `trn!`: `many` is the key, the language says wich form belongs to `n`.
 pub fn count(n: usize, one: &'static str, many: &'static str) -> &'static str {
     let l = now();
@@ -229,6 +234,10 @@ mod tests {
         assert_eq!(trn!(1, "{n} mail", "{n} mails"), "1 mail");
         assert_eq!(trn!(0, "{n} mail", "{n} mails"), "0 mails");
         assert_eq!(trc!("no such context|Archive"), "Archive");
+        assert_eq!(set(Some("nl")), "nl");
+        assert_eq!(inside("Datum"), "datum");
+        assert_eq!(set(Some("de")), "de");
+        assert_eq!(inside("Datum"), "Datum");
         assert_eq!(set(Some("nl")), "nl");
         assert_eq!(tr!("New mail"), "Nieuwe mail");
         assert_eq!(tr!("this is not in any file"), "this is not in any file");

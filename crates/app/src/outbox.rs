@@ -16,6 +16,7 @@ mod rows;
 mod sending;
 
 pub(crate) use failure::{CheckFailure, CheckStep, Failure, after_check, check_failure, classify, maybe_out, refused_text, refused_title, said};
+use lang::tr;
 use failure::{WENT_BEFORE, WENT_BEFORE_FILES, ambiguous, unconfirmed};
 use rows::ensure_mark;
 use sending::{fresh, send_pgp};
@@ -107,13 +108,14 @@ enum Step {
 /// Local drafts are only on this computer, they go with it.
 pub(crate) fn remove_account_text(waiting: usize, local_drafts: usize) -> String {
     let mut text =
-        "Its cache and sign-in on this computer go too. The mailbox itself stays as it is.".to_owned();
+        tr!("Its cache and sign-in on this computer go too. The mailbox itself stays as it is.").to_owned();
     if waiting > 0 {
-        text.push_str(&format!(" {waiting} mail(s) in its Local outbox are not sent and go too."));
+        text.push_str(&tr!(" {n} mail(s) in its Local outbox are not sent and go too.", n = waiting));
     }
     if local_drafts > 0 {
-        text.push_str(&format!(
-            " {local_drafts} local draft(s) that never reached the server are deleted too."
+        text.push_str(&tr!(
+            " {n} local draft(s) that never reached the server are deleted too.",
+            n = local_drafts
         ));
     }
     text

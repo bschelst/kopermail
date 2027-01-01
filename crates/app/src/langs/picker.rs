@@ -5,6 +5,7 @@
 //! Picking languages: "Translate into" on Settings > AI assistants (up to five ticked) and the
 //! small search popup behind "Other language..." in the Translate menus.
 
+use lang::tr;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
@@ -41,7 +42,7 @@ impl Shell {
     /// The search field of "Translate into", made when the page opens.
     pub(crate) fn open_lang_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search a language, also by its own name"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Search a language, also by its own name")));
         let sub = cx.subscribe_in(&input, window, |_, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::Change) {
                 cx.notify();
@@ -127,10 +128,10 @@ impl Shell {
             .py_3()
             .border_b_1()
             .border_color(p.border)
-            .child(div().text_color(p.text).child("Translate into"))
+            .child(div().text_color(p.text).child(tr!("Translate into")))
             .child(div().text_sm().text_color(p.muted).child(
-                "Up to 5 languages for the Translate menu, in the order you tick them. \
-                 \"Other language...\" in that menu reaches the rest.",
+                tr!("Up to 5 languages for the Translate menu, in the order you tick them. \
+                 \"Other language...\" in that menu reaches the rest."),
             ))
             .child(order)
             .children(
@@ -186,7 +187,7 @@ impl LangPicker {
     }
 
     pub fn new(palette: Palette, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search a language"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Search a language")));
         input.update(cx, |s, cx| s.focus(window, cx));
         let sub = cx.subscribe_in(&input, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
             match ev {
@@ -202,7 +203,7 @@ impl LangPicker {
             }
         });
         Self {
-            title: "Translate into",
+            title: tr!("Translate into"),
             offers: |_| true,
             now: None,
             input,
@@ -244,7 +245,7 @@ impl Render for LangPicker {
             );
         }
         if none {
-            list = list.child(div().p_2().text_sm().text_color(p.muted).child("No language with that name"));
+            list = list.child(div().p_2().text_sm().text_color(p.muted).child(tr!("No language with that name")));
         }
         v_flex()
             .id("lang-picker")
@@ -301,13 +302,13 @@ pub(crate) fn translate_menu(
                     .gap_2()
                     .items_center()
                     .child(flag_el(l))
-                    .child(format!("Into {}", l.name))
+                    .child(tr!("Into {language}", language = l.name))
             })
             .on_click(move |_, window, cx| f(idx, window, cx)),
         );
     }
     menu.separator().item(
-        PopupMenuItem::new("Other language...")
+        PopupMenuItem::new(tr!("Other language..."))
             .icon(IconName::Languages)
             .on_click(move |_, window, cx| pick(None, window, cx)),
     )

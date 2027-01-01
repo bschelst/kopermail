@@ -6,6 +6,7 @@
 //! one account with the key of an other makes the receiver warn. The secret is in the
 //! system keyring under a name per account, the settings keep id -> fingerprint.
 
+use lang::tr;
 use gpui::{Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
@@ -230,9 +231,9 @@ impl Shell {
     fn pgp_remove_mine(&mut self, account: String, cx: &mut Context<Self>) {
         let who = self.account_name(&account);
         self.ask(
-            format!("Remove the PGP key of {who}?"),
-            "The secret key goes out of the keyring. Mail encrypted to it can not be read anymore, unless you import the key again from a backup.",
-            "Remove",
+            tr!("Remove the PGP key of {who}?", who = who),
+            tr!("The secret key goes out of the keyring. Mail encrypted to it can not be read anymore, unless you import the key again from a backup."),
+            tr!("Remove"),
             true,
             move |s, cx| {
                 if let Some(name) = secret_name(&account) {
@@ -265,7 +266,7 @@ impl Shell {
             .gap_2()
             .children(self.account_menu("pgp-account", &ids, &id, pick, p, cx).map(|b| div().flex().child(b)));
         if self.no_account() {
-            return out.child(crate::ui::caption("Add an account first, a key belongs to an account.", p));
+            return out.child(crate::ui::caption(tr!("Add an account first, a key belongs to an account."), p));
         }
         let own = self.settings.pgp.key_of(&id).map(str::to_owned);
         let via_owner = self
@@ -284,12 +285,12 @@ impl Shell {
         // title left, buttons right, like the rows of the S/MIME page
         let mine = match own {
             Some(f) => mine
-                .child(crate::ui::title_row("Your key", self.pgp_key_buttons(&id, p, cx)))
+                .child(crate::ui::title_row(tr!("Your key"), self.pgp_key_buttons(&id, p, cx)))
                 .child(div().text_sm().font_family("monospace").child(spaced_fp(&f))),
             None => mine.child(crate::ui::title_row(
                 match &via_owner {
-                    Some(o) => format!("This shared mailbox uses the key of {o}"),
-                    None => "This account has no PGP key yet".to_owned(),
+                    Some(o) => tr!("This shared mailbox uses the key of {o}", o = o),
+                    None => tr!("This account has no PGP key yet").to_owned(),
                 },
                 self.pgp_new_buttons(&id, cx),
             )),
@@ -299,8 +300,8 @@ impl Shell {
         out.child(mine).child(
             crate::ui::toggle_row(
                 "pgp-sign-default",
-                "Sign new mail",
-                Some("Every new mail of this account is signed, turn it off per mail under Options"),
+                tr!("Sign new mail"),
+                Some(tr!("Every new mail of this account is signed, turn it off per mail under Options")),
                 signs,
                 p,
             )
@@ -319,16 +320,16 @@ impl Shell {
             .child(
                 Button::new("pgp-export")
                     .icon(IconName::Download)
-                    .label("Save my public key")
+                    .label(tr!("Save my public key"))
                     .small()
                     .outline()
-                    .tooltip("A file to give to the people who want to send you encrypted mail")
+                    .tooltip(tr!("A file to give to the people who want to send you encrypted mail"))
                     .on_click(cx.listener(move |this, _, _, cx| this.pgp_export(&e, cx))),
             )
             .child(
                 Button::new("pgp-remove")
                     .icon(IconName::Trash)
-                    .label("Remove")
+                    .label(tr!("Remove"))
                     .small()
                     .danger().outline()
                     .on_click(cx.listener(move |this, _, _, cx| this.pgp_remove_mine(r.clone(), cx))),
@@ -339,16 +340,16 @@ impl Shell {
         let (g, i) = (id.to_owned(), id.to_owned());
         let addr = self.pgp_identity(id).1;
         let tip = if addr.is_empty() {
-            "A new key for the address of this account (ed25519)".to_owned()
+            tr!("A new key for the address of this account (ed25519)").to_owned()
         } else {
-            format!("A new key for {addr} (ed25519)")
+            tr!("A new key for {addr} (ed25519)", addr = addr)
         };
         div()
             .flex()
             .gap_2()
             .child(
                 Button::new("pgp-new")
-                    .label("Make a key")
+                    .label(tr!("Make a key"))
                     .small()
                     .primary()
                     .tooltip(tip)
@@ -357,10 +358,10 @@ impl Shell {
             .child(
                 Button::new("pgp-import-mine")
                     .icon(IconName::Upload)
-                    .label("Import my secret key...")
+                    .label(tr!("Import my secret key..."))
                     .small()
                     .outline()
-                    .tooltip("An armored secret key (.asc) from GnuPG or Thunderbird, without a password")
+                    .tooltip(tr!("An armored secret key (.asc) from GnuPG or Thunderbird, without a password"))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.pgp_pick_file(Some(i.clone()), cx)),
                     ),

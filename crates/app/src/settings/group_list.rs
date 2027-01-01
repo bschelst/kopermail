@@ -5,6 +5,7 @@
 //! Settings > Account: the account groups ("Work", "Home"). Make, rename, order and
 //! delete them, if their new mail notifies, and per account the group it is in.
 
+use lang::{tr, trn};
 use gpui::{Context, Div, IntoElement, ParentElement, SharedString, Styled, div, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -34,8 +35,8 @@ impl Shell {
         let now = groups.group_of(account).map(|g| g.id.clone());
         let label = groups
             .group_of(account)
-            .map_or_else(|| "No group".to_owned(), |g| g.name.clone());
-        let picks: Vec<(Option<String>, String)> = std::iter::once((None, "No group".to_owned()))
+            .map_or_else(|| tr!("No group").to_owned(), |g| g.name.clone());
+        let picks: Vec<(Option<String>, String)> = std::iter::once((None, tr!("No group").to_owned()))
             .chain(
                 groups
                     .groups
@@ -52,7 +53,7 @@ impl Shell {
                 .outline()
                 .w(crate::theme::spx(PICK_W))
                 .dropdown_caret(true)
-                .tooltip("The group this account is in")
+                .tooltip(tr!("The group this account is in"))
                 .dropdown_menu(move |menu, _, _| {
                     let mut menu = crate::ui::long_menu(menu);
                     for (id, name) in &picks {
@@ -79,19 +80,18 @@ impl Shell {
             .flex()
             .flex_col()
             .pb_4()
-            .child(ui::section_title("Account groups", p))
+            .child(ui::section_title(tr!("Account groups"), p))
             .child(div().text_sm().text_color(p.muted).pb_2().child(
-                "Groups like Work and Home put accounts together in the folder pane. \
+                tr!("Groups like Work and Home put accounts together in the folder pane. \
                          Pick one at the top of the pane to see only its accounts. An account \
-                         in no group shows under Other accounts.",
+                         in no group shows under Other accounts."),
             ));
         let last = groups.len().saturating_sub(1);
         for (k, g) in groups.iter().enumerate() {
             let count = g.accounts.len();
             let state = match count {
-                0 => "No accounts yet".to_owned(),
-                1 => "1 account".to_owned(),
-                n => format!("{n} accounts"),
+                0 => tr!("No accounts yet").to_owned(),
+                n => trn!(n, "{n} account", "{n} accounts"),
             };
             list = list.child(self.group_line(k, last, &g.id, &g.name, state, g.notify, p, cx));
         }
@@ -99,11 +99,11 @@ impl Shell {
             gpui_kit::component::h_flex().pt_3().child(
                 Button::new("group-new")
                     .icon(IconName::Plus)
-                    .label("New group")
+                    .label(tr!("New group"))
                     .small()
                     .outline()
                     .disabled(groups.len() >= settings::MAX_GROUPS)
-                    .tooltip("A group like Work or Home")
+                    .tooltip(tr!("A group like Work or Home"))
                     .on_click(cx.listener(|this, _, window, cx| this.ask_new_group(window, cx))),
             ),
         )
@@ -148,7 +148,7 @@ impl Shell {
             .xsmall()
             .ghost()
             .w(px(ARROW_W))
-            .tooltip(if up { "Move up" } else { "Move down" })
+            .tooltip(if up { tr!("Move up") } else { tr!("Move down") })
             .on_click(cx.listener(move |this, _, _, cx| this.move_group(gid.clone(), up, cx)))
             .into_any_element()
         };
@@ -174,7 +174,7 @@ impl Shell {
             )
             .child(
                 Checkbox::new(("group-notify", k))
-                    .label("Notify for new mail")
+                    .label(tr!("Notify for new mail"))
                     .checked(notify)
                     .on_click(cx.listener(move |this, _: &bool, _, cx| {
                         this.toggle_group_notify(n_id.clone(), cx)
@@ -182,7 +182,7 @@ impl Shell {
             )
             .child(
                 Button::new(("group-rename", k))
-                    .label("Rename")
+                    .label(tr!("Rename"))
                     .small()
                     .outline()
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -191,10 +191,10 @@ impl Shell {
             )
             .child(
                 Button::new(("group-delete", k))
-                    .label("Delete")
+                    .label(tr!("Delete"))
                     .small()
                     .danger().outline()
-                    .tooltip("Delete the group, its accounts stay")
+                    .tooltip(tr!("Delete the group, its accounts stay"))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.ask_delete_group(d_id.clone(), cx)),
                     ),

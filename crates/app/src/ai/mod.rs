@@ -11,6 +11,7 @@ mod busy;
 mod settings_page;
 mod view;
 
+use lang::tr;
 use std::collections::HashSet;
 
 use agents::{AgentBackend, AgentProfile};
@@ -535,7 +536,7 @@ impl Shell {
             gpui_kit::component::input::TextareaState::new(window, cx)
                 .auto_grow(4, 14)
                 .placeholder(
-                    "For example: answer in Dutch, sign with my first name, keep it short and friendly",
+                    tr!("For example: answer in Dutch, sign with my first name, keep it short and friendly"),
                 )
         });
         area.update(cx, |st, cx| st.set_value(saved, window, cx));

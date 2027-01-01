@@ -340,3 +340,15 @@ fn erasing_in_a_text_field_never_reaches_the_mail_list() {
     let new = pc_or_mac("ctrl-n", "cmd-n");
     assert_eq!(reached(&own, new, &[MAIL, "Input"]), ["mail.new"]);
 }
+
+#[test]
+fn search_finds_the_english_key_names() {
+    // the caps can be Strg and Bild auf, who types Ctrl+R has to find it too
+    assert_eq!(keys::plain_label("ctrl-shift-r"), "ctrl+shift+r");
+    assert_eq!(keys::plain_label("ctrl-k d"), "ctrl+k then d");
+    assert_eq!(keys::plain_label("ctrl-pageup"), "ctrl+pgup");
+    assert_eq!(keys::plain_label("ctrl--"), "ctrl+-");
+    let main = if cfg!(target_os = "macos") { "cmd+b" } else { "ctrl+b" };
+    assert_eq!(keys::plain_label("secondary-b"), main);
+    assert!(keys::plain_label("shift-delete").contains("shift+del"));
+}

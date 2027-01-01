@@ -4,6 +4,7 @@
 
 //! State behind the Automatic replies and Rules pages: the input fields and the calls.
 
+use lang::tr;
 use chrono::{Local, NaiveDateTime, TimeZone as _};
 use gpui::{AppContext as _, Context, Entity, Subscription, Task, Window};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
@@ -316,8 +317,8 @@ impl Shell {
             self.forms.auto = Some(AutoForm {
                 status: AutoReplyStatus::Disabled,
                 audience: Audience::All,
-                internal: area(window, cx, "Reply to people in your organisation"),
-                external: area(window, cx, "Reply to people outside your organisation"),
+                internal: area(window, cx, tr!("Reply to people in your organisation")),
+                external: area(window, cx, tr!("Reply to people outside your organisation")),
                 start: line(window, cx, "2026-12-01 08:00", String::new()),
                 end: line(window, cx, "2026-12-05 17:00", String::new()),
                 loaded: false,
@@ -506,32 +507,32 @@ impl Shell {
             id: r.id.clone(),
             sequence: r.sequence,
             enabled: r.enabled,
-            name: line(window, cx, "e.g. Newsletters", r.name.clone()),
-            from: line(window, cx, "e.g. newsletter@shop.com", r.from.join(", ")),
-            sender_contains: line(window, cx, "e.g. shop.com", r.sender_contains.join(", ")),
+            name: line(window, cx, tr!("e.g. Newsletters"), r.name.clone()),
+            from: line(window, cx, tr!("e.g. newsletter@shop.com"), r.from.join(", ")),
+            sender_contains: line(window, cx, tr!("e.g. shop.com"), r.sender_contains.join(", ")),
             subject_contains: line(
                 window,
                 cx,
-                "e.g. invoice, receipt",
+                tr!("e.g. invoice, receipt"),
                 r.subject_contains.join(", "),
             ),
-            body_contains: line(window, cx, "e.g. unsubscribe", r.body_contains.join(", ")),
-            sent_to: line(window, cx, "e.g. team@example.com", r.sent_to.join(", ")),
+            body_contains: line(window, cx, tr!("e.g. unsubscribe"), r.body_contains.join(", ")),
+            sent_to: line(window, cx, tr!("e.g. team@example.com"), r.sent_to.join(", ")),
             recipient_contains: line(
                 window,
                 cx,
-                "e.g. example.com",
+                tr!("e.g. example.com"),
                 r.recipient_contains.join(", "),
             ),
             me: r.me,
             forward_to: line(
                 window,
                 cx,
-                "e.g. colleague@example.com",
+                tr!("e.g. colleague@example.com"),
                 r.forward_to.join(", "),
             ),
             move_to: r.move_to.clone(),
-            folder_name: line(window, cx, "Name of the new folder", String::new()),
+            folder_name: line(window, cx, tr!("Name of the new folder"), String::new()),
             naming_folder: false,
             made_folder: None,
             delete: r.delete,
@@ -539,9 +540,9 @@ impl Shell {
             flag: r.flag,
             stop: r.stop,
             focus: r.focus,
-            categories: line(window, cx, "e.g. Shops, Bills", r.categories.join(", ")),
-            size_over: line(window, cx, "KB, e.g. 5000", kb_text(r.size_over_kb)),
-            size_under: line(window, cx, "KB, e.g. 20", kb_text(r.size_under_kb)),
+            categories: line(window, cx, tr!("e.g. Shops, Bills"), r.categories.join(", ")),
+            size_over: line(window, cx, tr!("KB, e.g. 5000"), kb_text(r.size_over_kb)),
+            size_under: line(window, cx, tr!("KB, e.g. 20"), kb_text(r.size_under_kb)),
             regex: r.regex,
             pattern_check: PatternCheck::default(),
             save_error: None,
@@ -700,9 +701,9 @@ impl Shell {
 
     pub fn delete_rule(&mut self, id: String, cx: &mut Context<Self>) {
         self.ask(
-            "Delete this rule?",
-            "New mail is not sorted by it anymore.",
-            "Delete",
+            tr!("Delete this rule?"),
+            tr!("New mail is not sorted by it anymore."),
+            tr!("Delete"),
             true,
             move |s, cx| s.delete_rule_now(id, cx),
             cx,

@@ -6,6 +6,7 @@
 //! browser, the setting decides. A program that is not there gives the browser.
 //! Rusty Teams takes `--join <link>` and gives it to the one that runs already.
 
+use lang::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -285,17 +286,17 @@ pub(crate) fn found(how: TeamsOpen, picked: Option<&Path>) -> bool {
 pub(crate) fn status(how: TeamsOpen, picked: Option<&Path>) -> &'static str {
     match (how, found(how, picked)) {
         (TeamsOpen::RustyTeams, true) => {
-            "Joins in Rusty Teams. When it runs already, that window gets the meeting. \
-             Which Rusty Teams account (--account) a mail account uses: Account > Edit."
+            tr!("Joins in Rusty Teams. When it runs already, that window gets the meeting. \
+             Which Rusty Teams account (--account) a mail account uses: Account > Edit.")
         }
         (TeamsOpen::RustyTeams, false) => {
-            "Rusty Teams was not found here, meetings open in the browser"
+            tr!("Rusty Teams was not found here, meetings open in the browser")
         }
-        (TeamsOpen::TeamsApp, true) => "Joins in the Microsoft Teams app",
+        (TeamsOpen::TeamsApp, true) => tr!("Joins in the Microsoft Teams app"),
         (TeamsOpen::TeamsApp, false) => {
-            "No Teams app is set up for meeting links here, meetings open in the browser"
+            tr!("No Teams app is set up for meeting links here, meetings open in the browser")
         }
-        (TeamsOpen::Browser, _) => "Opens the meeting page in your browser",
+        (TeamsOpen::Browser, _) => tr!("Opens the meeting page in your browser"),
     }
 }
 

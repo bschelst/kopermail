@@ -4,6 +4,7 @@
 //! "Open .eml files with Kopermail": makes Kopermail the program a double click on an
 //! .eml starts, per system in file_assoc (a process or the registry, so in the back).
 
+use lang::tr;
 use gpui::{Context, Div};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{Disableable as _, Sizable as _};
@@ -32,17 +33,17 @@ impl Shell {
     pub(super) fn eml_default_row(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let on = self.eml_default == Some(true);
         let button = Button::new("eml-default")
-            .label(if on { "Kopermail opens them" } else { "Use Kopermail" })
+            .label(if on { tr!("Kopermail opens them") } else { tr!("Use Kopermail") })
             .small()
             .outline()
             .disabled(on || self.demo)
             .on_click(cx.listener(|this, _, _, cx| this.set_eml_default(cx)));
         let tip = if cfg!(windows) {
-            "Opens Default apps, pick Kopermail there for .eml (and for mail links)"
+            tr!("Opens Default apps, pick Kopermail there for .eml (and for mail links)")
         } else {
-            "A double click on a saved mail shows it here, read only, with its files"
+            tr!("A double click on a saved mail shows it here, read only, with its files")
         };
-        ui::row("Open .eml files with Kopermail", Some(tip), button, p)
+        ui::row(tr!("Open .eml files with Kopermail"), Some(tip), button, p)
     }
 
     fn set_eml_default(&mut self, cx: &mut Context<Self>) {

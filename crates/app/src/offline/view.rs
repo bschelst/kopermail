@@ -4,6 +4,7 @@
 
 //! The offline mark on a folder row and the list on Settings > Storage.
 
+use lang::tr;
 use gpui::{
     Context, Div, InteractiveElement as _, ParentElement, SharedString,
     StatefulInteractiveElement as _, Styled, div, px,
@@ -20,23 +21,24 @@ use crate::theme::Palette;
 /// The tooltip of the mark: how far it is.
 pub(crate) fn badge_tip(progress: Option<(u64, u64, u64, bool)>, online: bool) -> String {
     match progress {
-        None => "Available offline".into(),
-        Some((ready, total, _, _)) if total > 0 && ready >= total => format!(
-            "Available offline: all {} mails are on this computer",
-            thousands(total)
+        None => tr!("Available offline").into(),
+        Some((ready, total, _, _)) if total > 0 && ready >= total => tr!(
+            "Available offline: all {total} mails are on this computer",
+            total = thousands(total)
         ),
         Some((ready, total, _, running)) => {
             let how = if running {
-                "the rest comes in the background"
+                tr!("the rest comes in the background")
             } else if online {
-                "the rest comes with the next sync"
+                tr!("the rest comes with the next sync")
             } else {
-                "the rest comes when you are online again"
+                tr!("the rest comes when you are online again")
             };
-            format!(
-                "Available offline: {} of {} mails ready, {how}",
-                thousands(ready),
-                thousands(total)
+            tr!(
+                "Available offline: {ready} of {total} mails ready, {how}",
+                ready = thousands(ready),
+                total = thousands(total),
+                how = how
             )
         }
     }
@@ -50,9 +52,9 @@ const REASON_CHARS: usize = 160;
 pub(crate) fn badge_error_tip(progress: Option<(u64, u64, u64, bool)>, error: &str, online: bool) -> String {
     let (ready, total) = progress.map_or((0, 0), |(r, t, _, _)| (r, t));
     let when = if online {
-        "it tries again with the next sync"
+        tr!("it tries again with the next sync")
     } else {
-        "it tries again when you are online"
+        tr!("it tries again when you are online")
     };
     // one line and cut, a devtools error is long and has a chain of causes
     let line = error.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -61,10 +63,12 @@ pub(crate) fn badge_error_tip(progress: Option<(u64, u64, u64, bool)>, error: &s
     } else {
         line
     };
-    format!(
-        "Available offline: {} of {} mails ready. The download stopped, {when}. Reason: {why}",
-        thousands(ready),
-        thousands(total)
+    tr!(
+        "Available offline: {ready} of {total} mails ready. The download stopped, {when}. Reason: {why}",
+        ready = thousands(ready),
+        total = thousands(total),
+        when = when,
+        why = why
     )
 }
 
@@ -148,26 +152,26 @@ impl Shell {
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child("None yet. Right-click a folder and pick \"Available offline\"."),
+                    .child(tr!("None yet. Right-click a folder and pick \"Available offline\".")),
             );
         }
         for (i, f) in list.into_iter().enumerate() {
             let name = self
                 .folder_of(&f.account, &f.folder)
                 .map(|x| x.name)
-                .unwrap_or_else(|| "A folder that is gone".into());
+                .unwrap_or_else(|| tr!("A folder that is gone").into());
             let account = self
                 .custom_label(&f.account)
                 .or_else(|| self.account_address(&f.account))
                 .unwrap_or_else(|| self.account_name(&f.account));
             let facts = match self.offline_progress(&f.account, &f.folder) {
-                Some((ready, total, bytes, _)) => format!(
-                    "{} of {} mails, {}",
-                    thousands(ready),
-                    thousands(total),
-                    crate::settings::human_size(bytes)
+                Some((ready, total, bytes, _)) => tr!(
+                    "{ready} of {total} mails, {size}",
+                    ready = thousands(ready),
+                    total = thousands(total),
+                    size = crate::settings::human_size(bytes)
                 ),
-                None => "Not counted yet".into(),
+                None => tr!("Not counted yet").into(),
             };
             let (a, id) = (f.account.clone(), f.folder.clone());
             col = col.child(
@@ -196,7 +200,7 @@ impl Shell {
                     )
                     .child(
                         Button::new(("offline-off", i))
-                            .label("Turn off")
+                            .label(tr!("Turn off"))
                             .small()
                             .outline()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -236,12 +240,12 @@ impl Shell {
                             .text_xs()
                             .text_color(p.muted)
                             .truncate()
-                            .child(format!("Whole account · {} folders", thousands(folders as u64))),
+                            .child(tr!("Whole account · {n} folders", n = thousands(folders as u64))),
                     ),
             )
             .child(
                 Button::new(("offline-acct-off", i))
-                    .label("Turn off")
+                    .label(tr!("Turn off"))
                     .small()
                     .outline()
                     .on_click(cx.listener(move |this, _, _, cx| {

@@ -11,6 +11,7 @@ mod form;
 mod actions;
 mod view;
 
+use lang::tk;
 use form::{PASSWORD_AGAIN, form_changed, new_section, parse_form, same_server, target_key, typed};
 
 use gpui::{
@@ -28,7 +29,7 @@ use crate::state::Shell;
 use crate::theme::Palette;
 use crate::ui;
 
-const PASSWORD_SAVED: &str = "A password is saved, leave empty to keep it";
+const PASSWORD_SAVED: &str = tk!("A password is saved, leave empty to keep it");
 
 pub struct GatewayForm {
     /// one per saved gateway, in the order of the settings

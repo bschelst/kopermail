@@ -4,6 +4,7 @@
 
 //! Settings pages for signatures and templates and automatic replies, the rules are in rules_page.rs.
 
+use lang::tr;
 use gpui::{Context, Div, ParentElement, SharedString, Styled, div, prelude::*};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, Textarea};
@@ -35,9 +36,9 @@ impl Shell {
         let m = &self.settings.mail;
         let mut page = v_flex()
             .gap_2()
-            .child(ui::heading("Signatures & templates", p))
+            .child(ui::heading(tr!("Signatures & templates"), p))
             .child(ui::caption(
-                "Saved on this computer, they do not sync to Outlook on the web or other devices.",
+                tr!("Saved on this computer, they do not sync to Outlook on the web or other devices."),
                 p,
             ))
             .child(
@@ -46,7 +47,7 @@ impl Shell {
                     .child(
                         gpui_kit::component::button::Button::new("new-sig")
                             .outline()
-                            .label("New signature")
+                            .label(tr!("New signature"))
                             .small()
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.edit_snippet(super::SnippetKind::Signature, None, window, cx)
@@ -55,9 +56,9 @@ impl Shell {
                     .child(
                         gpui_kit::component::button::Button::new("import-sig")
                             .outline()
-                            .label("Import signature...")
+                            .label(tr!("Import signature..."))
                             .small()
-                            .tooltip("A signature of Outlook (.htm), with its pictures and layout")
+                            .tooltip(tr!("A signature of Outlook (.htm), with its pictures and layout"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.import_signature(window, cx)
                             })),
@@ -65,7 +66,7 @@ impl Shell {
                     .child(
                         gpui_kit::component::button::Button::new("new-tpl")
                             .outline()
-                            .label("New template")
+                            .label(tr!("New template"))
                             .small()
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.edit_snippet(super::SnippetKind::Template, None, window, cx)
@@ -73,9 +74,9 @@ impl Shell {
                     ),
             )
             .children(self.snippet_editor(p, cx));
-        page = page.child(ui::section_title("Signatures", p));
+        page = page.child(ui::section_title(tr!("Signatures"), p));
         if m.signatures.is_empty() {
-            page = page.child(ui::caption("None yet.", p));
+            page = page.child(ui::caption(tr!("None yet."), p));
         }
         for (i, s) in m.signatures.iter().enumerate() {
             let name = s.name.clone();
@@ -99,7 +100,7 @@ impl Shell {
                         h_flex()
                             .gap_1()
                             .child(
-                                ui::checkbox(("sig-new", i), "For new mail", is_new, p).on_click(
+                                ui::checkbox(("sig-new", i), tr!("For new mail"), is_new, p).on_click(
                                     cx.listener(move |this, _, _, cx| {
                                         let n = n1.clone();
                                         this.update_settings(
@@ -112,7 +113,7 @@ impl Shell {
                                 ),
                             )
                             .child(
-                                ui::checkbox(("sig-reply", i), "For replies", is_reply, p)
+                                ui::checkbox(("sig-reply", i), tr!("For replies"), is_reply, p)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         let n = n2.clone();
                                         this.update_settings(
@@ -124,7 +125,7 @@ impl Shell {
                                     })),
                             )
                             .child(div().flex_1())
-                            .child(ui::button(("sig-edit", i), "Edit", false).on_click(
+                            .child(ui::button(("sig-edit", i), tr!("Edit"), false).on_click(
                                 cx.listener(move |this, _, window, cx| {
                                     this.edit_snippet(
                                         super::SnippetKind::Signature,
@@ -134,7 +135,7 @@ impl Shell {
                                     )
                                 }),
                             ))
-                            .child(ui::danger_button(("sig-del", i), "Delete").on_click(
+                            .child(ui::danger_button(("sig-del", i), tr!("Delete")).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     let n = n3.clone();
                                     this.update_settings(
@@ -154,33 +155,32 @@ impl Shell {
     pub(super) fn page_auto_replies(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let mut page = v_flex()
             .gap_3()
-            .child(ui::heading("Automatic replies", p))
+            .child(ui::heading(tr!("Automatic replies"), p))
             .child(self.account_picker_row(super::Section::AutoReplies, false, p, cx))
             .child(ui::caption(
-                "Out of office. Stored on the server, so it works with this app closed.",
+                tr!("Out of office. Stored on the server, so it works with this app closed."),
                 p,
             ));
         // imap and pop have no out-of-office on the server: it stood on "Loading..."
         // or "Sign in" for ever, now it says why
         if !self.demo && self.is_local_account(&self.active_id) {
             return page.child(ui::caption(
-                format!(
-                    "Not available for {}: IMAP and POP servers have no automatic replies. \
-                     Set them in the webmail of your provider.",
-                    self.account_name(&self.active_id)
+                tr!(
+                    "Not available for {account}: IMAP and POP servers have no automatic replies. Set them in the webmail of your provider.",
+                    account = self.account_name(&self.active_id)
                 ),
                 p,
             ));
         }
         let Some(f) = &self.forms.auto else {
-            return page.child(ui::caption("Loading...", p));
+            return page.child(ui::caption(tr!("Loading..."), p));
         };
         if !f.loaded && !self.demo {
             page = page.child(ui::caption(
                 if matches!(self.session, outlook_core::SessionState::Ready { .. }) {
-                    "Loading..."
+                    tr!("Loading...")
                 } else {
-                    "Sign in to see and change these"
+                    tr!("Sign in to see and change these")
                 },
                 p,
             ));
@@ -209,20 +209,20 @@ impl Shell {
             };
         page = page
             .child(ui::row(
-                "Status",
+                tr!("Status"),
                 None,
                 h_flex()
                     .gap_1()
-                    .child(status_chip("ar-off", "Off", AutoReplyStatus::Disabled, cx))
+                    .child(status_chip("ar-off", tr!("Off"), AutoReplyStatus::Disabled, cx))
                     .child(status_chip(
                         "ar-on",
-                        "On",
+                        tr!("On"),
                         AutoReplyStatus::AlwaysEnabled,
                         cx,
                     ))
                     .child(status_chip(
                         "ar-sched",
-                        "Only in a time range",
+                        tr!("Only in a time range"),
                         AutoReplyStatus::Scheduled,
                         cx,
                     )),
@@ -230,8 +230,8 @@ impl Shell {
             ))
             .when(f.status == AutoReplyStatus::Scheduled, |d| {
                 d.child(ui::row(
-                    "From / until",
-                    Some("Local time, like 2026-12-01 08:00"),
+                    tr!("From / until"),
+                    Some(tr!("Local time, like 2026-12-01 08:00")),
                     h_flex()
                         .gap_2()
                         .child(div().w(crate::theme::spx(170.)).child(Input::new(&f.start).small()))
@@ -240,21 +240,21 @@ impl Shell {
                 ))
             })
             // a row like Outside under it, the two titles looked different before
-            .child(ui::row("Inside your organisation", None, div(), p))
+            .child(ui::row(tr!("Inside your organisation"), None, div(), p))
             .child(Textarea::new(&f.internal))
             .child(ui::row(
-                "Outside your organisation",
+                tr!("Outside your organisation"),
                 None,
                 h_flex()
                     .gap_1()
-                    .child(audience_chip("aud-none", "Nobody", Audience::None, cx))
+                    .child(audience_chip("aud-none", tr!("Nobody"), Audience::None, cx))
                     .child(audience_chip(
                         "aud-contacts",
-                        "My contacts",
+                        tr!("My contacts"),
                         Audience::ContactsOnly,
                         cx,
                     ))
-                    .child(audience_chip("aud-all", "Everyone", Audience::All, cx)),
+                    .child(audience_chip("aud-all", tr!("Everyone"), Audience::All, cx)),
                 p,
             ))
             .when(f.audience != Audience::None, |d| {
@@ -263,7 +263,7 @@ impl Shell {
             .child(
                 h_flex().justify_end().gap_2().child(
                     Button::new("ar-save")
-                        .label(if f.busy { "Saving..." } else { "Save" })
+                        .label(if f.busy { tr!("Saving...") } else { tr!("Save") })
                         .small()
                         .primary()
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -280,10 +280,10 @@ impl Shell {
     /// "For all accounts" or the names of the ones a signature or template is for.
     pub(super) fn snippet_for_text(&self, accounts: &[String]) -> String {
         if accounts.is_empty() || self.ordered_accounts().len() < 2 {
-            return "For all accounts".into();
+            return tr!("For all accounts").into();
         }
         let names: Vec<String> = accounts.iter().map(|a| self.account_name(a)).collect();
-        format!("For {}", names.join(", "))
+        tr!("For {who}", who = names.join(", "))
     }
 
     /// Per account: the signature for new mail and for replies, over the general one.
@@ -298,7 +298,7 @@ impl Shell {
                 .pt_4()
                 .text_sm()
                 .text_color(p.muted)
-                .child("Per account"),
+                .child(tr!("Per account")),
         );
         for (i, id) in ids.into_iter().enumerate() {
             let own = m.signature_defaults.iter().find(|d| d.account == id);
@@ -319,8 +319,8 @@ impl Shell {
                 });
                 let label = format!(
                     "{}: {}",
-                    if reply { "Replies" } else { "New mail" },
-                    current.clone().unwrap_or_else(|| "general".into())
+                    if reply { tr!("Replies") } else { tr!("New mail") },
+                    current.clone().unwrap_or_else(|| tr!("general").into())
                 );
                 let this = cx.entity().downgrade();
                 let (choices, acct) = (choices.clone(), id.clone());
@@ -337,7 +337,7 @@ impl Shell {
                             for name in options {
                                 let (t, acct) = (this.clone(), acct.clone());
                                 let shown =
-                                    name.clone().unwrap_or_else(|| "Use the general one".into());
+                                    name.clone().unwrap_or_else(|| tr!("Use the general one").into());
                                 let on = name == current;
                                 menu = menu.item(PopupMenuItem::new(shown).checked(on).on_click(
                                     move |_, _, cx| {
@@ -360,7 +360,7 @@ impl Shell {
             out = out.child(row);
         }
         out.child(ui::caption(
-            "An account without its own choice uses the general one (For new mail / For replies above).",
+            tr!("An account without its own choice uses the general one (For new mail / For replies above)."),
             p,
         ))
     }

@@ -7,6 +7,7 @@
 //! system keyring, never to the settings file. A gmail address can sign in with google
 //! when the user has set an own google client.
 
+use lang::tr;
 use std::sync::{Arc, Mutex};
 
 use gpui::{
@@ -116,7 +117,7 @@ impl Shell {
         };
         let password = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Password (for Gmail, iCloud, Yahoo: an app password)")
+                .placeholder(tr!("Password (for Gmail, iCloud, Yahoo: an app password)"))
                 .masked(true)
         });
         let address = field("you@example.com", "", window, cx);
@@ -124,17 +125,17 @@ impl Shell {
         address.update(cx, |s, cx| s.focus(window, cx));
         self.imap_form = Some(ImapForm {
             address,
-            name: field("Your name, shown to the people you mail", "", window, cx),
+            name: field(tr!("Your name, shown to the people you mail"), "", window, cx),
             imap_host: field(if pop { "pop.example.com" } else { "imap.example.com" }, "", window, cx),
             imap_port: field(
-                if pop { "995 or 110" } else { "993 or 143" },
+                if pop { tr!("995 or 110") } else { tr!("993 or 143") },
                 if pop { "995" } else { "993" },
                 window,
                 cx,
             ),
             smtp_host: field("smtp.example.com", "", window, cx),
-            smtp_port: field("465 or 587", "465", window, cx),
-            username: field("User name, mostly the address", "", window, cx),
+            smtp_port: field(tr!("465 or 587"), "465", window, cx),
+            username: field(tr!("User name, mostly the address"), "", window, cx),
             password,
             error: None,
             pop,
@@ -195,9 +196,9 @@ impl Shell {
             port.update(cx, |s, cx| s.set_value(to, window, cx));
         }
         let (host_hint, port_hint) = if pop {
-            ("pop.example.com", "995 or 110")
+            ("pop.example.com", tr!("995 or 110"))
         } else {
-            ("imap.example.com", "993 or 143")
+            ("imap.example.com", tr!("993 or 143"))
         };
         host.update(cx, |s, cx| s.set_placeholder(host_hint, window, cx));
         port.update(cx, |s, cx| s.set_placeholder(port_hint, window, cx));
@@ -221,7 +222,7 @@ impl Shell {
         let address = f.address.read(cx).value().to_string();
         let Some((imap, smtp, port)) = domain_of(&address).as_deref().and_then(preset) else {
             if let Some(f) = self.imap_form.as_mut() {
-                f.error = Some("No known servers for this address, fill them in yourself".into());
+                f.error = Some(tr!("No known servers for this address, fill them in yourself").into());
             }
             cx.notify();
             return;
@@ -280,7 +281,7 @@ impl Shell {
         };
         let problem = match &kind {
             Err(e) => Some((*e).to_owned()),
-            Ok(_) if password.is_empty() => Some("The password is missing".to_owned()),
+            Ok(_) if password.is_empty() => Some(tr!("The password is missing").to_owned()),
             Ok(_) if self.settings.accounts.len() + 1 >= settings::MAX_ACCOUNTS => Some(too_many()),
             Ok(_) => None,
         };
@@ -288,7 +289,7 @@ impl Shell {
             (None, Ok(k)) => k,
             (p, _) => {
                 if let Some(f) = self.imap_form.as_mut() {
-                    f.error = Some(p.unwrap_or_else(|| "Check the fields of the form".to_owned()));
+                    f.error = Some(p.unwrap_or_else(|| tr!("Check the fields of the form").to_owned()));
                 }
                 cx.notify();
                 return;
@@ -337,7 +338,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let answer = match job.await {
                 Ok(r) => r.map_err(|e| format!("{e:#}")),
-                Err(e) => Err(format!("the test stopped: {e}")),
+                Err(e) => Err(tr!("the test stopped: {e}", e = e)),
             };
             let _ = this.update(cx, |s, cx| {
                 // closed with Cancel in the mean time: nothing to save
@@ -350,8 +351,9 @@ impl Shell {
                     Err(e) => {
                         tracing::info!("new mail account: test sign-in failed: {e}");
                         f.failed_test = Some(tried);
-                        f.error = Some(format!(
-                            "Sign-in did not work: {e}. Fix the fields, or press Add account again to add it anyway"
+                        f.error = Some(tr!(
+                            "Sign-in did not work: {e}. Fix the fields, or press Add account again to add it anyway",
+                            e = e
                         ));
                         cx.notify();
                     }
@@ -374,7 +376,7 @@ impl Shell {
         let id = format!("a{}", chrono::Utc::now().timestamp_millis());
         if let Err(e) = vault::secret_set(&crate::accounts::imap_secret_name(&id), &password) {
             if let Some(f) = self.imap_form.as_mut() {
-                f.error = Some(format!("The password could not go into the keyring: {e}"));
+                f.error = Some(tr!("The password could not go into the keyring: {e}", e = e));
             }
             cx.notify();
             return;
@@ -400,7 +402,7 @@ impl Shell {
     ) -> Result<(), String> {
         let (store, database, dir) = self
             .account_cache(&id)
-            .map_err(|e| format!("The account can not be made: {e:#}"))?;
+            .map_err(|e| tr!("The account can not be made: {e}", e = format!("{e:#}")))?;
         tracing::info!("adding mail server account {id}");
         let entry = ExtraAccount {
             id: id.clone(),
@@ -485,34 +487,34 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(div().flex_1().font_weight(gpui::FontWeight::SEMIBOLD).child("Other mail account"))
+                    .child(div().flex_1().font_weight(gpui::FontWeight::SEMIBOLD).child(tr!("Other mail account")))
                     .child(self.mail_kind_toggle(f.pop, cx)),
             )
             .child(div().text_sm().text_color(p.muted).child(if f.pop {
-                "POP3 takes the mails off the server into this computer. Use IMAP when you read \
-                 your mail on more devices."
+                tr!("POP3 takes the mails off the server into this computer. Use IMAP when you read \
+                 your mail on more devices.")
             } else {
-                "Gmail, iCloud and Yahoo need an app password: make one on the security page of your \
-                 account (two-step verification has to be on). The password stays in the keyring."
+                tr!("Gmail, iCloud and Yahoo need an app password: make one on the security page of your \
+                 account (two-step verification has to be on). The password stays in the keyring.")
             }))
             .child(
-                div().flex().gap_2().items_end().child(div().flex_1().child(row("Email address", &f.address))).child(
+                div().flex().gap_2().items_end().child(div().flex_1().child(row(tr!("Email address"), &f.address))).child(
                     Button::new("imap-fill")
                         .outline()
-                        .label("Fill in servers")
+                        .label(tr!("Fill in servers"))
                         .small()
-                        .tooltip("The servers of Gmail, iCloud, Yahoo, Fastmail... from the address")
+                        .tooltip(tr!("The servers of Gmail, iCloud, Yahoo, Fastmail... from the address"))
                         .on_click(cx.listener(|this, _, window, cx| this.imap_fill(window, cx))),
                 ),
             )
-            .child(row("Your name", &f.name))
+            .child(row(tr!("Your name"), &f.name))
             .children(self.gmail_offer(f, p, cx))
-            .child(row(if f.pop { "POP3 server" } else { "IMAP server" }, &f.imap_host))
-            .child(row(if f.pop { "POP3 port" } else { "IMAP port" }, &f.imap_port))
-            .child(row("SMTP server", &f.smtp_host))
-            .child(row("SMTP port", &f.smtp_port))
-            .child(row("User name", &f.username))
-            .child(row("Password", &f.password));
+            .child(row(if f.pop { tr!("POP3 server") } else { tr!("IMAP server") }, &f.imap_host))
+            .child(row(if f.pop { tr!("POP3 port") } else { tr!("IMAP port") }, &f.imap_port))
+            .child(row(tr!("SMTP server"), &f.smtp_host))
+            .child(row(tr!("SMTP port"), &f.smtp_port))
+            .child(row(tr!("User name"), &f.username))
+            .child(row(tr!("Password"), &f.password));
         if f.pop {
             col = col.child(crate::pop_fields::leave_view(
                 &f.leave,
@@ -531,7 +533,7 @@ impl Shell {
                     .flex()
                     .gap_2()
                     .justify_end()
-                    .child(Button::new("imap-cancel").label("Cancel").small().outline().on_click(
+                    .child(Button::new("imap-cancel").label(tr!("Cancel")).small().outline().on_click(
                         cx.listener(|this, _, _, cx| {
                             this.imap_form = None;
                             cx.notify();
@@ -539,7 +541,7 @@ impl Shell {
                     ))
                     .child(
                         Button::new("imap-save")
-                            .label(if f.checking { "Checking the sign-in..." } else { "Add account" })
+                            .label(if f.checking { tr!("Checking the sign-in...") } else { tr!("Add account") })
                             .loading(f.checking)
                             .small()
                             .primary()
@@ -583,22 +585,22 @@ impl Shell {
             .text_sm();
         if !self.google_ready() {
             return Some(box_.child(div().flex_1().min_w_0().text_color(p.muted).child(
-                "Sign in with Google needs your own Google client id (Settings > Accounts > \
-                 Google sign-in). Without it Gmail works with an app password below.",
+                tr!("Sign in with Google needs your own Google client id (Settings > Accounts > \
+                 Google sign-in). Without it Gmail works with an app password below."),
             )));
         }
         let waiting = self.google_wait.clone();
         Some(
             box_.child(
                 Button::new("imap-google")
-                    .label("Sign in with Google")
+                    .label(tr!("Sign in with Google"))
                     .small()
                     .primary()
                     .disabled(waiting.is_some())
                     .on_click(cx.listener(|this, _, _, cx| this.gmail_add(cx))),
             )
             .child(div().flex_1().text_color(p.muted).child(
-                waiting.unwrap_or_else(|| "No password needed, the browser opens for the sign-in".into()),
+                waiting.unwrap_or_else(|| tr!("No password needed, the browser opens for the sign-in").into()),
             )),
         )
     }
@@ -613,7 +615,7 @@ impl Shell {
             && !address.chars().any(|c| c.is_control() || c.is_whitespace());
         if !good {
             if let Some(f) = self.imap_form.as_mut() {
-                f.error = Some("Type your Gmail address first".into());
+                f.error = Some(tr!("Type your Gmail address first").into());
             }
             cx.notify();
             return;
@@ -645,9 +647,9 @@ impl Shell {
 
 /// The first account and the ones next to it together, see settings::MAX_ACCOUNTS
 fn too_many() -> String {
-    format!(
-        "Kopermail holds at most {} accounts in one window: remove one first in Settings > Accounts",
-        settings::MAX_ACCOUNTS
+    tr!(
+        "Kopermail holds at most {n} accounts in one window: remove one first in Settings > Accounts",
+        n = settings::MAX_ACCOUNTS
     )
 }
 

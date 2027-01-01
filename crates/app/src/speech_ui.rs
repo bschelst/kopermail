@@ -4,6 +4,7 @@
 
 //! Settings > Compose & reply, Dictate: the speech models and the language.
 
+use lang::tr;
 use dictate::models::{MODELS, Model};
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Div, Entity, Window, div};
@@ -30,22 +31,22 @@ impl Shell {
     pub(crate) fn speech_rows(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let used = self.speech_model();
         let mut out = div().flex().flex_col().child(ui::section_title_with(
-            "Dictate",
-            "Speak and Kopermail types it in your mail, with the Dictate button above a new mail. \
-             This needs a speech model on this computer. The sound is never sent or kept.",
+            tr!("Dictate"),
+            tr!("Speak and Kopermail types it in your mail, with the Dictate button above a new mail. \
+             This needs a speech model on this computer. The sound is never sent or kept."),
             p,
         ));
         for m in MODELS {
             out = out.child(ui::row(
-                format!("{} ({})", m.name, size_of(m)),
-                Some(m.about),
+                format!("{} ({})", lang::text_in(m.name), size_of(m)),
+                Some(lang::text(m.about)),
                 self.speech_control(m, used == Some(m), p, cx),
                 p,
             ));
         }
         out.child(ui::row(
-            "Language you speak",
-            Some("A new mail starts with this one. You can pick another one while you dictate."),
+            tr!("Language you speak"),
+            Some(tr!("A new mail starts with this one. You can pick another one while you dictate.")),
             self.speech_language_control(p, cx),
             p,
         ))
@@ -54,16 +55,16 @@ impl Shell {
 
     /// The text goes to the assistant then, so it says to which one.
     fn speech_fix_row(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        const LABEL: &str = "Correct what I dictate";
+        let label = tr!("Correct what I dictate");
         let who = self.chosen_ai().filter(|_| self.settings.agents.enabled);
         let Some(who) = who else {
-            let pick = ui::button("speech-fix-agents", "Choose an assistant", false)
+            let pick = ui::button("speech-fix-agents", tr!("Choose an assistant"), false)
                 .on_click(|_, _, cx| cx.defer(|cx| crate::app_menu::open_page(crate::settings::Section::Agents, cx)));
-            return ui::row(LABEL, Some("Fixes wrong words and commas with AI. Needs an assistant first."), pick, p)
+            return ui::row(label, Some(tr!("Fixes wrong words and commas with AI. Needs an assistant first.")), pick, p)
                 .into_any_element();
         };
-        let desc = format!("Fixes wrong words and commas when you pause. The dictated text goes to {} for it.", who.name);
-        ui::toggle_row("speech-fix", LABEL, Some(&desc), self.settings.mail.speech_fix, p)
+        let desc = tr!("Fixes wrong words and commas when you pause. The dictated text goes to {assistant} for it.", assistant = who.name);
+        ui::toggle_row("speech-fix", label, Some(&desc), self.settings.mail.speech_fix, p)
             .on_click(cx.listener(|s, _, _, cx| s.update_settings(|st| st.mail.speech_fix = !st.mail.speech_fix, cx)))
             .into_any_element()
     }
@@ -72,9 +73,9 @@ impl Shell {
         let row = h_flex().gap_2();
         if let Some(g) = self.speech_get.as_ref().filter(|g| g.model == m) {
             return row
-                .child(div().text_sm().text_color(p.muted).child(format!("Downloading, {}%", g.percent())))
+                .child(div().text_sm().text_color(p.muted).child(tr!("Downloading, {pc}%", pc = g.percent())))
                 .child(
-                    ui::button(("speech-stop", m.bytes as usize), "Cancel", false)
+                    ui::button(("speech-stop", m.bytes as usize), tr!("Cancel"), false)
                         .on_click(cx.listener(|s, _, _, cx| s.stop_speech_get(cx))),
                 )
                 .into_any_element();
@@ -84,23 +85,23 @@ impl Shell {
             return row
                 .when(self.speech_get.is_none(), |d| {
                     d.child(
-                        ui::button(("speech-get", m.bytes as usize), "Download", false)
+                        ui::button(("speech-get", m.bytes as usize), tr!("Download"), false)
                             .on_click(cx.listener(move |s, _, _, cx| s.get_speech_model(m, cx))),
                     )
                 })
                 .into_any_element();
         }
         row.child(if used {
-            div().text_sm().text_color(p.muted).child("In use").into_any_element()
+            div().text_sm().text_color(p.muted).child(tr!("In use")).into_any_element()
         } else {
-            ui::button(("speech-use", m.bytes as usize), "Use this one", false)
+            ui::button(("speech-use", m.bytes as usize), tr!("Use this one"), false)
                 .on_click(cx.listener(move |s, _, _, cx| {
                     s.update_settings(|st| st.mail.speech_model = m.id.into(), cx)
                 }))
                 .into_any_element()
         })
         .child(
-            ui::button(("speech-remove", m.bytes as usize), "Remove", false)
+            ui::button(("speech-remove", m.bytes as usize), tr!("Remove"), false)
                 .on_click(cx.listener(move |s, _, _, cx| s.remove_speech_model(m, cx))),
         )
         .into_any_element()
@@ -109,13 +110,13 @@ impl Shell {
     fn speech_language_control(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let asked = &self.settings.mail.speech_language;
         let now = speech_language(asked);
-        let label = if asked.is_empty() { format!("Like the system ({})", now.1) } else { now.1.to_owned() };
+        let label = if asked.is_empty() { tr!("Like the system ({name})", name = now.1) } else { now.1.to_owned() };
         h_flex()
             .gap_2()
             .when(!asked.is_empty(), |d| {
                 d.child(
                     Button::new("speech-language-system")
-                        .label("Use system language")
+                        .label(tr!("Use system language"))
                         .small()
                         .ghost()
                         .on_click(cx.listener(|s, _, _, cx| s.set_speech_language("", cx))),
@@ -125,7 +126,7 @@ impl Shell {
             .child(div().text_sm().text_color(p.text).child(label))
             .child(
                 Button::new("speech-language")
-                    .label("Change...")
+                    .label(tr!("Change..."))
                     .small()
                     .outline()
                     .on_click(cx.listener(|s, _, window, cx| s.open_speech_lang_pick(window, cx))),
@@ -169,7 +170,7 @@ impl Shell {
 /// The search list with flags, only the languages Dictate can listen for.
 pub(crate) fn speech_picker(now: &'static str, window: &mut Window, cx: &mut App) -> Entity<LangPicker> {
     let p = crate::theme::palette(cx);
-    cx.new(|cx| LangPicker::of("Listen for", |l| dictate::language(l.code).is_some(), now, p, window, cx))
+    cx.new(|cx| LangPicker::of(tr!("Listen for"), |l| dictate::language(l.code).is_some(), now, p, window, cx))
 }
 
 /// The list as a card over everything, at `corner` of the place it is put. `out` is a press

@@ -5,6 +5,7 @@
 //! Settings > Developer: how much is logged, the log file and the sent log. Mail
 //! addresses and tokens are masked in the file, the sent log has no mail text.
 
+use lang::tr;
 use gpui::{
     Context, Div, ParentElement, StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _,
 };
@@ -23,11 +24,11 @@ impl Shell {
         let current = dev.level().to_owned();
         let levels = h_flex().gap_1().children(
             [
-                ("error", "Errors"),
-                ("warn", "Warnings"),
-                ("info", "Normal"),
-                ("debug", "Detailed"),
-                ("trace", "Everything"),
+                ("error", tr!("Errors")),
+                ("warn", tr!("Warnings")),
+                ("info", tr!("Normal")),
+                ("debug", tr!("Detailed")),
+                ("trace", tr!("Everything")),
             ]
             .map(|(lvl, label)| {
                 let on = current == lvl;
@@ -42,17 +43,17 @@ impl Shell {
         let clear_dir = dir.clone();
         let sent = crate::devlog::read_sent(&dir, SHOWN_SENT);
         v_flex()
-            .child(ui::heading("Developer", p))
+            .child(ui::heading(tr!("Developer"), p))
             .child(ui::row(
-                "Log level",
-                Some("How much the app writes about what it does. Detailed is for finding a problem."),
+                tr!("Log level"),
+                Some(tr!("How much the app writes about what it does. Detailed is for finding a problem.")),
                 levels,
                 p,
             ))
             .child(self.toggle(
                 "dev-file",
-                "Write the log to a file",
-                Some("Mail addresses keep only their domain and tokens are removed before a line is written"),
+                tr!("Write the log to a file"),
+                Some(tr!("Mail addresses keep only their domain and tokens are removed before a line is written")),
                 dev.log_to_file,
                 |s| s.developer.log_to_file = !s.developer.log_to_file,
                 p,
@@ -60,8 +61,8 @@ impl Shell {
             ))
             .child(self.toggle(
                 "dev-sent",
-                "Keep a log of sent mail",
-                Some("Time, number of recipients, their domains and the result, no addresses or text"),
+                tr!("Keep a log of sent mail"),
+                Some(tr!("Time, number of recipients, their domains and the result, no addresses or text")),
                 dev.sent_log,
                 |s| s.developer.sent_log = !s.developer.sent_log,
                 p,
@@ -69,21 +70,21 @@ impl Shell {
             ))
             .child(self.toggle(
                 "dev-sent-subject",
-                "Put the subject in the sent log too",
-                Some("Off by default, the subject can tell what a mail is about"),
+                tr!("Put the subject in the sent log too"),
+                Some(tr!("Off by default, the subject can tell what a mail is about")),
                 dev.sent_log_subjects,
                 |s| s.developer.sent_log_subjects = !s.developer.sent_log_subjects,
                 p,
                 cx,
             ))
             .child(ui::row(
-                "Log folder",
+                tr!("Log folder"),
                 Some(&dir.display().to_string()),
                 h_flex()
                     .gap_2()
                     .child(
                         Button::new("dev-open")
-                            .label("Open folder")
+                            .label(tr!("Open folder"))
                             .small()
                             .outline()
                             .on_click(cx.listener(move |_, _, _, cx| {
@@ -93,15 +94,15 @@ impl Shell {
                     )
                     .child(
                         Button::new("dev-clear")
-                            .label("Clear logs")
+                            .label(tr!("Clear logs"))
                             .small()
                             .danger().outline()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let dir = clear_dir.clone();
                                 this.ask(
-                                    "Clear the logs?",
-                                    "The log file and the sent log are removed.",
-                                    "Clear",
+                                    tr!("Clear the logs?"),
+                                    tr!("The log file and the sent log are removed."),
+                                    tr!("Clear"),
                                     true,
                                     move |s, cx| {
                                         s.notice = Some(match crate::devlog::clear(&dir) {
@@ -117,14 +118,14 @@ impl Shell {
                 p,
             ))
             .child(ui::row(
-                "Settings file",
+                tr!("Settings file"),
                 Some(&self.paths.settings.display().to_string()),
                 self.file_buttons(cx),
                 p,
             ))
-            .child(crate::ui::section_title("Last sent mail", p))
+            .child(crate::ui::section_title(tr!("Last sent mail"), p))
             .when(sent.is_empty(), |d| {
-                d.child(div().text_sm().text_color(p.muted).child("Nothing in the sent log yet"))
+                d.child(div().text_sm().text_color(p.muted).child(tr!("Nothing in the sent log yet")))
             })
             .children(sent.into_iter().map(|line| {
                 div()
@@ -138,7 +139,7 @@ impl Shell {
             }))
             // what the web client of the session calls, for building the mail client
             .child(crate::ui::section_title(
-                format!("Endpoints seen ({})", self.endpoints.len()),
+                tr!("Endpoints seen ({n})", n = self.endpoints.len()),
                 p,
             ))
             .child(self.endpoint_list(p, cx))
