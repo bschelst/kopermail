@@ -5,6 +5,9 @@ Rust for it, only a text editor.
 
 A file does not have to be complete. A text that is missing or empty shows in English.
 
+A language of a region (`nl-BE.json`, Flemish) only needs the texts that are different: the rest
+comes from the main language (`nl.json`). West Flemish (`vls.json`) takes the rest from Flemish.
+
 ## Improve a language
 
 1. Open the file of your language in `locales/` on GitHub and press the pencil.

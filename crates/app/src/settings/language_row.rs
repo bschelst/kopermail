@@ -76,7 +76,7 @@ impl SearchableListItem for Choice {
         let Some(code) = self.code.as_deref() else {
             return langs::fold(&self.title()).contains(&q);
         };
-        let english = langs::by_code(langs::base(code)).map_or("", |l| l.name);
+        let english = langs::by_code(&code.to_ascii_lowercase()).or_else(|| langs::by_code(langs::base(code))).map_or("", |l| l.name);
         langs::fold(self.name).contains(&q) || langs::fold(english).contains(&q) || langs::fold(code) == q
     }
 }
@@ -135,6 +135,8 @@ mod tests {
         assert!(!nl.matches("english"));
         let br = Choice { code: Some("pt-BR".into()), name: "Português (Brasil)" };
         assert!(br.matches("portugues") && br.matches("Portuguese") && br.matches("pt-br"));
+        let be = Choice { code: Some("nl-BE".into()), name: "Vlaams" };
+        assert!(be.matches("vlaams") && be.matches("Flemish") && be.matches("nl-be") && !be.matches("dutch"));
         assert!(Choice { code: None, name: "" }.matches("computer"));
     }
 

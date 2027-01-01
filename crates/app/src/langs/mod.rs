@@ -4,7 +4,8 @@
 
 //! The languages Translate knows, each with its own name and a small flag. The flags
 //! are the 4x3 svgs of the flag-icons project (MIT, assets/flags/LICENSE), built in:
-//! nothing is fetched while the app runs. A language without a country has no flag.
+//! nothing is fetched while the app runs. A language without a country has no flag. The two
+//! flemish ones are from wikimedia commons (CC0 and public domain).
 
 pub(crate) mod picker;
 
@@ -43,9 +44,11 @@ const fn n(code: &'static str, name: &'static str, native: &'static str) -> Lang
     }
 }
 
-pub const LANGS: [Lang; 49] = [
+pub const LANGS: [Lang; 51] = [
     l("en", tk!("English"), "English", "gb"),
     l("nl", tk!("Dutch"), "Nederlands", "nl"),
+    l("nl-be", tk!("Flemish"), "Vlaams", "be-vlg"),
+    l("vls", tk!("West Flemish"), "West-Vlams", "be-vwv"),
     l("fr", tk!("French"), "Français", "fr"),
     l("de", tk!("German"), "Deutsch", "de"),
     l("es", tk!("Spanish"), "Español", "es"),
@@ -100,6 +103,16 @@ impl Lang {
     pub fn shown(&self) -> &'static str {
         lang::text(self.name)
     }
+
+    /// How the assistant is asked for it.
+    pub fn asked(&self) -> &'static str {
+        lang::asked(self.code).unwrap_or(self.name)
+    }
+
+    /// Only the assistant can write it, a translation service or the dictation has dutch only.
+    pub fn only_assistant(&self) -> bool {
+        matches!(self.code, "nl-be" | "vls")
+    }
 }
 
 pub fn by_code(code: &str) -> Option<&'static Lang> {
@@ -113,6 +126,10 @@ pub(crate) fn base(code: &str) -> &str {
 
 /// The country of the flag for a language of the app: "pt-BR" has the one of Brazil.
 pub(crate) fn country_of(code: &str) -> Option<&'static str> {
+    // "nl-BE" and "vls" are in the list with a flag of their own, belgium is not
+    if let Some(l) = by_code(&code.to_ascii_lowercase()) {
+        return l.flag;
+    }
     let own = code.split('-').nth(1).map(str::to_lowercase);
     own.and_then(|c| FLAGS.iter().find(|f| **f == c).copied()).or_else(|| by_code(base(code))?.flag)
 }
@@ -213,7 +230,7 @@ flags!(
     "sa", "il", "ir", "in", "bd", "pk", "cn", "jp", "kr", "th", "vn", "id", "my", "ph", "ke",
     "za", "at", "ch", "au", "ca", "us", "ar", "bo", "cl", "co", "cr", "cu", "do", "ec", "gq",
     "gt", "hn", "mx", "ni", "pa", "pe", "pr", "py", "sv", "uy", "ve", "by", "ba", "iq", "mn",
-    "np", "lk", "al", "tz", "la", "br", "gb-sct"
+    "np", "lk", "al", "tz", "la", "br", "gb-sct", "be-vlg", "be-vwv"
 );
 
 /// A flag of this country is built in.
@@ -286,6 +303,9 @@ mod tests {
             }
         }
         assert_eq!(by_code("en").unwrap().flag, Some("gb"));
+        assert_eq!(by_code("nl").unwrap().asked(), "Dutch");
+        assert!(by_code("vls").unwrap().asked().starts_with("West Flemish (the dialect"));
+        assert!(by_code("nl-be").unwrap().only_assistant() && !by_code("nl").unwrap().only_assistant());
         assert_eq!(by_code("es").unwrap().flag, Some("es"));
         assert_eq!(by_code("ar").unwrap().flag, Some("sa"));
         assert_eq!(by_code("pt").unwrap().flag, Some("pt"));
@@ -297,6 +317,8 @@ mod tests {
         assert_eq!(country_of("nl"), Some("nl"));
         assert_eq!(country_of("en"), Some("gb"));
         assert_eq!(country_of("pt-BR"), Some("br"));
+        assert_eq!(country_of("nl-BE"), Some("be-vlg"));
+        assert_eq!(country_of("vls"), Some("be-vwv"));
         // no flag of that part: the one of the language, or none
         assert_eq!(country_of("zh-Hant"), Some("cn"));
         assert_eq!(country_of("eo"), None);
@@ -316,6 +338,7 @@ mod tests {
         assert_eq!(hit.len(), 1);
         assert_eq!(hit[0].code, "nl");
         assert_eq!(search("dutch")[0].code, "nl");
+        assert_eq!(search("flemish").iter().map(|l| l.code).collect::<Vec<_>>(), ["nl-be", "vls"]);
         assert_eq!(search("francais")[0].code, "fr");
         assert_eq!(search("DEUTSCH")[0].code, "de");
         assert_eq!(search("ja")[0].code, "ja");

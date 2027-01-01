@@ -692,6 +692,8 @@ impl ComposeView {
                     .text_sm()
                     .text_color(p.muted)
                     .text_center()
+                    // a long word goes a bit in the gap, better than a letter on a second line
+                    .whitespace_nowrap()
                     .child(tr!("Subject")),
             )
             .child(

@@ -12066,6 +12066,7 @@ dependencies = [
  "iana-time-zone",
  "image",
  "imapmail",
+ "lang",
  "libc",
  "mail",
  "outlook-core",

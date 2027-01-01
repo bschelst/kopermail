@@ -171,7 +171,7 @@ impl Shell {
 /// The search list with flags, only the languages Dictate can listen for.
 pub(crate) fn speech_picker(now: &'static str, window: &mut Window, cx: &mut App) -> Entity<LangPicker> {
     let p = crate::theme::palette(cx);
-    cx.new(|cx| LangPicker::of(tr!("Listen for"), |l| dictate::language(l.code).is_some(), now, p, window, cx))
+    cx.new(|cx| LangPicker::of(tr!("Listen for"), |l| !l.only_assistant() && dictate::language(l.code).is_some(), now, p, window, cx))
 }
 
 /// The list as a card over everything, at `corner` of the place it is put. `out` is a press
