@@ -44,8 +44,8 @@ fn moves_mail(r: &Rule) -> bool {
 /// What one rule does with the mail it hits, said plain. Delete wins over a move.
 fn one_rule_away(r: &Rule, name_of: &dyn Fn(&str) -> String) -> String {
     match r.move_to.as_deref() {
-        _ if r.delete => " It deletes mails.".to_owned(),
-        Some(f) if !f.is_empty() => format!(" It moves mails to {}.", name_of(f)),
+        _ if r.delete => tr!(" It deletes mails.").to_owned(),
+        Some(f) if !f.is_empty() => tr!(" It moves mails to {folder}.", folder = name_of(f)),
         _ => String::new(),
     }
 }

@@ -168,7 +168,7 @@ impl DocViewer {
                     .on_click(cx.listener(|v, _, _, cx| v.save_as(cx))),
             )
             .child(sep())
-            .child(self.tool("dv-close", IconName::X, "Close (Esc)", cx, |v, w, cx| v.close(w, cx)))
+            .child(self.tool("dv-close", IconName::X, tr!("Close (Esc)"), cx, |v, w, cx| v.close(w, cx)))
     }
 
     fn message(&self, text: String, p: &Palette, cx: &mut Context<Self>, failed: bool) -> AnyElement {
@@ -214,7 +214,7 @@ impl DocViewer {
 
     fn stage(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         match &self.content {
-            Content::Loading => self.message("Loading...".into(), p, cx, false),
+            Content::Loading => self.message(tr!("Loading...").into(), p, cx, false),
             Content::Failed(e) => self.message(e.clone(), p, cx, true),
             Content::Text(t) => div()
                 .id("dv-text")

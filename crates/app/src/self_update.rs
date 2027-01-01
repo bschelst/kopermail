@@ -21,6 +21,7 @@ fn first_start() -> bool {
 
 #[cfg(windows)]
 mod imp {
+    use lang::tr;
     use velopack::{UpdateCheck, UpdateManager, sources::GithubSource};
 
     fn manager() -> Option<UpdateManager> {

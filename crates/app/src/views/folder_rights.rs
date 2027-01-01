@@ -180,7 +180,7 @@ impl Shell {
         let name = folders
             .iter()
             .find(|f| f.id == id)
-            .map_or_else(|| "Folder".to_owned(), |f| f.name.clone());
+            .map_or_else(|| tr!("Folder").to_owned(), |f| f.name.clone());
         let card = RightsCard { name, address, rights: Vec::new() };
         if self.demo {
             self.inform_rights(RightsCard { rights: demo_rights(&card.name), ..card }, cx);

@@ -36,7 +36,7 @@ const FILTER_LABEL_W: f32 = 190.;
 const TITLE_SHORT: usize = 6;
 const TITLE_CHAR_W: f32 = 10.;
 /// one letter on a button of that row
-const LABEL_CHAR_W: f32 = 8.;
+const LABEL_CHAR_W: f32 = 10.;
 /// a click right after a border drag is the end of that drag, not a sort
 const AFTER_DRAG: Duration = Duration::from_millis(300);
 

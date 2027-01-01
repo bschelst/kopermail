@@ -394,7 +394,7 @@ impl Shell {
                         .flex_none()
                         .text_xs()
                         .text_color(p.danger)
-                        .child("[Draft]"),
+                        .child(tr!("[Draft]")),
                 )
             })
             .when(m.pinned, |d| {

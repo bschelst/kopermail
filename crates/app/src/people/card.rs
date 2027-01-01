@@ -73,14 +73,14 @@ impl Shell {
                 .join(", ")
         };
         let mut contact: Vec<(&str, String)> =
-            c.emails.iter().map(|e| ("Email", e.clone())).collect();
-        contact.push(("Mobile", phone(PhoneKind::Mobile)));
-        contact.push(("Work phone", phone(PhoneKind::Business)));
-        contact.push(("Home phone", phone(PhoneKind::Home)));
+            c.emails.iter().map(|e| (tr!("Email"), e.clone())).collect();
+        contact.push((tr!("Mobile"), phone(PhoneKind::Mobile)));
+        contact.push((tr!("Work phone"), phone(PhoneKind::Business)));
+        contact.push((tr!("Home phone"), phone(PhoneKind::Home)));
         let org = details(&[
-            ("Company", c.company.clone()),
-            ("Department", c.department.clone()),
-            ("Job title", c.job_title.clone()),
+            (tr!("Company"), c.company.clone()),
+            (tr!("Department"), c.department.clone()),
+            (tr!("Job title"), c.job_title.clone()),
         ]);
         let contact = details(&contact);
         let section = |t: &'static str| {
@@ -125,15 +125,15 @@ impl Shell {
             )
             .child(self.card_actions(c, &mail, cx))
             .when(!contact.is_empty(), |d| {
-                d.child(section("Contact"))
+                d.child(section(tr!("Contact")))
                     .child(div().text_sm().child(crate::ai::answer_view("contact-details", &contact)))
             })
             .when(!org.is_empty(), |d| {
-                d.child(section("Organisation"))
+                d.child(section(tr!("Organisation")))
                     .child(div().text_sm().child(crate::ai::answer_view("contact-org", &org)))
             })
             .children(self.card_recent(c, p, cx).map(|list| {
-                v_flex().child(section("Recent mail")).child(list)
+                v_flex().child(section(tr!("Recent mail"))).child(list)
             }));
         v_flex()
             .w(px(super::table::card_w()))

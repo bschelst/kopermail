@@ -298,7 +298,7 @@ impl Shell {
                 self.todo
                     .open_list()
                     .map(|l| l.name.clone())
-                    .unwrap_or_else(|| "To Do".into()),
+                    .unwrap_or_else(|| tr!("To Do").into()),
             ),
         };
         h_flex()
