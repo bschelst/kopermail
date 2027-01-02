@@ -87,7 +87,7 @@ impl Shell {
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(first.format_localized(lang::date("%B %Y"), lang::locale()).to_string()),
+                            .child(lang::month(first, true)),
                     )
                     .child(
                         h_flex()

@@ -121,16 +121,22 @@ pub fn locale() -> chrono::Locale {
 }
 
 /// A number that is written the english way ("1,234.5") how this language writes it:
-/// "1.234,5" in dutch, german, spanish and portuguese. Chinese writes it like english.
+/// "1.234,5" in dutch, german, spanish, portuguese and italian, "1 234,5" in polish and
+/// russian. Chinese writes it like english.
 pub fn number(english: String) -> String {
-    if matches!(current(), "nl" | "nl-BE" | "vls" | "de" | "es" | "pt-BR") { swap_marks(&english) } else { english }
+    match current() {
+        "nl" | "nl-BE" | "vls" | "de" | "es" | "pt-BR" | "it" => swap_marks(&english, '.'),
+        // a space that does not break the line
+        "pl" | "ru" => swap_marks(&english, '\u{a0}'),
+        _ => english,
+    }
 }
 
-fn swap_marks(number: &str) -> String {
+fn swap_marks(number: &str, thousands: char) -> String {
     number
         .chars()
         .map(|c| match c {
-            ',' => '.',
+            ',' => thousands,
             '.' => ',',
             c => c,
         })
@@ -141,7 +147,7 @@ fn swap_marks(number: &str) -> String {
 /// german. `day.format_localized(lang::date("%a %-d %b"), lang::locale())`.
 pub fn date(pattern: &'static str) -> &'static str {
     let code = current();
-    if !matches!(code, "de" | "es" | "pt-BR" | "zh-CN") {
+    if !matches!(code, "de" | "es" | "pt-BR" | "pl" | "ru" | "zh-CN") {
         return pattern;
     }
     // only the handful of patterns from the code get in here, so it stays small
@@ -156,9 +162,41 @@ fn date_in(code: &str, pattern: &str) -> String {
         "de" => comma(&pattern.replace("%-d %", "%-d. %")),
         // "miércoles, 23 de diciembre de 2026", a short month goes without the "de"
         "es" | "pt-BR" => comma(pattern).replace("%-d %B", "%-d de %B").replace("%B %Y", "%B de %Y"),
+        "pl" | "ru" => comma(pattern),
         "zh-CN" => chinese_date(pattern),
         _ => pattern.to_owned(),
     }
+}
+
+/// A month on its own, above a calendar or a group of mails. Polish and russian have an other
+/// word for it than in "23 grudnia", and the locale only has that last one.
+pub fn month(day: chrono::NaiveDate, year: bool) -> String {
+    month_in(current(), locale(), day, year)
+}
+
+fn month_in(code: &str, locale: chrono::Locale, day: chrono::NaiveDate, year: bool) -> String {
+    let Some(name) = own_month(code, chrono::Datelike::month0(&day)) else {
+        let pattern = if year { date_in(code, "%B %Y") } else { "%B".to_owned() };
+        return day.format_localized(&pattern, locale).to_string();
+    };
+    if year { format!("{name} {}", day.format("%Y")) } else { name.to_owned() }
+}
+
+fn own_month(code: &str, month0: u32) -> Option<&'static str> {
+    const PL: [&str; 12] = [
+        "styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień", "październik",
+        "listopad", "grudzień",
+    ];
+    const RU: [&str; 12] = [
+        "январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь",
+        "декабрь",
+    ];
+    let list = match code {
+        "pl" => PL,
+        "ru" => RU,
+        _ => return None,
+    };
+    list.get(usize::try_from(month0).ok()?).copied()
 }
 
 /// The big part comes first: year, month, day, day of the week, time.
@@ -469,8 +507,9 @@ mod tests {
 
     #[test]
     fn numbers_change_the_dot_and_the_comma() {
-        assert_eq!(swap_marks("98,645"), "98.645");
-        assert_eq!(swap_marks("1,412.5 MB"), "1.412,5 MB");
+        assert_eq!(swap_marks("98,645", '.'), "98.645");
+        assert_eq!(swap_marks("1,412.5 MB", '.'), "1.412,5 MB");
+        assert_eq!(swap_marks("1,412.5 MB", '\u{a0}'), "1\u{a0}412,5 MB");
     }
 
     #[test]
@@ -480,6 +519,20 @@ mod tests {
         assert_eq!(show("%A %-d %B %Y"), "Mittwoch, 23. Dezember 2026");
         assert_eq!(show("%a %-d %b"), "Mi, 23. Dez");
         assert_eq!(show("%B %Y"), "Dezember 2026");
+    }
+
+    #[test]
+    fn a_month_alone_has_its_own_word_in_polish_and_russian() {
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 23).unwrap();
+        let show = |c, p| day.format_localized(&date_in(c, p), dates(c)).to_string();
+        let month = |c, year| month_in(c, dates(c), day, year);
+        assert_eq!(show("it", "%A %-d %B %Y"), "mercoledì 23 dicembre 2026");
+        assert_eq!(show("pl", "%A %-d %B %Y"), "środa, 23 grudnia 2026");
+        assert_eq!(show("ru", "%A %-d %B %Y"), "Среда, 23 декабря 2026");
+        assert_eq!([month("pl", true), month("pl", false)], ["grudzień 2026", "grudzień"]);
+        assert_eq!([month("ru", true), month("ru", false)], ["декабрь 2026", "декабрь"]);
+        assert_eq!([month("it", true), month("es", true)], ["dicembre 2026", "diciembre de 2026"]);
+        assert_eq!([month("zh-CN", true), month("en", false)], ["2026年12月", "December"]);
     }
 
     #[test]

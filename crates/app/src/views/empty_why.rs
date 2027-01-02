@@ -5,7 +5,7 @@
 //! Why the list shows no mail while the folder has some: they are on the other tab
 //! (Focused or Other) or a filter hides them. With a button to get to them.
 
-use lang::{tr, trn};
+use lang::{tr, trc, trn};
 use gpui::{Context, Div, FontWeight, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -30,7 +30,7 @@ pub enum EmptyWhy {
 fn tab_name(f: store::Focus) -> &'static str {
     match f {
         store::Focus::Focused => tr!("Focused"),
-        store::Focus::Other => tr!("Other"),
+        store::Focus::Other => trc!("inbox|Other"),
         store::Focus::All => tr!("All"),
     }
 }

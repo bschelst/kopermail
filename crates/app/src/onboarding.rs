@@ -179,6 +179,7 @@ impl Shell {
                 div()
                     .pt_2()
                     .text_3xl()
+                    .text_center()
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(p.text)
                     .child(tr!("Welcome to {name}", name = name)),
@@ -186,6 +187,7 @@ impl Shell {
             .child(
                 div()
                     .text_sm()
+                    .text_center()
                     .text_color(p.muted)
                     .child(tr!("Pick the account to start with. More can be added later in Settings.")),
             );

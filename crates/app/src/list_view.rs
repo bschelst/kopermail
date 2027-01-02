@@ -5,7 +5,7 @@
 //! Filter and sort of the message list, like the Filter and "By date" menus of outlook
 //! on the web. Works on the mails the list has loaded (Load older mail gives more).
 
-use lang::tr;
+use lang::{tr, trc};
 use outlook_core::MessageSummary;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -313,7 +313,7 @@ pub fn group_of(m: &MessageSummary, sort: SortBy, show_to: bool) -> String {
             .next()
             .map(|c| c.to_uppercase().to_string())
             .unwrap_or_else(|| tr!("(no subject)").into()),
-        SortBy::Importance => if m.high_importance { tr!("High") } else { tr!("Normal") }.into(),
+        SortBy::Importance => if m.high_importance { tr!("High") } else { trc!("importance|Normal") }.into(),
         SortBy::Flag => if m.flagged { tr!("Flagged") } else { tr!("Not flagged") }.into(),
         SortBy::Files => if m.has_attachments {
             tr!("With files")

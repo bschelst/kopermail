@@ -15,12 +15,15 @@ const MAX_TRIES: usize = 200;
 /// "On monday Ann wrote:" is not longer then this
 const MAX_INTRO: usize = 300;
 /// words that say the answer is further down, between the old lines
-const LOOK_DOWN: [&str; 15] = [
+const LOOK_DOWN: &[&str] = &[
     "below", "inline", "in-line", "in line", "between the lines", "in red", "in blue", "in green", "hieronder",
     "onderaan", "zie onder", "in het rood", "in het blauw", "ci-dessous", "unten",
+    "abajo", "abaixo", "qui sotto", "vedi sotto", "in rosso", "poniżej", "na czerwono", "красным", "见下",
 ];
-/// the first word of the old mail header, in the languages outlook writes it
-const FROM_LABELS: [&str; 8] = ["from:", "van:", "von:", "de :", "de:", "da:", "från:", "fra:"];
+/// the first word of the old mail header, in the languages outlook writes it. "От" twice: a html
+/// mail is only made lower case for ascii
+const FROM_LABELS: &[&str] =
+    &["from:", "van:", "von:", "de :", "de:", "da:", "från:", "fra:", "od:", "от:", "От:", "发件人:", "发件人："];
 
 struct Tag<'a> {
     start: usize,
@@ -201,8 +204,12 @@ fn maybe_start(low: &str, tags: &[Tag], k: usize) -> bool {
 }
 
 /// The writer says the answers are between the old lines.
-fn looks_down(low: &str) -> bool {
+fn looks_down(text: &str) -> bool {
+    // the html is only lower case for ascii, "Ниже" is not
+    let low = text.to_lowercase();
     LOOK_DOWN.iter().any(|w| low.contains(w))
+        // a whole word, it sits also in "снижение"
+        || low.split(|c: char| !c.is_alphabetic()).any(|w| w == "ниже")
 }
 
 /// Where the blockquote opened by tag `k` ends.
@@ -248,7 +255,8 @@ pub fn fold_html(html: &str) -> Option<&str> {
         if intro.trim().chars().count() > MAX_INTRO || intro.contains("forwarded message") {
             return None;
         }
-    } else if looks_down(&pieces(&low, &tags, 0, cut).concat()) {
+    } else if [" ", ""].iter().any(|gap| looks_down(&pieces(&low, &tags, 0, cut).join(gap))) {
+        // with a space too, else the last word sticks to teh name on the next line
         return None;
     }
     // the line outlook draws above it goes along
@@ -282,7 +290,7 @@ pub fn fold_text(text: &str) -> Option<&str> {
         None => quoted_tail(&lines)?,
     };
     let head = &text[..lines[first].0];
-    if header.is_some() && looks_down(&head.to_lowercase()) {
+    if header.is_some() && looks_down(head) {
         return None;
     }
     (!head.trim().is_empty()).then_some(head)
@@ -303,7 +311,7 @@ fn quoted_tail(lines: &[(usize, &str)]) -> Option<usize> {
 /// it must not be folded.
 pub fn is_forward(subject: &str) -> bool {
     let s = subject.trim().to_lowercase();
-    ["fw:", "fwd:", "wg:", "tr:", "doorst:", "rv:"].iter().any(|p| s.starts_with(p))
+    ["fw:", "fwd:", "wg:", "tr:", "doorst:", "rv:", "i:", "pd:", "enc:", "转发:", "转发："].iter().any(|p| s.starts_with(p))
 }
 
 #[cfg(test)]
@@ -324,6 +332,24 @@ mod tests {
         assert_eq!(fold_html(h), Some("<p>Dank u</p>"));
         // a line with no header of a mail after it is only a line
         assert_eq!(fold_html("<p>a</p><div style='border-top:solid red'>Total: 5</div>"), None);
+    }
+
+    #[test]
+    fn replies_in_other_languages_fold() {
+        for from in ["Da:", "Od:", "От:", "发件人:", "发件人："] {
+            let h = format!("<p>Ok</p><div style='border-top:solid #E1E1E1 1.0pt'><p><b>{from}</b> Ann</p></div><p>old</p>");
+            assert_eq!(fold_html(&h), Some("<p>Ok</p>"), "{from}");
+            let t = format!("Ok\n________________________________\n{from} Ann\nold");
+            assert_eq!(fold_text(&t), Some("Ok\n"), "{from}");
+        }
+        for (from, down) in [("Da:", "Vedi sotto"), ("Od:", "Poniżej odpowiedzi"), ("От:", "Ниже мои ответы"), ("От:", "Мои ответы ниже<br>Иван"), ("От:", "Красным отметил ответы")] {
+            let h = format!("<p>{down}</p><div style='border-top:solid red'><b>{from}</b> Ann</div><p>old</p>");
+            assert_eq!(fold_html(&h), None, "{down}");
+        }
+        for (from, text) in [("От:", "Снижение цен"), ("发件人:", "会议安排如下：")] {
+            let h = format!("<p>{text}</p><div style='border-top:solid red'><b>{from}</b> Ann</div><p>old</p>");
+            assert!(fold_html(&h).is_some(), "{text}");
+        }
     }
 
     #[test]

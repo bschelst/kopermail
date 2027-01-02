@@ -21,8 +21,8 @@ pub(crate) fn date_group(unix: i64, today: chrono::NaiveDate) -> String {
         1 => tr!("Yesterday").into(),
         _ if day >= monday => heading(day.format_localized("%A", lang::locale())),
         _ if day >= monday - chrono::Duration::days(7) => tr!("Last week").into(),
-        _ if day.year() == today.year() => heading(day.format_localized("%B", lang::locale())),
-        _ => heading(day.format_localized(lang::date("%B %Y"), lang::locale())),
+        _ if day.year() == today.year() => heading(lang::month(day, false)),
+        _ => heading(lang::month(day, true)),
     }
 }
 

@@ -301,6 +301,9 @@ const QUOTE_SEPARATORS: &[&str] = &[
     "-----Mensagem original-----",
     "-----邮件原件-----",
     "------------------ 原始邮件",
+    "-----Messaggio originale-----",
+    "-----Wiadomość oryginalna-----",
+    "-----Исходное сообщение-----",
     "________________________________",
 ];
 
@@ -320,18 +323,34 @@ pub fn quote_start(text_of: impl Fn(usize) -> Option<String>, upto: usize) -> Op
         // the date in front has always a number, a normal sentence seldom
         let wrote = (line.starts_with("El ") && line.ends_with("escribió:"))
             || (line.starts_with("Em ") && line.ends_with("escreveu:"))
+            || (line.starts_with("Il ") && line.ends_with("ha scritto:"))
+            // no fixed word in front there, so it needs a address or a time
+            || ((line.contains('@') || has_time(line))
+                && ["napisał:", "napisała:", "napisał(a):", "pisze:", "пишет:", "написал:", "написала:", "написал(а):"]
+                    .iter()
+                    .any(|w| line.ends_with(w)))
+            // gmail in russian has no verb there, only the address
+            || (line.contains('@') && has_time(line) && line.ends_with(">:"))
             || line.ends_with("写道：")
             || line.ends_with("写道:");
         if wrote && line.contains(|c: char| c.is_ascii_digit()) {
             return Some(i);
         }
-        if header_label(line).is_some_and(|l| FROM_LABELS.contains(&l))
-            && text_of(i + 1).is_some_and(|n| header_label(&n).is_some())
+        let labelled = |n: usize| text_of(n).is_some_and(|t| header_label(&t).is_some());
+        // "Od: 9:00, Do: 17:00" are hours, a mail has more lines or an address
+        let sure = |l: &str| !matches!(l, "Da:" | "Od:") || line.contains('@') || labelled(i + 2);
+        if header_label(line).is_some_and(|l| FROM_LABELS.contains(&l) && sure(l))
+            && labelled(i + 1)
         {
             return Some(i);
         }
     }
     None
+}
+
+/// "09:05" somewhere in the line.
+fn has_time(line: &str) -> bool {
+    line.as_bytes().windows(4).any(|w| matches!(w, [a, b':', c, d] if [a, c, d].iter().all(|x| x.is_ascii_digit())))
 }
 
 /// The word is a piece of a mail address or a link ("jan.peeters@x.com", "www.x.be"),
@@ -458,12 +477,15 @@ impl Spell {
 }
 
 /// the first line of that header
-const FROM_LABELS: &[&str] = &["From:", "Van:", "Von:", "De:", "发件人:", "发件人："];
+const FROM_LABELS: &[&str] = &["From:", "Van:", "Von:", "De:", "Da:", "Od:", "От:", "发件人:", "发件人："];
 /// labels of the header over a quoted mail like outlook writes them, in the languages of the app
 const HEADER_LABELS: &[&str] = &[
     "From:", "Sent:", "To:", "Cc:", "Bcc:", "Date:", "Subject:", "Van:", "Verzonden:", "Aan:",
     "Datum:", "Onderwerp:", "Von:", "Gesendet:", "An:", "Betreff:",
     "De:", "Enviado:", "Enviado el:", "Enviada em:", "Para:", "Asunto:", "Assunto:", "Fecha:", "Data:", "Cco:",
+    "Da:", "Inviato:", "A:", "Ccn:", "Oggetto:",
+    "Od:", "Wysłano:", "Wysłane:", "Do:", "DW:", "UDW:", "Temat:",
+    "От:", "Отправлено:", "Кому:", "Копия:", "Скрытая копия:", "Тема:", "Дата:",
     "发件人:", "发送时间:", "收件人:", "抄送:", "密送:", "主题:", "日期:",
     "发件人：", "发送时间：", "收件人：", "抄送：", "密送：", "主题：", "日期：",
 ];
@@ -486,6 +508,10 @@ pub fn in_quote_header(text_of: impl Fn(usize) -> Option<String>, block: usize) 
             return false;
         };
         match header_label(&t) {
+            // "Od: poniedziałku mam urlop" is a normal sentence, see quote_start
+            Some("Da:" | "Od:") => {
+                return t.contains('@') || text_of(i + 1).is_some_and(|n| header_label(&n).is_some());
+            }
             Some(l) if FROM_LABELS.contains(&l) => return true,
             Some(_) => {}
             None => return false,
@@ -553,6 +579,9 @@ mod tests {
         for doc in [
             ["Hola", "De: Jan", "Enviado: lunes", "Para: Kim", "Asunto: plan", "Buenos días"],
             ["Oi", "De: Jan", "Enviado: segunda", "Para: Kim", "Assunto: plano", "Bom dia"],
+            ["Ciao", "Da: Jan", "Inviato: lunedì", "A: Kim", "Oggetto: piano", "Buongiorno"],
+            ["Cześć", "Od: Jan", "Wysłano: poniedziałek", "Do: Kim", "Temat: plan", "Dzień dobry"],
+            ["Привет", "От: Jan", "Отправлено: понедельник", "Кому: Kim", "Тема: план", "Добрый день"],
             ["你好", "发件人: Jan", "发送时间: 星期一", "收件人: Kim", "主题: 计划", "早上好"],
             ["你好", "发件人：Jan", "发送时间：星期一", "收件人：Kim", "主题：计划", "早上好"],
         ] {
@@ -564,9 +593,17 @@ mod tests {
         for line in [
             "-----Mensaje original-----",
             "-----Mensagem original-----",
+            "-----Messaggio originale-----",
+            "-----Wiadomość oryginalna-----",
+            "-----Исходное сообщение-----",
             "------------------ 原始邮件 ------------------",
             "El lun, 4 ene 2027 a las 9:05, Jan (<jan@x.com>) escribió:",
             "Em seg., 4 de jan. de 2027 às 09:05, Jan <jan@x.com> escreveu:",
+            "Il giorno lun 4 gen 2027 alle ore 09:05 Jan <jan@x.com> ha scritto:",
+            "pon., 4 sty 2027 o 09:05 Jan <jan@x.com> napisał(a):",
+            "пн, 4 янв. 2027 г. в 09:05, Jan <jan@x.com>:",
+            "04.01.2027 09:05, Jan пишет:",
+            "W dniu 4.01.2027 o 09:05, Jan pisze:",
             "Jan <jan@x.com> 于2027年1月4日周一 09:05写道：",
         ] {
             assert_eq!(quote_start(|_| Some(line.to_string()), 0), Some(0), "{line}");
@@ -574,6 +611,13 @@ mod tests {
         let mail = ["De: Jan", "Fecha: lunes", "Para: Kim"];
         assert_eq!(quote_start(|i| mail.get(i).map(|s| s.to_string()), 2), Some(0));
         assert_eq!(quote_start(|_| Some("El jefe escribió:".to_string()), 0), None);
+        for own in ["W mailu z 3 maja Jan napisał:", "В письме от 5 мая он написал:", "Пароль от 2 ящика <box@x.ru>:"] {
+            assert_eq!(quote_start(|_| Some(own.to_string()), 0), None, "{own}");
+        }
+        let hours = ["Od: 9:00", "Do: 17:00", "Do zobaczenia"];
+        assert_eq!(quote_start(|i| hours.get(i).map(|s| s.to_string()), 2), None);
+        let own = |i: usize| ["Od: poniedziałku mam urlop", "Do zobaczenia"].get(i).map(|s| s.to_string());
+        assert!(!in_quote_header(own, 0));
         // a sentence that only starts like one is no header
         let text = ["De: nada", "Hasta luego"];
         assert_eq!(quote_start(|i| text.get(i).map(|s| s.to_string()), 1), None);
