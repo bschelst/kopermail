@@ -18,7 +18,7 @@ const MAX_INTRO: usize = 300;
 const LOOK_DOWN: &[&str] = &[
     "below", "inline", "in-line", "in line", "between the lines", "in red", "in blue", "in green", "hieronder",
     "onderaan", "zie onder", "in het rood", "in het blauw", "ci-dessous", "unten",
-    "abajo", "abaixo", "qui sotto", "vedi sotto", "in rosso", "poniżej", "na czerwono", "красным", "见下",
+    "abaixo", "qui sotto", "vedi sotto", "in rosso", "poniżej", "na czerwono", "красным", "见下",
 ];
 /// the first word of the old mail header, in the languages outlook writes it. "От" twice: a html
 /// mail is only made lower case for ascii
@@ -145,8 +145,17 @@ fn header_follows(low: &str, tags: &[Tag], from: usize) -> bool {
     }
     let text = pieces(low, tags, from, to).concat();
     let text = text.replace("&nbsp;", " ").replace('\u{a0}', " ");
-    let text = text.trim_start();
-    FROM_LABELS.iter().any(|l| text.starts_with(l))
+    old_header(text.trim_start())
+}
+
+/// The lower case text starts with the "From:" of an old mail.
+fn old_header(text: &str) -> bool {
+    // "Od: 9:00 Do: 17:00" are opening hours in polish, a mail has more then that
+    let sure = || {
+        let near: String = text.chars().take(MAX_INTRO).collect();
+        ["@", "wysłan", "temat:"].iter().any(|w| near.contains(w))
+    };
+    FROM_LABELS.iter().any(|l| text.starts_with(l)) && (!text.starts_with("od:") || sure())
 }
 
 /// How a quote starts: outlook puts the answer above it, where an old mail has no end we
@@ -208,8 +217,8 @@ fn looks_down(text: &str) -> bool {
     // the html is only lower case for ascii, "Ниже" is not
     let low = text.to_lowercase();
     LOOK_DOWN.iter().any(|w| low.contains(w))
-        // a whole word, it sits also in "снижение"
-        || low.split(|c: char| !c.is_alphabetic()).any(|w| w == "ниже")
+        // whole words, they sit also in "trabajo" and "снижение"
+        || low.split(|c: char| !c.is_alphabetic()).any(|w| matches!(w, "abajo" | "ниже"))
 }
 
 /// Where the blockquote opened by tag `k` ends.
@@ -279,8 +288,8 @@ pub fn fold_text(text: &str) -> Option<&str> {
     let header = lines.iter().enumerate().position(|(i, (_, l))| {
         let low = l.to_lowercase();
         let from_after = || {
-            let next = lines[i + 1..].iter().map(|(_, l)| l.to_lowercase()).find(|l| !l.is_empty());
-            next.is_some_and(|n| FROM_LABELS.iter().any(|f| n.starts_with(f)))
+            let next = lines[i + 1..].iter().map(|(_, l)| l.to_lowercase()).filter(|l| !l.is_empty());
+            old_header(&next.take(6).collect::<Vec<_>>().join("\n"))
         };
         (low.starts_with("-----") && low.contains("original message") && from_after())
             || (l.len() >= 20 && l.bytes().all(|b| b == b'_') && from_after())
@@ -336,20 +345,27 @@ mod tests {
 
     #[test]
     fn replies_in_other_languages_fold() {
-        for from in ["Da:", "Od:", "От:", "发件人:", "发件人："] {
+        for from in ["Da:", "Od: ann@x.pl", "От:", "发件人:", "发件人："] {
             let h = format!("<p>Ok</p><div style='border-top:solid #E1E1E1 1.0pt'><p><b>{from}</b> Ann</p></div><p>old</p>");
             assert_eq!(fold_html(&h), Some("<p>Ok</p>"), "{from}");
             let t = format!("Ok\n________________________________\n{from} Ann\nold");
             assert_eq!(fold_text(&t), Some("Ok\n"), "{from}");
         }
-        for (from, down) in [("Da:", "Vedi sotto"), ("Od:", "Poniżej odpowiedzi"), ("От:", "Ниже мои ответы"), ("От:", "Мои ответы ниже<br>Иван"), ("От:", "Красным отметил ответы")] {
+        for (from, down) in [("Da:", "Vedi sotto"), ("Od: a@x.pl", "Poniżej odpowiedzi"), ("De:", "Mira abajo"), ("От:", "Ниже мои ответы"), ("От:", "Мои ответы ниже<br>Иван"), ("От:", "Красным отметил ответы")] {
             let h = format!("<p>{down}</p><div style='border-top:solid red'><b>{from}</b> Ann</div><p>old</p>");
             assert_eq!(fold_html(&h), None, "{down}");
         }
-        for (from, text) in [("От:", "Снижение цен"), ("发件人:", "会议安排如下：")] {
+        for (from, text) in [("От:", "Снижение цен"), ("De:", "Gracias por el trabajo"), ("发件人:", "会议安排如下：")] {
             let h = format!("<p>{text}</p><div style='border-top:solid red'><b>{from}</b> Ann</div><p>old</p>");
             assert!(fold_html(&h).is_some(), "{text}");
         }
+        let line = "________________________________";
+        let sent = "<p>Ok</p><div style='border-top:solid red'><b>Od:</b> Ann<br><b>Wysłano:</b> 4 stycznia</div><p>old</p>";
+        assert_eq!(fold_html(sent), Some("<p>Ok</p>"));
+        assert_eq!(fold_text(&format!("Ok\n{line}\nOd: Ann\nWysłano: 4 stycznia\nold")), Some("Ok\n"));
+        // opening hours are no old mail
+        assert_eq!(fold_html("<p>Godziny</p><div style='border-top:solid red'>Od: 9:00<br>Do: 17:00</div>"), None);
+        assert_eq!(fold_text(&format!("Godziny\n{line}\nOd: 9:00\nDo: 17:00")), None);
     }
 
     #[test]

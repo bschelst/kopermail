@@ -336,11 +336,8 @@ pub fn quote_start(text_of: impl Fn(usize) -> Option<String>, upto: usize) -> Op
         if wrote && line.contains(|c: char| c.is_ascii_digit()) {
             return Some(i);
         }
-        let labelled = |n: usize| text_of(n).is_some_and(|t| header_label(&t).is_some());
-        // "Od: 9:00, Do: 17:00" are hours, a mail has more lines or an address
-        let sure = |l: &str| !matches!(l, "Da:" | "Od:") || line.contains('@') || labelled(i + 2);
-        if header_label(line).is_some_and(|l| FROM_LABELS.contains(&l) && sure(l))
-            && labelled(i + 1)
+        if header_label(line).is_some_and(|l| FROM_LABELS.contains(&l) && sure_from(&text_of, i, l, line))
+            && labelled(&text_of, i + 1)
         {
             return Some(i);
         }
@@ -499,6 +496,18 @@ fn header_label(text: &str) -> Option<&'static str> {
     })
 }
 
+fn labelled(text_of: impl Fn(usize) -> Option<String>, block: usize) -> bool {
+    text_of(block).is_some_and(|t| header_label(&t).is_some())
+}
+
+/// "Od: 9:00, Do: 17:00" are hours and "Od: poniedziałku mam urlop" is a sentence, so after
+/// these two a mail needs an address or two more lines of the header.
+fn sure_from(text_of: impl Fn(usize) -> Option<String>, block: usize, label: &str, line: &str) -> bool {
+    !matches!(label, "Da:" | "Od:")
+        || line.contains('@')
+        || (labelled(&text_of, block + 1) && labelled(&text_of, block + 2))
+}
+
 /// The block is a line of the From:/To:/Cc: header of a quoted mail: those are names
 /// and addresses, no words to check. The header starts at a From: line and goes on
 /// while the lines have a label.
@@ -508,11 +517,7 @@ pub fn in_quote_header(text_of: impl Fn(usize) -> Option<String>, block: usize) 
             return false;
         };
         match header_label(&t) {
-            // "Od: poniedziałku mam urlop" is a normal sentence, see quote_start
-            Some("Da:" | "Od:") => {
-                return t.contains('@') || text_of(i + 1).is_some_and(|n| header_label(&n).is_some());
-            }
-            Some(l) if FROM_LABELS.contains(&l) => return true,
+            Some(l) if FROM_LABELS.contains(&l) => return sure_from(&text_of, i, l, &t),
             Some(_) => {}
             None => return false,
         }
@@ -618,6 +623,8 @@ mod tests {
         assert_eq!(quote_start(|i| hours.get(i).map(|s| s.to_string()), 2), None);
         let own = |i: usize| ["Od: poniedziałku mam urlop", "Do zobaczenia"].get(i).map(|s| s.to_string());
         assert!(!in_quote_header(own, 0));
+        let hours_at = |i: usize| hours.get(i).map(|s| s.to_string());
+        assert!(!in_quote_header(hours_at, 0) && !in_quote_header(hours_at, 1));
         // a sentence that only starts like one is no header
         let text = ["De: nada", "Hasta luego"];
         assert_eq!(quote_start(|i| text.get(i).map(|s| s.to_string()), 1), None);
