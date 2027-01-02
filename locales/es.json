@@ -4208,7 +4208,7 @@
   "sign in": "iniciar sesión",
   "sign in again": "vuelve a iniciar sesión",
   "sign in with Google": "iniciar sesión con Google",
-  "signed by {who} (checked, but not if the certificate was revoked)": "firmado por {who} (comprobado, pero no si el certificado fue revocado)",
+  "signed by {who} (checked, but not if the certificate was revoked)": "firmado por {who} (comprobado, pero sin verificar si el certificado fue revocado)",
   "signed by {who}, but the signature does not fit: {why}": "firmado por {who}, pero la firma no coincide: {why}",
   "signed by {who}, certificate not verified against a trusted root ({why})": "firmado por {who}, certificado no verificado con una raíz de confianza ({why})",
   "signed by {who}{date} (checked)": "firmado por {who}{date} (comprobado)",

@@ -4208,7 +4208,7 @@
   "sign in": "entrar",
   "sign in again": "entre na conta de novo",
   "sign in with Google": "entrar com o Google",
-  "signed by {who} (checked, but not if the certificate was revoked)": "assinado por {who} (verificado, exceto se o certificado foi revogado)",
+  "signed by {who} (checked, but not if the certificate was revoked)": "assinado por {who} (verificado, mas sem conferir se o certificado foi revogado)",
   "signed by {who}, but the signature does not fit: {why}": "assinado por {who}, mas a assinatura não confere: {why}",
   "signed by {who}, certificate not verified against a trusted root ({why})": "assinado por {who}, certificado não verificado com uma raiz confiável ({why})",
   "signed by {who}{date} (checked)": "assinado por {who}{date} (verificado)",
