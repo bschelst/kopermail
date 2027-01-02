@@ -16,9 +16,9 @@ use lang::tr;
 use std::sync::{Arc, Mutex};
 
 use gpui::{
-    AppContext as _, Bounds, Context, Entity, FontWeight, Image, ImageFormat, IntoElement,
-    ParentElement, Render, SharedString, Styled, WeakEntity, Window, WindowBounds,
-    WindowOptions, div, prelude::*, px, size,
+    AppContext as _, Context, Entity, FontWeight, Image, ImageFormat, IntoElement,
+    ParentElement, Render, SharedString, Styled, WeakEntity, Window,
+    WindowOptions, div, prelude::*, px,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};

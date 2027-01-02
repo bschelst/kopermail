@@ -597,8 +597,8 @@ impl Shell {
             .items_center()
             .pl(crate::chrome::left_inset(window, system_bar))
             .when(buttons, |b| {
-                let on_close: crate::chrome::OnClose = std::rc::Rc::new(move |window, _| {
-                    crate::close_main_window(close_to_tray, window)
+                let on_close: crate::chrome::OnClose = std::rc::Rc::new(move |window, cx| {
+                    crate::close_main_window(close_to_tray, window, cx)
                 });
                 b.child(crate::chrome::window_buttons(p, window, on_close))
             });

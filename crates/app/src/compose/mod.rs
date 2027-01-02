@@ -86,9 +86,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{
-    AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement, PathPromptOptions,
-    Render, SharedString, Styled, Subscription, Task, WeakEntity, Window, WindowBounds,
-    WindowOptions, div, prelude::*, px, size,
+    AppContext as _, Context, Entity, IntoElement, ParentElement, PathPromptOptions,
+    Render, SharedString, Styled, Subscription, Task, WeakEntity, Window,
+    WindowOptions, div, prelude::*, px,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};

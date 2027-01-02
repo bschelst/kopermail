@@ -6,6 +6,7 @@
 
 use lang::tr;
 use super::*;
+use crate::window_place::{self, Which};
 
 impl Shell {
     /// Double click in the list: the mail in its own window.
@@ -97,11 +98,11 @@ impl Shell {
             title: title.clone(),
             title_hidden: false,
         };
-        let bounds = Bounds::centered(None, size(px(980.), px(820.)), cx);
+        let bounds = window_place::small_bounds(Which::Mail, (980., 820.), cx);
         // our own title bar like the main window and the compose window
         let options = crate::chrome::window_options(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(bounds),
                 app_id: Some(settings::APP_NAME.into()),
                 ..Default::default()
             },
@@ -120,6 +121,7 @@ impl Shell {
                 let e: Entity<MailWindow> = cx.new(|cx| {
                     let mut w = w;
                     w.focus = Some(handle);
+                    window_place::follow(Which::Mail, window, cx);
                     // a minimized window is not drawn, its title must change too
                     if let Some(shell) = w.shell.upgrade() {
                         cx.observe_in(&shell, window, |w: &mut MailWindow, _, window, cx| w.sync_title(window, cx))

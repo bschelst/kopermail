@@ -6,6 +6,7 @@
 
 use lang::tr;
 use super::*;
+use crate::window_place::{self, Which};
 
 /// A window of its own for a mail being written (new, or popped out of its tab).
 fn open_compose_window(
@@ -26,11 +27,11 @@ pub(crate) fn open_window_for(
     build: impl FnOnce(&mut Window, &mut gpui::App) -> Entity<ComposeView> + 'static,
 ) -> anyhow::Result<()> {
     {
-        let bounds = Bounds::centered(None, size(px(820.), px(760.)), cx);
+        let bounds = window_place::small_bounds(Which::Compose, (820., 760.), cx);
         // our own title bar like the main window, it holds the quick buttons
         let options = crate::chrome::window_options(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(bounds),
                 // the desktop entry (and its icon) is found through the app id
                 app_id: Some(settings::APP_NAME.into()),
                 ..Default::default()
@@ -41,6 +42,7 @@ pub(crate) fn open_window_for(
         let (handle, view) = gpui_kit::open_window(options, cx, build)?;
         // the x of the system, alt+f4: save what was typed, like the x of a tab
         handle.update(cx, |_, window, cx| {
+            view.update(cx, |_, cx| window_place::follow(Which::Compose, window, cx));
             window.on_window_should_close(cx, move |window, cx| {
                 view.update(cx, |v, cx| v.close_request(window, cx));
                 // close_request closes it, or asks first

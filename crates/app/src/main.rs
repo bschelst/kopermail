@@ -188,14 +188,14 @@ mod ui;
 mod unsubscribe;
 mod undo;
 mod views;
+mod window_place;
 
 use demo_start::demo_open;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use gpui::{
-    App, AppContext as _, Application, Bounds, WindowBounds, WindowOptions, px,
-    size,
+    App, AppContext as _, Application, WindowOptions, px, size,
 };
 
 use crate::state::{CacheInfo, Paths, Shell};
@@ -270,10 +270,11 @@ static IN_TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 static TRAY_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn main_window_options(cx: &App, system_bar: bool) -> WindowOptions {
-    let bounds = Bounds::centered(None, size(px(WINDOW.0), px(WINDOW.1)), cx);
+    let (bounds, display_id) = window_place::main_bounds(WINDOW, WINDOW_MIN, cx);
     chrome::window_options(
         WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(bounds),
+            display_id,
             window_min_size: Some(size(px(WINDOW_MIN.0), px(WINDOW_MIN.1))),
             app_id: Some(::settings::APP_NAME.into()),
             ..Default::default()
@@ -285,7 +286,8 @@ fn main_window_options(cx: &App, system_bar: bool) -> WindowOptions {
 
 /// The close button of our own title bar (linux), does what the close of the window
 /// manager does: to the tray when that is set.
-pub(crate) fn close_main_window(close_to_tray: bool, window: &mut gpui::Window) {
+pub(crate) fn close_main_window(close_to_tray: bool, window: &mut gpui::Window, cx: &App) {
+    window_place::closing(window, cx);
     let to_tray = close_to_tray && TRAY_UP.load(std::sync::atomic::Ordering::Relaxed);
     IN_TRAY.store(to_tray, std::sync::atomic::Ordering::Relaxed);
     if to_tray {
@@ -295,19 +297,24 @@ pub(crate) fn close_main_window(close_to_tray: bool, window: &mut gpui::Window) 
 }
 
 /// The close button of the main window: with "close to tray" the window really
-/// closes (gone from the taskbar too), the app goes on in the tray.
-fn watch_close(shell: &gpui::Entity<Shell>, cx: &mut App) {
+/// closes (gone from the taskbar too), the app goes on in the tray. Its size and place
+/// are kept from now on.
+fn watch_main_window(shell: &gpui::Entity<Shell>, cx: &mut App) {
     let handle = shell.read(cx).main_window;
     let keep = shell.clone();
     let _ = handle.update(cx, |_, window, cx| {
-        window.on_window_should_close(cx, move |_, cx| {
-            let to_tray = keep.read(cx).settings.general.close_to_tray;
+        window_place::settle_size(window);
+        window.on_window_should_close(cx, move |window, cx| {
+            window_place::closing(window, cx);
+            let to_tray = keep.read(cx).settings.general.close_to_tray
+                && TRAY_UP.load(std::sync::atomic::Ordering::Relaxed);
             IN_TRAY.store(to_tray, std::sync::atomic::Ordering::Relaxed);
             if to_tray {
                 tracing::info!("main window closed to the tray");
             }
             true
         });
+        shell.update(cx, |_, cx| window_place::follow(window_place::Which::Main, window, cx));
     });
 }
 
@@ -317,7 +324,6 @@ fn start_tray(shell: &gpui::Entity<Shell>, cx: &mut App) {
         return;
     };
     TRAY_UP.store(true, std::sync::atomic::Ordering::Relaxed);
-    watch_close(shell, cx);
     listen_tray(tray, shell.clone(), cx);
 }
 
@@ -400,7 +406,7 @@ pub(crate) fn show_main_window(shell: &gpui::Entity<Shell>, cx: &mut App) {
                 s.main_window = new_handle;
                 cx.notify();
             });
-            watch_close(shell, cx);
+            watch_main_window(shell, cx);
         }
         Err(e) => tracing::warn!("cannot open the main window again: {e:#}"),
     }
@@ -712,6 +718,12 @@ fn main() -> Result<()> {
             // all own keys, after the kit made its ones
             keymap::init(&settings.shortcuts, cx);
             perf::step("keys");
+            if !demo {
+                match ::settings::data_dir() {
+                    Ok(dir) => window_place::load(&dir),
+                    Err(e) => tracing::warn!("no data folder for the window size: {e}"),
+                }
+            }
             let options = main_window_options(cx, settings.appearance.system_title_bar);
             perf::step("app up");
             let opened = gpui_kit::open_window(options, cx, move |window, cx| {
@@ -768,6 +780,7 @@ fn main() -> Result<()> {
             }
             // locked at start when set, and the idle check for the auto lock
             shell.update(cx, |s, cx| s.start_lock(cx));
+            watch_main_window(&shell, cx);
             start_tray(&shell, cx);
             // the menu bar of the mac (Cmd-Q, Settings), the actions on every system
             app_menu::install(&shell, cx);
@@ -786,6 +799,9 @@ fn main() -> Result<()> {
             if let Some(path) = eml.clone() {
                 shell.update(cx, |s, cx| s.open_eml_path(path, cx));
             }
+            // the rule below decides. By itself gpui quits at the last window too, so a close
+            // to the tray was the end of the app
+            cx.set_quit_mode(gpui::QuitMode::Explicit);
             cx.on_window_closed(|cx, _| {
                 // closed to the tray: the app goes on, Quit is in the tray menu
                 let in_tray = IN_TRAY.load(std::sync::atomic::Ordering::Relaxed);
