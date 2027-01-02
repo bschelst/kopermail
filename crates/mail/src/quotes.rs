@@ -316,13 +316,6 @@ fn quoted_tail(lines: &[(usize, &str)]) -> Option<usize> {
     Some(intro.filter(|&i| lines[i].1.ends_with(':')).unwrap_or(q))
 }
 
-/// A forwarded mail by its subject: what is under the line is the mail itself there,
-/// it must not be folded.
-pub fn is_forward(subject: &str) -> bool {
-    let s = subject.trim().to_lowercase();
-    ["fw:", "fwd:", "wg:", "tr:", "doorst:", "rv:", "i:", "pd:", "enc:", "转发:", "转发："].iter().any(|p| s.starts_with(p))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,11 +447,5 @@ mod tests {
         assert_eq!(fold_text("> only this\n"), None);
         assert_eq!(fold_text("Ok\n-----Original Message-----\nFrom: x\nold"), Some("Ok\n"));
         assert_eq!(fold_text("just a mail\n"), None);
-    }
-
-    #[test]
-    fn forwards_by_subject() {
-        assert!(is_forward("FW: x") && is_forward(" Fwd: x"));
-        assert!(!is_forward("RE: FW: x") && !is_forward("Forward plan"));
     }
 }

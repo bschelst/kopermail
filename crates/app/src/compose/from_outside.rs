@@ -27,15 +27,6 @@ pub(crate) fn eml_name(subject: &str) -> String {
     format!("{}.eml", if name.is_empty() { "mail" } else { name })
 }
 
-fn forward_subject(subject: &str) -> String {
-    let low = subject.to_ascii_lowercase();
-    if low.starts_with("fw:") || low.starts_with("fwd:") {
-        subject.to_owned()
-    } else {
-        format!("FW: {subject}")
-    }
-}
-
 impl Shell {
     /// A new mail from `account` with the fields of `draft`; its body is plain text, the
     /// signature comes under it.
@@ -124,7 +115,7 @@ impl Shell {
             return;
         }
         let draft = Draft {
-            subject: forward_subject(subject),
+            subject: outlook_core::subject::for_forward(subject),
             attachments: vec![Attachment {
                 name: eml_name(subject),
                 content_type: EML.into(),
@@ -147,11 +138,5 @@ mod tests {
         assert_eq!(eml_name("../../etc/passwd"), "etc passwd.eml");
         assert_eq!(eml_name("  \n"), "mail.eml");
         assert_eq!(eml_name(&"é".repeat(300)).chars().count(), MAX_NAME + 4);
-    }
-
-    #[test]
-    fn the_subject_gets_fw_once() {
-        assert_eq!(forward_subject("Hi"), "FW: Hi");
-        assert_eq!(forward_subject("Fwd: Hi"), "Fwd: Hi");
     }
 }

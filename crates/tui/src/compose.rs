@@ -86,17 +86,10 @@ pub fn kind_name(kind: &ComposeKind) -> &'static str {
 
 /// "RE: x" for a reply, "FW: x" for a forward, never a second one in front.
 pub fn subject_for(kind: &ComposeKind, original: &str) -> String {
-    let original = original.trim();
-    let (prefix, already): (&str, &[&str]) = match kind {
-        ComposeKind::New => return String::new(),
-        ComposeKind::Reply(_) | ComposeKind::ReplyAll(_) => ("RE: ", &["re:", "aw:", "antw:"]),
-        ComposeKind::Forward(_) => ("FW: ", &["fw:", "fwd:", "wg:", "tr:"]),
-    };
-    let low = original.to_lowercase();
-    if already.iter().any(|p| low.starts_with(p)) {
-        original.to_owned()
-    } else {
-        format!("{prefix}{original}")
+    match kind {
+        ComposeKind::New => String::new(),
+        ComposeKind::Reply(_) | ComposeKind::ReplyAll(_) => outlook_core::subject::for_reply(original),
+        ComposeKind::Forward(_) => outlook_core::subject::for_forward(original),
     }
 }
 

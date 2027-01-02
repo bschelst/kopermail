@@ -181,22 +181,7 @@ fn bare_subject(s: &str) -> String {
 
 /// The subject without the Re:, Fw:, Aw: ... in front, case kept.
 pub(crate) fn subject_without_prefixes(s: &str) -> &str {
-    let mut t = s.trim();
-    loop {
-        let cut = [
-            "re:", "fw:", "fwd:", "aw:", "wg:", "tr:", "antw:", "doorst:",
-        ]
-        .iter()
-        .find(|p| {
-            t.get(..p.len())
-                .is_some_and(|head| head.eq_ignore_ascii_case(p))
-        })
-        .map(|p| p.len());
-        match cut {
-            Some(n) => t = t[n..].trim_start(),
-            None => return t,
-        }
-    }
+    outlook_core::subject::without_marks(s)
 }
 
 /// The name of a draft that goes to nobody yet, the outbox says it also like this.

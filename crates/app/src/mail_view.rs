@@ -348,7 +348,7 @@ impl Shell {
                 .filter(|m| m.id == id)
                 .cloned()
                 .or_else(|| self.store.lock().ok()?.message(id).ok().flatten())
-                .is_some_and(|m| mail::quotes::is_forward(&m.subject))
+                .is_some_and(|m| outlook_core::subject::is_forward(&m.subject))
     }
 
     /// The button with the three dots: the old mail shows, or goes away again.

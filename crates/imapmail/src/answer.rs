@@ -40,19 +40,6 @@ fn person(name: Option<&str>, addr: Option<&str>) -> Option<Value> {
     Some(json!({"EmailAddress": {"Name": name.unwrap_or_default(), "Address": addr}}))
 }
 
-fn with_prefix(subject: &str, prefix: &str) -> String {
-    let lower = subject.trim_start().to_ascii_lowercase();
-    let has = match prefix {
-        "FW: " => lower.starts_with("fw:") || lower.starts_with("fwd:"),
-        _ => lower.starts_with("re:"),
-    };
-    if has {
-        subject.to_owned()
-    } else {
-        format!("{prefix}{subject}")
-    }
-}
-
 /// The name of a part of the original, a part without one gets "part-2.png" and so on.
 /// A attached mail gets .eml, so it opens in a mail program
 fn part_name(name: Option<&str>, content_type: &str, n: usize) -> String {
@@ -106,10 +93,10 @@ pub fn start(raw: &[u8], how: Answer, me: &str) -> Option<Start> {
         }
     };
     let subject = m.subject().unwrap_or_default();
-    let prefix = if how == Answer::Forward {
-        "FW: "
+    let new_subject = if how == Answer::Forward {
+        outlook_core::subject::for_forward(subject)
     } else {
-        "RE: "
+        outlook_core::subject::for_reply(subject)
     };
     let names = |a: Option<mail_parser::AddressList<'_>>| {
         a.map(|l| {
@@ -143,7 +130,7 @@ pub fn start(raw: &[u8], how: Answer, me: &str) -> Option<Start> {
         .map(|l| l.iter().collect::<Vec<_>>().join(" "));
     Some(Start {
         fields: json!({
-            "Subject": with_prefix(subject, prefix),
+            "Subject": new_subject,
             "ToRecipients": to,
             "CcRecipients": cc,
             "Body": {"ContentType": "HTML", "Content": quoted},
@@ -247,7 +234,9 @@ Shall we <go>?\r\n";
         let s = start(MAIL, Answer::Forward, "me@example.com").unwrap();
         assert_eq!(s.fields["Subject"], "FW: Lunch");
         assert!(s.fields["ToRecipients"].as_array().unwrap().is_empty());
-        assert_eq!(with_prefix("Re: x", "RE: "), "Re: x");
+        let polish = String::from_utf8_lossy(MAIL).replace("Subject: ", "Subject: Odp: ");
+        let s = start(polish.as_bytes(), Answer::Reply, "me@example.com").unwrap();
+        assert_eq!(s.fields["Subject"], "RE: Lunch");
     }
 
     #[test]

@@ -54,21 +54,7 @@ fn capital(w: &str) -> String {
 
 /// The subject without the reply and forward marks in front ("RE: FW: Plan" is "Plan").
 pub fn strip_subject(s: &str) -> String {
-    const MARKS: [&str; 9] = ["re", "fw", "fwd", "aw", "wg", "antw", "tr", "sv", "vs"];
-    let mut rest = s.trim();
-    loop {
-        let Some((head, tail)) = rest.split_once(':') else {
-            return rest.to_owned();
-        };
-        let h = head.trim().to_ascii_lowercase();
-        // "RE[2]" counts too
-        let h = h.split('[').next().unwrap_or_default().trim();
-        if MARKS.contains(&h) {
-            rest = tail.trim_start();
-        } else {
-            return rest.to_owned();
-        }
-    }
+    outlook_core::subject::without_marks(s).to_owned()
 }
 
 const DAYS_EN: [&str; 7] = [
