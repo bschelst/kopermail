@@ -1117,9 +1117,10 @@ impl WaylandWindowStatePtr {
 
                 if let Some(mut configure) = state.in_progress_configure.take() {
                     // kopermail: out of fullscreen too, a window that started fullscreen got
-                    // the size of the whole screen else
+                    // the size of the whole screen else. Not into a tile, that size comes
+                    // from the compositor
                     let got_unmaximized = (state.maximized && !configure.maximized)
-                        || (state.fullscreen && !configure.fullscreen);
+                        || (state.fullscreen && !configure.fullscreen && !configure.tiling.is_tiled());
                     state.fullscreen = configure.fullscreen;
                     state.maximized = configure.maximized;
                     state.tiling = configure.tiling;
