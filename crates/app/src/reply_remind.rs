@@ -48,20 +48,7 @@ pub(crate) struct Reminder {
 
 /// The subject without RE:/FW: in front, the case as it was.
 pub(crate) fn strip_prefixes(s: &str) -> &str {
-    let mut t = s.trim();
-    loop {
-        // ascii lower case keeps the byte length, so the cut fits on t too
-        let lower = t.to_ascii_lowercase();
-        let cut = ["re:", "fw:", "fwd:", "aw:", "wg:", "sv:", "antw:"]
-            .iter()
-            .find(|p| lower.starts_with(*p))
-            .map(|p| p.len());
-        match cut {
-            Some(n) => t = t.get(n..).unwrap_or("").trim_start(),
-            None => break,
-        }
-    }
-    t.trim_end()
+    outlook_core::subject::without_marks(s)
 }
 
 /// The subject without RE:/FW: in front, lower case: what a reply keeps of it.

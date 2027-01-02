@@ -187,22 +187,10 @@ impl Shell {
         let subject = original
             .as_ref()
             .map(|m| {
-                let prefix = if matches!(kind, ComposeKind::Forward(_)) {
-                    "FW: "
+                if matches!(kind, ComposeKind::Forward(_)) {
+                    outlook_core::subject::for_forward(&m.subject)
                 } else {
-                    "RE: "
-                };
-                let lower = m.subject.to_ascii_lowercase();
-                // "FW: x" answered is "RE: FW: x", outlook does the same
-                let has_prefix = if matches!(kind, ComposeKind::Forward(_)) {
-                    lower.starts_with("fw:") || lower.starts_with("fwd:")
-                } else {
-                    lower.starts_with("re:")
-                };
-                if has_prefix {
-                    m.subject.clone()
-                } else {
-                    format!("{prefix}{}", m.subject)
+                    outlook_core::subject::for_reply(&m.subject)
                 }
             })
             .unwrap_or_default();

@@ -15,6 +15,7 @@ pub mod junk;
 pub mod search_query;
 pub mod sender_auth;
 pub mod start_command;
+pub mod subject;
 pub mod text;
 pub mod update_sig;
 
