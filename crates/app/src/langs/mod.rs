@@ -116,6 +116,8 @@ impl Lang {
 }
 
 pub fn by_code(code: &str) -> Option<&'static Lang> {
+    // the list says "no" for norwegian, the app and the system have the code of bokmål
+    let code = if code == "nb" { "no" } else { code };
     LANGS.iter().find(|l| l.code == code)
 }
 
@@ -126,8 +128,6 @@ pub(crate) fn base(code: &str) -> &str {
 
 /// The country of the flag for a language of the app: "pt-BR" has the one of Brazil.
 pub(crate) fn country_of(code: &str) -> Option<&'static str> {
-    // the list says "no" for norwegian, the app has the code of bokmål
-    let code = if code == "nb" { "no" } else { code };
     // "nl-BE" and "vls" are in the list with a flag of their own, belgium is not
     if let Some(l) = by_code(&code.to_ascii_lowercase()) {
         return l.flag;

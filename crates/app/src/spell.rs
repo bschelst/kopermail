@@ -326,10 +326,19 @@ const WROTE: &[&str] = &[
     "napsal:", "napsala:", "napsal(a):", "yazdı:", "のメール:", "書きました:",
 ];
 
+/// The line ends with one of WROTE as a whole word, "запише:" is not "пише:". Japanese has
+/// no space in front of it.
+fn ends_with_wrote(line: &str) -> bool {
+    WROTE.iter().any(|w| {
+        line.strip_suffix(w)
+            .is_some_and(|before| w.starts_with(['の', '書']) || !before.ends_with(char::is_alphabetic))
+    })
+}
+
 /// "Den mån 4 jan. 2027 kl 09:05 skrev Jan <jan@x.com>:", the verb is in the middle there.
 fn nordic_wrote(line: &str) -> bool {
     line.ends_with(':')
-        && ((line.starts_with("Den ") && line.contains(" kl")) || line.contains('@') || has_time(line))
+        && ((line.starts_with("Den ") && (line.contains(" kl ") || line.contains(" kl. ") || has_time(line))) || line.contains('@'))
         && (line.contains(" skrev ") || line.ends_with(" skrev:"))
 }
 
@@ -351,7 +360,7 @@ pub fn quote_start(text_of: impl Fn(usize) -> Option<String>, upto: usize) -> Op
             || (line.starts_with("Em ") && line.ends_with("escreveu:"))
             || (line.starts_with("Il ") && line.ends_with("ha scritto:"))
             // no fixed word in front there, so it needs a address or a time
-            || ((line.contains('@') || has_time(line)) && WROTE.iter().any(|w| line.ends_with(w)))
+            || ((line.contains('@') || has_time(line)) && ends_with_wrote(line))
             || nordic_wrote(line)
             // gmail in russian has no verb there, only the address
             || (line.contains('@') && has_time(line) && line.ends_with(">:"))
@@ -656,6 +665,7 @@ mod tests {
             "Den man. 4. jan. 2027 kl. 09.05 skrev Jan <jan@x.com>:",
             "man. 4. jan. 2027 kl. 09:05 skrev Jan <jan@x.com>:",
             "Den 4. jan. 2027 kl. 09.05 skrev Jan:",
+            "Den 04.01.2027 09:05, skrev Ola Nordmann:",
             "Jan <jan@x.com>, 4 Oca 2027 Pzt, 09:05 tarihinde şunu yazdı:",
             "2027年1月4日(月) 9:05 Jan <jan@x.com>のメール:",
             "El lun, 4 ene 2027 a las 9:05, Jan (<jan@x.com>) escribió:",
@@ -672,7 +682,7 @@ mod tests {
         let mail = ["De: Jan", "Fecha: lunes", "Para: Kim"];
         assert_eq!(quote_start(|i| mail.get(i).map(|s| s.to_string()), 2), Some(0));
         assert_eq!(quote_start(|_| Some("El jefe escribió:".to_string()), 0), None);
-        for own in ["W mailu z 3 maja Jan napisał:", "В письме от 5 мая он написал:", "Пароль от 2 ящика <box@x.ru>:", "Jag skrev 3 saker:", "Den 3. maj skrev jeg til dem:", "Vi ses kl 15, jag skrev adressen här:", "V dopise z 3. května napsal:"] {
+        for own in ["W mailu z 3 maja Jan napisał:", "В письме от 5 мая он написал:", "Пароль от 2 ящика <box@x.ru>:", "Jag skrev 3 saker:", "Den 3. maj skrev jeg til klubben:", "Vi ses kl 15:00, jag skrev adressen här:", "О 9:05 Іван запише:", "V dopise z 3. května napsal:"] {
             assert_eq!(quote_start(|_| Some(own.to_string()), 0), None, "{own}");
         }
         let hours = ["Od: 9:00", "Do: 17:00", "Do zobaczenia"];
