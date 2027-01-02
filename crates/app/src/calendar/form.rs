@@ -146,8 +146,9 @@ pub(crate) fn picked_time(sel: &TimeSelect, cx: &gpui::App) -> Option<NaiveTime>
 /// it are numbers.
 pub(crate) fn picker_pattern(style: settings::DateStyle) -> &'static str {
     match (style, lang::current()) {
-        (settings::DateStyle::Names, "de" | "pl" | "ru") => "%d.%m.%Y",
-        (settings::DateStyle::Names, "zh-CN") => "%Y/%m/%d",
+        (settings::DateStyle::Names, "de" | "pl" | "ru" | "uk" | "cs" | "tr" | "da" | "nb") => "%d.%m.%Y",
+        (settings::DateStyle::Names, "zh-CN" | "ja") => "%Y/%m/%d",
+        (settings::DateStyle::Names, "sv") => "%Y-%m-%d",
         (settings::DateStyle::Names, l) if l != "en" => "%d/%m/%Y",
         _ => style.pattern(),
     }

@@ -156,13 +156,29 @@ This won't work in every situation, but maybe it does, as it depends on how they
 | <img src="assets/flags/it.svg" width="28" alt=""> | Italiano | Italian |
 | <img src="assets/flags/pl.svg" width="28" alt=""> | Polski | Polish |
 | <img src="assets/flags/ru.svg" width="28" alt=""> | Русский | Russian |
+| <img src="assets/flags/jp.svg" width="28" alt=""> | 日本語 | Japanese |
+| <img src="assets/flags/tr.svg" width="28" alt=""> | Türkçe | Turkish |
+| <img src="assets/flags/ua.svg" width="28" alt=""> | Українська | Ukrainian |
+| <img src="assets/flags/cz.svg" width="28" alt=""> | Čeština | Czech |
+| <img src="assets/flags/se.svg" width="28" alt=""> | Svenska | Swedish |
+| <img src="assets/flags/dk.svg" width="28" alt=""> | Dansk | Danish |
+| <img src="assets/flags/no.svg" width="28" alt=""> | Norsk bokmål | Norwegian |
 | <img src="assets/flags/cn.svg" width="28" alt=""> | 简体中文 | Chinese (Simplified) |
 
 Kopermail follows the language of your system, or you choose one in Settings > Regional. What is not
 yet in West Flemish comes from Flemish and Dutch.
 
-Is your language not in the list, or do you see a wrong word? You don't have to be a programmer to help:
-[docs/TRANSLATING.md](docs/TRANSLATING.md) explains how.
+### Help with translating
+
+Do you see a wrong word, or is your language not in the list? You can help on GitHub, you don't have to
+be a programmer:
+
+1. Open the file of your language in [`locales/`](locales) and press the pencil.
+2. Change the text on the right side.
+3. Send it as a pull request.
+
+A new language starts as a copy of `locales/en.json`, and it does not have to be complete.
+[docs/TRANSLATING.md](docs/TRANSLATING.md) has the details.
 
 ## Features
 

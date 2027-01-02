@@ -12,6 +12,13 @@ Attachment:
     it: "Rimuovi"
     pl: "Usuń"
     ru: "Удалить"
+    ja: "削除"
+    tr: "Kaldır"
+    uk: "Вилучити"
+    cs: "Odebrat"
+    sv: "Ta bort"
+    da: "Fjern"
+    nb: "Fjern"
   Retry:
     en: Retry
     nl: "Opnieuw proberen"
@@ -24,6 +31,13 @@ Attachment:
     it: "Riprova"
     pl: "Ponów"
     ru: "Повторить"
+    ja: "再試行"
+    tr: "Yeniden dene"
+    uk: "Повторити спробу"
+    cs: "Zkusit znovu"
+    sv: "Försök igen"
+    da: "Prøv igen"
+    nb: "Prøv på nytt"
 Calendar:
   week.0:
     en: Su
@@ -37,6 +51,13 @@ Calendar:
     it: "do"
     pl: "nd"
     ru: "вс"
+    ja: "日"
+    tr: "Pz"
+    uk: "Нд"
+    cs: "ne"
+    sv: "sö"
+    da: "sø"
+    nb: "sø."
   week.1:
     en: Mo
     nl: "ma"
@@ -49,6 +70,13 @@ Calendar:
     it: "lu"
     pl: "pn"
     ru: "пн"
+    ja: "月"
+    tr: "Pt"
+    uk: "Пн"
+    cs: "po"
+    sv: "må"
+    da: "ma"
+    nb: "ma."
   week.2:
     en: Tu
     nl: "di"
@@ -61,6 +89,13 @@ Calendar:
     it: "ma"
     pl: "wt"
     ru: "вт"
+    ja: "火"
+    tr: "Sa"
+    uk: "Вт"
+    cs: "út"
+    sv: "ti"
+    da: "ti"
+    nb: "ti."
   week.3:
     en: We
     nl: "wo"
@@ -73,6 +108,13 @@ Calendar:
     it: "me"
     pl: "śr"
     ru: "ср"
+    ja: "水"
+    tr: "Ça"
+    uk: "Ср"
+    cs: "st"
+    sv: "on"
+    da: "on"
+    nb: "on."
   week.4:
     en: Th
     nl: "do"
@@ -85,6 +127,13 @@ Calendar:
     it: "gi"
     pl: "cz"
     ru: "чт"
+    ja: "木"
+    tr: "Pe"
+    uk: "Чт"
+    cs: "čt"
+    sv: "to"
+    da: "to"
+    nb: "to."
   week.5:
     en: Fr
     nl: "vr"
@@ -97,6 +146,13 @@ Calendar:
     it: "ve"
     pl: "pt"
     ru: "пт"
+    ja: "金"
+    tr: "Cu"
+    uk: "Пт"
+    cs: "pá"
+    sv: "fr"
+    da: "fr"
+    nb: "fr."
   week.6:
     en: Sa
     nl: "za"
@@ -109,6 +165,13 @@ Calendar:
     it: "sa"
     pl: "so"
     ru: "сб"
+    ja: "土"
+    tr: "Ct"
+    uk: "Сб"
+    cs: "so"
+    sv: "lö"
+    da: "lø"
+    nb: "lø."
   month.January:
     en: January
     nl: "januari"
@@ -121,6 +184,13 @@ Calendar:
     it: "gennaio"
     pl: "styczeń"
     ru: "январь"
+    ja: "1月"
+    tr: "Ocak"
+    uk: "Січень"
+    cs: "Leden"
+    sv: "Januari"
+    da: "Januar"
+    nb: "Januar"
   month.February:
     en: February
     nl: "februari"
@@ -133,6 +203,13 @@ Calendar:
     it: "febbraio"
     pl: "luty"
     ru: "февраль"
+    ja: "2月"
+    tr: "Şubat"
+    uk: "Лютий"
+    cs: "Únor"
+    sv: "Februari"
+    da: "Februar"
+    nb: "Februar"
   month.March:
     en: March
     nl: "maart"
@@ -145,6 +222,13 @@ Calendar:
     it: "marzo"
     pl: "marzec"
     ru: "март"
+    ja: "3月"
+    tr: "Mart"
+    uk: "Березень"
+    cs: "Březen"
+    sv: "Mars"
+    da: "Marts"
+    nb: "Mars"
   month.April:
     en: April
     nl: "april"
@@ -157,6 +241,13 @@ Calendar:
     it: "aprile"
     pl: "kwiecień"
     ru: "апрель"
+    ja: "4月"
+    tr: "Nisan"
+    uk: "Квітень"
+    cs: "Duben"
+    sv: "April"
+    da: "April"
+    nb: "April"
   month.May:
     en: May
     nl: "mei"
@@ -169,6 +260,13 @@ Calendar:
     it: "maggio"
     pl: "maj"
     ru: "май"
+    ja: "5月"
+    tr: "Mayıs"
+    uk: "Травень"
+    cs: "Květen"
+    sv: "Maj"
+    da: "Maj"
+    nb: "Mai"
   month.June:
     en: June
     nl: "juni"
@@ -181,6 +279,13 @@ Calendar:
     it: "giugno"
     pl: "czerwiec"
     ru: "июнь"
+    ja: "6月"
+    tr: "Haziran"
+    uk: "Червень"
+    cs: "Červen"
+    sv: "Juni"
+    da: "Juni"
+    nb: "Juni"
   month.July:
     en: July
     nl: "juli"
@@ -193,6 +298,13 @@ Calendar:
     it: "luglio"
     pl: "lipiec"
     ru: "июль"
+    ja: "7月"
+    tr: "Temmuz"
+    uk: "Липень"
+    cs: "Červenec"
+    sv: "Juli"
+    da: "Juli"
+    nb: "Juli"
   month.August:
     en: August
     nl: "augustus"
@@ -205,6 +317,13 @@ Calendar:
     it: "agosto"
     pl: "sierpień"
     ru: "август"
+    ja: "8月"
+    tr: "Ağustos"
+    uk: "Серпень"
+    cs: "Srpen"
+    sv: "Augusti"
+    da: "August"
+    nb: "August"
   month.September:
     en: September
     nl: "september"
@@ -217,6 +336,13 @@ Calendar:
     it: "settembre"
     pl: "wrzesień"
     ru: "сентябрь"
+    ja: "9月"
+    tr: "Eylül"
+    uk: "Вересень"
+    cs: "Září"
+    sv: "September"
+    da: "September"
+    nb: "September"
   month.October:
     en: October
     nl: "oktober"
@@ -229,6 +355,13 @@ Calendar:
     it: "ottobre"
     pl: "październik"
     ru: "октябрь"
+    ja: "10月"
+    tr: "Ekim"
+    uk: "Жовтень"
+    cs: "Říjen"
+    sv: "Oktober"
+    da: "Oktober"
+    nb: "Oktober"
   month.November:
     en: November
     nl: "november"
@@ -241,6 +374,13 @@ Calendar:
     it: "novembre"
     pl: "listopad"
     ru: "ноябрь"
+    ja: "11月"
+    tr: "Kasım"
+    uk: "Листопад"
+    cs: "Listopad"
+    sv: "November"
+    da: "November"
+    nb: "November"
   month.December:
     en: December
     nl: "december"
@@ -253,6 +393,13 @@ Calendar:
     it: "dicembre"
     pl: "grudzień"
     ru: "декабрь"
+    ja: "12月"
+    tr: "Aralık"
+    uk: "Грудень"
+    cs: "Prosinec"
+    sv: "December"
+    da: "December"
+    nb: "Desember"
 DatePicker:
   placeholder:
     en: "Select date"
@@ -266,6 +413,13 @@ DatePicker:
     it: "Scegli una data"
     pl: "Wybierz datę"
     ru: "Выберите дату"
+    ja: "日付を選択"
+    tr: "Tarih seçin"
+    uk: "Виберіть дату"
+    cs: "Vyberte datum"
+    sv: "Välj datum"
+    da: "Vælg dato"
+    nb: "Velg dato"
   time:
     en: Time
     nl: "Tijd"
@@ -277,6 +431,13 @@ DatePicker:
     it: "Ora"
     pl: "Godzina"
     ru: "Время"
+    ja: "時刻"
+    tr: "Saat"
+    uk: "Час"
+    cs: "Čas"
+    sv: "Tid"
+    da: "Klokkeslæt"
+    nb: "Klokkeslett"
 Select:
   placeholder:
     en: "Please select"
@@ -290,6 +451,13 @@ Select:
     it: "Scegli"
     pl: "Wybierz"
     ru: "Выберите"
+    ja: "選択してください"
+    tr: "Seçin"
+    uk: "Виберіть"
+    cs: "Vyberte"
+    sv: "Välj"
+    da: "Vælg"
+    nb: "Velg"
 ComboBox:
   placeholder:
     en: "Please select"
@@ -303,6 +471,13 @@ ComboBox:
     it: "Scegli"
     pl: "Wybierz"
     ru: "Выберите"
+    ja: "選択してください"
+    tr: "Seçin"
+    uk: "Виберіть"
+    cs: "Vyberte"
+    sv: "Välj"
+    da: "Vælg"
+    nb: "Velg"
   search_placeholder:
     en: "Search..."
     nl: "Zoeken..."
@@ -315,6 +490,13 @@ ComboBox:
     it: "Cerca..."
     pl: "Szukaj..."
     ru: "Поиск..."
+    ja: "検索..."
+    tr: "Ara..."
+    uk: "Пошук..."
+    cs: "Hledat..."
+    sv: "Sök..."
+    da: "Søg..."
+    nb: "Søk..."
   empty:
     en: "No results"
     nl: "Geen resultaten"
@@ -327,6 +509,13 @@ ComboBox:
     it: "Nessun risultato"
     pl: "Brak wyników"
     ru: "Ничего не найдено"
+    ja: "結果なし"
+    tr: "Sonuç yok"
+    uk: "Немає результатів"
+    cs: "Žádné výsledky"
+    sv: "Inga resultat"
+    da: "Ingen resultater"
+    nb: "Ingen resultater"
 Dock:
   Unnamed:
     en: Unnamed
@@ -340,6 +529,13 @@ Dock:
     it: "Senza nome"
     pl: "Bez nazwy"
     ru: "Без названия"
+    ja: "名称未設定"
+    tr: "Adsız"
+    uk: "Без назви"
+    cs: "Bez názvu"
+    sv: "Namnlös"
+    da: "Uden navn"
+    nb: "Uten navn"
   Close:
     en: Close
     nl: "Sluiten"
@@ -352,6 +548,13 @@ Dock:
     it: "Chiudi"
     pl: "Zamknij"
     ru: "Закрыть"
+    ja: "閉じる"
+    tr: "Kapat"
+    uk: "Закрити"
+    cs: "Zavřít"
+    sv: "Stäng"
+    da: "Luk"
+    nb: "Lukk"
   Zoom In:
     en: Zoom In
     nl: "Inzoomen"
@@ -364,6 +567,13 @@ Dock:
     it: "Ingrandisci"
     pl: "Powiększ"
     ru: "Увеличить"
+    ja: "拡大"
+    tr: "Yakınlaştır"
+    uk: "Збільшити"
+    cs: "Přiblížit"
+    sv: "Zooma in"
+    da: "Zoom ind"
+    nb: "Zoom inn"
   Zoom Out:
     en: Zoom Out
     nl: "Uitzoomen"
@@ -376,6 +586,13 @@ Dock:
     it: "Riduci"
     pl: "Pomniejsz"
     ru: "Уменьшить"
+    ja: "縮小"
+    tr: "Uzaklaştır"
+    uk: "Зменшити"
+    cs: "Oddálit"
+    sv: "Zooma ut"
+    da: "Zoom ud"
+    nb: "Zoom ut"
   Collapse:
     en: Collapse
     nl: "Inklappen"
@@ -388,6 +605,13 @@ Dock:
     it: "Comprimi"
     pl: "Zwiń"
     ru: "Свернуть"
+    ja: "折りたたむ"
+    tr: "Daralt"
+    uk: "Згорнути"
+    cs: "Sbalit"
+    sv: "Fäll ihop"
+    da: "Skjul"
+    nb: "Skjul"
   Expand:
     en: Expand
     nl: "Uitklappen"
@@ -400,6 +624,13 @@ Dock:
     it: "Espandi"
     pl: "Rozwiń"
     ru: "Развернуть"
+    ja: "展開"
+    tr: "Genişlet"
+    uk: "Розгорнути"
+    cs: "Rozbalit"
+    sv: "Fäll ut"
+    da: "Udvid"
+    nb: "Utvid"
 ColorPicker:
   Palette:
     en: Palette
@@ -413,6 +644,13 @@ ColorPicker:
     it: "Tavolozza"
     pl: "Paleta"
     ru: "Палитра"
+    ja: "パレット"
+    tr: "Palet"
+    uk: "Палітра"
+    cs: "Paleta"
+    sv: "Palett"
+    da: "Palet"
+    nb: "Palett"
   HSLA:
     en: HSLA
     nl: "HSLA"
@@ -425,6 +663,13 @@ ColorPicker:
     it: "HSLA"
     pl: "HSLA"
     ru: "HSLA"
+    ja: "HSLA"
+    tr: "HSLA"
+    uk: "HSLA"
+    cs: "HSLA"
+    sv: "HSLA"
+    da: "HSLA"
+    nb: "HSLA"
   Hue:
     en: Hue
     nl: "Tint"
@@ -437,6 +682,13 @@ ColorPicker:
     it: "Tonalità"
     pl: "Odcień"
     ru: "Оттенок"
+    ja: "色相"
+    tr: "Ton"
+    uk: "Відтінок"
+    cs: "Odstín"
+    sv: "Nyans"
+    da: "Farvetone"
+    nb: "Fargetone"
   Saturation:
     en: Saturation
     nl: "Verzadiging"
@@ -449,6 +701,13 @@ ColorPicker:
     it: "Saturazione"
     pl: "Nasycenie"
     ru: "Насыщенность"
+    ja: "彩度"
+    tr: "Doygunluk"
+    uk: "Насиченість"
+    cs: "Sytost"
+    sv: "Mättnad"
+    da: "Mætning"
+    nb: "Metning"
   Lightness:
     en: Lightness
     nl: "Helderheid"
@@ -461,6 +720,13 @@ ColorPicker:
     it: "Luminosità"
     pl: "Jasność"
     ru: "Яркость"
+    ja: "明度"
+    tr: "Parlaklık"
+    uk: "Світлість"
+    cs: "Světlost"
+    sv: "Ljushet"
+    da: "Lysstyrke"
+    nb: "Lyshet"
   Alpha:
     en: Alpha
     nl: "Alfa"
@@ -473,6 +739,13 @@ ColorPicker:
     it: "Alfa"
     pl: "Alfa"
     ru: "Альфа"
+    ja: "不透明度"
+    tr: "Alfa"
+    uk: "Прозорість"
+    cs: "Alfa"
+    sv: "Alfa"
+    da: "Alfa"
+    nb: "Alfa"
 Dialog:
   ok:
     en: OK
@@ -486,6 +759,13 @@ Dialog:
     it: "OK"
     pl: "OK"
     ru: "ОК"
+    ja: "OK"
+    tr: "Tamam"
+    uk: "OK"
+    cs: "OK"
+    sv: "OK"
+    da: "OK"
+    nb: "OK"
   cancel:
     en: Cancel
     nl: "Annuleren"
@@ -498,6 +778,13 @@ Dialog:
     it: "Annulla"
     pl: "Anuluj"
     ru: "Отмена"
+    ja: "キャンセル"
+    tr: "İptal"
+    uk: "Скасувати"
+    cs: "Zrušit"
+    sv: "Avbryt"
+    da: "Annullér"
+    nb: "Avbryt"
 Command:
   placeholder:
     en: Type a command or search...
@@ -511,6 +798,13 @@ Command:
     it: "Scrivi un comando o cerca..."
     pl: "Wpisz polecenie lub szukaj..."
     ru: "Введите команду или запрос..."
+    ja: "コマンドまたは検索語を入力..."
+    tr: "Komut yazın veya arayın..."
+    uk: "Введіть команду або запит..."
+    cs: "Napište příkaz nebo hledejte..."
+    sv: "Skriv ett kommando eller sök..."
+    da: "Skriv en kommando, eller søg..."
+    nb: "Skriv en kommando eller søk..."
   empty:
     en: No results found.
     nl: "Geen resultaten gevonden."
@@ -523,6 +817,13 @@ Command:
     it: "Nessun risultato."
     pl: "Brak wyników."
     ru: "Ничего не найдено."
+    ja: "結果が見つかりませんでした。"
+    tr: "Sonuç bulunamadı."
+    uk: "Нічого не знайдено."
+    cs: "Žádné výsledky."
+    sv: "Inga resultat hittades."
+    da: "Ingen resultater fundet."
+    nb: "Fant ingen resultater."
 List:
   search_placeholder:
     en: Search...
@@ -536,6 +837,13 @@ List:
     it: "Cerca..."
     pl: "Szukaj..."
     ru: "Поиск..."
+    ja: "検索..."
+    tr: "Ara..."
+    uk: "Пошук..."
+    cs: "Hledat..."
+    sv: "Sök..."
+    da: "Søg..."
+    nb: "Søk..."
 Input:
   Decrement:
     en: Decrement
@@ -549,6 +857,13 @@ Input:
     it: "Diminuisci"
     pl: "Zmniejsz"
     ru: "Уменьшить"
+    ja: "減らす"
+    tr: "Azalt"
+    uk: "Зменшити"
+    cs: "Snížit"
+    sv: "Minska"
+    da: "Formindsk"
+    nb: "Reduser"
   Increment:
     en: Increment
     nl: "Verhogen"
@@ -561,6 +876,13 @@ Input:
     it: "Aumenta"
     pl: "Zwiększ"
     ru: "Увеличить"
+    ja: "増やす"
+    tr: "Artır"
+    uk: "Збільшити"
+    cs: "Zvýšit"
+    sv: "Öka"
+    da: "Forøg"
+    nb: "Øk"
   Replace:
     en: Replace
     nl: "Vervangen"
@@ -573,6 +895,13 @@ Input:
     it: "Sostituisci"
     pl: "Zamień"
     ru: "Заменить"
+    ja: "置換"
+    tr: "Değiştir"
+    uk: "Замінити"
+    cs: "Nahradit"
+    sv: "Ersätt"
+    da: "Erstat"
+    nb: "Erstatt"
   Replace All:
     en: Replace All
     nl: "Alles vervangen"
@@ -585,6 +914,13 @@ Input:
     it: "Sostituisci tutto"
     pl: "Zamień wszystko"
     ru: "Заменить все"
+    ja: "すべて置換"
+    tr: "Tümünü değiştir"
+    uk: "Замінити все"
+    cs: "Nahradit vše"
+    sv: "Ersätt alla"
+    da: "Erstat alle"
+    nb: "Erstatt alle"
   Cut:
     en: Cut
     nl: "Knippen"
@@ -597,6 +933,13 @@ Input:
     it: "Taglia"
     pl: "Wytnij"
     ru: "Вырезать"
+    ja: "切り取り"
+    tr: "Kes"
+    uk: "Вирізати"
+    cs: "Vyjmout"
+    sv: "Klipp ut"
+    da: "Klip"
+    nb: "Klipp ut"
   Copy:
     en: Copy
     nl: "Kopiëren"
@@ -609,6 +952,13 @@ Input:
     it: "Copia"
     pl: "Kopiuj"
     ru: "Копировать"
+    ja: "コピー"
+    tr: "Kopyala"
+    uk: "Копіювати"
+    cs: "Kopírovat"
+    sv: "Kopiera"
+    da: "Kopiér"
+    nb: "Kopier"
   Paste:
     en: Paste
     nl: "Plakken"
@@ -621,6 +971,13 @@ Input:
     it: "Incolla"
     pl: "Wklej"
     ru: "Вставить"
+    ja: "貼り付け"
+    tr: "Yapıştır"
+    uk: "Вставити"
+    cs: "Vložit"
+    sv: "Klistra in"
+    da: "Sæt ind"
+    nb: "Lim inn"
   Select All:
     en: Select All
     nl: "Alles selecteren"
@@ -633,6 +990,13 @@ Input:
     it: "Seleziona tutto"
     pl: "Zaznacz wszystko"
     ru: "Выделить все"
+    ja: "すべて選択"
+    tr: "Tümünü seç"
+    uk: "Виділити все"
+    cs: "Vybrat vše"
+    sv: "Markera allt"
+    da: "Markér alt"
+    nb: "Merk alt"
   Go to Definition:
     en: Go to Definition
     nl: "Ga naar definitie"
@@ -645,6 +1009,13 @@ Input:
     it: "Vai alla definizione"
     pl: "Przejdź do definicji"
     ru: "Перейти к определению"
+    ja: "定義へ移動"
+    tr: "Tanıma git"
+    uk: "Перейти до визначення"
+    cs: "Přejít na definici"
+    sv: "Gå till definition"
+    da: "Gå til definition"
+    nb: "Gå til definisjon"
   Show Code Actions:
     en: Show Code Actions
     nl: "Codeacties tonen"
@@ -657,6 +1028,13 @@ Input:
     it: "Mostra azioni sul codice"
     pl: "Pokaż akcje kodu"
     ru: "Показать действия с кодом"
+    ja: "コードアクションを表示"
+    tr: "Kod eylemlerini göster"
+    uk: "Показати дії з кодом"
+    cs: "Zobrazit akce kódu"
+    sv: "Visa kodåtgärder"
+    da: "Vis kodehandlinger"
+    nb: "Vis kodehandlinger"
 Settings:
   search_placeholder:
     en: Search...
@@ -670,6 +1048,13 @@ Settings:
     it: "Cerca..."
     pl: "Szukaj..."
     ru: "Поиск..."
+    ja: "検索..."
+    tr: "Ara..."
+    uk: "Пошук..."
+    cs: "Hledat..."
+    sv: "Sök..."
+    da: "Søg..."
+    nb: "Søk..."
   Reset All:
     en: Reset All
     nl: "Alles herstellen"
@@ -682,6 +1067,13 @@ Settings:
     it: "Ripristina tutto"
     pl: "Resetuj wszystko"
     ru: "Сбросить все"
+    ja: "すべてリセット"
+    tr: "Tümünü sıfırla"
+    uk: "Скинути все"
+    cs: "Obnovit vše"
+    sv: "Återställ alla"
+    da: "Nulstil alle"
+    nb: "Tilbakestill alle"
 Pagination:
   previous:
     en: Previous
@@ -695,6 +1087,13 @@ Pagination:
     it: "Precedente"
     pl: "Poprzednia"
     ru: "Назад"
+    ja: "前へ"
+    tr: "Önceki"
+    uk: "Назад"
+    cs: "Předchozí"
+    sv: "Föregående"
+    da: "Forrige"
+    nb: "Forrige"
   next:
     en: Next
     nl: "Volgende"
@@ -707,6 +1106,13 @@ Pagination:
     it: "Successiva"
     pl: "Następna"
     ru: "Вперед"
+    ja: "次へ"
+    tr: "Sonraki"
+    uk: "Далі"
+    cs: "Další"
+    sv: "Nästa"
+    da: "Næste"
+    nb: "Neste"
 Carousel:
   label:
     en: Carousel
@@ -751,6 +1157,13 @@ Chart:
     it: "Apertura"
     pl: "Otwarcie"
     ru: "Открытие"
+    ja: "始値"
+    tr: "Açılış"
+    uk: "Відкриття"
+    cs: "Otevření"
+    sv: "Öppning"
+    da: "Åbning"
+    nb: "Åpning"
   high:
     en: High
     nl: "Hoog"
@@ -763,6 +1176,13 @@ Chart:
     it: "Massimo"
     pl: "Maksimum"
     ru: "Максимум"
+    ja: "高値"
+    tr: "En yüksek"
+    uk: "Максимум"
+    cs: "Maximum"
+    sv: "Högsta"
+    da: "Højest"
+    nb: "Høy"
   low:
     en: Low
     nl: "Laag"
@@ -775,6 +1195,13 @@ Chart:
     it: "Minimo"
     pl: "Minimum"
     ru: "Минимум"
+    ja: "安値"
+    tr: "En düşük"
+    uk: "Мінімум"
+    cs: "Minimum"
+    sv: "Lägsta"
+    da: "Lavest"
+    nb: "Lav"
   close:
     en: Close
     nl: "Sluiten"
@@ -787,6 +1214,13 @@ Chart:
     it: "Chiusura"
     pl: "Zamknięcie"
     ru: "Закрытие"
+    ja: "終値"
+    tr: "Kapanış"
+    uk: "Закриття"
+    cs: "Zavření"
+    sv: "Stängning"
+    da: "Lukning"
+    nb: "Slutt"
 Questionnaire:
   progress:
     en: Question %{current} of %{total}
@@ -805,6 +1239,13 @@ Questionnaire:
     it: "Indietro"
     pl: "Wstecz"
     ru: "Назад"
+    ja: "前へ"
+    tr: "Önceki"
+    uk: "Назад"
+    cs: "Předchozí"
+    sv: "Föregående"
+    da: "Forrige"
+    nb: "Forrige"
   next:
     en: Next
     nl: "Volgende"
@@ -817,6 +1258,13 @@ Questionnaire:
     it: "Avanti"
     pl: "Dalej"
     ru: "Далее"
+    ja: "次へ"
+    tr: "Sonraki"
+    uk: "Далі"
+    cs: "Další"
+    sv: "Nästa"
+    da: "Næste"
+    nb: "Neste"
   skip:
     en: Skip
     nl: "Overslaan"
@@ -829,6 +1277,13 @@ Questionnaire:
     it: "Salta"
     pl: "Pomiń"
     ru: "Пропустить"
+    ja: "スキップ"
+    tr: "Atla"
+    uk: "Пропустити"
+    cs: "Přeskočit"
+    sv: "Hoppa över"
+    da: "Spring over"
+    nb: "Hopp over"
   submit:
     en: Submit
     nl: "Versturen"
@@ -841,6 +1296,13 @@ Questionnaire:
     it: "Invia"
     pl: "Wyślij"
     ru: "Отправить"
+    ja: "送信"
+    tr: "Gönder"
+    uk: "Надіслати"
+    cs: "Odeslat"
+    sv: "Skicka"
+    da: "Send"
+    nb: "Send inn"
   error.required:
     en: Choose an answer to continue.
     zh-CN: 请选择一个答案后继续。
@@ -864,6 +1326,13 @@ Speech:
     it: "Detta"
     pl: "Dyktuj"
     ru: "Диктовать"
+    ja: "音声入力"
+    tr: "Dikte et"
+    uk: "Диктувати"
+    cs: "Diktovat"
+    sv: "Diktera"
+    da: "Diktér"
+    nb: "Dikter"
   Stop:
     en: Stop dictation
     nl: "Dicteren stoppen"
@@ -876,6 +1345,13 @@ Speech:
     it: "Ferma la dettatura"
     pl: "Zatrzymaj dyktowanie"
     ru: "Остановить диктовку"
+    ja: "音声入力を停止"
+    tr: "Dikteyi durdur"
+    uk: "Зупинити диктування"
+    cs: "Ukončit diktování"
+    sv: "Stoppa diktering"
+    da: "Stop diktering"
+    nb: "Stopp dikteringen"
   Unavailable:
     en: Dictation unavailable
     nl: "Dicteren niet beschikbaar"
@@ -888,3 +1364,10 @@ Speech:
     it: "Dettatura non disponibile"
     pl: "Dyktowanie niedostępne"
     ru: "Диктовка недоступна"
+    ja: "音声入力は使えません"
+    tr: "Dikte kullanılamıyor"
+    uk: "Диктування недоступне"
+    cs: "Diktování není k dispozici"
+    sv: "Diktering är inte tillgänglig"
+    da: "Diktering er ikke tilgængelig"
+    nb: "Diktering er ikke tilgjengelig"

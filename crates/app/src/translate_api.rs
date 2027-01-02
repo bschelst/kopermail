@@ -139,13 +139,18 @@ fn deepl_target(code: &str) -> String {
     match code {
         "en" => "EN-GB".into(),
         "pt" => "PT-PT".into(),
+        // both services call norwegian bokmål
+        "no" => "NB".into(),
         c => c.to_ascii_uppercase(),
     }
 }
 
 /// LibreTranslate knows the plain 2 letter codes.
 fn libre_target(code: &str) -> String {
-    code.split('-').next().unwrap_or(code).to_ascii_lowercase()
+    match code.split('-').next().unwrap_or(code).to_ascii_lowercase() {
+        c if c == "no" => "nb".into(),
+        c => c,
+    }
 }
 
 /// The request for `text` (already capped) into the language `target` ("nl").

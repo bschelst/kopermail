@@ -27,6 +27,9 @@ fn deepl_request() {
     assert_eq!(body(&r), json!({"text": ["Hallo"], "target_lang": "EN-GB"}));
     let r = build(&s, "x", "nl").unwrap();
     assert_eq!(body(&r)["target_lang"], "NL");
+    for norwegian in ["no", "nb"] {
+        assert_eq!(body(&build(&s, "x", norwegian).unwrap())["target_lang"], "NB");
+    }
     // the key is not in the debug text
     assert!(!format!("{r:?} {s:?}").contains("k-1"));
     assert!(build(&Service::Deepl { key: " ".into() }, "x", "nl").is_err());
@@ -41,6 +44,9 @@ fn libre_request() {
         url: url.clone(),
         key: None,
     };
+    for norwegian in ["no", "nb"] {
+        assert_eq!(body(&build(&s, "x", norwegian).unwrap())["target"], "nb");
+    }
     let r = build(&s, "Hello", "pt-br").unwrap();
     assert_eq!(r.url, "https://lt.example.com/sub/translate");
     assert!(r.auth.is_none());

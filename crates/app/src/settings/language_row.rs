@@ -137,6 +137,8 @@ mod tests {
         assert!(br.matches("portugues") && br.matches("Portuguese") && br.matches("pt-br"));
         let be = Choice { code: Some("nl-BE".into()), name: "Vlaams" };
         assert!(be.matches("vlaams") && be.matches("Flemish") && be.matches("nl-be") && !be.matches("dutch"));
+        let nb = Choice { code: Some("nb".into()), name: "Norsk bokmål" };
+        assert!(nb.matches("Norwegian") && nb.matches("norsk") && nb.matches("nb"));
         assert!(Choice { code: None, name: "" }.matches("computer"));
     }
 

@@ -116,6 +116,8 @@ impl Lang {
 }
 
 pub fn by_code(code: &str) -> Option<&'static Lang> {
+    // the list says "no" for norwegian, the app and the system have the code of bokmål
+    let code = if code == "nb" { "no" } else { code };
     LANGS.iter().find(|l| l.code == code)
 }
 
@@ -321,6 +323,7 @@ mod tests {
         assert_eq!(country_of("vls"), Some("be-vwv"));
         // no flag of that part: the one of the language, or none
         assert_eq!(country_of("zh-Hant"), Some("cn"));
+        assert_eq!([country_of("nb"), country_of("uk"), country_of("ja")], [Some("no"), Some("ua"), Some("jp")]);
         assert_eq!(country_of("eo"), None);
         assert_eq!(country_of(""), None);
     }
