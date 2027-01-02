@@ -29,7 +29,7 @@ impl HasVars for ComposeView {
 impl ComposeView {
     /// The mail this one answers or forwards.
     fn original_id(&self) -> Option<&str> {
-        match &self.kind {
+        match self.started_as() {
             ComposeKind::Reply(id) | ComposeKind::ReplyAll(id) | ComposeKind::Forward(id) => {
                 Some(id)
             }
@@ -51,10 +51,11 @@ impl ComposeView {
         let Some(shell) = self.shell.upgrade() else {
             return Ctx::default();
         };
-        let reply = !matches!(self.kind, ComposeKind::New);
+        let reply = !matches!(self.started_as(), ComposeKind::New);
         shell.read(cx).tvars_ctx(Want {
             account: &self.account,
             orig_id: self.original_id(),
+            orig_account: self.home.as_ref().map_or(&self.account, |(account, _)| account),
             to: &to,
             cc: &cc,
             subject: &subject,

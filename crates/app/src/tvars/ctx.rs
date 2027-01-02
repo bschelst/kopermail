@@ -84,6 +84,8 @@ pub struct Want<'a> {
     pub account: &'a str,
     /// the mail that is answered or forwarded
     pub orig_id: Option<&'a str>,
+    /// the account that one is in
+    pub orig_account: &'a str,
     pub to: &'a str,
     pub cc: &'a str,
     pub subject: &'a str,
@@ -198,7 +200,7 @@ impl Shell {
             } else {
                 Lang::En
             },
-            orig: w.orig_id.and_then(|id| self.orig_of(w.account, id)),
+            orig: w.orig_id.and_then(|id| self.orig_of(w.orig_account, id)),
             to: split(w.to),
             cc: split(w.cc),
             subject: w.subject.to_owned(),

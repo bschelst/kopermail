@@ -10,6 +10,7 @@ mod create;
 mod dictate_bar;
 mod dictate_fix;
 mod strip_scroll;
+mod switch_account;
 mod page;
 
 
@@ -142,6 +143,9 @@ pub struct ComposeView {
     /// the recipients without a certificate, asked before an encrypted Send
     pub(super) smime_warn: Option<Vec<String>>,
     kind: ComposeKind,
+    /// a reply or forward that goes from an other account now: the account the original is
+    /// in and what it was there, see switch_account.rs
+    home: Option<(String, ComposeKind)>,
     /// the original mail is in the editor, outlook's quote is not added on send
     own_quote: bool,
     /// to and cc show the reply recipients, they go out exactly like this
@@ -298,6 +302,11 @@ pub struct ComposeView {
     quote_html: Option<String>,
     /// the signature of the account (text), for "No template"
     default_sig: Option<String>,
+    /// the signatures we put in the text ourselves. None for a mail that was opened again,
+    /// that one can have any
+    sigs_put: Option<Vec<String>>,
+    /// the server is asked who a reply goes to
+    people_coming: bool,
     /// the spelling language was picked for this mail, the To line does not change it
     spell_touched: bool,
     /// kept on this computer (the server could not take it), see local_keep.rs
@@ -354,8 +363,10 @@ pub struct ComposeInit {
     pub account: String,
     /// its other From addresses (aliases, send as)
     pub senders: Vec<String>,
-    /// the automatic Cc and Bcc of the account, empty for a saved draft
+    /// the automatic Cc and Bcc of the account
     pub auto_copies: (Vec<String>, Vec<String>),
+    /// put them in, not for a saved draft: that one has what it had
+    pub auto_add: bool,
     /// the reader shows the web pictures of the original: they come along in the quote
     pub web_pictures: bool,
     /// tracking pictures are blocked (Settings > Privacy), also in the quote

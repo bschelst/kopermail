@@ -147,6 +147,28 @@ fn doc_in_range(doc: &Doc, a: Pos, b: Pos, was: &str, part: &Doc) -> Option<(Doc
     }
     let mut out = doc.clone();
     let at = out.delete(a, b);
+    let end = put_doc(&mut out, at, part);
+    Some((out, end))
+}
+
+/// Like `doc_in_range` for whole lines: a table in it goes too, not only what is in the cells.
+pub(crate) fn lines_swapped(doc: &Doc, a: Pos, b: Pos, was: &str, part: &Doc) -> Option<Doc> {
+    let (a, b) = order(doc.clamp(a), doc.clamp(b));
+    if doc.text_between(a, b) != was {
+        return None;
+    }
+    let mut out = doc.clone();
+    let at = out.take_out_tables(a, b).unwrap_or_else(|| out.delete(a, b));
+    let end = put_doc(&mut out, at, part).block;
+    // a table brings a line under it, with one there already it would be one more every time
+    let empty = |i: usize| out.blocks.get(i).is_some_and(|x| x.cell.is_none() && x.is_empty());
+    if part.blocks.iter().any(|x| x.cell.is_some()) && empty(end) && empty(end + 1) {
+        out.blocks.remove(end);
+    }
+    Some(out)
+}
+
+fn put_doc(out: &mut Doc, at: Pos, part: &Doc) -> Pos {
     // at the start of a block the first new block brings its kind along (a heading)
     if at.offset == 0
         && let Some(first) = part.blocks.first()
@@ -156,8 +178,7 @@ fn doc_in_range(doc: &Doc, a: Pos, b: Pos, was: &str, part: &Doc) -> Option<(Doc
         blk.align = first.align;
         blk.indent = first.indent;
     }
-    let end = out.insert_doc(at, part);
-    Some((out, end))
+    out.insert_doc(at, part)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -403,6 +424,30 @@ impl RichEditor {
             e.doc = doc;
             e.anchor = end;
             e.head = end;
+        });
+        true
+    }
+
+    /// A formatted doc in place of `was`, that starts at `from` in the flat text. Like
+    /// `replace_range_doc`, but the cursor stays where the user has it.
+    pub fn swap_doc(&mut self, from: usize, was: &str, part: &Doc, cx: &mut Context<Self>) -> bool {
+        let to = from + was.len();
+        let (a, b) = (self.doc.from_flat(from), self.doc.from_flat(to));
+        let (anchor, head) = (self.doc.to_flat(self.anchor), self.doc.to_flat(self.head));
+        let Some(doc) = lines_swapped(&self.doc, a, b, was, part) else {
+            return false;
+        };
+        // what is under it stays as far from the end
+        let (before, after) = (self.doc.flat_text().len(), doc.flat_text().len());
+        let moved = |p: usize| match p {
+            p if p <= from => p,
+            p if p >= to => (p + after).saturating_sub(before),
+            _ => from,
+        };
+        self.edit(EditKind::Other, cx, |e| {
+            e.anchor = doc.from_flat(moved(anchor));
+            e.head = doc.from_flat(moved(head));
+            e.doc = doc;
         });
         true
     }

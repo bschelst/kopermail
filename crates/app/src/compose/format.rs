@@ -130,6 +130,9 @@ impl ComposeView {
 
     /// A signature goes on its own lines with an empty line above it.
     pub(super) fn insert_signature(&mut self, text: &str, cx: &mut Context<Self>) {
+        if let Some(put) = &mut self.sigs_put {
+            put.push(text.to_owned());
+        }
         let mut doc = Doc::new();
         doc.blocks.extend(snippet_doc(text).blocks);
         self.with_editor(cx, |e, cx| e.insert_doc(&doc, cx));
@@ -156,7 +159,7 @@ impl ComposeView {
             body: html,
             accounts: Vec::new(),
             // for the same kind of mail as this one
-            kind: super::tpl_part::kind_of(&self.kind),
+            kind: super::tpl_part::kind_of(self.started_as()),
             signature: None,
         };
         self.templates.retain(|x| x.name != name);

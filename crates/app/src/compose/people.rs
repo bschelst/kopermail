@@ -322,6 +322,7 @@ impl ComposeView {
         self.reply_put = self.put_reply_people(cached, &[], cx);
         let h = self.handle.clone();
         let me = me.to_owned();
+        self.people_coming = h.is_some();
         let task = self.rt.spawn(async move {
             match h {
                 Some(h) => mail::reply_recipients(&h, &id, all, &me).await,
@@ -329,7 +330,9 @@ impl ComposeView {
             }
         });
         cx.spawn_in(window, async move |this, cx| {
-            let found = match task.await {
+            let found = task.await;
+            let _ = this.update(cx, |view, _| view.people_coming = false);
+            let found = match found {
                 Ok(Ok(v)) => v,
                 Ok(Err(e)) => {
                     tracing::warn!("reply recipients not found, the cached mail stays: {e:#}");
@@ -406,6 +409,8 @@ impl ComposeView {
         self.recips.to = join(to, &self.recips.to);
         self.recips.cc = join(cc, &self.recips.cc);
         auto_copies::drop_doubles(&mut self.recips, &self.auto_keys);
+        // somebody of the original is not there for the automatic copy only
+        self.auto_keys.retain(|k| !put.contains(k));
         self.recipients_changed(cx);
         cx.notify();
         put

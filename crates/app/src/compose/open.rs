@@ -261,11 +261,8 @@ impl Shell {
             shell: cx.entity().downgrade(),
             me,
             senders,
-            auto_copies: if auto {
-                auto_copies::copies_for(&mail_settings.auto_copies, &from)
-            } else {
-                Default::default()
-            },
+            auto_copies: auto_copies::copies_for(&mail_settings.auto_copies, &from),
+            auto_add: auto,
             account: from,
             web_pictures,
             no_trackers: self.settings.privacy.block_trackers,

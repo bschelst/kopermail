@@ -31,6 +31,36 @@ pub(crate) fn demo_template() -> settings::Template {
     }
 }
 
+/// Three signatures, one per account, and an other address on the imap account.
+fn from_setup(s: &mut Shell) {
+    use settings::{Signature, SignatureDefault};
+    crate::demo_accounts::setup(s, "accounts");
+    let sig = |name: &str, text: &str| Signature {
+        name: name.into(),
+        text: text.into(),
+        accounts: Vec::new(),
+    };
+    let m = &mut s.settings.mail;
+    m.signatures = vec![
+        sig("Work", "<div>Alex Morgan</div><div>Project lead, Example Ltd</div>"),
+        sig("Home", "<div>Greetings,</div><div><b>Alex</b></div>"),
+        sig("Short", "<div>Alex (short)</div>"),
+    ];
+    m.signature_new = Some("Work".into());
+    m.signature_reply = Some("Work".into());
+    let imap = crate::demo_accounts::IMAP_ID;
+    m.signature_defaults = vec![SignatureDefault {
+        account: imap.into(),
+        new: Some("Home".into()),
+        reply: Some("Short".into()),
+    }];
+    m.send_from.insert(imap.into(), vec!["Info <info@example.org>".into()]);
+    m.auto_copies.insert(
+        imap.into(),
+        settings::AutoCopies { bcc: vec!["archive@example.org".into()], ..Default::default() },
+    );
+}
+
 /// Templates of each kind with defaults for all accounts and two signatures, for
 /// --demo-open=template-defaults, template-edit and template-reply.
 fn template_defaults_setup(s: &mut Shell) {
@@ -266,6 +296,18 @@ pub(crate) fn run(s: &mut Shell, open: &str, cx: &mut Context<Shell>) -> bool {
         }
         o if crate::demo_accounts::MODES.contains(&o) => crate::demo_accounts::setup(s, open),
         o if crate::demo_groups::MODES.contains(&o) => crate::demo_groups::setup(s, o, cx),
+        // more accounts with a signature each, to switch the From of a new mail and a reply
+        "compose-from" | "compose-from-reply" => {
+            from_setup(s);
+            let first = s.visible_messages().first().map(|m| m.id.clone());
+            match first.filter(|_| open == "compose-from-reply") {
+                Some(id) => {
+                    s.open_message(id.clone(), cx);
+                    s.open_compose(mail::ComposeKind::Reply(id), cx);
+                }
+                None => s.open_compose(mail::ComposeKind::New, cx),
+            }
+        }
         "template-reply" => {
             template_defaults_setup(s);
             if let Some(first) = s.visible_messages().first().map(|m| m.id.clone()) {

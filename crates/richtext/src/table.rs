@@ -83,6 +83,36 @@ impl Doc {
         Some((s, e))
     }
 
+    /// The lines `a..b` out when a whole table is at the start or the end of them, `delete`
+    /// only makes the cells of it empty. Empty cells just outside count too. An empty line
+    /// comes in the place when it starts with the table, None (nothing changed) when there is
+    /// no whole table.
+    pub fn take_out_tables(&mut self, a: Pos, b: Pos) -> Option<Pos> {
+        let (a, b) = order(self.clamp(a), self.clamp(b));
+        let (first, last) = (self.table_span(a.block), self.table_span(b.block));
+        if (first.is_none() && last.is_none()) || b.offset < self.blocks[b.block].len() {
+            return None;
+        }
+        // from in the text above it: to the real end of the table, then `delete` takes it whole
+        if let Some((_, e)) = last
+            && first.is_none()
+            && self.blocks[b.block + 1..e].iter().all(Block::is_empty)
+        {
+            return Some(self.delete(a, Pos::new(e - 1, self.blocks[e - 1].len())));
+        }
+        if a.offset > 0 {
+            return None;
+        }
+        let lo = first.map_or(a.block, |(s, _)| s);
+        let hi = last.map_or(b.block + 1, |(_, e)| e);
+        let mut outside = self.blocks[lo..a.block].iter().chain(&self.blocks[b.block + 1..hi]);
+        if !outside.all(Block::is_empty) {
+            return None;
+        }
+        self.blocks.splice(lo..hi, [Block::default()]);
+        Some(Pos::new(lo, 0))
+    }
+
     /// Rows and columns of the table of block `bi`.
     pub fn table_size(&self, bi: usize) -> Option<(usize, usize)> {
         let (s, e) = self.table_span(bi)?;
@@ -443,6 +473,32 @@ mod tests {
         assert!(e.insert_table(Pos::default(), 2, 21).is_none());
         assert!(e.insert_table(Pos::default(), 201, 2).is_none());
         assert!(e.insert_table(Pos::new(0, 0), 2, 2).is_none());
+    }
+
+    #[test]
+    fn whole_tables_go_out_half_ones_do_not() {
+        let mut d = Doc::from_text("hi");
+        d.insert_table(Pos::new(0, 2), 1, 3).unwrap();
+        d.insert(Pos::new(2, 0), "logo", &Style::default());
+        let whole = d.clone();
+        // the cells next to it are empty
+        assert_eq!(d.take_out_tables(Pos::new(2, 0), Pos::new(2, 4)), Some(Pos::new(1, 0)));
+        assert!(d.blocks.iter().all(|b| b.cell.is_none()));
+        assert_eq!(d.blocks[0].text(), "hi");
+        // typed in an other cell: the table stays
+        let mut d = whole.clone();
+        d.insert(Pos::new(3, 0), "x", &Style::default());
+        let before = d.clone();
+        assert_eq!(d.take_out_tables(Pos::new(2, 0), Pos::new(2, 4)), None);
+        // two tables after each other, with the text under them not pulled up
+        let cell = |table| Block { cell: Some(Cell { table, row: 0, col: 0 }), ..Doc::from_text("x").blocks.remove(0) };
+        let mut two = Doc { blocks: vec![cell(1), cell(2), Doc::from_text("under").blocks.remove(0)] };
+        assert_eq!(two.take_out_tables(Pos::new(0, 0), Pos::new(1, 1)), Some(Pos::new(0, 0)));
+        assert_eq!(two.flat_text(), "\nunder");
+        // a part of a line, and no table at all
+        assert_eq!(d.take_out_tables(Pos::new(2, 1), Pos::new(3, 1)), None);
+        assert_eq!(d.take_out_tables(Pos::new(0, 0), Pos::new(0, 2)), None);
+        assert_eq!(d, before);
     }
 
     #[test]
