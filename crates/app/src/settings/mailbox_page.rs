@@ -236,22 +236,20 @@ impl Shell {
             .child(self.sort_head(SortBy::Size, tr!("Size"), Some(SIZE_W), p, cx))
             .child(self.sort_head(SortBy::Count, tr!("Message count"), Some(COUNT_W), p, cx))
             .child(cell(MANAGE_W, p).text_color(p.muted).child(tr!("Manage")));
-        // Empty works on the open account, an other one is greyed with the why
-        let mine = self.storage_account() == self.active_id;
+        let account = self.storage_account();
         let lines = rows.iter().enumerate().map(|(i, f)| {
             let icon = self.folder_icon(&f.id, &f.name);
             let id = f.id.clone();
             let empty = (f.count > 0).then(|| {
-                let b = Button::new(("mailbox-empty", i))
+                let account = account.clone();
+                Button::new(("mailbox-empty", i))
                     .label(tr!("Empty"))
                     .icon(IconName::Trash)
                     .small()
-                    .ghost();
-                if mine {
-                    b.on_click(cx.listener(move |s, _, _, cx| s.empty_folder(id.clone(), cx)))
-                } else {
-                    b.disabled(true).tooltip(tr!("Open this account in the folder pane to empty its folders"))
-                }
+                    .ghost()
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        s.empty_folder_of(account.clone(), id.clone(), cx);
+                    }))
             });
             h_flex()
                 .py_2()

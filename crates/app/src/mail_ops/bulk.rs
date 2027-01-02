@@ -47,29 +47,53 @@ impl Shell {
         action: BulkAction,
         cx: &mut Context<Self>,
     ) {
+        self.run_bulk_on(self.active_id.clone(), what, folder, pick, action, cx);
+    }
+
+    /// The same in any account, also one that is not open.
+    fn run_bulk_on(
+        &mut self,
+        account: String,
+        what: &'static str,
+        folder: String,
+        pick: Pick,
+        action: BulkAction,
+        cx: &mut Context<Self>,
+    ) {
         if self.demo {
             self.notice = Some(tr!("Demo mode: nothing changed on a server").into());
             return;
         }
+        // the cache of this account, an other one can be open when it is done
+        let Some(cache) = self.store_of(&account) else {
+            self.notice = Some(tr!("This account is not in Kopermail anymore.").into());
+            cx.notify();
+            return;
+        };
+        let handle = self.handle_for(&account);
+        // folder ids repeat over accounts, the spinner is only for the folders on screen
+        let on_screen = account == self.active_id;
         let removes = !matches!(action, BulkAction::MarkRead);
         let marks_read = matches!(action, BulkAction::MarkRead);
         self.notice = Some(format!("{what}..."));
         let count_folder = folder.clone();
-        self.bulk_busy.insert(folder.clone());
+        if on_screen {
+            self.bulk_busy.insert(folder.clone());
+        }
         let progress = std::sync::Arc::new(mail::folders::BulkProgress::default());
         let counted = progress.clone();
-        // the cache of this account, an other one can be open when it is done
-        let cache = self.store.clone();
-        let account = self.active_id.clone();
-        self.watch_bulk(what, progress.clone(), count_folder.clone(), removes, cx);
-        self.server(
+        self.watch_bulk(&account, what, progress.clone(), count_folder.clone(), removes, cx);
+        self.server_of(
+            handle,
             what,
             move |h| async move {
                 // the bulk lane: a sweep of thousands does not hold up sending or reading
                 mail::folders::bulk_counted(&h.bulk(), &folder, &pick, &action, &counted).await
             },
             move |shell, r: BulkReport, cx| {
-                shell.bulk_busy.remove(&count_folder);
+                if on_screen {
+                    shell.bulk_busy.remove(&count_folder);
+                }
                 // the watcher stops at this: handled is set to the end
                 progress
                     .handled
@@ -126,6 +150,7 @@ impl Shell {
     /// second, so a long one shows it is busy.
     fn watch_bulk(
         &mut self,
+        account: &str,
         what: &'static str,
         progress: std::sync::Arc<mail::folders::BulkProgress>,
         folder: String,
@@ -133,8 +158,9 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         use std::sync::atomic::Ordering;
-        let cache = self.store.clone();
-        let account = self.active_id.clone();
+        let Some(cache) = self.store_of(account) else { return };
+        let account = account.to_owned();
+        let on_screen = account == self.active_id;
         cx.spawn(async move |this, cx| {
             // a run that failed never says it is done: stop when nothing moved for a while
             const STILL_TICKS: u32 = 300;
@@ -153,7 +179,9 @@ impl Shell {
                 if still > STILL_TICKS {
                     let f = folder.clone();
                     let _ = this.update(cx, |s, cx| {
-                        s.bulk_busy.remove(&f);
+                        if on_screen {
+                            s.bulk_busy.remove(&f);
+                        }
                         cx.notify();
                     });
                     return;
@@ -225,18 +253,31 @@ impl Shell {
 
     /// Everything in the folder away for good. Meant for Deleted Items and Junk.
     pub fn empty_folder(&mut self, folder: String, cx: &mut Context<Self>) {
+        self.empty_folder_of(self.active_id.clone(), folder, cx);
+    }
+
+    /// The same for a folder of any account. The question names the account when it is
+    /// not the open one.
+    pub(crate) fn empty_folder_of(&mut self, account: String, folder: String, cx: &mut Context<Self>) {
+        let text = if account == self.active_id {
+            tr!("Every mail in it is deleted for good. This can not be undone.").to_owned()
+        } else {
+            tr!("Every mail in this folder of the account {account} is deleted for good. This can not be undone.",
+                account = self.account_name_short(&account))
+        };
         let name = self
-            .folders
+            .folders_for_storage(&account)
             .iter()
             .find(|f| f.id == folder)
             .map_or_else(|| tr!("this folder").to_owned(), |f| format!("\"{}\"", f.name));
         self.ask(
             tr!("Empty {name}?", name = name),
-            tr!("Every mail in it is deleted for good. This can not be undone."),
+            text,
             tr!("Empty folder"),
             true,
             move |s, cx| {
-                s.run_bulk(
+                s.run_bulk_on(
+                    account,
                     tr!("Empty folder"),
                     folder,
                     Pick::All,
@@ -259,12 +300,14 @@ impl Shell {
             self.notice = Some(tr!("Open a mail of the sender first").into());
             return;
         };
+        // the account of the question, an other one can be open at the yes
+        let account = self.active_id.clone();
         self.ask(
             tr!("Sweep this folder?"),
             tr!("Every mail from {sender} in this folder is handled at once.", sender = sender),
             tr!("Sweep"),
             true,
-            move |s, cx| s.run_bulk(tr!("Sweep"), folder, Pick::From(sender), action, cx),
+            move |s, cx| s.run_bulk_on(account, tr!("Sweep"), folder, Pick::From(sender), action, cx),
             cx,
         );
     }

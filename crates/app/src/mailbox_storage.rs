@@ -284,7 +284,7 @@ impl Shell {
         .detach();
     }
 
-    fn folders_for_storage(&self, account: &str) -> Vec<Folder> {
+    pub(crate) fn folders_for_storage(&self, account: &str) -> Vec<Folder> {
         if account == self.active_id {
             return self.folders.clone();
         }
