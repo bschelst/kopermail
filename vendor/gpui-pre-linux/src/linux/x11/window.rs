@@ -19,7 +19,7 @@ use x11rb::{
     connection::Connection,
     cookie::{Cookie, VoidCookie},
     errors::ConnectionError,
-    properties::{WmHints, WmSizeHints},
+    properties::{WmHints, WmSizeHints, WmSizeHintsSpecification},
     protocol::{
         sync,
         xinput::{self, ConnectionExt as _},
@@ -283,6 +283,8 @@ pub struct X11WindowState {
     /// Owned by the client's `WindowRef`, which combines the mapped state with
     /// `VisibilityNotify`; this is the last value it reported.
     visibility: WindowVisibility,
+    /// kopermail: map_window was called, before that the wm does not listen to messages
+    mapped: bool,
     hovered: bool,
     force_render_after_recovery: bool,
     fullscreen: bool,
@@ -552,7 +554,7 @@ impl X11WindowState {
                 visual.depth,
                 x_window,
                 visual_set.root,
-                (bounds.origin.x.0 + 2) as i16,
+                (bounds.origin.x.0 + if params.display_id.is_some() { 0 } else { 2 }) as i16,
                 bounds.origin.y.0 as i16,
                 bounds.size.width.0 as u16,
                 bounds.size.height.0 as u16,
@@ -792,6 +794,18 @@ impl X11WindowState {
                     Some((f32::from(size.width) as i32, f32::from(size.height) as i32));
             }
             size_hints.max_size = Some((max_texture_size as i32, max_texture_size as i32));
+            // kopermail: a display is only given for a window that comes back on its old
+            // place. Without this hint the window manager picks a place itself
+            if params.display_id.is_some() {
+                size_hints.position = Some((
+                    WmSizeHintsSpecification::UserSpecified,
+                    bounds.origin.x.0,
+                    bounds.origin.y.0,
+                ));
+                // the place is the one of our own part, not of the title bar around it. Else
+                // it came one title bar lower every start
+                size_hints.win_gravity = Some(xproto::Gravity::STATIC);
+            }
             check_reply(
                 || {
                     format!(
@@ -844,6 +858,7 @@ impl X11WindowState {
                 active: false,
                 // The window is not mapped until the client sees `MapNotify`.
                 visibility: WindowVisibility::Hidden,
+                mapped: false,
                 hovered: false,
                 force_render_after_recovery: false,
                 fullscreen: false,
@@ -978,6 +993,22 @@ impl X11Window {
         prop2: u32,
     ) -> anyhow::Result<()> {
         let state = self.0.state.borrow();
+        if !state.mapped {
+            // kopermail: a window that opens maximized or fullscreen. Before it is shown the
+            // wm reads the state from the property, a message about it gets lost
+            let atoms = [prop1, prop2].into_iter().filter(|p| *p != 0).collect::<Vec<u32>>();
+            check_reply(
+                failure_context,
+                self.0.xcb.change_property32(
+                    xproto::PropMode::APPEND,
+                    self.0.x_window,
+                    state.atoms._NET_WM_STATE,
+                    xproto::AtomEnum::ATOM,
+                    &atoms,
+                ),
+            )?;
+            return Ok(());
+        }
         let message = ClientMessageEvent::new(
             32,
             self.0.x_window,
@@ -1624,6 +1655,7 @@ impl PlatformWindow for X11Window {
             || "X11 MapWindow failed.",
             self.0.xcb.map_window(self.0.x_window),
         )?;
+        self.0.state.borrow_mut().mapped = true;
         Ok(())
     }
 
@@ -1974,6 +2006,11 @@ impl PlatformWindow for X11Window {
         }
 
         drop(state);
+        // kopermail: tell the shadow border (SHADOW_SIZE of gpui-component) before the
+        // window is shown. Told after it, kwin adds it to the size: 40 bigger every start
+        if matches!(decorations, WindowDecorations::Client) {
+            self.set_client_inset(px(20.));
+        }
         let mut callbacks = self.0.callbacks.borrow_mut();
         if let Some(appearance_changed) = callbacks.appearance_changed.as_mut() {
             appearance_changed();

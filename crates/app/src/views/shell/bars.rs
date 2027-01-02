@@ -469,8 +469,8 @@ impl Shell {
         let close_to_tray = self.settings.general.close_to_tray;
         let buttons = crate::chrome::draws_buttons(window, system_bar);
         let right = if buttons {
-            let on_close: crate::chrome::OnClose = std::rc::Rc::new(move |window, _| {
-                crate::close_main_window(close_to_tray, window)
+            let on_close: crate::chrome::OnClose = std::rc::Rc::new(move |window, cx| {
+                crate::close_main_window(close_to_tray, window, cx)
             });
             right
                 .gap_3()

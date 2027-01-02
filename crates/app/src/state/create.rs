@@ -92,6 +92,8 @@ impl Shell {
             });
         // a mail in the undo send window must not get lost when the app closes
         let on_quit = cx.on_app_quit(|this: &mut Self, cx| {
+            // the window can be gone already (in the tray), then it was kept at its close
+            let _ = this.main_window.update(cx, |_, window, cx| crate::window_place::closing(window, cx));
             // first, a slow send after this may not cost what is typed
             this.keep_open_composes(cx);
             // a downloaded update goes in when this process is gone (windows installer)
