@@ -89,8 +89,14 @@ impl ComposeView {
             recips::with_names(&draft.bcc, &init.name_stores),
         );
         let mut recips = recips::Recipients::from_lists(&to_n, &cc_n, &bcc_n);
-        let auto_keys =
-            auto_copies::add_copies(&mut recips, &init.auto_copies.0, &init.auto_copies.1);
+        let (auto_cc, auto_bcc) = &init.auto_copies;
+        let auto_keys = if init.auto_add {
+            auto_copies::add_copies(&mut recips, auto_cc, auto_bcc)
+        } else {
+            // in a reply a Cc can be somebody of the original too, that one stays
+            let reply = draft.own_quote || draft.body.contains(tpl_part::QUOTE_LINE);
+            auto_copies::there_already(&recips, if reply { &[] } else { auto_cc }, auto_bcc)
+        };
         let recips_bcc_empty = recips.bcc.is_empty();
         let to = input(window, cx, "", "");
         let cc = input(window, cx, "", "");
@@ -298,6 +304,10 @@ impl ComposeView {
             .0
             .first()
             .map(|r| recips::key_of(r));
+        let sigs_put = fresh.then(|| match &init.template {
+            Some(t) => t.signature.clone().into_iter().collect(),
+            None => init.signature.clone().into_iter().collect(),
+        });
         let mut view = Self {
             embedded: init.embedded,
             // what was chosen for a mail that opens again (undo send, a local draft, a error
@@ -318,6 +328,7 @@ impl ComposeView {
                 init.demo && std::env::args().any(|a| a == "--demo-open=compose-draw"),
             ),
             kind: init.kind,
+            home: None,
             own_quote: draft.own_quote || (fresh && matches!(init.original, Some((_, Some(_))))),
             exact_recipients: draft.exact_recipients,
             reply_put,
@@ -426,6 +437,8 @@ impl ComposeView {
             applied,
             quote_html: quote,
             default_sig: init.signature.clone(),
+            sigs_put,
+            people_coming: false,
             spell_touched: false,
             dictate: None,
             fixes: Default::default(),

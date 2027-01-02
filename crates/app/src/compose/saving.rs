@@ -414,7 +414,7 @@ impl ComposeView {
         let has_files = !draft.attachments.is_empty()
             || !draft.links.is_empty()
             || self.dref.as_ref().is_some_and(|r| !r.uploaded.is_empty())
-            || matches!(self.kind, ComposeKind::Forward(_));
+            || matches!(self.started_as(), ComposeKind::Forward(_));
         if self.smime_missing_before_send(&draft, cx) {
             return;
         }
@@ -543,7 +543,7 @@ impl ComposeView {
 
     /// The mail goes to an other account, with its copy on this computer. The old copy
     /// only goes when the new one is there.
-    fn move_to_account(&mut self, next: String, cx: &mut Context<Self>) -> Result<(), String> {
+    pub(super) fn move_to_account(&mut self, next: String, cx: &mut Context<Self>) -> Result<(), String> {
         let old = std::mem::replace(&mut self.account, next);
         let old_row = self.local_row.take();
         // a draft on the server is in the old mailbox, the new one does not know it
@@ -560,11 +560,16 @@ impl ComposeView {
         self.account = new;
         self.local_row = new_row;
         self.refresh_handle(cx);
+        self.take_from_choices(cx);
+        kept
+    }
+
+    /// The From addresses of the account it goes from now.
+    pub(super) fn take_from_choices(&mut self, cx: &gpui::App) {
         if let Some(shell) = self.shell.upgrade() {
             (self.from_label, self.senders) = shell.read(cx).from_choices(&self.account);
         }
         self.from = super::from_part::known_sender(&self.senders, self.from.as_deref());
-        kept
     }
 
     /// No account to send it from: the mail stays open, and saved on this computer.

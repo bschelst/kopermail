@@ -37,6 +37,7 @@ impl Shell {
         let mut ctx = self.tvars_ctx(Want {
             account: &account,
             orig_id: orig_id.as_deref(),
+            orig_account: &account,
             to: "",
             cc: "",
             subject: "",

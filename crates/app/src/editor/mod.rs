@@ -407,6 +407,29 @@ impl RichEditor {
         true
     }
 
+    /// A formatted doc in place of `was`, that starts at `from` in the flat text. Like
+    /// `replace_range_doc`, but the cursor stays where the user has it.
+    pub fn swap_doc(&mut self, from: usize, was: &str, part: &Doc, cx: &mut Context<Self>) -> bool {
+        let to = from + was.len();
+        let (a, b) = (self.doc.from_flat(from), self.doc.from_flat(to));
+        let (anchor, head) = (self.doc.to_flat(self.anchor), self.doc.to_flat(self.head));
+        let Some((doc, end)) = doc_in_range(&self.doc, a, b, was, part) else {
+            return false;
+        };
+        let after = doc.to_flat(end);
+        let moved = |p: usize| match p {
+            p if p <= from => p,
+            p if p >= to => p - to + after,
+            _ => from,
+        };
+        self.edit(EditKind::Other, cx, |e| {
+            e.anchor = doc.from_flat(moved(anchor));
+            e.head = doc.from_flat(moved(head));
+            e.doc = doc;
+        });
+        true
+    }
+
     /// The whole document, for the AI layout task (it cuts its own part out).
     pub fn doc(&self) -> &Doc {
         &self.doc

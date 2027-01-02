@@ -167,7 +167,7 @@ fn left_out(list: &MergeList) -> Option<String> {
 impl ComposeView {
     /// "Mail merge" in the ribbon, only on a new mail.
     pub(super) fn merge_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !matches!(self.kind, ComposeKind::New) {
+        if !matches!(self.started_as(), ComposeKind::New) {
             return None;
         }
         Some(
@@ -188,6 +188,10 @@ impl ComposeView {
             self.status = Some(tr!("The mails are being made, a moment...").into());
             cx.notify();
         }
+        self.merge.working
+    }
+
+    pub(super) fn merge_working(&self) -> bool {
         self.merge.working
     }
 

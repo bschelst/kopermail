@@ -265,7 +265,7 @@ impl ComposeView {
         let template_menu = {
             let this = this.clone();
             // only the ones for this kind of mail, a reply template in a new mail is odd
-            let kind = super::tpl_part::kind_of(&self.kind);
+            let kind = super::tpl_part::kind_of(self.started_as());
             let templates: Vec<_> = self
                 .templates
                 .iter()

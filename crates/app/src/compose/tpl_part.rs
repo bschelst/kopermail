@@ -36,6 +36,8 @@ pub(crate) struct Built {
     /// html of the template with the signature under it
     pub html: String,
     pub holds_quote: bool,
+    /// the stored signature it came with
+    pub signature: Option<String>,
     pub cursor: bool,
     pub priority: Option<Priority>,
     /// None: the template has no subject
@@ -137,6 +139,7 @@ pub(crate) fn build(t: &Template, ctx: &mut Ctx, signature: Option<&str>) -> Bui
     Built {
         html: part_html(Some(&snippet_html(&body.text)), sig),
         holds_quote: holds_quote(&t.body),
+        signature: signature.map(str::to_owned),
         cursor: body.cursor,
         priority: body.priority.or(subject.as_ref().and_then(|s| s.1)),
         subject: subject.map(|s| s.0),
@@ -169,6 +172,7 @@ impl Shell {
         let mut ctx = self.tvars_ctx(Want {
             account: from,
             orig_id: original.map(|(o, _)| o.id.as_str()),
+            orig_account: from,
             to: &to.join("; "),
             cc: &cc.join("; "),
             subject,
@@ -210,6 +214,7 @@ impl ComposeView {
                     sig.as_deref().map(snippet_html).as_deref(),
                 ),
                 cursor: true,
+                signature: sig.clone(),
                 ..Built::default()
             },
         };
@@ -251,6 +256,7 @@ impl ComposeView {
                 e.take_marker(CURSOR, cx);
             }
         });
+        self.sigs_put = Some(built.signature.clone().into_iter().collect());
         self.applied = Applied {
             part: flat_of(&built.html),
             holds_quote: built.holds_quote,

@@ -47,6 +47,15 @@ pub(super) fn add_copies(r: &mut Recipients, cc: &[String], bcc: &[String]) -> V
     put
 }
 
+/// The copies that are in a saved mail since it was made: the keys of those.
+pub(super) fn there_already(r: &Recipients, cc: &[String], bcc: &[String]) -> Vec<String> {
+    let on = |list: &[String], key: &String| list.iter().any(|x| &key_of(x) == key);
+    let keys = |l: &[String]| l.iter().map(|a| key_of(a)).collect::<Vec<_>>();
+    let mut out: Vec<String> = keys(cc).into_iter().filter(|k| on(&r.cc, k)).collect();
+    out.extend(keys(bcc).into_iter().filter(|k| on(&r.bcc, k)));
+    out
+}
+
 /// This address was put in as a automatic copy, not by the user.
 pub(super) fn is_auto(address: &str, auto: &[String]) -> bool {
     auto.contains(&key_of(address))
@@ -81,6 +90,13 @@ mod tests {
         let auto = add_copies(&mut r, &s(&["Team <team@example.com>"]), &[]);
         assert!(is_auto("team@example.com", &auto));
         assert!(!is_auto("list@example.com", &auto));
+    }
+
+    #[test]
+    fn a_saved_mail_knows_its_copies() {
+        let r = Recipients::from_lists(&s(&["ann@x.com"]), &s(&["bob@x.com"]), &s(&["log@x.com"]));
+        let got = there_already(&r, &s(&["ann@x.com", "boss@x.com"]), &s(&["LOG@x.com"]));
+        assert_eq!(got, [key_of("log@x.com")]);
     }
 
     #[test]
