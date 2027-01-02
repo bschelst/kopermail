@@ -294,18 +294,44 @@ fn in_identifier(text: &str, r: &Range<usize>) -> bool {
 /// lines that start the quoted original under a reply: everything from there down is
 /// the other person's text, not checked
 const QUOTE_SEPARATORS: &[&str] = &[
-    "-----Original Message-----",
-    "-----Oorspronkelijk bericht-----",
-    "-----Ursprüngliche Nachricht-----",
-    "-----Mensaje original-----",
-    "-----Mensagem original-----",
-    "-----邮件原件-----",
+    "-----Original Message",
+    "-----Oorspronkelijk bericht",
+    "-----Ursprüngliche Nachricht",
+    "-----Mensaje original",
+    "-----Mensagem original",
+    "-----邮件原件",
     "------------------ 原始邮件",
-    "-----Messaggio originale-----",
-    "-----Wiadomość oryginalna-----",
-    "-----Исходное сообщение-----",
-    "________________________________",
+    "-----Messaggio originale",
+    "-----Wiadomość oryginalna",
+    "-----Исходное сообщение",
+    "-----Оригінальне повідомлення",
+    "-----Původní zpráva",
+    "-----Ursprungligt meddelande",
+    "-----Oprindelig meddelelse",
+    "-----Opprinnelig melding",
+    "-----Özgün İleti",
+    "-----Orijinal Mesaj",
 ];
+
+/// "-----Original Message-----" in the languages of the app.
+pub(crate) fn original_line(line: &str) -> bool {
+    QUOTE_SEPARATORS.iter().any(|s| line.starts_with(s))
+}
+
+/// The end of "Jan <jan@x.com> wrote:" in languages without a fixed word in front.
+const WROTE: &[&str] = &[
+    "napisał:", "napisała:", "napisał(a):", "pisze:",
+    "пишет:", "написал:", "написала:", "написал(а):",
+    "пише:", "написав:", "написав(ла):",
+    "napsal:", "napsala:", "napsal(a):", "yazdı:", "のメール:", "書きました:",
+];
+
+/// "Den mån 4 jan. 2027 kl 09:05 skrev Jan <jan@x.com>:", the verb is in the middle there.
+fn nordic_wrote(line: &str) -> bool {
+    line.ends_with(':')
+        && ((line.starts_with("Den ") && line.contains(" kl")) || line.contains('@') || has_time(line))
+        && (line.contains(" skrev ") || line.ends_with(" skrev:"))
+}
 
 /// The first paragraph of the quoted original (its separator or its From: header),
 /// looked for up to `upto`. None: nothing quoted up to there.
@@ -313,7 +339,7 @@ pub fn quote_start(text_of: impl Fn(usize) -> Option<String>, upto: usize) -> Op
     for i in 0..=upto {
         let t = text_of(i)?;
         let line = t.trim();
-        if QUOTE_SEPARATORS.iter().any(|s| line.starts_with(s)) {
+        if original_line(line) || line.starts_with("________________________________") {
             return Some(i);
         }
         let wrote = line.ends_with("wrote:") || line.ends_with("schreef:") || line.ends_with("schrieb:");
@@ -325,10 +351,8 @@ pub fn quote_start(text_of: impl Fn(usize) -> Option<String>, upto: usize) -> Op
             || (line.starts_with("Em ") && line.ends_with("escreveu:"))
             || (line.starts_with("Il ") && line.ends_with("ha scritto:"))
             // no fixed word in front there, so it needs a address or a time
-            || ((line.contains('@') || has_time(line))
-                && ["napisał:", "napisała:", "napisał(a):", "pisze:", "пишет:", "написал:", "написала:", "написал(а):"]
-                    .iter()
-                    .any(|w| line.ends_with(w)))
+            || ((line.contains('@') || has_time(line)) && WROTE.iter().any(|w| line.ends_with(w)))
+            || nordic_wrote(line)
             // gmail in russian has no verb there, only the address
             || (line.contains('@') && has_time(line) && line.ends_with(">:"))
             || line.ends_with("写道：")
@@ -474,7 +498,10 @@ impl Spell {
 }
 
 /// the first line of that header
-const FROM_LABELS: &[&str] = &["From:", "Van:", "Von:", "De:", "Da:", "Od:", "От:", "发件人:", "发件人："];
+const FROM_LABELS: &[&str] = &[
+    "From:", "Van:", "Von:", "De:", "Da:", "Od:", "От:", "Від:", "Från:", "Fra:", "Kimden:",
+    "发件人:", "发件人：", "差出人:", "差出人：",
+];
 /// labels of the header over a quoted mail like outlook writes them, in the languages of the app
 const HEADER_LABELS: &[&str] = &[
     "From:", "Sent:", "To:", "Cc:", "Bcc:", "Date:", "Subject:", "Van:", "Verzonden:", "Aan:",
@@ -483,6 +510,13 @@ const HEADER_LABELS: &[&str] = &[
     "Da:", "Inviato:", "A:", "Ccn:", "Oggetto:",
     "Od:", "Wysłano:", "Wysłane:", "Do:", "DW:", "UDW:", "Temat:",
     "От:", "Отправлено:", "Кому:", "Копия:", "Скрытая копия:", "Тема:", "Дата:",
+    "Від:", "Надіслано:", "Копія:", "Прихована копія:",
+    "Odesláno:", "Komu:", "Kopie:", "Skrytá kopie:", "Předmět:",
+    "Från:", "Skickat:", "Till:", "Kopia:", "Hemlig kopia:", "Ämne:",
+    "Fra:", "Sendt:", "Til:", "Kopi:", "Blindkopi:", "Emne:", "Dato:",
+    "Kimden:", "Gönderildi:", "Kime:", "Bilgi:", "Gizli:", "Konu:", "Tarih:",
+    "差出人:", "送信日時:", "宛先:", "件名:", "日付:",
+    "差出人：", "送信日時：", "宛先：", "件名：", "日付：",
     "发件人:", "发送时间:", "收件人:", "抄送:", "密送:", "主题:", "日期:",
     "发件人：", "发送时间：", "收件人：", "抄送：", "密送：", "主题：", "日期：",
 ];
@@ -501,9 +535,9 @@ fn labelled(text_of: impl Fn(usize) -> Option<String>, block: usize) -> bool {
 }
 
 /// "Od: 9:00, Do: 17:00" are hours and "Od: poniedziałku mam urlop" is a sentence, so after
-/// these two a mail needs an address or two more lines of the header.
+/// these a mail needs an address or two more lines of the header.
 fn sure_from(text_of: impl Fn(usize) -> Option<String>, block: usize, label: &str, line: &str) -> bool {
-    !matches!(label, "Da:" | "Od:")
+    !matches!(label, "Da:" | "Od:" | "Fra:" | "Från:")
         || line.contains('@')
         || (labelled(&text_of, block + 1) && labelled(&text_of, block + 2))
 }
@@ -587,6 +621,13 @@ mod tests {
             ["Ciao", "Da: Jan", "Inviato: lunedì", "A: Kim", "Oggetto: piano", "Buongiorno"],
             ["Cześć", "Od: Jan", "Wysłano: poniedziałek", "Do: Kim", "Temat: plan", "Dzień dobry"],
             ["Привет", "От: Jan", "Отправлено: понедельник", "Кому: Kim", "Тема: план", "Добрый день"],
+            ["Вітаю", "Від: Jan", "Надіслано: понеділок", "Кому: Kim", "Тема: план", "Добрий день"],
+            ["Ahoj", "Od: Jan", "Odesláno: pondělí", "Komu: Kim", "Předmět: plán", "Dobrý den"],
+            ["Hej", "Från: Jan", "Skickat: måndag", "Till: Kim", "Ämne: plan", "God morgon"],
+            ["Hej", "Fra: Jan", "Sendt: mandag", "Til: Kim", "Emne: plan", "Godmorgen"],
+            ["Merhaba", "Kimden: Jan", "Gönderildi: Pazartesi", "Kime: Kim", "Konu: plan", "Günaydın"],
+            ["こんにちは", "差出人: Jan", "送信日時: 月曜日", "宛先: Kim", "件名: 計画", "おはよう"],
+            ["こんにちは", "差出人：Jan", "送信日時：月曜日", "宛先：Kim", "件名：計画", "おはよう"],
             ["你好", "发件人: Jan", "发送时间: 星期一", "收件人: Kim", "主题: 计划", "早上好"],
             ["你好", "发件人：Jan", "发送时间：星期一", "收件人：Kim", "主题：计划", "早上好"],
         ] {
@@ -602,6 +643,21 @@ mod tests {
             "-----Wiadomość oryginalna-----",
             "-----Исходное сообщение-----",
             "------------------ 原始邮件 ------------------",
+            "-----Оригінальне повідомлення-----",
+            "-----Původní zpráva-----",
+            "-----Ursprungligt meddelande-----",
+            "-----Oprindelig meddelelse-----",
+            "-----Opprinnelig melding-----",
+            "-----Özgün İleti-----",
+            "________________________________",
+            "пн, 4 січ. 2027 р. о 09:05 Jan <jan@x.com> пише:",
+            "po 4. 1. 2027 v 9:05 odesílatel Jan <jan@x.com> napsal:",
+            "Den mån 4 jan. 2027 kl 09:05 skrev Jan <jan@x.com>:",
+            "Den man. 4. jan. 2027 kl. 09.05 skrev Jan <jan@x.com>:",
+            "man. 4. jan. 2027 kl. 09:05 skrev Jan <jan@x.com>:",
+            "Den 4. jan. 2027 kl. 09.05 skrev Jan:",
+            "Jan <jan@x.com>, 4 Oca 2027 Pzt, 09:05 tarihinde şunu yazdı:",
+            "2027年1月4日(月) 9:05 Jan <jan@x.com>のメール:",
             "El lun, 4 ene 2027 a las 9:05, Jan (<jan@x.com>) escribió:",
             "Em seg., 4 de jan. de 2027 às 09:05, Jan <jan@x.com> escreveu:",
             "Il giorno lun 4 gen 2027 alle ore 09:05 Jan <jan@x.com> ha scritto:",
@@ -616,11 +672,13 @@ mod tests {
         let mail = ["De: Jan", "Fecha: lunes", "Para: Kim"];
         assert_eq!(quote_start(|i| mail.get(i).map(|s| s.to_string()), 2), Some(0));
         assert_eq!(quote_start(|_| Some("El jefe escribió:".to_string()), 0), None);
-        for own in ["W mailu z 3 maja Jan napisał:", "В письме от 5 мая он написал:", "Пароль от 2 ящика <box@x.ru>:"] {
+        for own in ["W mailu z 3 maja Jan napisał:", "В письме от 5 мая он написал:", "Пароль от 2 ящика <box@x.ru>:", "Jag skrev 3 saker:", "Den 3. maj skrev jeg til dem:", "Vi ses kl 15, jag skrev adressen här:", "V dopise z 3. května napsal:"] {
             assert_eq!(quote_start(|_| Some(own.to_string()), 0), None, "{own}");
         }
         let hours = ["Od: 9:00", "Do: 17:00", "Do zobaczenia"];
         assert_eq!(quote_start(|i| hours.get(i).map(|s| s.to_string()), 2), None);
+        let hours_no = ["Fra: 9:00", "Til: 17:00", "Ha det"];
+        assert_eq!(quote_start(|i| hours_no.get(i).map(|s| s.to_string()), 2), None);
         let own = |i: usize| ["Od: poniedziałku mam urlop", "Do zobaczenia"].get(i).map(|s| s.to_string());
         assert!(!in_quote_header(own, 0));
         let hours_at = |i: usize| hours.get(i).map(|s| s.to_string());

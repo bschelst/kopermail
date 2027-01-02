@@ -121,13 +121,13 @@ pub fn locale() -> chrono::Locale {
 }
 
 /// A number that is written the english way ("1,234.5") how this language writes it:
-/// "1.234,5" in dutch, german, spanish, portuguese and italian, "1 234,5" in polish and
-/// russian. Chinese writes it like english.
+/// "1.234,5" in dutch, german, spanish and more, "1 234,5" in the slavic and most nordic
+/// ones. Chinese and japanese write it like english.
 pub fn number(english: String) -> String {
     match current() {
-        "nl" | "nl-BE" | "vls" | "de" | "es" | "pt-BR" | "it" => swap_marks(&english, '.'),
+        "nl" | "nl-BE" | "vls" | "de" | "es" | "pt-BR" | "it" | "tr" | "da" => swap_marks(&english, '.'),
         // a space that does not break the line
-        "pl" | "ru" => swap_marks(&english, '\u{a0}'),
+        "pl" | "ru" | "uk" | "cs" | "sv" | "nb" => swap_marks(&english, '\u{a0}'),
         _ => english,
     }
 }
@@ -147,9 +147,6 @@ fn swap_marks(number: &str, thousands: char) -> String {
 /// german. `day.format_localized(lang::date("%a %-d %b"), lang::locale())`.
 pub fn date(pattern: &'static str) -> &'static str {
     let code = current();
-    if !matches!(code, "de" | "es" | "pt-BR" | "pl" | "ru" | "zh-CN") {
-        return pattern;
-    }
     // only the handful of patterns from the code get in here, so it stays small
     static SEEN: Mutex<BTreeMap<(&'static str, &'static str), &'static str>> = Mutex::new(BTreeMap::new());
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
@@ -160,15 +157,17 @@ fn date_in(code: &str, pattern: &str) -> String {
     let comma = |p: &str| p.replace("%A %-d", "%A, %-d").replace("%a %-d", "%a, %-d");
     match code {
         "de" => comma(&pattern.replace("%-d %", "%-d. %")),
+        "cs" | "da" | "nb" => pattern.replace("%-d %", "%-d. %"),
         // "miércoles, 23 de diciembre de 2026", a short month goes without the "de"
         "es" | "pt-BR" => comma(pattern).replace("%-d %B", "%-d de %B").replace("%B %Y", "%B de %Y"),
-        "pl" | "ru" => comma(pattern),
-        "zh-CN" => chinese_date(pattern),
+        "pl" | "ru" | "uk" => comma(pattern),
+        "tr" => turkish_date(pattern),
+        "zh-CN" | "ja" => big_part_first(code, pattern),
         _ => pattern.to_owned(),
     }
 }
 
-/// A month on its own, above a calendar or a group of mails. Polish and russian have an other
+/// A month on its own, above a calendar or a group of mails. The slavic ones have an other
 /// word for it than in "23 grudnia", and the locale only has that last one.
 pub fn month(day: chrono::NaiveDate, year: bool) -> String {
     month_in(current(), locale(), day, year)
@@ -191,28 +190,56 @@ fn own_month(code: &str, month0: u32) -> Option<&'static str> {
         "январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь",
         "декабрь",
     ];
+    const UK: [&str; 12] = [
+        "січень", "лютий", "березень", "квітень", "травень", "червень", "липень", "серпень", "вересень", "жовтень",
+        "листопад", "грудень",
+    ];
+    const CS: [&str; 12] = [
+        "leden", "únor", "březen", "duben", "květen", "červen", "červenec", "srpen", "září", "říjen", "listopad",
+        "prosinec",
+    ];
     let list = match code {
         "pl" => PL,
         "ru" => RU,
+        "uk" => UK,
+        "cs" => CS,
         _ => return None,
     };
     list.get(usize::try_from(month0).ok()?).copied()
 }
 
-/// The big part comes first: year, month, day, day of the week, time.
-fn chinese_date(pattern: &str) -> String {
+/// "%a %-d %b %H:%M" in its parts: day of the week, date, time. The last one has its space.
+fn date_parts(pattern: &str) -> (&str, &str, &str) {
     let (day, time) = pattern.strip_suffix(" %H:%M").map_or((pattern, ""), |d| (d, " %H:%M"));
-    let (week, rest) = match day.split_once(' ') {
-        Some((w @ ("%a" | "%A"), rest)) => (w, rest),
-        _ if matches!(day, "%a" | "%A") => (day, ""),
-        _ => ("", day),
-    };
+    match day.split_once(' ') {
+        Some((w @ ("%a" | "%A"), rest)) => (w, rest, time),
+        _ if matches!(day, "%a" | "%A") => (day, "", time),
+        _ => ("", day, time),
+    }
+}
+
+/// "23 Aralık 2026 Çarşamba", the day of the week comes after the date.
+fn turkish_date(pattern: &str) -> String {
+    match date_parts(pattern) {
+        (week, date, time) if !week.is_empty() && !date.is_empty() => format!("{date} {week}{time}"),
+        _ => pattern.to_owned(),
+    }
+}
+
+/// Chinese and japanese: year, month, day, day of the week, time.
+fn big_part_first(code: &str, pattern: &str) -> String {
+    let (week, rest, time) = date_parts(pattern);
     let rest = match rest {
         "%-d %b" | "%-d %B" => "%-m月%-d日",
         "%-d %b %Y" | "%-d %B %Y" => "%Y年%-m月%-d日",
         "%b %Y" | "%B %Y" => "%Y年%-m月",
         other => other,
     };
+    if code == "ja" {
+        // "12月23日(水)", on its own only "水"
+        let week = if week == "%a" && !rest.is_empty() { "(%a)" } else { week };
+        return format!("{rest}{week}{time}");
+    }
     // the short name is only "三"
     let week = if week == "%a" { "周%a" } else { week };
     let space = if rest.is_empty() || week.is_empty() { "" } else { " " };
@@ -271,6 +298,8 @@ fn nearest(code: &str) -> Option<&'static str> {
     let mut parts = code.split('-');
     match parts.next()? {
         "pt" => Some("pt-br"),
+        // the computer says also "no", and who reads nynorsk reads this better than english
+        "no" | "nn" => Some("nb"),
         "zh" if !parts.any(|p| matches!(p, "hant" | "tw" | "hk" | "mo")) => Some("zh-cn"),
         _ => None,
     }
@@ -293,7 +322,16 @@ pub fn text_in(key: &'static str) -> &'static str {
 
 /// A label in the middle of a sentence ("By date"). German nouns keep their capital.
 pub fn inside(label: &str) -> String {
-    if current() == "de" { label.to_owned() } else { label.to_lowercase() }
+    match current() {
+        "de" => label.to_owned(),
+        "tr" => turkish_lower(label),
+        _ => label.to_lowercase(),
+    }
+}
+
+/// Turkish has two: I goes with ı and İ with i.
+fn turkish_lower(label: &str) -> String {
+    label.replace('I', "ı").replace('İ', "i").to_lowercase()
 }
 
 /// For `trn!`: `many` is the key, the language says wich form belongs to `n`.
@@ -533,6 +571,32 @@ mod tests {
         assert_eq!([month("ru", true), month("ru", false)], ["декабрь 2026", "декабрь"]);
         assert_eq!([month("it", true), month("es", true)], ["dicembre 2026", "diciembre de 2026"]);
         assert_eq!([month("zh-CN", true), month("en", false)], ["2026年12月", "December"]);
+        assert_eq!([month("uk", true), month("cs", false)], ["грудень 2026", "prosinec"]);
+        assert_eq!([month("ja", true), month("tr", true)], ["2026年12月", "Aralık 2026"]);
+    }
+
+    #[test]
+    fn dates_of_the_other_languages_read_well() {
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 23).unwrap().and_hms_opt(9, 5, 0).unwrap().and_utc();
+        let show = |c, p| day.format_localized(&date_in(c, p), dates(c)).to_string();
+        for (code, long, short) in [
+            ("ja", "2026年12月23日水曜日 09:05", "12月23日(水)"),
+            ("tr", "23 Aralık 2026 Çarşamba 09:05", "23 Ara Çrş"),
+            ("uk", "середа, 23 грудня 2026 09:05", "ср, 23 гру"),
+            ("cs", "Středa 23. prosince 2026 09:05", "St 23. pro"),
+            ("sv", "onsdag 23 december 2026 09:05", "ons 23 dec"),
+            ("da", "onsdag 23. december 2026 09:05", "ons 23. dec"),
+            ("nb", "onsdag 23. desember 2026 09:05", "on. 23. des."),
+        ] {
+            assert_eq!([show(code, "%A %-d %B %Y %H:%M"), show(code, "%a %-d %b")], [long, short], "{code}");
+        }
+        assert_eq!([show("ja", "%a"), show("ja", "%A"), show("tr", "%A")], ["水", "水曜日", "Çarşamba"]);
+    }
+
+    #[test]
+    fn turkish_has_two_kinds_of_i() {
+        assert_eq!(turkish_lower("İLETİ TARİHİ"), "ileti tarihi");
+        assert_eq!(turkish_lower("Isı"), "ısı");
     }
 
     #[test]

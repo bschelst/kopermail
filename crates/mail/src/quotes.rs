@@ -19,11 +19,14 @@ const LOOK_DOWN: &[&str] = &[
     "below", "inline", "in-line", "in line", "between the lines", "in red", "in blue", "in green", "hieronder",
     "onderaan", "zie onder", "in het rood", "in het blauw", "ci-dessous", "unten",
     "abaixo", "qui sotto", "vedi sotto", "in rosso", "poniżej", "na czerwono", "красным", "见下",
+    "nedan", "i rött", "nedenfor", "med rødt", "i rødt", "níže", "červeně", "нижче", "червоним", "aşağıda",
+    "satır ara", "kırmızı", "赤字", "青字", "インライン", "以下に回答", "下記に回答", "文中に回答",
 ];
-/// the first word of the old mail header, in the languages outlook writes it. "От" twice: a html
-/// mail is only made lower case for ascii
+/// the first word of the old mail header, in the languages outlook writes it. "От" and "Від" twice: a
+/// html mail is only made lower case for ascii
 const FROM_LABELS: &[&str] =
-    &["from:", "van:", "von:", "de :", "de:", "da:", "från:", "fra:", "od:", "от:", "От:", "发件人:", "发件人："];
+    &["from:", "van:", "von:", "de :", "de:", "da:", "från:", "fra:", "od:", "от:", "От:", "发件人:", "发件人：",
+        "від:", "Від:", "kimden:", "差出人:", "差出人："];
 
 struct Tag<'a> {
     start: usize,
@@ -150,12 +153,13 @@ fn header_follows(low: &str, tags: &[Tag], from: usize) -> bool {
 
 /// The lower case text starts with the "From:" of an old mail.
 fn old_header(text: &str) -> bool {
-    // "Od: 9:00 Do: 17:00" are opening hours in polish, a mail has more then that
+    // "Od: 9:00 Do: 17:00" are opening hours in polish, "Fra: 9:00 Til: 17:00" in danish. A
+    // mail has more then that
     let sure = || {
         let near: String = text.chars().take(MAX_INTRO).collect();
-        ["@", "wysłan", "temat:"].iter().any(|w| near.contains(w))
+        ["@", "wysłan", "temat:", "odeslán", "předmět:", "sendt:", "emne:", "skickat:", "mne:"].iter().any(|w| near.contains(w))
     };
-    FROM_LABELS.iter().any(|l| text.starts_with(l)) && (!text.starts_with("od:") || sure())
+    FROM_LABELS.iter().any(|l| text.starts_with(l)) && (!["od:", "fra:", "från:"].iter().any(|l| text.starts_with(l)) || sure())
 }
 
 /// How a quote starts: outlook puts the answer above it, where an old mail has no end we

@@ -40,8 +40,8 @@ pub(crate) fn full_date_sent(unix: i64, fmt: TimeFormat) -> String {
 }
 
 fn day_and_clock(t: &DateTime<Local>, fmt: TimeFormat) -> String {
-    // chinese writes no comma between the day and the time
-    let between = if lang::current() == "zh-CN" { " " } else { ", " };
+    // chinese and japanese write no comma between the day and the time
+    let between = if matches!(lang::current(), "zh-CN" | "ja") { " " } else { ", " };
     format!("{}{between}{}", t.format_localized(lang::date("%A %-d %B %Y"), lang::locale()), clock(t, fmt))
 }
 

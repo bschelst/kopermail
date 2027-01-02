@@ -126,6 +126,8 @@ pub(crate) fn base(code: &str) -> &str {
 
 /// The country of the flag for a language of the app: "pt-BR" has the one of Brazil.
 pub(crate) fn country_of(code: &str) -> Option<&'static str> {
+    // the list says "no" for norwegian, the app has the code of bokmål
+    let code = if code == "nb" { "no" } else { code };
     // "nl-BE" and "vls" are in the list with a flag of their own, belgium is not
     if let Some(l) = by_code(&code.to_ascii_lowercase()) {
         return l.flag;
@@ -321,6 +323,7 @@ mod tests {
         assert_eq!(country_of("vls"), Some("be-vwv"));
         // no flag of that part: the one of the language, or none
         assert_eq!(country_of("zh-Hant"), Some("cn"));
+        assert_eq!([country_of("nb"), country_of("uk"), country_of("ja")], [Some("no"), Some("ua"), Some("jp")]);
         assert_eq!(country_of("eo"), None);
         assert_eq!(country_of(""), None);
     }

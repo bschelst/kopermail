@@ -9,12 +9,12 @@
 enum Mark {
     Reply,
     Forward,
-    /// VS is a reply in Finnish and a forward in Norwegian, so it is not sure which one
+    /// VS is a reply in Finnish and a forward in Norwegian and Danish, so it is not sure which one
     Unsure,
 }
 
 /// lower case, without the colon
-const MARKS: [(&str, Mark); 22] = [
+const MARKS: [(&str, Mark); 28] = [
     ("re", Mark::Reply),
     ("aw", Mark::Reply),
     ("antw", Mark::Reply),
@@ -25,6 +25,8 @@ const MARKS: [(&str, Mark); 22] = [
     ("回复", Mark::Reply),
     ("答复", Mark::Reply),
     ("回覆", Mark::Reply),
+    ("返信", Mark::Reply),
+    ("ynt", Mark::Reply),
     ("fw", Mark::Forward),
     ("fwd", Mark::Forward),
     ("wg", Mark::Forward),
@@ -36,12 +38,17 @@ const MARKS: [(&str, Mark); 22] = [
     ("enc", Mark::Forward),
     ("转发", Mark::Forward),
     ("轉寄", Mark::Forward),
+    ("転送", Mark::Forward),
+    ("vb", Mark::Forward),
+    ("ilt", Mark::Forward),
+    // the turkish I has a dot, the ascii compare does not know it
+    ("İlt", Mark::Forward),
     ("vs", Mark::Unsure),
 ];
 
-/// These are also a normal word or letter ("Res: 12 rooms"). They count only in capitals
+/// These are also a normal word or letter ("Res: 12 rooms", "ilt" is oxygen in danish). They count only in capitals
 /// with a space after the colon, outlook writes them so.
-const STRICT: [&str; 4] = ["r", "i", "res", "pd"];
+const STRICT: [&str; 5] = ["r", "i", "res", "pd", "ilt"];
 
 /// no mark is longer, with "[12]" and a space before the colon in it
 const MAX_HEAD: usize = 14;
@@ -115,7 +122,8 @@ mod tests {
         for s in [
             "Plan", "RE: Plan", "Odp: Plan", "ODP: PD: Plan", "R: I: Plan", "RE: Odp: RE: R: Plan",
             "Fwd:Plan", "Re[2]: Antw: Plan", "RE : TR : Plan", "RES: ENC: Plan", "RV: Plan",
-            "SV: VS: Plan", "Doorst: Plan", "AW: WG: Plan", "回复：Plan", "回覆: Plan", "答复: 转发: Plan", "  fwd:  Plan ",
+            "SV: VS: Plan", "Doorst: Plan", "AW: WG: Plan", "回复：Plan", "回覆: Plan", "答复: 转发: Plan",
+            "SV: VB: Plan", "YNT: İLT: Plan", "Ynt: İlt: Plan", "返信: 転送: Plan", "  fwd:  Plan ",
         ] {
             assert_eq!(without_marks(s), "Plan", "{s}");
         }
@@ -126,7 +134,7 @@ mod tests {
     #[test]
     fn other_words_with_a_colon_stay() {
         for s in [
-            "", ":", "Plan: phase 2", "Ré: déjà vu", "Reply needed", "r: x", "R:x", "i: x", "I:x", "Res: 12 rooms", "Pd: x", "C: disk full",
+            "", ":", "Plan: phase 2", "Ré: déjà vu", "Reply needed", "r: x", "R:x", "i: x", "I:x", "Res: 12 rooms", "Pd: x", "Ilt: målinger i søen", "C: disk full",
             "RE[x]: a", "RE[]: a", "Order: RE: x", "12:30 lunch", "Ответственный за проект: Иван",
         ] {
             assert_eq!(without_marks(s), s);

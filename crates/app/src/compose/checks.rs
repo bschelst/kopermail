@@ -22,31 +22,25 @@ pub(super) fn own_part(text: &str) -> &str {
 pub(super) fn quote_line(line: &str) -> bool {
     let t = line.trim();
     t.starts_with("________________")
-        || t.starts_with("-----Original Message")
-        || t.starts_with("-----Oorspronkelijk bericht")
-        || t.starts_with("-----Ursprüngliche Nachricht")
-        || t.starts_with("-----Mensaje original")
-        || t.starts_with("-----Mensagem original")
-        || t.starts_with("-----Messaggio originale")
-        || t.starts_with("-----Wiadomość oryginalna")
-        || t.starts_with("-----Исходное сообщение")
-        || t.starts_with("-----邮件原件")
-        || t.starts_with("------------------ 原始邮件")
+        || crate::spell::original_line(t)
         || t.starts_with('>')
 }
 
 /// "see the attached file", "in de bijlage", "im Anhang", "ci-joint" and the like.
 pub(super) fn mentions_attachment(text: &str) -> bool {
     let own = own_part(text);
-    // no spaces between chinese words
-    if own.contains("附件") {
+    // no spaces between chinese and japanese words
+    if ["附件", "添付", "別添"].iter().any(|w| own.contains(w)) {
         return true;
     }
     let words: Vec<String> = own
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
-        .map(str::to_lowercase)
+        // the turkish İ becomes a i with a loose dot behind it, that dot goes off
+        .map(|w| w.to_lowercase().replace('\u{307}', ""))
         .collect();
+    // "ekte" is turkish for "in the attachment", but in norwegian it means real
+    let turkish = lang::current() == "tr" || own.contains(['ı', 'ğ', 'ş', 'İ']);
     let one = |w: &str| {
         w.starts_with("attach")
             || w == "enclosed"
@@ -67,11 +61,21 @@ pub(super) fn mentions_attachment(text: &str) -> bool {
             || w.starts_with("прикреплен")
             || w.starts_with("прикреплён")
             || matches!(w, "прикрепляю" | "прикрепляем" | "прилагаю" | "прилагаем" | "прилагается" | "прилагаются")
+            || ["вкладенн", "прикріпл", "прикріпи"].iter().any(|s| w.starts_with(s))
+            || matches!(w, "вкладаю" | "вкладаємо" | "долучаю" | "долучаємо" | "долучено")
+            || ["přílo", "přiložen", "přiložil"].iter().any(|s| w.starts_with(s))
+            || matches!(w, "přikládám" | "přikládáme")
+            || ["bifoga", "bilaga", "bilagor", "vedhæft", "vedlagt", "vedlæg", "vedleg"].iter().any(|s| w.starts_with(s))
+            || matches!(w, "bilag" | "bilaget" | "bilagene")
+            || matches!(w, "ekteki" | "ektedir" | "ekli" | "eklidir" | "ilişikte")
+            || (turkish && w == "ekte")
     };
-    // french needs two words, "joint" alone is also english
+    // french needs two words, "joint" alone is also english. norwegian "legger ved" too
     let two = |a: &str, b: &str| {
-        matches!(a, "pièce" | "pièces" | "piece" | "pieces" | "ci")
-            && matches!(b, "joint" | "jointe" | "jointes" | "joints")
+        (matches!(a, "pièce" | "pièces" | "piece" | "pieces" | "ci")
+            && matches!(b, "joint" | "jointe" | "jointes" | "joints"))
+            || (matches!(a, "legger" | "legge" | "lagt") && b == "ved")
+            || (a.starts_with("вкладен") && b.starts_with("файл"))
     };
     words.iter().any(|w| one(w)) || words.windows(2).any(|p| two(&p[0], &p[1]))
 }
@@ -141,6 +145,27 @@ mod tests {
         assert!(mentions_attachment("Please find enclosed the offer"));
         // joint alone is english, no file meant
         assert!(!mentions_attachment("a joint venture"));
+    }
+
+    #[test]
+    fn finds_attachment_words_in_the_newer_languages() {
+        for yes in [
+            "Договір у вкладенні", "Дивіться вкладений файл", "Прикріплюю файл", "Долучаю рахунок",
+            "Smlouva je v příloze", "V přiloženém souboru", "Přikládám fakturu",
+            "Jag bifogar avtalet", "Se bilagan", "Jeg har vedhæftet filen", "Vedlagt finder du aftalen",
+            "Se vedlegget", "Jeg legger ved rapporten", "Se bilag 2",
+            "Sözleşmeyi ekte bulabilirsiniz. Saygılarımla", "Ekteki dosyaya bakın", "İlişikte faturayı bulabilirsiniz", "FATURA EKLİDİR", "ekli dosya",
+            "添付ファイルをご確認ください", "資料を別添します",
+        ] {
+            assert!(mentions_attachment(yes), "{yes}");
+        }
+        for no in [
+            "Відкрий нову вкладку", "Я долучений до проєкту", "вкладені папки", "při té příležitosti", "Jag tar bilen", "vedlikehold av bygget",
+            "Hyggelig å bo ved sjøen", "Det er ekte gull", "Ekim ayında ekip toplanıyor", "おはようございます",
+            "Ok\n-----Původní zpráva-----\nviz příloha",
+        ] {
+            assert!(!mentions_attachment(no), "{no}");
+        }
     }
 
     #[test]
