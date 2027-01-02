@@ -91,6 +91,13 @@ impl StatusLog {
         }
     }
 
+    /// A problem for the list only, the bar keeps what it had.
+    fn push_quiet(&mut self, account: String, text: String) {
+        let kept = (self.sticky.take(), self.sticky_account.clone());
+        self.push(account, text, true, None);
+        (self.sticky, self.sticky_account) = kept;
+    }
+
     fn push(&mut self, account: String, text: String, problem: bool, detail: Option<String>) {
         let text = readable(&text);
         if problem {
@@ -117,6 +124,12 @@ impl StatusLog {
             detail: detail.map(|d| readable(&d)).filter(|d| !d.trim().is_empty()),
         });
     }
+}
+
+/// The sync only failed because the session stopped or starts again. The bar tells that
+/// already in plain words.
+fn no_session(s: &SyncStatus) -> bool {
+    matches!(s, SyncStatus::Failed(e) if e.ends_with("the session is not running"))
 }
 
 /// Does this line start with these english words, also when it is shown in an other
@@ -194,7 +207,11 @@ impl Shell {
         if text != log.last_sync {
             log.last_sync = text;
             if let Some((t, problem)) = sync {
-                log.push(account, t, problem, None);
+                if no_session(&self.sync) {
+                    log.push_quiet(account, t);
+                } else {
+                    log.push(account, t, problem, None);
+                }
             }
         }
         // the status bar shows a stopped session only in plain words, the why goes
@@ -433,6 +450,23 @@ pub(crate) fn popup_above(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sync_without_session_is_only_in_the_list() {
+        let gone = SyncStatus::Failed("cannot list mail folders: the session is not running".into());
+        assert!(no_session(&gone));
+        assert!(!no_session(&SyncStatus::Failed("cannot list mail folders: http 500".into())));
+        assert!(!no_session(&SyncStatus::Running));
+        let mut log = StatusLog::default();
+        log.push_quiet("A".into(), "Sync failed: the session is not running".into());
+        assert_eq!(log.sticky, None);
+        assert!(log.lines.back().is_some_and(|l| l.problem));
+        // an other problem that was there stays in the bar
+        log.push("B".into(), "Sending failed: timeout".into(), true, None);
+        log.push_quiet("A".into(), "Sync failed: the session is not running".into());
+        assert_eq!(log.sticky.as_deref(), Some("Sending failed: timeout"));
+        assert_eq!(log.sticky_account, "B");
+    }
 
     #[test]
     fn the_list_keeps_new_lines_once_and_drops_the_oldest() {
