@@ -90,7 +90,7 @@ fn said(text: &str) -> Said {
     match plain.as_str() {
         "" => Said::Nothing,
         "new line" | "nieuwe regel" | "nieuwe lijn" | "nouvelle ligne" | "à la ligne" | "neue zeile" | "nueva línea"
-        | "nova linha" | "换行" | "新行" => Said::NewLine,
+        | "nova linha" | "nuova riga" | "a capo" | "nowa linia" | "nowy wiersz" | "новая строка" | "换行" | "新行" => Said::NewLine,
         _ => Said::Words(text.trim().to_owned()),
     }
 }
@@ -785,6 +785,7 @@ mod tests {
         assert_eq!(said(" New line."), Said::NewLine);
         assert_eq!(said("Nieuwe regel"), Said::NewLine);
         assert_eq!([said("Nueva línea."), said("Nova linha"), said("换行。")], [Said::NewLine, Said::NewLine, Said::NewLine]);
+        assert_eq!([said("Nuova riga."), said("Nowa linia"), said("Новая строка.")], [Said::NewLine, Said::NewLine, Said::NewLine]);
         assert_eq!(said("Een nieuwe regel is beter."), Said::Words("Een nieuwe regel is beter.".into()));
         assert_eq!(said("  "), Said::Nothing);
     }

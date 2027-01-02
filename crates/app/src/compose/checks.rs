@@ -27,6 +27,9 @@ pub(super) fn quote_line(line: &str) -> bool {
         || t.starts_with("-----Ursprüngliche Nachricht")
         || t.starts_with("-----Mensaje original")
         || t.starts_with("-----Mensagem original")
+        || t.starts_with("-----Messaggio originale")
+        || t.starts_with("-----Wiadomość oryginalna")
+        || t.starts_with("-----Исходное сообщение")
         || t.starts_with("-----邮件原件")
         || t.starts_with("------------------ 原始邮件")
         || t.starts_with('>')
@@ -55,7 +58,15 @@ pub(super) fn mentions_attachment(text: &str) -> bool {
             || w.starts_with("adjunt")
             || w.starts_with("anexad")
             || matches!(w, "anexo" | "anexos" | "anexa" | "anexas")
-            || matches!(w, "allegato" | "allegati" | "allegata" | "allegate")
+            || matches!(w, "allegato" | "allegati" | "allegata" | "allegate" | "allego" | "alleghiamo")
+            // polish and russian put an ending on it
+            || w.starts_with("załącz")
+            || w.starts_with("вложени")
+            || w.starts_with("прикрепил")
+            || w.starts_with("приложил")
+            || w.starts_with("прикреплен")
+            || w.starts_with("прикреплён")
+            || matches!(w, "прикрепляю" | "прикрепляем" | "прилагаю" | "прилагаем" | "прилагается" | "прилагаются")
     };
     // french needs two words, "joint" alone is also english
     let two = |a: &str, b: &str| {
@@ -116,6 +127,14 @@ mod tests {
         assert!(mentions_attachment("Te envío el archivo adjunto"));
         assert!(mentions_attachment("in allegato il file"));
         assert!(mentions_attachment("Segue em anexo o relatório"));
+        assert!(mentions_attachment("W załączniku przesyłam umowę"));
+        assert!(mentions_attachment("Договор во вложении"));
+        assert!(mentions_attachment("Прилагаем счёт"));
+        assert!(mentions_attachment("Прилагаю отчёт"));
+        assert!(mentions_attachment("Я прикрепил файл"));
+        assert!(mentions_attachment("Ti allego il documento"));
+        assert!(!mentions_attachment("вложенный список"));
+        assert!(!mentions_attachment("Хорошо\n-----Исходное сообщение-----\nсм. вложение"));
         assert!(mentions_attachment("请查看附件。"));
         assert!(!mentions_attachment("好的\n-----邮件原件-----\n请查看附件"));
         assert!(!mentions_attachment("the allegations were denied"));

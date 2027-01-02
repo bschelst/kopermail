@@ -176,7 +176,7 @@ impl Shell {
                 .border_color(p.border)
                 .child(check_all)
                 .child(tab("tab-focused", tr!("Focused"), store::Focus::Focused, cx))
-                .child(tab("tab-other", tr!("Other"), store::Focus::Other, cx))
+                .child(tab("tab-other", trc!("inbox|Other"), store::Focus::Other, cx))
         });
         let root = v_flex().size_full().bg(p.bg);
         crate::theme::backdrop(root, ::settings::ThemeArea::List, p, cx)

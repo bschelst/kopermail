@@ -9,6 +9,9 @@ Attachment:
     zh-CN: 移除
     zh-HK: 移除
     zh-TW: 移除
+    it: "Rimuovi"
+    pl: "Usuń"
+    ru: "Удалить"
   Retry:
     en: Retry
     nl: "Opnieuw proberen"
@@ -18,6 +21,9 @@ Attachment:
     zh-CN: 重试
     zh-HK: 重試
     zh-TW: 重試
+    it: "Riprova"
+    pl: "Ponów"
+    ru: "Повторить"
 Calendar:
   week.0:
     en: Su
@@ -28,7 +34,9 @@ Calendar:
     zh-CN: 日
     zh-HK: 日
     zh-TW: 日
-    it: Do
+    it: "do"
+    pl: "nd"
+    ru: "вс"
   week.1:
     en: Mo
     nl: "ma"
@@ -38,7 +46,9 @@ Calendar:
     zh-CN: 一
     zh-HK: 一
     zh-TW: 一
-    it: Lu
+    it: "lu"
+    pl: "pn"
+    ru: "пн"
   week.2:
     en: Tu
     nl: "di"
@@ -48,7 +58,9 @@ Calendar:
     zh-CN: 二
     zh-HK: 二
     zh-TW: 二
-    it: Ma
+    it: "ma"
+    pl: "wt"
+    ru: "вт"
   week.3:
     en: We
     nl: "wo"
@@ -58,7 +70,9 @@ Calendar:
     zh-CN: 三
     zh-HK: 三
     zh-TW: 三
-    it: Me
+    it: "me"
+    pl: "śr"
+    ru: "ср"
   week.4:
     en: Th
     nl: "do"
@@ -68,7 +82,9 @@ Calendar:
     zh-CN: 四
     zh-HK: 四
     zh-TW: 四
-    it: Gi
+    it: "gi"
+    pl: "cz"
+    ru: "чт"
   week.5:
     en: Fr
     nl: "vr"
@@ -78,7 +94,9 @@ Calendar:
     zh-CN: 五
     zh-HK: 五
     zh-TW: 五
-    it: Ve
+    it: "ve"
+    pl: "pt"
+    ru: "пт"
   week.6:
     en: Sa
     nl: "za"
@@ -88,7 +106,9 @@ Calendar:
     zh-CN: 六
     zh-HK: 六
     zh-TW: 六
-    it: Sa
+    it: "sa"
+    pl: "so"
+    ru: "сб"
   month.January:
     en: January
     nl: "januari"
@@ -98,7 +118,9 @@ Calendar:
     zh-CN: 一月
     zh-HK: 一月
     zh-TW: 一月
-    it: Gennaio
+    it: "gennaio"
+    pl: "styczeń"
+    ru: "январь"
   month.February:
     en: February
     nl: "februari"
@@ -108,7 +130,9 @@ Calendar:
     zh-CN: 二月
     zh-HK: 二月
     zh-TW: 二月
-    it: Febbraio
+    it: "febbraio"
+    pl: "luty"
+    ru: "февраль"
   month.March:
     en: March
     nl: "maart"
@@ -118,7 +142,9 @@ Calendar:
     zh-CN: 三月
     zh-HK: 三月
     zh-TW: 三月
-    it: Marzo
+    it: "marzo"
+    pl: "marzec"
+    ru: "март"
   month.April:
     en: April
     nl: "april"
@@ -128,7 +154,9 @@ Calendar:
     zh-CN: 四月
     zh-HK: 四月
     zh-TW: 四月
-    it: Aprile
+    it: "aprile"
+    pl: "kwiecień"
+    ru: "апрель"
   month.May:
     en: May
     nl: "mei"
@@ -138,7 +166,9 @@ Calendar:
     zh-CN: 五月
     zh-HK: 五月
     zh-TW: 五月
-    it: Maggio
+    it: "maggio"
+    pl: "maj"
+    ru: "май"
   month.June:
     en: June
     nl: "juni"
@@ -148,7 +178,9 @@ Calendar:
     zh-CN: 六月
     zh-HK: 六月
     zh-TW: 六月
-    it: Giugno
+    it: "giugno"
+    pl: "czerwiec"
+    ru: "июнь"
   month.July:
     en: July
     nl: "juli"
@@ -158,7 +190,9 @@ Calendar:
     zh-CN: 七月
     zh-HK: 七月
     zh-TW: 七月
-    it: Luglio
+    it: "luglio"
+    pl: "lipiec"
+    ru: "июль"
   month.August:
     en: August
     nl: "augustus"
@@ -168,7 +202,9 @@ Calendar:
     zh-CN: 八月
     zh-HK: 八月
     zh-TW: 八月
-    it: Agosto
+    it: "agosto"
+    pl: "sierpień"
+    ru: "август"
   month.September:
     en: September
     nl: "september"
@@ -178,7 +214,9 @@ Calendar:
     zh-CN: 九月
     zh-HK: 九月
     zh-TW: 九月
-    it: Settembre
+    it: "settembre"
+    pl: "wrzesień"
+    ru: "сентябрь"
   month.October:
     en: October
     nl: "oktober"
@@ -188,7 +226,9 @@ Calendar:
     zh-CN: 十月
     zh-HK: 十月
     zh-TW: 十月
-    it: Ottobre
+    it: "ottobre"
+    pl: "październik"
+    ru: "октябрь"
   month.November:
     en: November
     nl: "november"
@@ -198,7 +238,9 @@ Calendar:
     zh-CN: 十一月
     zh-HK: 十一月
     zh-TW: 十一月
-    it: Novembre
+    it: "novembre"
+    pl: "listopad"
+    ru: "ноябрь"
   month.December:
     en: December
     nl: "december"
@@ -208,7 +250,9 @@ Calendar:
     zh-CN: 十二月
     zh-HK: 十二月
     zh-TW: 十二月
-    it: Dicembre
+    it: "dicembre"
+    pl: "grudzień"
+    ru: "декабрь"
 DatePicker:
   placeholder:
     en: "Select date"
@@ -219,7 +263,9 @@ DatePicker:
     zh-CN: 选择日期
     zh-HK: 選擇日期
     zh-TW: 選取日期
-    it: "Seleziona data"
+    it: "Scegli una data"
+    pl: "Wybierz datę"
+    ru: "Выберите дату"
   time:
     en: Time
     nl: "Tijd"
@@ -228,6 +274,9 @@ DatePicker:
     pt-BR: "Hora"
     zh-CN: 时间
     zh-HK: 時間
+    it: "Ora"
+    pl: "Godzina"
+    ru: "Время"
 Select:
   placeholder:
     en: "Please select"
@@ -238,7 +287,9 @@ Select:
     zh-CN: "请选择"
     zh-HK: "請選擇"
     zh-TW: "請選擇"
-    it: Seleziona
+    it: "Scegli"
+    pl: "Wybierz"
+    ru: "Выберите"
 ComboBox:
   placeholder:
     en: "Please select"
@@ -249,7 +300,9 @@ ComboBox:
     zh-CN: "请选择"
     zh-HK: "請選擇"
     zh-TW: "請選擇"
-    it: Seleziona
+    it: "Scegli"
+    pl: "Wybierz"
+    ru: "Выберите"
   search_placeholder:
     en: "Search..."
     nl: "Zoeken..."
@@ -260,6 +313,8 @@ ComboBox:
     zh-HK: "搜索..."
     zh-TW: "搜尋..."
     it: "Cerca..."
+    pl: "Szukaj..."
+    ru: "Поиск..."
   empty:
     en: "No results"
     nl: "Geen resultaten"
@@ -270,6 +325,8 @@ ComboBox:
     zh-HK: "暫無數據"
     zh-TW: "沒有結果"
     it: "Nessun risultato"
+    pl: "Brak wyników"
+    ru: "Ничего не найдено"
 Dock:
   Unnamed:
     en: Unnamed
@@ -281,6 +338,8 @@ Dock:
     zh-HK: 未命名
     zh-TW: 未命名
     it: "Senza nome"
+    pl: "Bez nazwy"
+    ru: "Без названия"
   Close:
     en: Close
     nl: "Sluiten"
@@ -290,7 +349,9 @@ Dock:
     zh-CN: 关闭
     zh-HK: 關閉
     zh-TW: 關閉
-    it: Chiudi
+    it: "Chiudi"
+    pl: "Zamknij"
+    ru: "Закрыть"
   Zoom In:
     en: Zoom In
     nl: "Inzoomen"
@@ -300,7 +361,9 @@ Dock:
     zh-CN: 放大
     zh-HK: 放大
     zh-TW: 放大
-    it: Zoom In
+    it: "Ingrandisci"
+    pl: "Powiększ"
+    ru: "Увеличить"
   Zoom Out:
     en: Zoom Out
     nl: "Uitzoomen"
@@ -310,7 +373,9 @@ Dock:
     zh-CN: 缩小
     zh-HK: 縮小
     zh-TW: 縮小
-    it: Zoom Out
+    it: "Riduci"
+    pl: "Pomniejsz"
+    ru: "Уменьшить"
   Collapse:
     en: Collapse
     nl: "Inklappen"
@@ -320,7 +385,9 @@ Dock:
     zh-CN: 隐藏
     zh-HK: 隱藏
     zh-TW: 收合
-    it: Nascondi
+    it: "Comprimi"
+    pl: "Zwiń"
+    ru: "Свернуть"
   Expand:
     en: Expand
     nl: "Uitklappen"
@@ -330,7 +397,9 @@ Dock:
     zh-CN: 展开
     zh-HK: 展開
     zh-TW: 展開
-    it: Espandi
+    it: "Espandi"
+    pl: "Rozwiń"
+    ru: "Развернуть"
 ColorPicker:
   Palette:
     en: Palette
@@ -341,7 +410,9 @@ ColorPicker:
     zh-CN: 调色板
     zh-HK: 調色板
     zh-TW: 調色盤
-    it: Tavolozza
+    it: "Tavolozza"
+    pl: "Paleta"
+    ru: "Палитра"
   HSLA:
     en: HSLA
     nl: "HSLA"
@@ -351,7 +422,9 @@ ColorPicker:
     zh-CN: HSLA
     zh-HK: HSLA
     zh-TW: HSLA
-    it: HSLA
+    it: "HSLA"
+    pl: "HSLA"
+    ru: "HSLA"
   Hue:
     en: Hue
     nl: "Tint"
@@ -361,7 +434,9 @@ ColorPicker:
     zh-CN: 色相
     zh-HK: 色相
     zh-TW: 色相
-    it: Tonalità
+    it: "Tonalità"
+    pl: "Odcień"
+    ru: "Оттенок"
   Saturation:
     en: Saturation
     nl: "Verzadiging"
@@ -371,7 +446,9 @@ ColorPicker:
     zh-CN: 饱和度
     zh-HK: 飽和度
     zh-TW: 飽和度
-    it: Saturazione
+    it: "Saturazione"
+    pl: "Nasycenie"
+    ru: "Насыщенность"
   Lightness:
     en: Lightness
     nl: "Helderheid"
@@ -381,7 +458,9 @@ ColorPicker:
     zh-CN: 亮度
     zh-HK: 亮度
     zh-TW: 亮度
-    it: Luminosità
+    it: "Luminosità"
+    pl: "Jasność"
+    ru: "Яркость"
   Alpha:
     en: Alpha
     nl: "Alfa"
@@ -391,7 +470,9 @@ ColorPicker:
     zh-CN: 透明度
     zh-HK: 透明度
     zh-TW: 透明度
-    it: Alfa
+    it: "Alfa"
+    pl: "Alfa"
+    ru: "Альфа"
 Dialog:
   ok:
     en: OK
@@ -402,7 +483,9 @@ Dialog:
     zh-CN: 确定
     zh-HK: 確定
     zh-TW: 確定
-    it: OK
+    it: "OK"
+    pl: "OK"
+    ru: "ОК"
   cancel:
     en: Cancel
     nl: "Annuleren"
@@ -412,7 +495,9 @@ Dialog:
     zh-CN: 取消
     zh-HK: 取消
     zh-TW: 取消
-    it: Annulla
+    it: "Annulla"
+    pl: "Anuluj"
+    ru: "Отмена"
 Command:
   placeholder:
     en: Type a command or search...
@@ -423,7 +508,9 @@ Command:
     zh-CN: 输入命令或搜索...
     zh-HK: 輸入命令或搜尋...
     zh-TW: 輸入命令或搜尋...
-    it: Digita un comando o cerca...
+    it: "Scrivi un comando o cerca..."
+    pl: "Wpisz polecenie lub szukaj..."
+    ru: "Введите команду или запрос..."
   empty:
     en: No results found.
     nl: "Geen resultaten gevonden."
@@ -433,7 +520,9 @@ Command:
     zh-CN: 未找到结果。
     zh-HK: 未找到結果。
     zh-TW: 未找到結果。
-    it: Nessun risultato trovato.
+    it: "Nessun risultato."
+    pl: "Brak wyników."
+    ru: "Ничего не найдено."
 List:
   search_placeholder:
     en: Search...
@@ -444,7 +533,9 @@ List:
     zh-CN: 搜索...
     zh-HK: 搜索...
     zh-TW: 搜尋...
-    it: Ricerca...
+    it: "Cerca..."
+    pl: "Szukaj..."
+    ru: "Поиск..."
 Input:
   Decrement:
     en: Decrement
@@ -455,6 +546,9 @@ Input:
     zh-CN: 减少
     zh-HK: 減少
     zh-TW: 減少
+    it: "Diminuisci"
+    pl: "Zmniejsz"
+    ru: "Уменьшить"
   Increment:
     en: Increment
     nl: "Verhogen"
@@ -464,6 +558,9 @@ Input:
     zh-CN: 增加
     zh-HK: 增加
     zh-TW: 增加
+    it: "Aumenta"
+    pl: "Zwiększ"
+    ru: "Увеличить"
   Replace:
     en: Replace
     nl: "Vervangen"
@@ -473,6 +570,9 @@ Input:
     zh-CN: 替换
     zh-HK: 替換
     zh-TW: 取代
+    it: "Sostituisci"
+    pl: "Zamień"
+    ru: "Заменить"
   Replace All:
     en: Replace All
     nl: "Alles vervangen"
@@ -482,6 +582,9 @@ Input:
     zh-CN: 全部替换
     zh-HK: 全部替換
     zh-TW: 全部取代
+    it: "Sostituisci tutto"
+    pl: "Zamień wszystko"
+    ru: "Заменить все"
   Cut:
     en: Cut
     nl: "Knippen"
@@ -491,6 +594,9 @@ Input:
     zh-CN: 剪切
     zh-HK: 剪切
     zh-TW: 剪下
+    it: "Taglia"
+    pl: "Wytnij"
+    ru: "Вырезать"
   Copy:
     en: Copy
     nl: "Kopiëren"
@@ -500,6 +606,9 @@ Input:
     zh-CN: 复制
     zh-HK: 複製
     zh-TW: 複製
+    it: "Copia"
+    pl: "Kopiuj"
+    ru: "Копировать"
   Paste:
     en: Paste
     nl: "Plakken"
@@ -509,6 +618,9 @@ Input:
     zh-CN: 粘贴
     zh-HK: 貼上
     zh-TW: 貼上
+    it: "Incolla"
+    pl: "Wklej"
+    ru: "Вставить"
   Select All:
     en: Select All
     nl: "Alles selecteren"
@@ -518,6 +630,9 @@ Input:
     zh-CN: 全选
     zh-HK: 全選
     zh-TW: 全選
+    it: "Seleziona tutto"
+    pl: "Zaznacz wszystko"
+    ru: "Выделить все"
   Go to Definition:
     en: Go to Definition
     nl: "Ga naar definitie"
@@ -527,6 +642,9 @@ Input:
     zh-CN: 跳转到定义
     zh-HK: 跳轉到定義
     zh-TW: 前往定義
+    it: "Vai alla definizione"
+    pl: "Przejdź do definicji"
+    ru: "Перейти к определению"
   Show Code Actions:
     en: Show Code Actions
     nl: "Codeacties tonen"
@@ -536,6 +654,9 @@ Input:
     zh-CN: 显示代码操作
     zh-HK: 顯示代碼操作
     zh-TW: 顯示程式碼動作
+    it: "Mostra azioni sul codice"
+    pl: "Pokaż akcje kodu"
+    ru: "Показать действия с кодом"
 Settings:
   search_placeholder:
     en: Search...
@@ -546,7 +667,9 @@ Settings:
     zh-CN: 搜索...
     zh-HK: 搜索...
     zh-TW: 搜尋...
-    it: Ricerca...
+    it: "Cerca..."
+    pl: "Szukaj..."
+    ru: "Поиск..."
   Reset All:
     en: Reset All
     nl: "Alles herstellen"
@@ -556,7 +679,9 @@ Settings:
     zh-CN: 重置全部
     zh-HK: 重置全部
     zh-TW: 全部重設
-    it: Resetta Tutto
+    it: "Ripristina tutto"
+    pl: "Resetuj wszystko"
+    ru: "Сбросить все"
 Pagination:
   previous:
     en: Previous
@@ -567,6 +692,9 @@ Pagination:
     zh-CN: 上一页
     zh-HK: 上一頁
     zh-TW: 上一頁
+    it: "Precedente"
+    pl: "Poprzednia"
+    ru: "Назад"
   next:
     en: Next
     nl: "Volgende"
@@ -576,6 +704,9 @@ Pagination:
     zh-CN: 下一页
     zh-HK: 下一頁
     zh-TW: 下一頁
+    it: "Successiva"
+    pl: "Następna"
+    ru: "Вперед"
 Carousel:
   label:
     en: Carousel
@@ -617,6 +748,9 @@ Chart:
     zh-CN: 开盘
     zh-HK: 開市
     zh-TW: 開盤
+    it: "Apertura"
+    pl: "Otwarcie"
+    ru: "Открытие"
   high:
     en: High
     nl: "Hoog"
@@ -626,6 +760,9 @@ Chart:
     zh-CN: 最高
     zh-HK: 最高
     zh-TW: 最高
+    it: "Massimo"
+    pl: "Maksimum"
+    ru: "Максимум"
   low:
     en: Low
     nl: "Laag"
@@ -635,6 +772,9 @@ Chart:
     zh-CN: 最低
     zh-HK: 最低
     zh-TW: 最低
+    it: "Minimo"
+    pl: "Minimum"
+    ru: "Минимум"
   close:
     en: Close
     nl: "Sluiten"
@@ -644,6 +784,9 @@ Chart:
     zh-CN: 收盘
     zh-HK: 收市
     zh-TW: 收盤
+    it: "Chiusura"
+    pl: "Zamknięcie"
+    ru: "Закрытие"
 Questionnaire:
   progress:
     en: Question %{current} of %{total}
@@ -659,6 +802,9 @@ Questionnaire:
     zh-CN: 上一题
     zh-HK: 上一題
     zh-TW: 上一題
+    it: "Indietro"
+    pl: "Wstecz"
+    ru: "Назад"
   next:
     en: Next
     nl: "Volgende"
@@ -668,6 +814,9 @@ Questionnaire:
     zh-CN: 下一题
     zh-HK: 下一題
     zh-TW: 下一題
+    it: "Avanti"
+    pl: "Dalej"
+    ru: "Далее"
   skip:
     en: Skip
     nl: "Overslaan"
@@ -677,6 +826,9 @@ Questionnaire:
     zh-CN: 跳过
     zh-HK: 跳過
     zh-TW: 跳過
+    it: "Salta"
+    pl: "Pomiń"
+    ru: "Пропустить"
   submit:
     en: Submit
     nl: "Versturen"
@@ -686,6 +838,9 @@ Questionnaire:
     zh-CN: 提交
     zh-HK: 提交
     zh-TW: 提交
+    it: "Invia"
+    pl: "Wyślij"
+    ru: "Отправить"
   error.required:
     en: Choose an answer to continue.
     zh-CN: 请选择一个答案后继续。
@@ -706,6 +861,9 @@ Speech:
     zh-CN: 语音输入
     zh-HK: 語音輸入
     zh-TW: 語音輸入
+    it: "Detta"
+    pl: "Dyktuj"
+    ru: "Диктовать"
   Stop:
     en: Stop dictation
     nl: "Dicteren stoppen"
@@ -715,6 +873,9 @@ Speech:
     zh-CN: 停止语音输入
     zh-HK: 停止語音輸入
     zh-TW: 停止語音輸入
+    it: "Ferma la dettatura"
+    pl: "Zatrzymaj dyktowanie"
+    ru: "Остановить диктовку"
   Unavailable:
     en: Dictation unavailable
     nl: "Dicteren niet beschikbaar"
@@ -724,3 +885,6 @@ Speech:
     zh-CN: 语音输入不可用
     zh-HK: 語音輸入不可用
     zh-TW: 語音輸入不可用
+    it: "Dettatura non disponibile"
+    pl: "Dyktowanie niedostępne"
+    ru: "Диктовка недоступна"

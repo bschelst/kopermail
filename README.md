@@ -153,6 +153,9 @@ This won't work in every situation, but maybe it does, as it depends on how they
 | <img src="assets/flags/de.svg" width="28" alt=""> | Deutsch | German |
 | <img src="assets/flags/es.svg" width="28" alt=""> | Español | Spanish |
 | <img src="assets/flags/br.svg" width="28" alt=""> | Português (Brasil) | Portuguese (Brazil) |
+| <img src="assets/flags/it.svg" width="28" alt=""> | Italiano | Italian |
+| <img src="assets/flags/pl.svg" width="28" alt=""> | Polski | Polish |
+| <img src="assets/flags/ru.svg" width="28" alt=""> | Русский | Russian |
 | <img src="assets/flags/cn.svg" width="28" alt=""> | 简体中文 | Chinese (Simplified) |
 
 Kopermail follows the language of your system, or you choose one in Settings > Regional. What is not

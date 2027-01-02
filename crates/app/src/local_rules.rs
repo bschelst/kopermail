@@ -10,7 +10,7 @@ mod translate;
 mod pass;
 mod edit;
 
-use lang::{tk, tr};
+use lang::{tk, tr, trc};
 pub(crate) use translate::{check_local, check_local_fields, from_rule, to_rule};
 use pass::{PassOut, lower_address, people, rules_notice, rules_pass};
 pub(crate) use pass::{Run, facts_of};
@@ -415,7 +415,7 @@ impl Shell {
         let on: Vec<_> = ids.iter().map(|id| self.target_of(id)).collect();
         self.keep_local_choice(&on);
         self.notice = Some(tr!(
-            "Mail from {addr} goes to {focused} from now on", addr = addr, focused = if focused { tr!("Focused") } else { tr!("Other") }));
+            "Mail from {addr} goes to {focused} from now on", addr = addr, focused = if focused { tr!("Focused") } else { trc!("inbox|Other") }));
         self.refresh_lists(cx);
     }
 }

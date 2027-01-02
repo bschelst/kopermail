@@ -53,7 +53,7 @@ fn title(mode: CalMode, first: NaiveDate, last: NaiveDate) -> String {
         CalMode::Month => {
             // the month of the middle of the six weeks
             let mid = first + Days::days(15);
-            mid.format_localized(lang::date("%B %Y"), lang::locale()).to_string()
+            lang::month(mid, true)
         }
         _ => {
             let week = first.iso_week().week();
