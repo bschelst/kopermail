@@ -107,17 +107,27 @@ fn sig_change(flat: &str, old: Option<Range>, new: Option<&str>) -> (Range, Opti
     }
 }
 
+/// An account in the menu of From.
+pub(super) struct SendAccount {
+    pub id: String,
+    /// its own address
+    pub me: String,
+    /// its other From addresses
+    pub senders: Vec<String>,
+    /// the colour it has in the rest of the app
+    pub color: gpui::Hsla,
+}
+
 impl Shell {
-    /// The accounts a mail can go from, the open one first: id, address and its other
-    /// From addresses.
-    pub(super) fn accounts_to_send_from(&self) -> Vec<(String, String, Vec<String>)> {
+    /// The accounts a mail can go from, the open one first.
+    pub(super) fn accounts_to_send_from(&self) -> Vec<SendAccount> {
         std::iter::once(&self.active_id)
             .chain(self.others.iter().map(|o| &o.id))
             .filter(|id| !self.hidden_account(id))
             .map(|id| {
                 let (me, senders) = self.from_choices(id);
                 let me = if me.is_empty() { self.account_name(id) } else { me };
-                (id.clone(), me, senders)
+                SendAccount { id: id.clone(), me, senders, color: self.account_mark_color(id) }
             })
             .collect()
     }

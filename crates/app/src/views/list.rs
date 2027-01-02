@@ -464,10 +464,12 @@ impl Shell {
             return None;
         }
         let owner = &self.account_of_mail(id);
-        let color = self
-            .account_own_color(owner)
-            .unwrap_or_else(|| fallback_account_color(owner));
-        Some((SharedString::from(self.account_name_short(owner)), color))
+        Some((SharedString::from(self.account_name_short(owner)), self.account_mark_color(owner)))
+    }
+
+    /// The colour a account is marked with: its own one, else always the same of the palette.
+    pub(crate) fn account_mark_color(&self, account: &str) -> gpui::Hsla {
+        self.account_own_color(account).unwrap_or_else(|| fallback_account_color(account))
     }
 
     /// like outlook: on Focused, one line for the unread mail in Other
