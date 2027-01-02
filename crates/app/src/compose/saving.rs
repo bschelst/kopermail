@@ -583,7 +583,7 @@ impl ComposeView {
         self.sending = false;
         // files that are only in the draft of the old mailbox can not come along
         let left = match (&next, &self.dref) {
-            (Some(_), Some(r)) => mail::only_on_server(&self.draft(cx), r),
+            (Some(_), Some(r)) => super::switch_account::left_behind(&self.draft(cx), r),
             _ => Vec::new(),
         };
         let kept = match next {

@@ -26,21 +26,44 @@ fn sig_doc(text: &str) -> Doc {
     richtext::from_html(&snippet_html(text))
 }
 
-/// The pictures in the bytes `a..b` of the flat text. Two pictures are the same character
-/// there, only the id tells them apart.
-fn pictures_in(doc: &Doc, (a, b): Range) -> Vec<&str> {
+/// What the user can change on a text without an other letter in it: bold, italic, underline,
+/// strike, link and picture. Fonts and colours not, those come back different from a server.
+type Look<'a> = ([bool; 4], Option<&'a str>, Option<&'a str>);
+
+/// The looks in the bytes `a..b` of the flat text, each with how long it goes on.
+fn looks_in(doc: &Doc, (a, b): Range) -> Vec<(Look<'_>, usize)> {
     let mut at = 0;
-    let mut out = Vec::new();
+    let mut out: Vec<(Look, usize)> = Vec::new();
     for block in &doc.blocks {
         for run in &block.runs {
-            if at >= a && at < b && let Some(id) = &run.style.image {
-                out.push(id.as_str());
-            }
+            let (from, to) = (at.max(a), (at + run.text.len()).min(b));
             at += run.text.len();
+            if from >= to {
+                continue;
+            }
+            let s = &run.style;
+            // a link is underlined or not, that depends on who wrote the html
+            let marks = [s.bold, s.italic, s.underline && s.link.is_none(), s.strike];
+            let look = (marks, s.link.as_deref(), s.image.as_deref());
+            match out.last_mut() {
+                Some((l, n)) if *l == look => *n += to - from,
+                _ => out.push((look, to - from)),
+            }
         }
         at += 1;
     }
     out
+}
+
+/// What can not come along to an other mailbox: files and cloud links that are only on the
+/// server draft.
+pub(super) fn left_behind(d: &mail::Draft, r: &mail::DraftRef) -> Vec<String> {
+    let links = r
+        .uploaded
+        .iter()
+        .filter(|u| u.is_link() && !r.is_going(u) && !d.links.iter().any(|l| l.name == u.name))
+        .map(|u| u.name.clone());
+    mail::only_on_server(d, r).into_iter().chain(links).collect()
 }
 
 /// Where this signature is above the quoted mail: whole lines, the last one counts.
@@ -53,14 +76,15 @@ fn find_sig(doc: &Doc, sig: &Doc) -> Option<Range> {
     if was.trim().is_empty() {
         return None;
     }
-    let want = pictures_in(sig, (0, all.len()));
+    let skip = all.len() - all.trim_start_matches('\n').len();
+    let want = looks_in(sig, (skip, skip + was.len()));
     flat[..end]
         .rmatch_indices(was)
         .map(|(a, m)| (a, a + m.len()))
         .find(|&(a, b)| {
             (a == 0 || flat[..a].ends_with('\n'))
                 && (b == flat.len() || flat[b..].starts_with('\n'))
-                && pictures_in(doc, (a, b)) == want
+                && looks_in(doc, (a, b)) == want
         })
 }
 
@@ -159,7 +183,7 @@ impl ComposeView {
         let reply = !matches!(self.kind, ComposeKind::New);
         let d = self.draft(cx);
         if let Some(r) = &self.dref {
-            let left = mail::only_on_server(&d, r);
+            let left = left_behind(&d, r);
             if !left.is_empty() {
                 return Some(tr!(
                     "These files are only in the draft on the mail server. Attach them here again, then choose the account: {names}",
@@ -360,15 +384,14 @@ mod tests {
 
     /// the text of a mail after the switch
     fn switched(body: &str, old: &str, new: Option<&str>) -> String {
-        let mut doc = richtext::from_html(body);
+        switched_doc(&richtext::from_html(body), old, new).flat_text()
+    }
+
+    fn switched_doc(doc: &Doc, old: &str, new: Option<&str>) -> Doc {
         let flat = doc.flat_text();
-        let ((a, b), part) = sig_change(&flat, find_sig(&doc, &sig_doc(old)), new);
+        let ((a, b), part) = sig_change(&flat, find_sig(doc, &sig_doc(old)), new);
         let (from, to) = (doc.from_flat(a), doc.from_flat(b));
-        let at = doc.delete(from, to);
-        if let Some(p) = part {
-            doc.insert_doc(at, &p);
-        }
-        doc.flat_text()
+        crate::editor::lines_swapped(doc, from, to, &flat[a..b], &part.unwrap_or_default()).unwrap()
     }
 
     fn mail(typed: &str, sig: &str) -> String {
@@ -419,6 +442,51 @@ mod tests {
         // changed by hand
         let doc = richtext::from_html("<div>Hi</div><div>Alex M.</div>");
         assert_eq!(sig_place(&doc, Some(&work), &[], &all), Place::Changed);
+    }
+
+    #[test]
+    fn a_table_signature_goes_out_whole() {
+        let table = "<table><tr><td>Alex</td><td>Example Ltd</td></tr></table>";
+        let cells = |d: &Doc| d.blocks.iter().filter(|b| b.cell.is_some()).count();
+        let work = richtext::from_html(&mail("Hi Ann", WORK));
+        let there = switched_doc(&work, WORK, Some(table));
+        assert_eq!(cells(&there), 2);
+        let back = switched_doc(&there, table, Some(WORK));
+        assert_eq!((cells(&back), back.flat_text()), (0, work.flat_text()));
+        let none = switched_doc(&there, table, None);
+        assert_eq!((cells(&none), none.flat_text()), (0, format!("Hi Ann\n\n{QUOTE_LINE}\nFrom: Ann\nAlex")));
+        // empty cells at the end
+        let table = "<table><tr><td>Alex</td><td></td></tr></table>";
+        let there = switched_doc(&work, WORK, Some(table));
+        assert_eq!(cells(&there), 2);
+        let none = switched_doc(&there, table, None);
+        assert_eq!((cells(&none), none.flat_text()), (0, format!("Hi Ann\n\n{QUOTE_LINE}\nFrom: Ann\nAlex")));
+        // the one thing in the mail
+        let only = switched_doc(&richtext::from_html(table), table, Some(HOME));
+        assert_eq!((cells(&only), only.flat_text().trim_end()), (0, "Alex"));
+    }
+
+    #[test]
+    fn an_other_link_or_bold_is_changed_by_hand() {
+        let sig = "<div>Alex, <a href=\"https://example.com/\">our site</a></div>";
+        let same = richtext::from_html(&format!("<div>Hi</div>{sig}"));
+        assert!(find_sig(&same, &sig_doc(sig)).is_some());
+        // also after it was saved and opened again
+        assert!(find_sig(&richtext::from_html(&richtext::to_html(&same)), &sig_doc(sig)).is_some());
+        for other in [sig.replace("example.com", "example.org"), sig.replace("Alex", "<b>Alex</b>")] {
+            assert_eq!(find_sig(&richtext::from_html(&other), &sig_doc(sig)), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_cloud_link_only_on_the_server_is_missed() {
+        let link = mail::UploadedAttachment { id: "l".into(), name: "Plan.docx".into(), size: 0, hash: None, link: Some(true) };
+        let mut r = mail::DraftRef { uploaded: vec![link], ..Default::default() };
+        assert_eq!(left_behind(&mail::Draft::default(), &r), ["Plan.docx"]);
+        let ours = mail::LinkAttachment::new("https://example.com/plan", "Plan.docx").unwrap();
+        assert!(left_behind(&mail::Draft { links: vec![ours], ..Default::default() }, &r).is_empty());
+        r.remove.push("l".into());
+        assert!(left_behind(&mail::Draft::default(), &r).is_empty());
     }
 
     #[test]
