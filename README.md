@@ -142,6 +142,25 @@ This won't work in every situation, but maybe it does, as it depends on how they
 </p>
 <p align="center"><sub>Screenshots from <code>kopermail --demo</code>, with made-up mail.</sub></p>
 
+## Languages
+
+| | Language | In English |
+|---|---|---|
+| <img src="assets/flags/gb.svg" width="28" alt=""> | English | English |
+| <img src="assets/flags/nl.svg" width="28" alt=""> | Nederlands | Dutch |
+| <img src="assets/flags/be-vlg.svg" width="28" alt=""> | Vlaams | Flemish |
+| <img src="assets/flags/be-vwv.svg" width="28" alt=""> | West-Vlams | West Flemish |
+| <img src="assets/flags/de.svg" width="28" alt=""> | Deutsch | German |
+| <img src="assets/flags/es.svg" width="28" alt=""> | Español | Spanish |
+| <img src="assets/flags/br.svg" width="28" alt=""> | Português (Brasil) | Portuguese (Brazil) |
+| <img src="assets/flags/cn.svg" width="28" alt=""> | 简体中文 | Chinese (Simplified) |
+
+Kopermail follows the language of your system, or you choose one in Settings > Regional. What is not
+yet in West Flemish comes from Flemish and Dutch.
+
+Is your language not in the list, or do you see a wrong word? You don't have to be a programmer to help:
+[docs/TRANSLATING.md](docs/TRANSLATING.md) explains how.
+
 ## Features
 
 A short tour. The [guide on kopermail.com](https://www.kopermail.com/guide/) explains every part

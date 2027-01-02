@@ -127,6 +127,8 @@ impl ListColumn {
             Self::Importance | Self::Kind | Self::Attachment | Self::Flag => 22.,
             Self::From => 180.,
             Self::Subject => 300.,
+            // a chinese date is longer, else the time falls off
+            Self::Received if lang::current() == "zh-CN" => 210.,
             Self::Received => 165.,
             Self::Size => 70.,
             Self::Categories => 110.,

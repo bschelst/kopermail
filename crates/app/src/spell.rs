@@ -267,6 +267,8 @@ pub fn start(langs: Vec<String>, own: Vec<String>) {
 fn skip(word: &str) -> bool {
     word.chars().count() < 2
         || word.len() > MAX_WORD
+        // chinese and japanese have no spaces, a hole sentence would be one wrong word
+        || word.chars().any(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}'))
         || word
             .chars()
             .any(|c| c.is_ascii_digit() || c == '@' || c == '/' || c == '_')
@@ -295,6 +297,10 @@ const QUOTE_SEPARATORS: &[&str] = &[
     "-----Original Message-----",
     "-----Oorspronkelijk bericht-----",
     "-----Ursprüngliche Nachricht-----",
+    "-----Mensaje original-----",
+    "-----Mensagem original-----",
+    "-----邮件原件-----",
+    "------------------ 原始邮件",
     "________________________________",
 ];
 
@@ -311,7 +317,15 @@ pub fn quote_start(text_of: impl Fn(usize) -> Option<String>, upto: usize) -> Op
         if wrote && (line.starts_with("On ") || line.starts_with("Op ") || line.starts_with("Am ")) {
             return Some(i);
         }
-        if matches!(header_label(line), Some("From:" | "Van:" | "Von:"))
+        // the date in front has always a number, a normal sentence seldom
+        let wrote = (line.starts_with("El ") && line.ends_with("escribió:"))
+            || (line.starts_with("Em ") && line.ends_with("escreveu:"))
+            || line.ends_with("写道：")
+            || line.ends_with("写道:");
+        if wrote && line.contains(|c: char| c.is_ascii_digit()) {
+            return Some(i);
+        }
+        if header_label(line).is_some_and(|l| FROM_LABELS.contains(&l))
             && text_of(i + 1).is_some_and(|n| header_label(&n).is_some())
         {
             return Some(i);
@@ -443,10 +457,15 @@ impl Spell {
     }
 }
 
-/// labels of the header over a quoted mail, english, dutch and german like outlook writes them
+/// the first line of that header
+const FROM_LABELS: &[&str] = &["From:", "Van:", "Von:", "De:", "发件人:", "发件人："];
+/// labels of the header over a quoted mail like outlook writes them, in the languages of the app
 const HEADER_LABELS: &[&str] = &[
     "From:", "Sent:", "To:", "Cc:", "Bcc:", "Date:", "Subject:", "Van:", "Verzonden:", "Aan:",
     "Datum:", "Onderwerp:", "Von:", "Gesendet:", "An:", "Betreff:",
+    "De:", "Enviado:", "Enviado el:", "Enviada em:", "Para:", "Asunto:", "Assunto:", "Fecha:", "Data:", "Cco:",
+    "发件人:", "发送时间:", "收件人:", "抄送:", "密送:", "主题:", "日期:",
+    "发件人：", "发送时间：", "收件人：", "抄送：", "密送：", "主题：", "日期：",
 ];
 /// a header has a few lines, more than this back is no header anymore
 const HEADER_MAX: usize = 12;
@@ -467,7 +486,7 @@ pub fn in_quote_header(text_of: impl Fn(usize) -> Option<String>, block: usize) 
             return false;
         };
         match header_label(&t) {
-            Some("From:" | "Van:" | "Von:") => return true,
+            Some(l) if FROM_LABELS.contains(&l) => return true,
             Some(_) => {}
             None => return false,
         }
@@ -530,6 +549,37 @@ mod tests {
     }
 
     #[test]
+    fn other_quote_headers_have_no_words_to_check() {
+        for doc in [
+            ["Hola", "De: Jan", "Enviado: lunes", "Para: Kim", "Asunto: plan", "Buenos días"],
+            ["Oi", "De: Jan", "Enviado: segunda", "Para: Kim", "Assunto: plano", "Bom dia"],
+            ["你好", "发件人: Jan", "发送时间: 星期一", "收件人: Kim", "主题: 计划", "早上好"],
+            ["你好", "发件人：Jan", "发送时间：星期一", "收件人：Kim", "主题：计划", "早上好"],
+        ] {
+            let of = |i: usize| doc.get(i).map(|s| s.to_string());
+            let got: Vec<bool> = (0..doc.len()).map(|i| in_quote_header(of, i)).collect();
+            assert_eq!(got, [false, true, true, true, true, false], "{}", doc[0]);
+            assert_eq!(quote_start(of, 5), Some(1));
+        }
+        for line in [
+            "-----Mensaje original-----",
+            "-----Mensagem original-----",
+            "------------------ 原始邮件 ------------------",
+            "El lun, 4 ene 2027 a las 9:05, Jan (<jan@x.com>) escribió:",
+            "Em seg., 4 de jan. de 2027 às 09:05, Jan <jan@x.com> escreveu:",
+            "Jan <jan@x.com> 于2027年1月4日周一 09:05写道：",
+        ] {
+            assert_eq!(quote_start(|_| Some(line.to_string()), 0), Some(0), "{line}");
+        }
+        let mail = ["De: Jan", "Fecha: lunes", "Para: Kim"];
+        assert_eq!(quote_start(|i| mail.get(i).map(|s| s.to_string()), 2), Some(0));
+        assert_eq!(quote_start(|_| Some("El jefe escribió:".to_string()), 0), None);
+        // a sentence that only starts like one is no header
+        let text = ["De: nada", "Hasta luego"];
+        assert_eq!(quote_start(|i| text.get(i).map(|s| s.to_string()), 1), None);
+    }
+
+    #[test]
     fn words_and_what_is_skipped() {
         let t = "Hello wrld, it's e-mail INC000123 BTC and bob@x.com";
         let w: Vec<&str> = words(t).into_iter().map(|r| &t[r]).collect();
@@ -553,6 +603,7 @@ mod tests {
         let r = t.find("wrld").map(|i| i..i + 4).unwrap_or_default();
         assert!(!in_address(t, &r));
         assert!(skip("INC000123"));
+        assert!(skip("早上好") && skip("おはよう") && !skip("señor"));
         assert!(skip("BTC"));
         assert!(skip("x"));
         assert!(!skip("wrld"));

@@ -25,12 +25,21 @@ pub(super) fn quote_line(line: &str) -> bool {
         || t.starts_with("-----Original Message")
         || t.starts_with("-----Oorspronkelijk bericht")
         || t.starts_with("-----Ursprüngliche Nachricht")
+        || t.starts_with("-----Mensaje original")
+        || t.starts_with("-----Mensagem original")
+        || t.starts_with("-----邮件原件")
+        || t.starts_with("------------------ 原始邮件")
         || t.starts_with('>')
 }
 
 /// "see the attached file", "in de bijlage", "im Anhang", "ci-joint" and the like.
 pub(super) fn mentions_attachment(text: &str) -> bool {
-    let words: Vec<String> = own_part(text)
+    let own = own_part(text);
+    // no spaces between chinese words
+    if own.contains("附件") {
+        return true;
+    }
+    let words: Vec<String> = own
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
@@ -44,6 +53,8 @@ pub(super) fn mentions_attachment(text: &str) -> bool {
             || w == "anbei"
             || w.starts_with("angehängt")
             || w.starts_with("adjunt")
+            || w.starts_with("anexad")
+            || matches!(w, "anexo" | "anexos" | "anexa" | "anexas")
             || matches!(w, "allegato" | "allegati" | "allegata" | "allegate")
     };
     // french needs two words, "joint" alone is also english
@@ -104,6 +115,9 @@ mod tests {
         assert!(mentions_attachment("voir la pièce jointe"));
         assert!(mentions_attachment("Te envío el archivo adjunto"));
         assert!(mentions_attachment("in allegato il file"));
+        assert!(mentions_attachment("Segue em anexo o relatório"));
+        assert!(mentions_attachment("请查看附件。"));
+        assert!(!mentions_attachment("好的\n-----邮件原件-----\n请查看附件"));
         assert!(!mentions_attachment("the allegations were denied"));
         assert!(mentions_attachment("Please find enclosed the offer"));
         // joint alone is english, no file meant

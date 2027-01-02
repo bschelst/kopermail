@@ -8,7 +8,7 @@ mod rows;
 mod empty;
 mod dates;
 
-use lang::tr;
+use lang::{tr, trc};
 use rows::{Face, RowLook, conv_child_row, fallback_account_color, message_row};
 pub(super) use rows::{Frame, check_cell, conv_chevron, conv_count, row_frame};
 use empty::demo_starting;
@@ -628,7 +628,7 @@ impl Shell {
                 )
                 .child(head(tr!("Subject")).flex_1())
                 .child(
-                    head(if to { tr!("Sent") } else { tr!("Received") })
+                    head(if to { trc!("date|Sent") } else { tr!("Received") })
                         .w(crate::theme::spx(WIDE_DATE))
                         .flex_none()
                         .text_right(),

@@ -19,7 +19,7 @@ mod saving;
 mod attach_part;
 mod open;
 
-use lang::tr;
+use lang::{tr, trc};
 pub(crate) use people::{cached_suggestions, contact_matches, demo_matches, last_token, merge_found, server_suggestions, suggest_token, with_suggestion};
 use people::cached_recipients;
 use pictures::{big_original, no_effect_note, pictures_of, with_baked};
@@ -446,7 +446,7 @@ fn quote_html(
         }
     };
     field(tr!("From"), &from);
-    field(tr!("Sent"), &crate::views::full_date_sent(m.received, fmt));
+    field(trc!("date|Sent"), &crate::views::full_date_sent(m.received, fmt));
     field(tr!("To"), &b.to.join("; "));
     field(tr!("Cc"), &b.cc.join("; "));
     field(tr!("Subject"), &m.subject);

@@ -4,6 +4,8 @@ Attachment:
     en: Remove
     nl: "Verwijderen"
     de: "Entfernen"
+    es: "Quitar"
+    pt-BR: "Remover"
     zh-CN: 移除
     zh-HK: 移除
     zh-TW: 移除
@@ -11,6 +13,8 @@ Attachment:
     en: Retry
     nl: "Opnieuw proberen"
     de: "Erneut versuchen"
+    es: "Reintentar"
+    pt-BR: "Tentar de novo"
     zh-CN: 重试
     zh-HK: 重試
     zh-TW: 重試
@@ -19,6 +23,8 @@ Calendar:
     en: Su
     nl: "zo"
     de: "So"
+    es: "do"
+    pt-BR: "dom"
     zh-CN: 日
     zh-HK: 日
     zh-TW: 日
@@ -27,6 +33,8 @@ Calendar:
     en: Mo
     nl: "ma"
     de: "Mo"
+    es: "lu"
+    pt-BR: "seg"
     zh-CN: 一
     zh-HK: 一
     zh-TW: 一
@@ -35,6 +43,8 @@ Calendar:
     en: Tu
     nl: "di"
     de: "Di"
+    es: "ma"
+    pt-BR: "ter"
     zh-CN: 二
     zh-HK: 二
     zh-TW: 二
@@ -43,6 +53,8 @@ Calendar:
     en: We
     nl: "wo"
     de: "Mi"
+    es: "mi"
+    pt-BR: "qua"
     zh-CN: 三
     zh-HK: 三
     zh-TW: 三
@@ -51,6 +63,8 @@ Calendar:
     en: Th
     nl: "do"
     de: "Do"
+    es: "ju"
+    pt-BR: "qui"
     zh-CN: 四
     zh-HK: 四
     zh-TW: 四
@@ -59,6 +73,8 @@ Calendar:
     en: Fr
     nl: "vr"
     de: "Fr"
+    es: "vi"
+    pt-BR: "sex"
     zh-CN: 五
     zh-HK: 五
     zh-TW: 五
@@ -67,6 +83,8 @@ Calendar:
     en: Sa
     nl: "za"
     de: "Sa"
+    es: "sá"
+    pt-BR: "sáb"
     zh-CN: 六
     zh-HK: 六
     zh-TW: 六
@@ -75,6 +93,8 @@ Calendar:
     en: January
     nl: "januari"
     de: "Januar"
+    es: "enero"
+    pt-BR: "janeiro"
     zh-CN: 一月
     zh-HK: 一月
     zh-TW: 一月
@@ -83,6 +103,8 @@ Calendar:
     en: February
     nl: "februari"
     de: "Februar"
+    es: "febrero"
+    pt-BR: "fevereiro"
     zh-CN: 二月
     zh-HK: 二月
     zh-TW: 二月
@@ -91,6 +113,8 @@ Calendar:
     en: March
     nl: "maart"
     de: "März"
+    es: "marzo"
+    pt-BR: "março"
     zh-CN: 三月
     zh-HK: 三月
     zh-TW: 三月
@@ -99,6 +123,8 @@ Calendar:
     en: April
     nl: "april"
     de: "April"
+    es: "abril"
+    pt-BR: "abril"
     zh-CN: 四月
     zh-HK: 四月
     zh-TW: 四月
@@ -107,6 +133,8 @@ Calendar:
     en: May
     nl: "mei"
     de: "Mai"
+    es: "mayo"
+    pt-BR: "maio"
     zh-CN: 五月
     zh-HK: 五月
     zh-TW: 五月
@@ -115,6 +143,8 @@ Calendar:
     en: June
     nl: "juni"
     de: "Juni"
+    es: "junio"
+    pt-BR: "junho"
     zh-CN: 六月
     zh-HK: 六月
     zh-TW: 六月
@@ -123,6 +153,8 @@ Calendar:
     en: July
     nl: "juli"
     de: "Juli"
+    es: "julio"
+    pt-BR: "julho"
     zh-CN: 七月
     zh-HK: 七月
     zh-TW: 七月
@@ -131,6 +163,8 @@ Calendar:
     en: August
     nl: "augustus"
     de: "August"
+    es: "agosto"
+    pt-BR: "agosto"
     zh-CN: 八月
     zh-HK: 八月
     zh-TW: 八月
@@ -139,6 +173,8 @@ Calendar:
     en: September
     nl: "september"
     de: "September"
+    es: "septiembre"
+    pt-BR: "setembro"
     zh-CN: 九月
     zh-HK: 九月
     zh-TW: 九月
@@ -147,6 +183,8 @@ Calendar:
     en: October
     nl: "oktober"
     de: "Oktober"
+    es: "octubre"
+    pt-BR: "outubro"
     zh-CN: 十月
     zh-HK: 十月
     zh-TW: 十月
@@ -155,6 +193,8 @@ Calendar:
     en: November
     nl: "november"
     de: "November"
+    es: "noviembre"
+    pt-BR: "novembro"
     zh-CN: 十一月
     zh-HK: 十一月
     zh-TW: 十一月
@@ -163,6 +203,8 @@ Calendar:
     en: December
     nl: "december"
     de: "Dezember"
+    es: "diciembre"
+    pt-BR: "dezembro"
     zh-CN: 十二月
     zh-HK: 十二月
     zh-TW: 十二月
@@ -172,6 +214,8 @@ DatePicker:
     en: "Select date"
     nl: "Datum kiezen"
     de: "Datum wählen"
+    es: "Elegir fecha"
+    pt-BR: "Escolher data"
     zh-CN: 选择日期
     zh-HK: 選擇日期
     zh-TW: 選取日期
@@ -180,6 +224,8 @@ DatePicker:
     en: Time
     nl: "Tijd"
     de: "Uhrzeit"
+    es: "Hora"
+    pt-BR: "Hora"
     zh-CN: 时间
     zh-HK: 時間
 Select:
@@ -187,6 +233,8 @@ Select:
     en: "Please select"
     nl: "Kies"
     de: "Bitte wählen"
+    es: "Elige"
+    pt-BR: "Escolha"
     zh-CN: "请选择"
     zh-HK: "請選擇"
     zh-TW: "請選擇"
@@ -196,6 +244,8 @@ ComboBox:
     en: "Please select"
     nl: "Kies"
     de: "Bitte wählen"
+    es: "Elige"
+    pt-BR: "Escolha"
     zh-CN: "请选择"
     zh-HK: "請選擇"
     zh-TW: "請選擇"
@@ -204,6 +254,8 @@ ComboBox:
     en: "Search..."
     nl: "Zoeken..."
     de: "Suchen..."
+    es: "Buscar..."
+    pt-BR: "Pesquisar..."
     zh-CN: "搜索..."
     zh-HK: "搜索..."
     zh-TW: "搜尋..."
@@ -212,6 +264,8 @@ ComboBox:
     en: "No results"
     nl: "Geen resultaten"
     de: "Keine Ergebnisse"
+    es: "Sin resultados"
+    pt-BR: "Nenhum resultado"
     zh-CN: "暂无数据"
     zh-HK: "暫無數據"
     zh-TW: "沒有結果"
@@ -221,6 +275,8 @@ Dock:
     en: Unnamed
     nl: "Naamloos"
     de: "Unbenannt"
+    es: "Sin nombre"
+    pt-BR: "Sem nome"
     zh-CN: 未命名
     zh-HK: 未命名
     zh-TW: 未命名
@@ -229,6 +285,8 @@ Dock:
     en: Close
     nl: "Sluiten"
     de: "Schließen"
+    es: "Cerrar"
+    pt-BR: "Fechar"
     zh-CN: 关闭
     zh-HK: 關閉
     zh-TW: 關閉
@@ -237,6 +295,8 @@ Dock:
     en: Zoom In
     nl: "Inzoomen"
     de: "Vergrößern"
+    es: "Acercar"
+    pt-BR: "Ampliar"
     zh-CN: 放大
     zh-HK: 放大
     zh-TW: 放大
@@ -245,6 +305,8 @@ Dock:
     en: Zoom Out
     nl: "Uitzoomen"
     de: "Verkleinern"
+    es: "Alejar"
+    pt-BR: "Reduzir"
     zh-CN: 缩小
     zh-HK: 縮小
     zh-TW: 縮小
@@ -253,6 +315,8 @@ Dock:
     en: Collapse
     nl: "Inklappen"
     de: "Einklappen"
+    es: "Contraer"
+    pt-BR: "Recolher"
     zh-CN: 隐藏
     zh-HK: 隱藏
     zh-TW: 收合
@@ -261,6 +325,8 @@ Dock:
     en: Expand
     nl: "Uitklappen"
     de: "Ausklappen"
+    es: "Expandir"
+    pt-BR: "Expandir"
     zh-CN: 展开
     zh-HK: 展開
     zh-TW: 展開
@@ -270,6 +336,8 @@ ColorPicker:
     en: Palette
     nl: "Palet"
     de: "Palette"
+    es: "Paleta"
+    pt-BR: "Paleta"
     zh-CN: 调色板
     zh-HK: 調色板
     zh-TW: 調色盤
@@ -278,6 +346,8 @@ ColorPicker:
     en: HSLA
     nl: "HSLA"
     de: "HSLA"
+    es: "HSLA"
+    pt-BR: "HSLA"
     zh-CN: HSLA
     zh-HK: HSLA
     zh-TW: HSLA
@@ -286,6 +356,8 @@ ColorPicker:
     en: Hue
     nl: "Tint"
     de: "Farbton"
+    es: "Tono"
+    pt-BR: "Matiz"
     zh-CN: 色相
     zh-HK: 色相
     zh-TW: 色相
@@ -294,6 +366,8 @@ ColorPicker:
     en: Saturation
     nl: "Verzadiging"
     de: "Sättigung"
+    es: "Saturación"
+    pt-BR: "Saturação"
     zh-CN: 饱和度
     zh-HK: 飽和度
     zh-TW: 飽和度
@@ -302,6 +376,8 @@ ColorPicker:
     en: Lightness
     nl: "Helderheid"
     de: "Helligkeit"
+    es: "Luminosidad"
+    pt-BR: "Luminosidade"
     zh-CN: 亮度
     zh-HK: 亮度
     zh-TW: 亮度
@@ -310,6 +386,8 @@ ColorPicker:
     en: Alpha
     nl: "Alfa"
     de: "Alpha"
+    es: "Alfa"
+    pt-BR: "Alfa"
     zh-CN: 透明度
     zh-HK: 透明度
     zh-TW: 透明度
@@ -319,6 +397,8 @@ Dialog:
     en: OK
     nl: "OK"
     de: "OK"
+    es: "Aceptar"
+    pt-BR: "OK"
     zh-CN: 确定
     zh-HK: 確定
     zh-TW: 確定
@@ -327,6 +407,8 @@ Dialog:
     en: Cancel
     nl: "Annuleren"
     de: "Abbrechen"
+    es: "Cancelar"
+    pt-BR: "Cancelar"
     zh-CN: 取消
     zh-HK: 取消
     zh-TW: 取消
@@ -336,6 +418,8 @@ Command:
     en: Type a command or search...
     nl: "Typ een opdracht of zoek..."
     de: "Befehl eingeben oder suchen..."
+    es: "Escribe un comando o busca..."
+    pt-BR: "Digite um comando ou pesquise..."
     zh-CN: 输入命令或搜索...
     zh-HK: 輸入命令或搜尋...
     zh-TW: 輸入命令或搜尋...
@@ -344,6 +428,8 @@ Command:
     en: No results found.
     nl: "Geen resultaten gevonden."
     de: "Keine Ergebnisse gefunden."
+    es: "Sin resultados."
+    pt-BR: "Nenhum resultado."
     zh-CN: 未找到结果。
     zh-HK: 未找到結果。
     zh-TW: 未找到結果。
@@ -353,6 +439,8 @@ List:
     en: Search...
     nl: "Zoeken..."
     de: "Suchen..."
+    es: "Buscar..."
+    pt-BR: "Pesquisar..."
     zh-CN: 搜索...
     zh-HK: 搜索...
     zh-TW: 搜尋...
@@ -362,6 +450,8 @@ Input:
     en: Decrement
     nl: "Verlagen"
     de: "Verringern"
+    es: "Disminuir"
+    pt-BR: "Diminuir"
     zh-CN: 减少
     zh-HK: 減少
     zh-TW: 減少
@@ -369,6 +459,8 @@ Input:
     en: Increment
     nl: "Verhogen"
     de: "Erhöhen"
+    es: "Aumentar"
+    pt-BR: "Aumentar"
     zh-CN: 增加
     zh-HK: 增加
     zh-TW: 增加
@@ -376,6 +468,8 @@ Input:
     en: Replace
     nl: "Vervangen"
     de: "Ersetzen"
+    es: "Reemplazar"
+    pt-BR: "Substituir"
     zh-CN: 替换
     zh-HK: 替換
     zh-TW: 取代
@@ -383,6 +477,8 @@ Input:
     en: Replace All
     nl: "Alles vervangen"
     de: "Alle ersetzen"
+    es: "Reemplazar todo"
+    pt-BR: "Substituir tudo"
     zh-CN: 全部替换
     zh-HK: 全部替換
     zh-TW: 全部取代
@@ -390,6 +486,8 @@ Input:
     en: Cut
     nl: "Knippen"
     de: "Ausschneiden"
+    es: "Cortar"
+    pt-BR: "Recortar"
     zh-CN: 剪切
     zh-HK: 剪切
     zh-TW: 剪下
@@ -397,6 +495,8 @@ Input:
     en: Copy
     nl: "Kopiëren"
     de: "Kopieren"
+    es: "Copiar"
+    pt-BR: "Copiar"
     zh-CN: 复制
     zh-HK: 複製
     zh-TW: 複製
@@ -404,6 +504,8 @@ Input:
     en: Paste
     nl: "Plakken"
     de: "Einfügen"
+    es: "Pegar"
+    pt-BR: "Colar"
     zh-CN: 粘贴
     zh-HK: 貼上
     zh-TW: 貼上
@@ -411,6 +513,8 @@ Input:
     en: Select All
     nl: "Alles selecteren"
     de: "Alles auswählen"
+    es: "Seleccionar todo"
+    pt-BR: "Selecionar tudo"
     zh-CN: 全选
     zh-HK: 全選
     zh-TW: 全選
@@ -418,6 +522,8 @@ Input:
     en: Go to Definition
     nl: "Ga naar definitie"
     de: "Zur Definition"
+    es: "Ir a la definición"
+    pt-BR: "Ir para a definição"
     zh-CN: 跳转到定义
     zh-HK: 跳轉到定義
     zh-TW: 前往定義
@@ -425,6 +531,8 @@ Input:
     en: Show Code Actions
     nl: "Codeacties tonen"
     de: "Codeaktionen anzeigen"
+    es: "Mostrar acciones de código"
+    pt-BR: "Mostrar ações de código"
     zh-CN: 显示代码操作
     zh-HK: 顯示代碼操作
     zh-TW: 顯示程式碼動作
@@ -433,6 +541,8 @@ Settings:
     en: Search...
     nl: "Zoeken..."
     de: "Suchen..."
+    es: "Buscar..."
+    pt-BR: "Pesquisar..."
     zh-CN: 搜索...
     zh-HK: 搜索...
     zh-TW: 搜尋...
@@ -441,6 +551,8 @@ Settings:
     en: Reset All
     nl: "Alles herstellen"
     de: "Alles zurücksetzen"
+    es: "Restablecer todo"
+    pt-BR: "Redefinir tudo"
     zh-CN: 重置全部
     zh-HK: 重置全部
     zh-TW: 全部重設
@@ -450,6 +562,8 @@ Pagination:
     en: Previous
     nl: "Vorige"
     de: "Zurück"
+    es: "Anterior"
+    pt-BR: "Anterior"
     zh-CN: 上一页
     zh-HK: 上一頁
     zh-TW: 上一頁
@@ -457,6 +571,8 @@ Pagination:
     en: Next
     nl: "Volgende"
     de: "Weiter"
+    es: "Siguiente"
+    pt-BR: "Próxima"
     zh-CN: 下一页
     zh-HK: 下一頁
     zh-TW: 下一頁
@@ -496,6 +612,8 @@ Chart:
     en: Open
     nl: "Openen"
     de: "Öffnen"
+    es: "Apertura"
+    pt-BR: "Abertura"
     zh-CN: 开盘
     zh-HK: 開市
     zh-TW: 開盤
@@ -503,6 +621,8 @@ Chart:
     en: High
     nl: "Hoog"
     de: "Hoch"
+    es: "Máximo"
+    pt-BR: "Máxima"
     zh-CN: 最高
     zh-HK: 最高
     zh-TW: 最高
@@ -510,6 +630,8 @@ Chart:
     en: Low
     nl: "Laag"
     de: "Niedrig"
+    es: "Mínimo"
+    pt-BR: "Mínima"
     zh-CN: 最低
     zh-HK: 最低
     zh-TW: 最低
@@ -517,6 +639,8 @@ Chart:
     en: Close
     nl: "Sluiten"
     de: "Schließen"
+    es: "Cierre"
+    pt-BR: "Fechamento"
     zh-CN: 收盘
     zh-HK: 收市
     zh-TW: 收盤
@@ -530,6 +654,8 @@ Questionnaire:
     en: Previous
     nl: "Vorige"
     de: "Zurück"
+    es: "Anterior"
+    pt-BR: "Anterior"
     zh-CN: 上一题
     zh-HK: 上一題
     zh-TW: 上一題
@@ -537,6 +663,8 @@ Questionnaire:
     en: Next
     nl: "Volgende"
     de: "Weiter"
+    es: "Siguiente"
+    pt-BR: "Próxima"
     zh-CN: 下一题
     zh-HK: 下一題
     zh-TW: 下一題
@@ -544,6 +672,8 @@ Questionnaire:
     en: Skip
     nl: "Overslaan"
     de: "Überspringen"
+    es: "Omitir"
+    pt-BR: "Pular"
     zh-CN: 跳过
     zh-HK: 跳過
     zh-TW: 跳過
@@ -551,6 +681,8 @@ Questionnaire:
     en: Submit
     nl: "Versturen"
     de: "Absenden"
+    es: "Enviar"
+    pt-BR: "Enviar"
     zh-CN: 提交
     zh-HK: 提交
     zh-TW: 提交
@@ -569,6 +701,8 @@ Speech:
     en: Dictate
     nl: "Dicteren"
     de: "Diktieren"
+    es: "Dictar"
+    pt-BR: "Ditar"
     zh-CN: 语音输入
     zh-HK: 語音輸入
     zh-TW: 語音輸入
@@ -576,6 +710,8 @@ Speech:
     en: Stop dictation
     nl: "Dicteren stoppen"
     de: "Diktat beenden"
+    es: "Detener el dictado"
+    pt-BR: "Parar o ditado"
     zh-CN: 停止语音输入
     zh-HK: 停止語音輸入
     zh-TW: 停止語音輸入
@@ -583,6 +719,8 @@ Speech:
     en: Dictation unavailable
     nl: "Dicteren niet beschikbaar"
     de: "Diktieren nicht verfügbar"
+    es: "Dictado no disponible"
+    pt-BR: "Ditado indisponível"
     zh-CN: 语音输入不可用
     zh-HK: 語音輸入不可用
     zh-TW: 語音輸入不可用

@@ -69,7 +69,7 @@ pub(super) fn short_send_time(at: i64, now: i64) -> String {
     let days = (at.date_naive() - now.date_naive()).num_days();
     match days {
         0 => at.format("%H:%M").to_string(),
-        1..=6 => at.format_localized("%a", lang::locale()).to_string(),
+        1..=6 => at.format_localized(lang::date("%a"), lang::locale()).to_string(),
         _ => at.format_localized(lang::date("%-d %b"), lang::locale()).to_string(),
     }
 }
